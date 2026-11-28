@@ -196,6 +196,32 @@ def test_prepare_freeze_for_capture_keeps_existing_when_showing(qapp: QApplicati
     assert pending[0][0] is frozen[0]
 
 
+def test_short_press_capture_freezes_before_popup_defer_retry(qapp: QApplication) -> None:  # noqa: ARG001
+    """Mirror app_startup.run_hotkey_action for capture family short-press."""
+    first, first_geometry = _fake_grab()
+    second, second_geometry = _fake_grab()
+    grabs_seq = iter([(first, first_geometry), (second, second_geometry)])
+
+    def fake_grab() -> tuple[list[ScreenGrab], QRect]:
+        return next(grabs_seq)
+
+    freeze_ready = False
+    with patch.object(capture, "grab_all_screens", side_effect=fake_grab) as grab:
+        # Same order as run_hotkey_action: freeze, then close popups / retry.
+        if not freeze_ready:
+            prepare_capture_long_press_freeze()
+            freeze_ready = True
+        if not freeze_ready:
+            prepare_capture_long_press_freeze()
+            freeze_ready = True
+        # After menus closed, keep-visible prepare must keep the first freeze.
+        capture._prepare_freeze_for_capture(hide_app=False)
+    assert grab.call_count == 1
+    pending = take_pending_screen_freeze()
+    assert pending is not None
+    assert pending[0][0] is first[0]
+
+
 def test_take_pending_screen_freeze_is_one_shot(qapp: QApplication) -> None:  # noqa: ARG001
     grabs, geometry = _fake_grab()
     set_pending_screen_freeze(grabs, geometry)

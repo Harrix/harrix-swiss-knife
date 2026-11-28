@@ -222,9 +222,9 @@ def has_visible_modal_dialog() -> bool
 
 Return whether a visible app modal dialog should stay in the screenshot.
 
-`OnScreenshotRegion` hides application Windows by default. A modal such as
-Finance Balance check would then vanish and drop out of the snap list, so
-hover highlights the owner window instead. ShareX keeps that dialog visible.
+When capture runs with `hide_app=True`, a modal such as Finance Balance check
+would vanish and drop out of the snap list, so hover highlights the owner
+window instead. ShareX keeps that dialog visible.
 
 Returns:
 

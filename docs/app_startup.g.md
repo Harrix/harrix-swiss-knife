@@ -344,20 +344,43 @@ def run_tray_application(log: logging.Logger, *, main_menu_cls: type[MainMenuBas
     if hotkey_manager is not None:
         action_by_name = {cls.__name__: cls for cls in iter_menu_structure(get_menu_structure())}
 
-        def run_hotkey_action(action_name: str, _popup_attempt: int = 0) -> None:
+        def run_hotkey_action(
+            action_name: str,
+            _popup_attempt: int = 0,
+            *,
+            freeze_ready: bool = False,
+        ) -> None:
+            # Capture short-press must freeze before dismissing menus/combos so
+            # they remain in the keep-visible overlay (same order as long-press).
+            capture_family = action_name in CAPTURE_HOTKEY_ACTIONS
+            if capture_family and not freeze_ready:
+                prepare_capture_long_press_freeze()
+                freeze_ready = True
             if defer_until_popups_close(
-                lambda name=action_name, attempt=_popup_attempt + 1: run_hotkey_action(name, attempt),
+                lambda name=action_name, attempt=_popup_attempt + 1, ready=freeze_ready: run_hotkey_action(
+                    name,
+                    attempt,
+                    freeze_ready=ready,
+                ),
                 attempt=_popup_attempt,
             ):
                 return
             action_cls = action_by_name.get(action_name)
             if action_cls is None:
                 log.warning("Hotkey bound to unknown action %r", action_name)
+                if capture_family:
+                    clear_pending_screen_freeze()
                 return
             try:
                 action_cls(parent=None, output_bus=output_bus)()
             except Exception:
                 log.exception("Hotkey action %s failed", action_name)
+            finally:
+                # Leftover freeze if the action never opened an overlay; no-op when
+                # capture already consumed it. Long-press passes freeze_ready and
+                # also clears in its own finally.
+                if capture_family:
+                    clear_pending_screen_freeze()
 
         def run_capture_long_press(
             action_name: str,
@@ -386,7 +409,8 @@ def run_tray_application(log: logging.Logger, *, main_menu_cls: type[MainMenuBas
                     log.exception("Capture hotkey picker failed")
                     return
                 if chosen:
-                    run_hotkey_action(chosen)
+                    # Keep the pre-picker freeze; do not re-grab after menus closed.
+                    run_hotkey_action(chosen, freeze_ready=True)
             finally:
                 # Leftover freeze if the picker was cancelled or the action never
                 # opened an overlay; no-op when capture already consumed it.
