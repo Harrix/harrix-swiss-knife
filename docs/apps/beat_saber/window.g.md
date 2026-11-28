@@ -62,17 +62,44 @@ class Ui_MainWindow(object):
 
         self.line_search.setPlaceholderText(QCoreApplication.translate("MainWindow", "Search song or pack\u2026", None))
         self.check_require_fc.setText(QCoreApplication.translate("MainWindow", "Require full combo", None))
-        self.tabWidget.setTabText(
-            self.tabWidget.indexOf(self.tab_missing), QCoreApplication.translate("MainWindow", "Missing", None)
+        self.radio_history.setText(QCoreApplication.translate("MainWindow", "History", None))
+        # if QT_CONFIG(tooltip)
+        self.radio_history.setToolTip(
+            QCoreApplication.translate("MainWindow", "Recent clear events from sync and import history.", None)
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.radio_clears.setText(QCoreApplication.translate("MainWindow", "Clears", None))
+        # if QT_CONFIG(tooltip)
+        self.radio_clears.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Official Standard charts with clear data; unplayed rows stay visible but pale.", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.radio_missing.setText(QCoreApplication.translate("MainWindow", "Missing", None))
+        # if QT_CONFIG(tooltip)
+        self.radio_missing.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Highlight charts you still need; already cleared rows stay visible but pale.", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.radio_compare.setText(QCoreApplication.translate("MainWindow", "Compare", None))
+        # if QT_CONFIG(tooltip)
+        self.radio_compare.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Compare PC and Quest ranks; charts with no clear on either stay pale.", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.label_mode_caption.setText(
+            QCoreApplication.translate("MainWindow", "History: recent clear events from sync and import.", None)
         )
         self.tabWidget.setTabText(
-            self.tabWidget.indexOf(self.tab_compare), QCoreApplication.translate("MainWindow", "Compare", None)
+            self.tabWidget.indexOf(self.tab_albums), QCoreApplication.translate("MainWindow", "Albums", None)
         )
         self.tabWidget.setTabText(
-            self.tabWidget.indexOf(self.tab_clears), QCoreApplication.translate("MainWindow", "Clears", None)
-        )
-        self.tabWidget.setTabText(
-            self.tabWidget.indexOf(self.tab_history), QCoreApplication.translate("MainWindow", "History", None)
+            self.tabWidget.indexOf(self.tab_scores), QCoreApplication.translate("MainWindow", "Scores", None)
         )
         self.menuFile.setTitle(QCoreApplication.translate("MainWindow", "File", None))
         self.menuSync.setTitle(QCoreApplication.translate("MainWindow", "Sync", None))
@@ -115,12 +142,12 @@ class Ui_MainWindow(object):
         self.verticalLayout_root.setContentsMargins(0, 0, 0, 0)
         self.tabWidget = QTabWidget(self.centralWidget)
         self.tabWidget.setObjectName("tabWidget")
-        self.tab_missing = QWidget()
-        self.tab_missing.setObjectName("tab_missing")
-        self.verticalLayout_missing = QVBoxLayout(self.tab_missing)
-        self.verticalLayout_missing.setObjectName("verticalLayout_missing")
-        self.verticalLayout_missing.setContentsMargins(9, 9, 9, 9)
-        self.frame_header = QFrame(self.tab_missing)
+        self.tab_albums = QWidget()
+        self.tab_albums.setObjectName("tab_albums")
+        self.verticalLayout_albums = QVBoxLayout(self.tab_albums)
+        self.verticalLayout_albums.setObjectName("verticalLayout_albums")
+        self.verticalLayout_albums.setContentsMargins(9, 9, 9, 9)
+        self.frame_header = QFrame(self.tab_albums)
         self.frame_header.setObjectName("frame_header")
         self.frame_header.setFrameShape(QFrame.Shape.NoFrame)
         self.verticalLayout_header = QVBoxLayout(self.frame_header)
@@ -179,47 +206,60 @@ class Ui_MainWindow(object):
 
         self.verticalLayout_header.addLayout(self.horizontalLayout_filters)
 
-        self.verticalLayout_missing.addWidget(self.frame_header)
+        self.horizontalLayout_modes = QHBoxLayout()
+        self.horizontalLayout_modes.setObjectName("horizontalLayout_modes")
+        self.radio_history = QRadioButton(self.frame_header)
+        self.radio_history.setObjectName("radio_history")
+        self.radio_history.setChecked(True)
 
-        self.table_missing = QTableWidget(self.tab_missing)
-        self.table_missing.setObjectName("table_missing")
+        self.horizontalLayout_modes.addWidget(self.radio_history)
 
-        self.verticalLayout_missing.addWidget(self.table_missing)
+        self.radio_clears = QRadioButton(self.frame_header)
+        self.radio_clears.setObjectName("radio_clears")
 
-        self.tabWidget.addTab(self.tab_missing, "")
-        self.tab_compare = QWidget()
-        self.tab_compare.setObjectName("tab_compare")
-        self.verticalLayout_compare = QVBoxLayout(self.tab_compare)
-        self.verticalLayout_compare.setObjectName("verticalLayout_compare")
-        self.verticalLayout_compare.setContentsMargins(9, 9, 9, 9)
-        self.table_compare = QTableWidget(self.tab_compare)
-        self.table_compare.setObjectName("table_compare")
+        self.horizontalLayout_modes.addWidget(self.radio_clears)
 
-        self.verticalLayout_compare.addWidget(self.table_compare)
+        self.radio_missing = QRadioButton(self.frame_header)
+        self.radio_missing.setObjectName("radio_missing")
 
-        self.tabWidget.addTab(self.tab_compare, "")
-        self.tab_clears = QWidget()
-        self.tab_clears.setObjectName("tab_clears")
-        self.verticalLayout_clears = QVBoxLayout(self.tab_clears)
-        self.verticalLayout_clears.setObjectName("verticalLayout_clears")
-        self.verticalLayout_clears.setContentsMargins(9, 9, 9, 9)
-        self.table_clears = QTableWidget(self.tab_clears)
-        self.table_clears.setObjectName("table_clears")
+        self.horizontalLayout_modes.addWidget(self.radio_missing)
 
-        self.verticalLayout_clears.addWidget(self.table_clears)
+        self.radio_compare = QRadioButton(self.frame_header)
+        self.radio_compare.setObjectName("radio_compare")
 
-        self.tabWidget.addTab(self.tab_clears, "")
-        self.tab_history = QWidget()
-        self.tab_history.setObjectName("tab_history")
-        self.verticalLayout_history = QVBoxLayout(self.tab_history)
-        self.verticalLayout_history.setObjectName("verticalLayout_history")
-        self.verticalLayout_history.setContentsMargins(9, 9, 9, 9)
-        self.table_history = QTableWidget(self.tab_history)
-        self.table_history.setObjectName("table_history")
+        self.horizontalLayout_modes.addWidget(self.radio_compare)
 
-        self.verticalLayout_history.addWidget(self.table_history)
+        self.horizontalSpacer_modes = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
-        self.tabWidget.addTab(self.tab_history, "")
+        self.horizontalLayout_modes.addItem(self.horizontalSpacer_modes)
+
+        self.verticalLayout_header.addLayout(self.horizontalLayout_modes)
+
+        self.label_mode_caption = QLabel(self.frame_header)
+        self.label_mode_caption.setObjectName("label_mode_caption")
+        self.label_mode_caption.setWordWrap(True)
+
+        self.verticalLayout_header.addWidget(self.label_mode_caption)
+
+        self.verticalLayout_albums.addWidget(self.frame_header)
+
+        self.list_albums = QListWidget(self.tab_albums)
+        self.list_albums.setObjectName("list_albums")
+
+        self.verticalLayout_albums.addWidget(self.list_albums)
+
+        self.tabWidget.addTab(self.tab_albums, "")
+        self.tab_scores = QWidget()
+        self.tab_scores.setObjectName("tab_scores")
+        self.verticalLayout_scores = QVBoxLayout(self.tab_scores)
+        self.verticalLayout_scores.setObjectName("verticalLayout_scores")
+        self.verticalLayout_scores.setContentsMargins(9, 9, 9, 9)
+        self.tableView_scores = QTableView(self.tab_scores)
+        self.tableView_scores.setObjectName("tableView_scores")
+
+        self.verticalLayout_scores.addWidget(self.tableView_scores)
+
+        self.tabWidget.addTab(self.tab_scores, "")
 
         self.verticalLayout_root.addWidget(self.tabWidget)
 
@@ -305,17 +345,44 @@ def retranslateUi(self, MainWindow):
 
         self.line_search.setPlaceholderText(QCoreApplication.translate("MainWindow", "Search song or pack\u2026", None))
         self.check_require_fc.setText(QCoreApplication.translate("MainWindow", "Require full combo", None))
-        self.tabWidget.setTabText(
-            self.tabWidget.indexOf(self.tab_missing), QCoreApplication.translate("MainWindow", "Missing", None)
+        self.radio_history.setText(QCoreApplication.translate("MainWindow", "History", None))
+        # if QT_CONFIG(tooltip)
+        self.radio_history.setToolTip(
+            QCoreApplication.translate("MainWindow", "Recent clear events from sync and import history.", None)
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.radio_clears.setText(QCoreApplication.translate("MainWindow", "Clears", None))
+        # if QT_CONFIG(tooltip)
+        self.radio_clears.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Official Standard charts with clear data; unplayed rows stay visible but pale.", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.radio_missing.setText(QCoreApplication.translate("MainWindow", "Missing", None))
+        # if QT_CONFIG(tooltip)
+        self.radio_missing.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Highlight charts you still need; already cleared rows stay visible but pale.", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.radio_compare.setText(QCoreApplication.translate("MainWindow", "Compare", None))
+        # if QT_CONFIG(tooltip)
+        self.radio_compare.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Compare PC and Quest ranks; charts with no clear on either stay pale.", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.label_mode_caption.setText(
+            QCoreApplication.translate("MainWindow", "History: recent clear events from sync and import.", None)
         )
         self.tabWidget.setTabText(
-            self.tabWidget.indexOf(self.tab_compare), QCoreApplication.translate("MainWindow", "Compare", None)
+            self.tabWidget.indexOf(self.tab_albums), QCoreApplication.translate("MainWindow", "Albums", None)
         )
         self.tabWidget.setTabText(
-            self.tabWidget.indexOf(self.tab_clears), QCoreApplication.translate("MainWindow", "Clears", None)
-        )
-        self.tabWidget.setTabText(
-            self.tabWidget.indexOf(self.tab_history), QCoreApplication.translate("MainWindow", "History", None)
+            self.tabWidget.indexOf(self.tab_scores), QCoreApplication.translate("MainWindow", "Scores", None)
         )
         self.menuFile.setTitle(QCoreApplication.translate("MainWindow", "File", None))
         self.menuSync.setTitle(QCoreApplication.translate("MainWindow", "Sync", None))
@@ -373,12 +440,12 @@ def setupUi(self, MainWindow):
         self.verticalLayout_root.setContentsMargins(0, 0, 0, 0)
         self.tabWidget = QTabWidget(self.centralWidget)
         self.tabWidget.setObjectName("tabWidget")
-        self.tab_missing = QWidget()
-        self.tab_missing.setObjectName("tab_missing")
-        self.verticalLayout_missing = QVBoxLayout(self.tab_missing)
-        self.verticalLayout_missing.setObjectName("verticalLayout_missing")
-        self.verticalLayout_missing.setContentsMargins(9, 9, 9, 9)
-        self.frame_header = QFrame(self.tab_missing)
+        self.tab_albums = QWidget()
+        self.tab_albums.setObjectName("tab_albums")
+        self.verticalLayout_albums = QVBoxLayout(self.tab_albums)
+        self.verticalLayout_albums.setObjectName("verticalLayout_albums")
+        self.verticalLayout_albums.setContentsMargins(9, 9, 9, 9)
+        self.frame_header = QFrame(self.tab_albums)
         self.frame_header.setObjectName("frame_header")
         self.frame_header.setFrameShape(QFrame.Shape.NoFrame)
         self.verticalLayout_header = QVBoxLayout(self.frame_header)
@@ -437,47 +504,60 @@ def setupUi(self, MainWindow):
 
         self.verticalLayout_header.addLayout(self.horizontalLayout_filters)
 
-        self.verticalLayout_missing.addWidget(self.frame_header)
+        self.horizontalLayout_modes = QHBoxLayout()
+        self.horizontalLayout_modes.setObjectName("horizontalLayout_modes")
+        self.radio_history = QRadioButton(self.frame_header)
+        self.radio_history.setObjectName("radio_history")
+        self.radio_history.setChecked(True)
 
-        self.table_missing = QTableWidget(self.tab_missing)
-        self.table_missing.setObjectName("table_missing")
+        self.horizontalLayout_modes.addWidget(self.radio_history)
 
-        self.verticalLayout_missing.addWidget(self.table_missing)
+        self.radio_clears = QRadioButton(self.frame_header)
+        self.radio_clears.setObjectName("radio_clears")
 
-        self.tabWidget.addTab(self.tab_missing, "")
-        self.tab_compare = QWidget()
-        self.tab_compare.setObjectName("tab_compare")
-        self.verticalLayout_compare = QVBoxLayout(self.tab_compare)
-        self.verticalLayout_compare.setObjectName("verticalLayout_compare")
-        self.verticalLayout_compare.setContentsMargins(9, 9, 9, 9)
-        self.table_compare = QTableWidget(self.tab_compare)
-        self.table_compare.setObjectName("table_compare")
+        self.horizontalLayout_modes.addWidget(self.radio_clears)
 
-        self.verticalLayout_compare.addWidget(self.table_compare)
+        self.radio_missing = QRadioButton(self.frame_header)
+        self.radio_missing.setObjectName("radio_missing")
 
-        self.tabWidget.addTab(self.tab_compare, "")
-        self.tab_clears = QWidget()
-        self.tab_clears.setObjectName("tab_clears")
-        self.verticalLayout_clears = QVBoxLayout(self.tab_clears)
-        self.verticalLayout_clears.setObjectName("verticalLayout_clears")
-        self.verticalLayout_clears.setContentsMargins(9, 9, 9, 9)
-        self.table_clears = QTableWidget(self.tab_clears)
-        self.table_clears.setObjectName("table_clears")
+        self.horizontalLayout_modes.addWidget(self.radio_missing)
 
-        self.verticalLayout_clears.addWidget(self.table_clears)
+        self.radio_compare = QRadioButton(self.frame_header)
+        self.radio_compare.setObjectName("radio_compare")
 
-        self.tabWidget.addTab(self.tab_clears, "")
-        self.tab_history = QWidget()
-        self.tab_history.setObjectName("tab_history")
-        self.verticalLayout_history = QVBoxLayout(self.tab_history)
-        self.verticalLayout_history.setObjectName("verticalLayout_history")
-        self.verticalLayout_history.setContentsMargins(9, 9, 9, 9)
-        self.table_history = QTableWidget(self.tab_history)
-        self.table_history.setObjectName("table_history")
+        self.horizontalLayout_modes.addWidget(self.radio_compare)
 
-        self.verticalLayout_history.addWidget(self.table_history)
+        self.horizontalSpacer_modes = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
-        self.tabWidget.addTab(self.tab_history, "")
+        self.horizontalLayout_modes.addItem(self.horizontalSpacer_modes)
+
+        self.verticalLayout_header.addLayout(self.horizontalLayout_modes)
+
+        self.label_mode_caption = QLabel(self.frame_header)
+        self.label_mode_caption.setObjectName("label_mode_caption")
+        self.label_mode_caption.setWordWrap(True)
+
+        self.verticalLayout_header.addWidget(self.label_mode_caption)
+
+        self.verticalLayout_albums.addWidget(self.frame_header)
+
+        self.list_albums = QListWidget(self.tab_albums)
+        self.list_albums.setObjectName("list_albums")
+
+        self.verticalLayout_albums.addWidget(self.list_albums)
+
+        self.tabWidget.addTab(self.tab_albums, "")
+        self.tab_scores = QWidget()
+        self.tab_scores.setObjectName("tab_scores")
+        self.verticalLayout_scores = QVBoxLayout(self.tab_scores)
+        self.verticalLayout_scores.setObjectName("verticalLayout_scores")
+        self.verticalLayout_scores.setContentsMargins(9, 9, 9, 9)
+        self.tableView_scores = QTableView(self.tab_scores)
+        self.tableView_scores.setObjectName("tableView_scores")
+
+        self.verticalLayout_scores.addWidget(self.tableView_scores)
+
+        self.tabWidget.addTab(self.tab_scores, "")
 
         self.verticalLayout_root.addWidget(self.tabWidget)
 

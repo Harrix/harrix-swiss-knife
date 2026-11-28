@@ -35,11 +35,11 @@
       <property name="currentIndex">
        <number>0</number>
       </property>
-      <widget class="QWidget" name="tab_missing">
+      <widget class="QWidget" name="tab_albums">
        <attribute name="title">
-        <string>Missing</string>
+        <string>Albums</string>
        </attribute>
-       <layout class="QVBoxLayout" name="verticalLayout_missing">
+       <layout class="QVBoxLayout" name="verticalLayout_albums">
         <property name="leftMargin">
          <number>9</number>
         </property>
@@ -181,19 +181,92 @@
              </item>
             </layout>
            </item>
+           <item>
+            <layout class="QHBoxLayout" name="horizontalLayout_modes">
+             <item>
+              <widget class="QRadioButton" name="radio_history">
+               <property name="text">
+                <string>History</string>
+               </property>
+               <property name="checked">
+                <bool>true</bool>
+               </property>
+               <property name="toolTip">
+                <string>Recent clear events from sync and import history.</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QRadioButton" name="radio_clears">
+               <property name="text">
+                <string>Clears</string>
+               </property>
+               <property name="toolTip">
+                <string>Official Standard charts with clear data; unplayed rows stay visible but pale.</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QRadioButton" name="radio_missing">
+               <property name="text">
+                <string>Missing</string>
+               </property>
+               <property name="toolTip">
+                <string>Highlight charts you still need; already cleared rows stay visible but pale.</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QRadioButton" name="radio_compare">
+               <property name="text">
+                <string>Compare</string>
+               </property>
+               <property name="toolTip">
+                <string>Compare PC and Quest ranks; charts with no clear on either stay pale.</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="horizontalSpacer_modes">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+               <property name="sizeType">
+                <enum>QSizePolicy::Policy::Expanding</enum>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QLabel" name="label_mode_caption">
+             <property name="text">
+              <string>History: recent clear events from sync and import.</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
           </layout>
          </widget>
         </item>
         <item>
-         <widget class="QTableWidget" name="table_missing"/>
+         <widget class="QListWidget" name="list_albums"/>
         </item>
        </layout>
       </widget>
-      <widget class="QWidget" name="tab_compare">
+      <widget class="QWidget" name="tab_scores">
        <attribute name="title">
-        <string>Compare</string>
+        <string>Scores</string>
        </attribute>
-       <layout class="QVBoxLayout" name="verticalLayout_compare">
+       <layout class="QVBoxLayout" name="verticalLayout_scores">
         <property name="leftMargin">
          <number>9</number>
         </property>
@@ -207,51 +280,7 @@
          <number>9</number>
         </property>
         <item>
-         <widget class="QTableWidget" name="table_compare"/>
-        </item>
-       </layout>
-      </widget>
-      <widget class="QWidget" name="tab_clears">
-       <attribute name="title">
-        <string>Clears</string>
-       </attribute>
-       <layout class="QVBoxLayout" name="verticalLayout_clears">
-        <property name="leftMargin">
-         <number>9</number>
-        </property>
-        <property name="topMargin">
-         <number>9</number>
-        </property>
-        <property name="rightMargin">
-         <number>9</number>
-        </property>
-        <property name="bottomMargin">
-         <number>9</number>
-        </property>
-        <item>
-         <widget class="QTableWidget" name="table_clears"/>
-        </item>
-       </layout>
-      </widget>
-      <widget class="QWidget" name="tab_history">
-       <attribute name="title">
-        <string>History</string>
-       </attribute>
-       <layout class="QVBoxLayout" name="verticalLayout_history">
-        <property name="leftMargin">
-         <number>9</number>
-        </property>
-        <property name="topMargin">
-         <number>9</number>
-        </property>
-        <property name="rightMargin">
-         <number>9</number>
-        </property>
-        <property name="bottomMargin">
-         <number>9</number>
-        </property>
-        <item>
-         <widget class="QTableWidget" name="table_history"/>
+         <widget class="QTableView" name="tableView_scores"/>
         </item>
        </layout>
       </widget>

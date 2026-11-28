@@ -13,7 +13,12 @@ lang: en
 
 - [🏛️ Class `MainWindow`](#%EF%B8%8F-class-mainwindow)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
+  - [⚙️ Method `closeEvent`](#%EF%B8%8F-method-closeevent)
   - [⚙️ Method `nativeEvent`](#%EF%B8%8F-method-nativeevent)
+- [🏛️ Class `SongMergeProxyModel`](#%EF%B8%8F-class-songmergeproxymodel)
+  - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-1)
+  - [⚙️ Method `data`](#%EF%B8%8F-method-data)
+  - [⚙️ Method `set_song_column`](#%EF%B8%8F-method-set_song_column)
 - [🔧 Function `main`](#-function-main)
 
 </details>
@@ -41,6 +46,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         super().__init__()
         self.presentation_mode = presentation_mode
         self._busy_operation = False
+        self._cover_future: Future[covers.CoverFetchResult] | None = None
+        self._cover_pool = ThreadPoolExecutor(max_workers=1)
+        self._scores_proxy: SongMergeProxyModel | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
         self._app_config: dict[str, Any] = h.dev.config_load(get_config_path_str())
@@ -52,6 +60,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._init_database()
         self._maybe_seed_from_backups()
         self._refresh_all_views()
+        self._start_cover_fetch()
+
+    def closeEvent(self, event) -> None:  # noqa: ANN001, N802
+        """Shut down the cover fetch pool when the window closes."""
+        with contextlib.suppress(Exception):
+            self._cover_pool.shutdown(wait=False, cancel_futures=True)
+        super().closeEvent(event)
 
     def nativeEvent(self, event_type, message) -> tuple[bool, int]:  # noqa: ANN001, N802
         """Drag, resize, and size the client area for the custom caption bar."""
@@ -66,15 +81,6 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return True
         message_box.warning(self, "Beat Saber tracker", "Another operation is already running.")
         return False
-
-    def _fill_table(self, table: Any, headers: list[str], rows: list[tuple[Any, ...]]) -> None:
-        table.clear()
-        table.setColumnCount(len(headers))
-        table.setHorizontalHeaderLabels(headers)
-        table.setRowCount(len(rows))
-        for r, row in enumerate(rows):
-            for c, value in enumerate(row):
-                table.setItem(r, c, QTableWidgetItem(str(value)))
 
     def _host_header_on_current_tab(self) -> None:
         """Keep summary/filters under the caption on the active tab."""
@@ -135,6 +141,16 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             f"{seed.message}\n{imported.message}\n\n" + "\n".join(imported.lines[:12]),
         )
 
+    def _on_album_activated(self, item: QListWidgetItem) -> None:
+        """Open the album songs dialog for the activated pack card."""
+        if self.db_manager is None:
+            return
+        pack = item.data(_ROLE_PACK)
+        if not isinstance(pack, str) or not pack:
+            return
+        dialog = dialogs.AlbumSongsDialog(self, db_manager=self.db_manager, pack=pack)
+        dialog.exec()
+
     def _on_backup_db(self) -> None:
         if self.db_manager is None or not self._ensure_idle():
             return
@@ -183,6 +199,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             text += "\n\n" + "\n".join(result.lines[-40:])
         message_box.information(self, f"Export {source.upper()}", text)
         self._refresh_all_views()
+        self._start_cover_fetch()
 
     def _on_import_backups(self) -> None:
         if self.db_manager is None or not self._ensure_idle():
@@ -203,6 +220,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             )
             message_box.information(self, "Import backups", result.message + "\n\n" + "\n".join(result.lines[:20]))
             self._refresh_all_views()
+            self._start_cover_fetch()
             return
         files, _ = QFileDialog.getOpenFileNames(
             self,
@@ -223,6 +241,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         lines = self._run_with_toast("Importing Beat Saber backup ZIPs…", _work_files)
         message_box.information(self, "Import backups", "\n".join(lines))
         self._refresh_all_views()
+        self._start_cover_fetch()
 
     def _on_import_save(self, source: str) -> None:
         if self.db_manager is None or not self._ensure_idle():
@@ -266,6 +285,25 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             result = self._run_with_toast("Importing Beat Saber ZIP to Quest…", _work_quest)
         message_box.information(self, f"Import {source.upper()}", result.message)
         self._refresh_all_views()
+        self._start_cover_fetch()
+
+    def _on_mode_changed(self) -> None:
+        """Update the mode caption and refresh the Scores table."""
+        mode = self._selected_mode()
+        self.label_mode_caption.setText(_MODE_CAPTIONS.get(mode, ""))
+        self.label_mode_caption.setStyleSheet(muted_caption_qss())
+        if self.tabWidget.currentWidget() is self.tab_scores:
+            self._refresh_scores_table()
+
+    def _on_open_song_from_scores(self) -> None:
+        """Open the song detail dialog for the current Scores selection."""
+        if self.db_manager is None:
+            return
+        level_id = self._selected_score_level_id()
+        if not level_id:
+            return
+        dialog = dialogs.SongDetailDialog(self, db_manager=self.db_manager, level_id=level_id)
+        dialog.exec()
 
     def _on_refresh_catalog(self) -> None:
         if self.db_manager is None:
@@ -273,6 +311,22 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         result = seed_official_catalog(self.db_manager.db_path)
         message_box.information(self, "Refresh catalog", result.message)
         self._refresh_all_views()
+        self._start_cover_fetch()
+
+    def _on_scores_context_menu(self, pos: QPoint) -> None:
+        """Show Open song… for the Scores table."""
+        index = self.tableView_scores.indexAt(pos)
+        if not index.isValid():
+            return
+        menu = QMenu(self)
+        open_action = menu.addAction("Open song…")
+        chosen = menu.exec(self.tableView_scores.viewport().mapToGlobal(pos))
+        if chosen is open_action:
+            self._on_open_song_from_scores()
+
+    def _on_scores_double_clicked(self, _index: QModelIndex) -> None:
+        """Open song detail on double-click."""
+        self._on_open_song_from_scores()
 
     def _on_sync_pc(self) -> None:
         if self.db_manager is None or not self._ensure_idle():
@@ -288,6 +342,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         )
         message_box.information(self, "Sync from PC", result.message)
         self._refresh_all_views()
+        self._start_cover_fetch()
 
     def _on_sync_quest(self) -> None:
         if self.db_manager is None or not self._ensure_idle():
@@ -320,11 +375,34 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return
         message_box.information(self, "Sync from Quest", result.message)
         self._refresh_all_views()
+        self._start_cover_fetch()
 
     def _on_tab_changed(self, _index: int) -> None:
-        """Move shared filters onto the active tab and refresh its table."""
+        """Move shared filters onto the active tab and refresh its content."""
         self._host_header_on_current_tab()
+        self._update_filter_visibility()
         self._refresh_all_views()
+
+    def _pack_cover_pixmap(self, pack: PackSummary) -> QPixmap:
+        if self.db_manager is None:
+            return create_lucide_icon("disc-3", _ALBUM_ICON, color=SELECTION_BORDER).pixmap(
+                QSize(_ALBUM_ICON, _ALBUM_ICON)
+            )
+        path = covers.resolve_cached_pack_cover(
+            self.db_manager.db_path,
+            pack.pack,
+            list(pack.song_level_ids),
+        )
+        if path is not None and path.is_file():
+            pixmap = QPixmap(str(path))
+            if not pixmap.isNull():
+                return pixmap.scaled(
+                    _ALBUM_ICON,
+                    _ALBUM_ICON,
+                    Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+        return create_lucide_icon("disc-3", _ALBUM_ICON, color=SELECTION_BORDER).pixmap(QSize(_ALBUM_ICON, _ALBUM_ICON))
 
     def _pick_quest_device(self) -> tuple[Path, str] | None:
         adb = resolve_adb()
@@ -340,11 +418,52 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return None
         if len(authorized) == 1:
             return adb, authorized[0]
-        # Prefer first authorized device for simplicity in the app.
         return adb, authorized[0]
 
+    def _poll_cover_fetch(self) -> None:
+        """Refresh albums when a background cover fetch finishes."""
+        future = self._cover_future
+        if future is None:
+            return
+        if not future.done():
+            QTimer.singleShot(750, self._poll_cover_fetch)
+            return
+        self._cover_future = None
+        with contextlib.suppress(Exception):
+            future.result()
+        if self.tabWidget.currentWidget() is self.tab_albums:
+            self._refresh_albums()
+
+    def _refresh_albums(self) -> None:
+        """Rebuild the Albums cover grid."""
+        if self.db_manager is None:
+            return
+        search = self.line_search.text().strip().casefold()
+        packs = self.db_manager.list_packs()
+        self.list_albums.setUpdatesEnabled(False)
+        self.list_albums.clear()
+        try:
+            for pack in packs:
+                if search and search not in pack.pack.casefold():
+                    continue
+                item = QListWidgetItem()
+                item.setData(_ROLE_PACK, pack.pack)
+                progress = f"{pack.clears_count}/{pack.total_charts}"
+                label = f"{pack.pack}\n{pack.song_count} songs · {progress}"
+                if pack.is_new:
+                    label = f"New\n{label}"
+                item.setText(label)
+                item.setIcon(QIcon(self._pack_cover_pixmap(pack)))
+                item.setSizeHint(QSize(_ALBUM_ICON + 28, _ALBUM_ICON + 64))
+                if pack.is_new:
+                    item.setBackground(QBrush(QColor(BUTTON_DANGER_BG)))
+                    item.setForeground(QBrush(QColor("#ffffff")))
+                self.list_albums.addItem(item)
+        finally:
+            self.list_albums.setUpdatesEnabled(True)
+
     def _refresh_all_views(self) -> None:
-        """Reload summary and the active tab table."""
+        """Reload summary and the active tab content."""
         if self.db_manager is None:
             return
         stats = self.db_manager.summary_stats()
@@ -355,40 +474,66 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             f"Missing Standard (best): {stats.missing_standard} | "
             f"Sync runs: {stats.sync_runs}"
         )
-        source = self._selected_source()
-        difficulty = self._selected_difficulty()
-        require_fc = self.check_require_fc.isChecked()
-        search = self.line_search.text()
-        tab = self.tabWidget.currentWidget()
-        if tab is self.tab_missing:
-            self._fill_table(
-                self.table_missing,
-                ["Song", "Pack", "Difficulty", "Status", "level_id"],
-                self.db_manager.list_missing(
-                    source=source,
-                    difficulty=difficulty,
-                    require_fc=require_fc,
-                    search=search,
-                ),
-            )
-        elif tab is self.tab_compare:
-            self._fill_table(
-                self.table_compare,
-                ["Song", "Pack", "Diff", "PC", "PC FC", "Quest", "Quest FC", "Verdict"],
-                self.db_manager.list_compare(difficulty=difficulty, search=search),
-            )
-        elif tab is self.tab_clears:
-            self._fill_table(
-                self.table_clears,
-                ["Song", "Pack", "Source", "Mode", "Diff", "Rank", "FC", "Score", "Plays", "Observed"],
-                self.db_manager.list_clears(source=source if source in {"pc", "quest"} else "best", search=search),
-            )
+        if self.tabWidget.currentWidget() is self.tab_albums:
+            self._refresh_albums()
         else:
-            self._fill_table(
-                self.table_history,
-                ["Observed", "Song", "Pack", "Source", "Mode", "Diff", "Rank", "FC", "Score"],
-                self.db_manager.list_history(search=search),
-            )
+            self._refresh_scores_table()
+
+    def _refresh_scores_table(self) -> None:
+        """Reload the unified Scores table for the selected mode."""
+        if self.db_manager is None:
+            return
+        mode = self._selected_mode()
+        headers, rows = self.db_manager.list_score_rows(
+            mode=mode,
+            source=self._selected_source(),
+            difficulty=self._selected_difficulty(),
+            require_fc=self.check_require_fc.isChecked(),
+            search=self.line_search.text(),
+        )
+        display_headers = ["New", *headers]
+        # New is column 0; Song is 2 in History (after Observed) else 1.
+        song_column = 2 if mode == "history" else 1
+
+        model = QStandardItemModel(self)
+        model.setHorizontalHeaderLabels(display_headers)
+        muted = QColor(MUTED_TEXT)
+        pale_bg = QColor(SELECTION_BG)
+        pale_bg.setAlpha(110)
+        band_a = QColor("#f7fafc")
+        band_b = QColor("#eef3f8")
+        danger = QColor(BUTTON_DANGER_BG)
+        white = QColor("#ffffff")
+        previous_level = ""
+        band_toggle = False
+
+        for row in rows:
+            if row.level_id != previous_level:
+                band_toggle = not band_toggle
+                previous_level = row.level_id
+            band = band_a if band_toggle else band_b
+            items = [self._score_new_item(row, danger, white)]
+            for value in row.cells:
+                item = QStandardItem(str(value))
+                item.setEditable(False)
+                item.setData(row.level_id, _ROLE_LEVEL_ID)
+                if row.is_pale:
+                    item.setForeground(QBrush(muted))
+                    item.setBackground(QBrush(pale_bg))
+                else:
+                    item.setBackground(QBrush(band))
+                    item.setForeground(QBrush(QColor(SELECTION_TEXT)))
+                items.append(item)
+            model.appendRow(items)
+
+        proxy = SongMergeProxyModel(self)
+        proxy.set_song_column(song_column)
+        proxy.setSourceModel(model)
+        self._scores_proxy = proxy
+        self.tableView_scores.setModel(proxy)
+        apply_stored_table_header_sort(self.tableView_scores)
+        make_table_columns_resizable(self.tableView_scores, stretch_last=True, force_reinit=True)
+        self.tableView_scores.setColumnWidth(0, 56)
 
     def _run_with_toast(self, message: str, work: Callable[[], _T]) -> _T:
         """Run blocking I/O off the UI thread while a countdown toast is visible."""
@@ -406,11 +551,50 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             toast.close()
             self._busy_operation = False
 
+    def _score_new_item(self, row: ScoreTableRow, danger: QColor, white: QColor) -> QStandardItem:
+        item = QStandardItem("New" if row.is_new else "")
+        item.setEditable(False)
+        item.setData(row.level_id, _ROLE_LEVEL_ID)
+        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        if row.is_new:
+            item.setBackground(QBrush(danger))
+            item.setForeground(QBrush(white))
+        return item
+
     def _selected_difficulty(self) -> int | None:
         index = self.combo_difficulty.currentIndex()
         if index <= 0:
             return None
         return index - 1
+
+    def _selected_mode(self) -> str:
+        if self.radio_clears.isChecked():
+            return "clears"
+        if self.radio_missing.isChecked():
+            return "missing"
+        if self.radio_compare.isChecked():
+            return "compare"
+        return "history"
+
+    def _selected_score_level_id(self) -> str | None:
+        indexes = (
+            self.tableView_scores.selectionModel().selectedRows() if self.tableView_scores.selectionModel() else []
+        )
+        if not indexes:
+            current = self.tableView_scores.currentIndex()
+            indexes = [current] if current.isValid() else []
+        if not indexes:
+            return None
+        index = indexes[0]
+        level_id = index.sibling(index.row(), 0).data(_ROLE_LEVEL_ID)
+        if isinstance(level_id, str) and level_id:
+            return level_id
+        # Fallback: read from any column.
+        for column in range(index.model().columnCount() if index.model() else 0):
+            value = index.sibling(index.row(), column).data(_ROLE_LEVEL_ID)
+            if isinstance(value, str) and value:
+                return value
+        return None
 
     def _selected_source(self) -> str:
         text = self.combo_source.currentText().casefold()
@@ -420,8 +604,58 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return "quest"
         return "best"
 
+    def _setup_albums_list(self) -> None:
+        self.list_albums.setViewMode(QListWidget.ViewMode.IconMode)
+        self.list_albums.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.list_albums.setMovement(QListWidget.Movement.Static)
+        self.list_albums.setSpacing(16)
+        self.list_albums.setUniformItemSizes(True)
+        self.list_albums.setWordWrap(True)
+        self.list_albums.setIconSize(QSize(_ALBUM_ICON, _ALBUM_ICON))
+        self.list_albums.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.list_albums.itemClicked.connect(self._on_album_activated)
+        self.list_albums.itemActivated.connect(self._on_album_activated)
+        self.list_albums.setStyleSheet(
+            f"""
+            QListWidget {{
+                outline: none;
+                background: transparent;
+            }}
+            QListWidget::item {{
+                border: 1px solid transparent;
+                border-radius: 6px;
+                padding: 8px;
+                color: {SELECTION_TEXT};
+            }}
+            QListWidget::item:hover {{
+                background: #f3f7fb;
+                border-color: {SELECTION_BORDER};
+            }}
+            QListWidget::item:selected {{
+                background: {SELECTION_BG};
+                border-color: {SELECTION_BORDER};
+                color: {SELECTION_TEXT};
+            }}
+            """
+        )
+
+    def _setup_scores_table(self) -> None:
+        table = self.tableView_scores
+        table.setAlternatingRowColors(False)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSortingEnabled(True)
+        table.verticalHeader().setVisible(False)
+        table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        table.customContextMenuRequested.connect(self._on_scores_context_menu)
+        table.doubleClicked.connect(self._on_scores_double_clicked)
+        style_fluent_table(table)
+        enable_table_header_sorting(table)
+        make_table_columns_resizable(table, stretch_last=True)
+
     def _setup_ui(self) -> None:
-        """Wire menus, filters, caption chrome, and table headers."""
+        """Wire menus, filters, caption chrome, albums, and Scores table."""
         self._place_menu_bar_on_tab_row()
         install_win11_caption(self)
         self._apply_exit_about_menu_emojis()
@@ -441,18 +675,47 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.combo_difficulty.currentIndexChanged.connect(self._refresh_all_views)
         self.check_require_fc.stateChanged.connect(self._refresh_all_views)
         self.line_search.textChanged.connect(self._refresh_all_views)
+        self.radio_history.toggled.connect(self._on_mode_changed)
+        self.radio_clears.toggled.connect(self._on_mode_changed)
+        self.radio_missing.toggled.connect(self._on_mode_changed)
+        self.radio_compare.toggled.connect(self._on_mode_changed)
         self.tabWidget.currentChanged.connect(self._on_tab_changed)
+        self.label_mode_caption.setStyleSheet(muted_caption_qss())
+
+        self._setup_albums_list()
+        self._setup_scores_table()
         self._host_header_on_current_tab()
-
-        for table in (self.table_missing, self.table_compare, self.table_clears, self.table_history):
-            table.setAlternatingRowColors(True)
-            table.setSelectionBehavior(table.SelectionBehavior.SelectRows)
-            table.setEditTriggers(table.EditTrigger.NoEditTriggers)
-            table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-            table.verticalHeader().setVisible(False)
-
+        self._update_filter_visibility()
         self._setup_window_size_and_position()
         self._connect_exit_about_actions()
+
+    def _start_cover_fetch(self) -> None:
+        """Fetch missing BeatLeader covers in the background."""
+        if self.db_manager is None or self.presentation_mode:
+            return
+        if self._cover_future is not None and not self._cover_future.done():
+            return
+        db_path = self.db_manager.db_path
+        self._cover_future = self._cover_pool.submit(covers.fetch_missing_song_covers, db_path)
+        QTimer.singleShot(750, self._poll_cover_fetch)
+
+    def _update_filter_visibility(self) -> None:
+        """Show mode radios on Scores; keep search available on Albums too."""
+        on_scores = self.tabWidget.currentWidget() is self.tab_scores
+        for widget in (
+            self.label_source,
+            self.combo_source,
+            self.label_difficulty,
+            self.combo_difficulty,
+            self.check_require_fc,
+            self.radio_history,
+            self.radio_clears,
+            self.radio_missing,
+            self.radio_compare,
+            self.label_mode_caption,
+        ):
+            widget.setVisible(on_scores)
+        self.line_search.setPlaceholderText("Search pack…" if not on_scores else "Search song or pack…")
 ```
 
 </details>
@@ -473,6 +736,9 @@ def __init__(self, *, hide_on_close: bool = False, presentation_mode: bool = Fal
         super().__init__()
         self.presentation_mode = presentation_mode
         self._busy_operation = False
+        self._cover_future: Future[covers.CoverFetchResult] | None = None
+        self._cover_pool = ThreadPoolExecutor(max_workers=1)
+        self._scores_proxy: SongMergeProxyModel | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
         self._app_config: dict[str, Any] = h.dev.config_load(get_config_path_str())
@@ -484,6 +750,27 @@ def __init__(self, *, hide_on_close: bool = False, presentation_mode: bool = Fal
         self._init_database()
         self._maybe_seed_from_backups()
         self._refresh_all_views()
+        self._start_cover_fetch()
+```
+
+</details>
+
+### ⚙️ Method `closeEvent`
+
+```python
+def closeEvent(self, event) -> None
+```
+
+Shut down the cover fetch pool when the window closes.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def closeEvent(self, event) -> None:  # noqa: ANN001, N802
+        with contextlib.suppress(Exception):
+            self._cover_pool.shutdown(wait=False, cancel_futures=True)
+        super().closeEvent(event)
 ```
 
 </details>
@@ -505,6 +792,123 @@ def nativeEvent(self, event_type, message) -> tuple[bool, int]:  # noqa: ANN001,
         if handled is not None:
             return handled
         return cast("tuple[bool, int]", super().nativeEvent(event_type, message))
+```
+
+</details>
+
+## 🏛️ Class `SongMergeProxyModel`
+
+```python
+class SongMergeProxyModel(RecordIdSortProxyModel)
+```
+
+Blank repeated Song cells when consecutive visible rows share a level_id.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class SongMergeProxyModel(RecordIdSortProxyModel):
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Create a proxy that merges consecutive song titles."""
+        super().__init__(parent)
+        self._song_column = 1
+        self._level_role = _ROLE_LEVEL_ID
+
+    def data(  # noqa: N802
+        self,
+        index: QModelIndex | QPersistentModelIndex,
+        role: int = int(Qt.ItemDataRole.DisplayRole),
+    ) -> object:
+        """Return blank song text when the previous visible row is the same song."""
+        if (
+            role == Qt.ItemDataRole.DisplayRole
+            and index.isValid()
+            and index.column() == self._song_column
+            and index.row() > 0
+        ):
+            level_id = super().data(index.siblingAtColumn(0), self._level_role)
+            prev = self.index(index.row() - 1, 0)
+            prev_level = super().data(prev, self._level_role) if prev.isValid() else None
+            if level_id and level_id == prev_level:
+                return ""
+        return super().data(index, role)
+
+    def set_song_column(self, column: int) -> None:
+        """Set the display column that shows the song title."""
+        self._song_column = column
+```
+
+</details>
+
+### ⚙️ Method `__init__`
+
+```python
+def __init__(self, parent: QWidget | None = None) -> None
+```
+
+Create a proxy that merges consecutive song titles.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._song_column = 1
+        self._level_role = _ROLE_LEVEL_ID
+```
+
+</details>
+
+### ⚙️ Method `data`
+
+```python
+def data(self, index: QModelIndex | QPersistentModelIndex, role: int = int(Qt.ItemDataRole.DisplayRole)) -> object
+```
+
+Return blank song text when the previous visible row is the same song.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def data(  # noqa: N802
+        self,
+        index: QModelIndex | QPersistentModelIndex,
+        role: int = int(Qt.ItemDataRole.DisplayRole),
+    ) -> object:
+        if (
+            role == Qt.ItemDataRole.DisplayRole
+            and index.isValid()
+            and index.column() == self._song_column
+            and index.row() > 0
+        ):
+            level_id = super().data(index.siblingAtColumn(0), self._level_role)
+            prev = self.index(index.row() - 1, 0)
+            prev_level = super().data(prev, self._level_role) if prev.isValid() else None
+            if level_id and level_id == prev_level:
+                return ""
+        return super().data(index, role)
+```
+
+</details>
+
+### ⚙️ Method `set_song_column`
+
+```python
+def set_song_column(self, column: int) -> None
+```
+
+Set the display column that shows the song title.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_song_column(self, column: int) -> None:
+        self._song_column = column
 ```
 
 </details>

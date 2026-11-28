@@ -4,6 +4,7 @@ CREATE TABLE "songs" (
 	"title" TEXT NOT NULL,
 	"pack" TEXT NOT NULL DEFAULT '',
 	"is_official" INTEGER NOT NULL DEFAULT 1,
+	"cover_url" TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY("_id" AUTOINCREMENT)
 );
 

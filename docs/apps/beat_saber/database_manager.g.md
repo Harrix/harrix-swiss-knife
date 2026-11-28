@@ -11,17 +11,57 @@ lang: en
 
 ## Contents
 
+- [🏛️ Class `ClearDetail`](#%EF%B8%8F-class-cleardetail)
 - [🏛️ Class `DatabaseManager`](#%EF%B8%8F-class-databasemanager)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
   - [⚙️ Method `db_path (property)`](#%EF%B8%8F-method-db_path-property)
+  - [⚙️ Method `ensure_schema`](#%EF%B8%8F-method-ensure_schema)
   - [⚙️ Method `is_empty_tracker`](#%EF%B8%8F-method-is_empty_tracker)
+  - [⚙️ Method `latest_sync_run_id`](#%EF%B8%8F-method-latest_sync_run_id)
   - [⚙️ Method `list_clears`](#%EF%B8%8F-method-list_clears)
   - [⚙️ Method `list_compare`](#%EF%B8%8F-method-list_compare)
   - [⚙️ Method `list_history`](#%EF%B8%8F-method-list_history)
   - [⚙️ Method `list_missing`](#%EF%B8%8F-method-list_missing)
+  - [⚙️ Method `list_pack_songs`](#%EF%B8%8F-method-list_pack_songs)
+  - [⚙️ Method `list_packs`](#%EF%B8%8F-method-list_packs)
+  - [⚙️ Method `list_score_rows`](#%EF%B8%8F-method-list_score_rows)
   - [⚙️ Method `needs_first_run_seed`](#%EF%B8%8F-method-needs_first_run_seed)
+  - [⚙️ Method `official_level_ids`](#%EF%B8%8F-method-official_level_ids)
+  - [⚙️ Method `song_detail`](#%EF%B8%8F-method-song_detail)
   - [⚙️ Method `summary_stats`](#%EF%B8%8F-method-summary_stats)
+- [🏛️ Class `PackSongSummary`](#%EF%B8%8F-class-packsongsummary)
+- [🏛️ Class `PackSummary`](#%EF%B8%8F-class-packsummary)
+- [🏛️ Class `ScoreTableRow`](#%EF%B8%8F-class-scoretablerow)
+- [🏛️ Class `SongDetail`](#%EF%B8%8F-class-songdetail)
 - [🏛️ Class `SummaryStats`](#%EF%B8%8F-class-summarystats)
+
+</details>
+
+## 🏛️ Class `ClearDetail`
+
+```python
+class ClearDetail
+```
+
+One clear row for the song detail dialog.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class ClearDetail:
+
+    characteristic: str
+    difficulty: int
+    difficulty_name: str
+    source: str
+    rank_name: str
+    full_combo: bool
+    high_score: int
+    play_count: int
+    observed_at: str
+    is_new: bool
+```
 
 </details>
 
@@ -42,11 +82,22 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
     def __init__(self, db_filename: str) -> None:
         """Open the tracker database at `db_filename`."""
         super().__init__(prefix="beat_saber_db", db_filename=db_filename)
+        self.ensure_schema()
 
     @property
     def db_path(self) -> Path:
         """Return the SQLite file path."""
         return Path(self._db_filename)
+
+    def ensure_schema(self) -> None:
+        """Add optional columns used by the redesigned tracker UI."""
+        with sqlite3.connect(self.db_path) as conn:
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'songs'").fetchone():
+                return
+            cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(songs)")}
+            if "cover_url" not in cols:
+                conn.execute("ALTER TABLE songs ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''")
+            conn.commit()
 
     def is_empty_tracker(self) -> bool:
         """Return `True` when catalog and clears are empty (first-run seed needed)."""
@@ -55,157 +106,28 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             clears = conn.execute("SELECT COUNT(*) FROM clears_current").fetchone()
         return int(songs[0] if songs else 0) == 0 and int(clears[0] if clears else 0) == 0
 
-    def list_clears(self, *, source: str, search: str) -> list[tuple[str, ...]]:
-        """Return current clears rows for the Clears tab."""
-        needle = search.strip().casefold()
-        sql = """
-            SELECT COALESCE(s.title, c.level_id) AS title,
-                   COALESCE(s.pack, ''),
-                   c.source,
-                   c.characteristic,
-                   c.difficulty,
-                   c.rank_name,
-                   c.full_combo,
-                   c.high_score,
-                   c.play_count,
-                   c.observed_at
-            FROM clears_current c
-            LEFT JOIN songs s ON s.level_id = c.level_id
-            WHERE c.level_id NOT LIKE 'custom_level_%'
-        """
-        params: list[object] = []
-        if source in {"pc", "quest"}:
-            sql += " AND c.source = ?"
-            params.append(source)
-        sql += " ORDER BY title COLLATE NOCASE, c.difficulty, c.source"
+    def latest_sync_run_id(self) -> int | None:
+        """Return the newest `sync_runs._id`, or `None` when none exist."""
         with sqlite3.connect(self.db_path) as conn:
-            raw = conn.execute(sql, params).fetchall()
-        rows: list[tuple[str, ...]] = []
-        for (
-            title,
-            pack,
-            src,
-            characteristic,
-            difficulty,
-            rank_name,
-            full_combo,
-            high_score,
-            play_count,
-            observed,
-        ) in raw:
-            if needle and needle not in str(title).casefold() and needle not in str(pack).casefold():
-                continue
-            diff_name = (
-                DIFFICULTY_NAMES[int(difficulty)] if 0 <= int(difficulty) < len(DIFFICULTY_NAMES) else str(difficulty)
-            )
-            rows.append(
-                (
-                    str(title),
-                    str(pack),
-                    str(src),
-                    str(characteristic),
-                    diff_name,
-                    str(rank_name),
-                    "yes" if int(full_combo) else "—",
-                    str(high_score),
-                    str(play_count),
-                    str(observed),
-                )
-            )
-        return rows
+            row = conn.execute("SELECT MAX(_id) FROM sync_runs").fetchone()
+        if row is None or row[0] is None:
+            return None
+        return int(row[0])
+
+    def list_clears(self, *, source: str, search: str) -> list[tuple[str, ...]]:
+        """Return current clears rows (legacy helper)."""
+        _headers, rows = self._score_clears(source=source, difficulty=None, search=search, pale_catalog=False)
+        return [row.cells for row in rows if not row.is_pale]
 
     def list_compare(self, *, difficulty: int | None, search: str) -> list[tuple[str, ...]]:
-        """Return compare rows: title, pack, diff, pc_rank, pc_fc, quest_rank, quest_fc, verdict."""
-        diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
-        needle = search.strip().casefold()
-        rows: list[tuple[str, ...]] = []
-        with sqlite3.connect(self.db_path) as conn:
-            songs = conn.execute(
-                "SELECT level_id, title, pack FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
-            ).fetchall()
-            clears = conn.execute(
-                """
-                SELECT level_id, difficulty, source, full_combo, rank_name, max_rank
-                FROM clears_current
-                WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'
-                """
-            ).fetchall()
-
-        lookup: dict[tuple[str, int, str], tuple[str, int, int]] = {}
-        for level_id, diff, src, full_combo, rank_name, max_rank in clears:
-            lookup[(str(level_id), int(diff), str(src))] = (str(rank_name), int(full_combo), int(max_rank))
-
-        for level_id, title, pack in songs:
-            if needle and needle not in str(title).casefold() and needle not in str(pack).casefold():
-                continue
-            for diff in diffs:
-                pc = lookup.get((str(level_id), int(diff), "pc"))
-                quest = lookup.get((str(level_id), int(diff), "quest"))
-                if pc is None and quest is None:
-                    continue
-                pc_rank = pc[0] if pc else "—"
-                pc_fc = "yes" if pc and pc[1] else "—"
-                quest_rank = quest[0] if quest else "—"
-                quest_fc = "yes" if quest and quest[1] else "—"
-                verdict = _compare_verdict(pc, quest)
-                rows.append(
-                    (
-                        str(title),
-                        str(pack),
-                        DIFFICULTY_NAMES[diff],
-                        pc_rank,
-                        pc_fc,
-                        quest_rank,
-                        quest_fc,
-                        verdict,
-                    )
-                )
-        return rows
+        """Return compare rows that have at least one clear (legacy helper)."""
+        _headers, rows = self._score_compare(difficulty=difficulty, search=search)
+        return [row.cells for row in rows if not row.is_pale]
 
     def list_history(self, *, search: str, limit: int = 500) -> list[tuple[str, ...]]:
-        """Return recent history rows."""
-        needle = search.strip().casefold()
-        with sqlite3.connect(self.db_path) as conn:
-            raw = conn.execute(
-                """
-                SELECT COALESCE(s.title, h.level_id) AS title,
-                       COALESCE(s.pack, ''),
-                       h.source,
-                       h.characteristic,
-                       h.difficulty,
-                       h.rank_name,
-                       h.full_combo,
-                       h.high_score,
-                       h.observed_at
-                FROM clears_history h
-                LEFT JOIN songs s ON s.level_id = h.level_id
-                WHERE h.level_id NOT LIKE 'custom_level_%'
-                ORDER BY h.observed_at DESC, h._id DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-        rows: list[tuple[str, ...]] = []
-        for title, pack, src, characteristic, difficulty, rank_name, full_combo, high_score, observed in raw:
-            if needle and needle not in str(title).casefold() and needle not in str(pack).casefold():
-                continue
-            diff_name = (
-                DIFFICULTY_NAMES[int(difficulty)] if 0 <= int(difficulty) < len(DIFFICULTY_NAMES) else str(difficulty)
-            )
-            rows.append(
-                (
-                    str(observed),
-                    str(title),
-                    str(pack),
-                    str(src),
-                    str(characteristic),
-                    diff_name,
-                    str(rank_name),
-                    "yes" if int(full_combo) else "—",
-                    str(high_score),
-                )
-            )
-        return rows
+        """Return recent history rows (legacy helper)."""
+        _headers, rows = self._score_history(search=search, limit=limit)
+        return [row.cells for row in rows]
 
     def list_missing(
         self,
@@ -215,42 +137,212 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         require_fc: bool,
         search: str,
     ) -> list[tuple[str, str, str, str, str]]:
-        """Return missing official Standard rows: title, pack, diff, status, level_id."""
-        diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
-        needle = search.strip().casefold()
-        rows: list[tuple[str, str, str, str, str]] = []
+        """Return missing official Standard rows (legacy helper)."""
+        _headers, rows = self._score_missing(
+            source=source,
+            difficulty=difficulty,
+            require_fc=require_fc,
+            search=search,
+        )
+        out: list[tuple[str, str, str, str, str]] = []
+        for row in rows:
+            if row.is_pale:
+                continue
+            cells = row.cells
+            out.append((cells[0], cells[1], cells[2], cells[3], row.level_id))
+        return out
+
+    def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
+        """Return songs in `pack` with best clear summary and New flags."""
+        latest = self.latest_sync_run_id()
         with sqlite3.connect(self.db_path) as conn:
             songs = conn.execute(
-                "SELECT level_id, title, pack FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
+                """
+                SELECT level_id, title
+                FROM songs
+                WHERE is_official = 1 AND pack = ?
+                ORDER BY title COLLATE NOCASE
+                """,
+                (pack,),
             ).fetchall()
             clears = conn.execute(
                 """
-                SELECT level_id, difficulty, source, full_combo, rank_name
+                SELECT level_id, difficulty, source, rank_name, full_combo, high_score, sync_run_id
+                FROM clears_current
+                WHERE characteristic = 'Standard'
+                  AND level_id NOT LIKE 'custom_level_%'
+                  AND level_id IN (SELECT level_id FROM songs WHERE pack = ?)
+                """,
+                (pack,),
+            ).fetchall()
+
+        by_level: dict[str, list[tuple[int, str, str, int, int, int | None]]] = {}
+        for level_id, difficulty, source, rank_name, full_combo, high_score, sync_run_id in clears:
+            by_level.setdefault(str(level_id), []).append(
+                (
+                    int(difficulty),
+                    str(source),
+                    str(rank_name),
+                    int(full_combo),
+                    int(high_score),
+                    int(sync_run_id) if sync_run_id is not None else None,
+                )
+            )
+
+        rows: list[PackSongSummary] = []
+        for level_id_raw, title in songs:
+            level_id = str(level_id_raw)
+            entries = by_level.get(level_id, [])
+            is_new = latest is not None and any(sync_id == latest for *_rest, sync_id in entries)
+            best_parts: list[str] = []
+            for diff in STANDARD_DIFFICULTIES:
+                diff_entries = [e for e in entries if e[0] == diff]
+                if not diff_entries:
+                    continue
+                best = max(diff_entries, key=lambda e: (e[3], e[4]))
+                label = DIFFICULTY_NAMES[diff]
+                fc = " FC" if best[3] else ""
+                best_parts.append(f"{label}: {best[2]}{fc}")
+            rows.append(
+                PackSongSummary(
+                    level_id=level_id,
+                    title=str(title),
+                    pack=pack,
+                    is_new=is_new,
+                    summary="; ".join(best_parts) if best_parts else "—",
+                )
+            )
+        return rows
+
+    def list_packs(self) -> list[PackSummary]:
+        """Return official packs with clear progress and New badge state."""
+        latest = self.latest_sync_run_id()
+        with sqlite3.connect(self.db_path) as conn:
+            songs = conn.execute(
+                """
+                SELECT pack, level_id, title
+                FROM songs
+                WHERE is_official = 1 AND pack != ''
+                ORDER BY pack COLLATE NOCASE, title COLLATE NOCASE
+                """
+            ).fetchall()
+            clears = conn.execute(
+                """
+                SELECT level_id, difficulty, source, sync_run_id
                 FROM clears_current
                 WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'
                 """
             ).fetchall()
 
-        by_key: dict[tuple[str, int], list[tuple[str, int, str]]] = {}
-        for level_id, diff, src, full_combo, rank_name in clears:
-            by_key.setdefault((str(level_id), int(diff)), []).append((str(src), int(full_combo), str(rank_name)))
+        cleared_keys: set[tuple[str, int]] = set()
+        new_levels: set[str] = set()
+        for level_id, difficulty, _source, sync_run_id in clears:
+            cleared_keys.add((str(level_id), int(difficulty)))
+            if latest is not None and sync_run_id is not None and int(sync_run_id) == latest:
+                new_levels.add(str(level_id))
 
-        for level_id, title, pack in songs:
-            if needle and needle not in str(title).casefold() and needle not in str(pack).casefold():
-                continue
-            for diff in diffs:
-                entries = by_key.get((str(level_id), int(diff)), [])
-                status = _missing_status(entries, source=source, require_fc=require_fc)
-                if status is None:
-                    continue
-                rows.append((str(title), str(pack), DIFFICULTY_NAMES[diff], status, str(level_id)))
+        by_pack: dict[str, list[tuple[str, str]]] = {}
+        for pack, level_id, title in songs:
+            by_pack.setdefault(str(pack), []).append((str(level_id), str(title)))
+
+        rows: list[PackSummary] = []
+        for pack, entries in by_pack.items():
+            level_ids = [level_id for level_id, _title in entries]
+            total_charts = len(level_ids) * len(STANDARD_DIFFICULTIES)
+            clears_count = sum(
+                1 for level_id in level_ids for diff in STANDARD_DIFFICULTIES if (level_id, diff) in cleared_keys
+            )
+            rows.append(
+                PackSummary(
+                    pack=pack,
+                    song_count=len(level_ids),
+                    clears_count=clears_count,
+                    total_charts=total_charts,
+                    is_new=any(level_id in new_levels for level_id in level_ids),
+                    song_level_ids=tuple(level_ids),
+                )
+            )
         return rows
+
+    def list_score_rows(
+        self,
+        *,
+        mode: str,
+        source: str,
+        difficulty: int | None,
+        require_fc: bool,
+        search: str,
+    ) -> tuple[list[str], list[ScoreTableRow]]:
+        """Return headers and rows for the unified Scores table `mode`."""
+        if mode == "history":
+            return self._score_history(search=search)
+        if mode == "clears":
+            return self._score_clears(source=source, difficulty=difficulty, search=search)
+        if mode == "compare":
+            return self._score_compare(difficulty=difficulty, search=search)
+        return self._score_missing(
+            source=source,
+            difficulty=difficulty,
+            require_fc=require_fc,
+            search=search,
+        )
 
     def needs_first_run_seed(self) -> bool:
         """Return `True` when no sync has completed yet (retry seed after a failed first open)."""
         with sqlite3.connect(self.db_path) as conn:
             sync_runs = conn.execute("SELECT COUNT(*) FROM sync_runs").fetchone()
         return int(sync_runs[0] if sync_runs else 0) == 0
+
+    def official_level_ids(self) -> list[str]:
+        """Return official catalog `level_id` values."""
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT level_id FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
+            ).fetchall()
+        return [str(level_id) for (level_id,) in rows]
+
+    def song_detail(self, level_id: str) -> SongDetail | None:
+        """Return song metadata, current clears, and recent history for `level_id`."""
+        latest = self.latest_sync_run_id()
+        with sqlite3.connect(self.db_path) as conn:
+            song = conn.execute(
+                "SELECT level_id, title, pack, is_official FROM songs WHERE level_id = ?",
+                (level_id,),
+            ).fetchone()
+            if song is None:
+                song = (level_id, level_id, "", 0)
+            clears = conn.execute(
+                """
+                SELECT characteristic, difficulty, source, rank_name, full_combo,
+                       high_score, play_count, observed_at, sync_run_id
+                FROM clears_current
+                WHERE level_id = ?
+                ORDER BY characteristic, difficulty, source
+                """,
+                (level_id,),
+            ).fetchall()
+            history = conn.execute(
+                """
+                SELECT characteristic, difficulty, source, rank_name, full_combo,
+                       high_score, play_count, observed_at, sync_run_id
+                FROM clears_history
+                WHERE level_id = ?
+                ORDER BY observed_at DESC, _id DESC
+                LIMIT 40
+                """,
+                (level_id,),
+            ).fetchall()
+
+        current = _clear_detail_rows(list(clears), latest=latest)
+        return SongDetail(
+            level_id=str(song[0]),
+            title=str(song[1]),
+            pack=str(song[2]),
+            is_official=bool(int(song[3])),
+            is_new=any(row.is_new for row in current),
+            clears=tuple(current),
+            history=tuple(_clear_detail_rows(list(history), latest=latest)),
+        )
 
     def summary_stats(self) -> SummaryStats:
         """Return aggregate counts for the summary label."""
@@ -281,6 +373,288 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             missing_standard=missing,
             sync_runs=int(sync_runs[0] if sync_runs else 0),
         )
+
+    def _load_official_songs(self) -> list[tuple[str, str, str]]:
+        with sqlite3.connect(self.db_path) as conn:
+            return [
+                (str(level_id), str(title), str(pack))
+                for level_id, title, pack in conn.execute(
+                    "SELECT level_id, title, pack FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
+                ).fetchall()
+            ]
+
+    def _score_clears(
+        self,
+        *,
+        source: str,
+        difficulty: int | None,
+        search: str,
+        pale_catalog: bool = True,
+    ) -> tuple[list[str], list[ScoreTableRow]]:
+        headers = ["Song", "Pack", "Source", "Mode", "Diff", "Rank", "FC", "Score", "Plays", "Observed"]
+        latest = self.latest_sync_run_id()
+        needle = search.strip().casefold()
+        diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
+        songs = self._load_official_songs()
+        with sqlite3.connect(self.db_path) as conn:
+            clears = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty, source, rank_name, full_combo,
+                       high_score, play_count, observed_at, sync_run_id
+                FROM clears_current
+                WHERE level_id NOT LIKE 'custom_level_%'
+                """
+            ).fetchall()
+
+        by_key: dict[tuple[str, str, int, str], tuple[str, int, int, int, str, int | None]] = {}
+        for (
+            level_id,
+            characteristic,
+            diff,
+            src,
+            rank_name,
+            full_combo,
+            high_score,
+            play_count,
+            observed_at,
+            sync_run_id,
+        ) in clears:
+            by_key[(str(level_id), str(characteristic), int(diff), str(src))] = (
+                str(rank_name),
+                int(full_combo),
+                int(high_score),
+                int(play_count),
+                str(observed_at),
+                int(sync_run_id) if sync_run_id is not None else None,
+            )
+
+        rows: list[ScoreTableRow] = []
+        sources = (source,) if source in {"pc", "quest"} else ("pc", "quest")
+        for level_id, title, pack in songs:
+            if needle and needle not in title.casefold() and needle not in pack.casefold():
+                continue
+            for diff in diffs:
+                for src in sources:
+                    key = (level_id, "Standard", int(diff), src)
+                    clear = by_key.get(key)
+                    if clear is None and not pale_catalog:
+                        continue
+                    if clear is None:
+                        rows.append(
+                            ScoreTableRow(
+                                level_id=level_id,
+                                cells=(
+                                    title,
+                                    pack,
+                                    src,
+                                    "Standard",
+                                    DIFFICULTY_NAMES[diff],
+                                    "—",
+                                    "—",
+                                    "—",
+                                    "—",
+                                    "—",
+                                ),
+                                is_pale=True,
+                                is_new=False,
+                            )
+                        )
+                        continue
+                    rank_name, full_combo, high_score, play_count, observed_at, sync_id = clear
+                    rows.append(
+                        ScoreTableRow(
+                            level_id=level_id,
+                            cells=(
+                                title,
+                                pack,
+                                src,
+                                "Standard",
+                                DIFFICULTY_NAMES[diff],
+                                rank_name,
+                                "yes" if full_combo else "—",
+                                str(high_score),
+                                str(play_count),
+                                observed_at,
+                            ),
+                            is_pale=False,
+                            is_new=latest is not None and sync_id == latest,
+                        )
+                    )
+        return headers, rows
+
+    def _score_compare(self, *, difficulty: int | None, search: str) -> tuple[list[str], list[ScoreTableRow]]:
+        headers = ["Song", "Pack", "Diff", "PC", "PC FC", "Quest", "Quest FC", "Verdict"]
+        latest = self.latest_sync_run_id()
+        diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
+        needle = search.strip().casefold()
+        songs = self._load_official_songs()
+        with sqlite3.connect(self.db_path) as conn:
+            clears = conn.execute(
+                """
+                SELECT level_id, difficulty, source, full_combo, rank_name, max_rank, sync_run_id
+                FROM clears_current
+                WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'
+                """
+            ).fetchall()
+
+        lookup: dict[tuple[str, int, str], tuple[str, int, int, int | None]] = {}
+        for level_id, diff, src, full_combo, rank_name, max_rank, sync_run_id in clears:
+            lookup[(str(level_id), int(diff), str(src))] = (
+                str(rank_name),
+                int(full_combo),
+                int(max_rank),
+                int(sync_run_id) if sync_run_id is not None else None,
+            )
+
+        rows: list[ScoreTableRow] = []
+        for level_id, title, pack in songs:
+            if needle and needle not in title.casefold() and needle not in pack.casefold():
+                continue
+            for diff in diffs:
+                pc = lookup.get((level_id, int(diff), "pc"))
+                quest = lookup.get((level_id, int(diff), "quest"))
+                pale = pc is None and quest is None
+                pc_rank = pc[0] if pc else "—"
+                pc_fc = "yes" if pc and pc[1] else "—"
+                quest_rank = quest[0] if quest else "—"
+                quest_fc = "yes" if quest and quest[1] else "—"
+                verdict = _compare_verdict(
+                    (pc[0], pc[1], pc[2]) if pc else None,
+                    (quest[0], quest[1], quest[2]) if quest else None,
+                )
+                is_new = False
+                if latest is not None:
+                    if pc is not None and pc[3] == latest:
+                        is_new = True
+                    if quest is not None and quest[3] == latest:
+                        is_new = True
+                rows.append(
+                    ScoreTableRow(
+                        level_id=level_id,
+                        cells=(title, pack, DIFFICULTY_NAMES[diff], pc_rank, pc_fc, quest_rank, quest_fc, verdict),
+                        is_pale=pale,
+                        is_new=is_new,
+                    )
+                )
+        return headers, rows
+
+    def _score_history(self, *, search: str, limit: int = 500) -> tuple[list[str], list[ScoreTableRow]]:
+        headers = ["Observed", "Song", "Pack", "Source", "Mode", "Diff", "Rank", "FC", "Score"]
+        latest = self.latest_sync_run_id()
+        needle = search.strip().casefold()
+        with sqlite3.connect(self.db_path) as conn:
+            raw = conn.execute(
+                """
+                SELECT COALESCE(s.title, h.level_id) AS title,
+                       COALESCE(s.pack, ''),
+                       h.source,
+                       h.characteristic,
+                       h.difficulty,
+                       h.rank_name,
+                       h.full_combo,
+                       h.high_score,
+                       h.observed_at,
+                       h.level_id,
+                       h.sync_run_id
+                FROM clears_history h
+                LEFT JOIN songs s ON s.level_id = h.level_id
+                WHERE h.level_id NOT LIKE 'custom_level_%'
+                ORDER BY h.observed_at DESC, h._id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        rows: list[ScoreTableRow] = []
+        for (
+            title,
+            pack,
+            src,
+            characteristic,
+            difficulty,
+            rank_name,
+            full_combo,
+            high_score,
+            observed,
+            level_id,
+            sync_run_id,
+        ) in raw:
+            if needle and needle not in str(title).casefold() and needle not in str(pack).casefold():
+                continue
+            diff_name = (
+                DIFFICULTY_NAMES[int(difficulty)] if 0 <= int(difficulty) < len(DIFFICULTY_NAMES) else str(difficulty)
+            )
+            sync_i = int(sync_run_id) if sync_run_id is not None else None
+            rows.append(
+                ScoreTableRow(
+                    level_id=str(level_id),
+                    cells=(
+                        str(observed),
+                        str(title),
+                        str(pack),
+                        str(src),
+                        str(characteristic),
+                        diff_name,
+                        str(rank_name),
+                        "yes" if int(full_combo) else "—",
+                        str(high_score),
+                    ),
+                    is_pale=False,
+                    is_new=latest is not None and sync_i == latest,
+                )
+            )
+        return headers, rows
+
+    def _score_missing(
+        self,
+        *,
+        source: str,
+        difficulty: int | None,
+        require_fc: bool,
+        search: str,
+    ) -> tuple[list[str], list[ScoreTableRow]]:
+        headers = ["Song", "Pack", "Difficulty", "Status"]
+        latest = self.latest_sync_run_id()
+        diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
+        needle = search.strip().casefold()
+        songs = self._load_official_songs()
+        with sqlite3.connect(self.db_path) as conn:
+            clears = conn.execute(
+                """
+                SELECT level_id, difficulty, source, full_combo, rank_name, sync_run_id
+                FROM clears_current
+                WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'
+                """
+            ).fetchall()
+
+        by_key: dict[tuple[str, int], list[tuple[str, int, str, int | None]]] = {}
+        for level_id, diff, src, full_combo, rank_name, sync_run_id in clears:
+            by_key.setdefault((str(level_id), int(diff)), []).append(
+                (
+                    str(src),
+                    int(full_combo),
+                    str(rank_name),
+                    int(sync_run_id) if sync_run_id is not None else None,
+                )
+            )
+
+        rows: list[ScoreTableRow] = []
+        for level_id, title, pack in songs:
+            if needle and needle not in title.casefold() and needle not in pack.casefold():
+                continue
+            for diff in diffs:
+                entries = by_key.get((level_id, int(diff)), [])
+                status = _missing_status_text(entries, source=source, require_fc=require_fc)
+                is_target = status != "cleared"
+                is_new = latest is not None and any(e[3] == latest for e in entries)
+                rows.append(
+                    ScoreTableRow(
+                        level_id=level_id,
+                        cells=(title, pack, DIFFICULTY_NAMES[diff], status),
+                        is_pale=not is_target,
+                        is_new=is_new,
+                    )
+                )
+        return headers, rows
 ```
 
 </details>
@@ -299,6 +673,7 @@ Open the tracker database at `db_filename`.
 ```python
 def __init__(self, db_filename: str) -> None:
         super().__init__(prefix="beat_saber_db", db_filename=db_filename)
+        self.ensure_schema()
 ```
 
 </details>
@@ -317,6 +692,30 @@ Return the SQLite file path.
 ```python
 def db_path(self) -> Path:
         return Path(self._db_filename)
+```
+
+</details>
+
+### ⚙️ Method `ensure_schema`
+
+```python
+def ensure_schema(self) -> None
+```
+
+Add optional columns used by the redesigned tracker UI.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def ensure_schema(self) -> None:
+        with sqlite3.connect(self.db_path) as conn:
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'songs'").fetchone():
+                return
+            cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(songs)")}
+            if "cover_url" not in cols:
+                conn.execute("ALTER TABLE songs ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''")
+            conn.commit()
 ```
 
 </details>
@@ -342,75 +741,43 @@ def is_empty_tracker(self) -> bool:
 
 </details>
 
+### ⚙️ Method `latest_sync_run_id`
+
+```python
+def latest_sync_run_id(self) -> int | None
+```
+
+Return the newest `sync_runs._id`, or `None` when none exist.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def latest_sync_run_id(self) -> int | None:
+        with sqlite3.connect(self.db_path) as conn:
+            row = conn.execute("SELECT MAX(_id) FROM sync_runs").fetchone()
+        if row is None or row[0] is None:
+            return None
+        return int(row[0])
+```
+
+</details>
+
 ### ⚙️ Method `list_clears`
 
 ```python
 def list_clears(self, *, source: str, search: str) -> list[tuple[str, ...]]
 ```
 
-Return current clears rows for the Clears tab.
+Return current clears rows (legacy helper).
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def list_clears(self, *, source: str, search: str) -> list[tuple[str, ...]]:
-        needle = search.strip().casefold()
-        sql = """
-            SELECT COALESCE(s.title, c.level_id) AS title,
-                   COALESCE(s.pack, ''),
-                   c.source,
-                   c.characteristic,
-                   c.difficulty,
-                   c.rank_name,
-                   c.full_combo,
-                   c.high_score,
-                   c.play_count,
-                   c.observed_at
-            FROM clears_current c
-            LEFT JOIN songs s ON s.level_id = c.level_id
-            WHERE c.level_id NOT LIKE 'custom_level_%'
-        """
-        params: list[object] = []
-        if source in {"pc", "quest"}:
-            sql += " AND c.source = ?"
-            params.append(source)
-        sql += " ORDER BY title COLLATE NOCASE, c.difficulty, c.source"
-        with sqlite3.connect(self.db_path) as conn:
-            raw = conn.execute(sql, params).fetchall()
-        rows: list[tuple[str, ...]] = []
-        for (
-            title,
-            pack,
-            src,
-            characteristic,
-            difficulty,
-            rank_name,
-            full_combo,
-            high_score,
-            play_count,
-            observed,
-        ) in raw:
-            if needle and needle not in str(title).casefold() and needle not in str(pack).casefold():
-                continue
-            diff_name = (
-                DIFFICULTY_NAMES[int(difficulty)] if 0 <= int(difficulty) < len(DIFFICULTY_NAMES) else str(difficulty)
-            )
-            rows.append(
-                (
-                    str(title),
-                    str(pack),
-                    str(src),
-                    str(characteristic),
-                    diff_name,
-                    str(rank_name),
-                    "yes" if int(full_combo) else "—",
-                    str(high_score),
-                    str(play_count),
-                    str(observed),
-                )
-            )
-        return rows
+        _headers, rows = self._score_clears(source=source, difficulty=None, search=search, pale_catalog=False)
+        return [row.cells for row in rows if not row.is_pale]
 ```
 
 </details>
@@ -421,58 +788,15 @@ def list_clears(self, *, source: str, search: str) -> list[tuple[str, ...]]:
 def list_compare(self, *, difficulty: int | None, search: str) -> list[tuple[str, ...]]
 ```
 
-Return compare rows: title, pack, diff, pc_rank, pc_fc, quest_rank, quest_fc, verdict.
+Return compare rows that have at least one clear (legacy helper).
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def list_compare(self, *, difficulty: int | None, search: str) -> list[tuple[str, ...]]:
-        diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
-        needle = search.strip().casefold()
-        rows: list[tuple[str, ...]] = []
-        with sqlite3.connect(self.db_path) as conn:
-            songs = conn.execute(
-                "SELECT level_id, title, pack FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
-            ).fetchall()
-            clears = conn.execute(
-                """
-                SELECT level_id, difficulty, source, full_combo, rank_name, max_rank
-                FROM clears_current
-                WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'
-                """
-            ).fetchall()
-
-        lookup: dict[tuple[str, int, str], tuple[str, int, int]] = {}
-        for level_id, diff, src, full_combo, rank_name, max_rank in clears:
-            lookup[(str(level_id), int(diff), str(src))] = (str(rank_name), int(full_combo), int(max_rank))
-
-        for level_id, title, pack in songs:
-            if needle and needle not in str(title).casefold() and needle not in str(pack).casefold():
-                continue
-            for diff in diffs:
-                pc = lookup.get((str(level_id), int(diff), "pc"))
-                quest = lookup.get((str(level_id), int(diff), "quest"))
-                if pc is None and quest is None:
-                    continue
-                pc_rank = pc[0] if pc else "—"
-                pc_fc = "yes" if pc and pc[1] else "—"
-                quest_rank = quest[0] if quest else "—"
-                quest_fc = "yes" if quest and quest[1] else "—"
-                verdict = _compare_verdict(pc, quest)
-                rows.append(
-                    (
-                        str(title),
-                        str(pack),
-                        DIFFICULTY_NAMES[diff],
-                        pc_rank,
-                        pc_fc,
-                        quest_rank,
-                        quest_fc,
-                        verdict,
-                    )
-                )
-        return rows
+        _headers, rows = self._score_compare(difficulty=difficulty, search=search)
+        return [row.cells for row in rows if not row.is_pale]
 ```
 
 </details>
@@ -483,55 +807,15 @@ def list_compare(self, *, difficulty: int | None, search: str) -> list[tuple[str
 def list_history(self, *, search: str, limit: int = 500) -> list[tuple[str, ...]]
 ```
 
-Return recent history rows.
+Return recent history rows (legacy helper).
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def list_history(self, *, search: str, limit: int = 500) -> list[tuple[str, ...]]:
-        needle = search.strip().casefold()
-        with sqlite3.connect(self.db_path) as conn:
-            raw = conn.execute(
-                """
-                SELECT COALESCE(s.title, h.level_id) AS title,
-                       COALESCE(s.pack, ''),
-                       h.source,
-                       h.characteristic,
-                       h.difficulty,
-                       h.rank_name,
-                       h.full_combo,
-                       h.high_score,
-                       h.observed_at
-                FROM clears_history h
-                LEFT JOIN songs s ON s.level_id = h.level_id
-                WHERE h.level_id NOT LIKE 'custom_level_%'
-                ORDER BY h.observed_at DESC, h._id DESC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-        rows: list[tuple[str, ...]] = []
-        for title, pack, src, characteristic, difficulty, rank_name, full_combo, high_score, observed in raw:
-            if needle and needle not in str(title).casefold() and needle not in str(pack).casefold():
-                continue
-            diff_name = (
-                DIFFICULTY_NAMES[int(difficulty)] if 0 <= int(difficulty) < len(DIFFICULTY_NAMES) else str(difficulty)
-            )
-            rows.append(
-                (
-                    str(observed),
-                    str(title),
-                    str(pack),
-                    str(src),
-                    str(characteristic),
-                    diff_name,
-                    str(rank_name),
-                    "yes" if int(full_combo) else "—",
-                    str(high_score),
-                )
-            )
-        return rows
+        _headers, rows = self._score_history(search=search, limit=limit)
+        return [row.cells for row in rows]
 ```
 
 </details>
@@ -542,7 +826,7 @@ def list_history(self, *, search: str, limit: int = 500) -> list[tuple[str, ...]
 def list_missing(self, *, source: str, difficulty: int | None, require_fc: bool, search: str) -> list[tuple[str, str, str, str, str]]
 ```
 
-Return missing official Standard rows: title, pack, diff, status, level_id.
+Return missing official Standard rows (legacy helper).
 
 <details>
 <summary>Code:</summary>
@@ -556,35 +840,196 @@ def list_missing(
         require_fc: bool,
         search: str,
     ) -> list[tuple[str, str, str, str, str]]:
-        diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
-        needle = search.strip().casefold()
-        rows: list[tuple[str, str, str, str, str]] = []
+        _headers, rows = self._score_missing(
+            source=source,
+            difficulty=difficulty,
+            require_fc=require_fc,
+            search=search,
+        )
+        out: list[tuple[str, str, str, str, str]] = []
+        for row in rows:
+            if row.is_pale:
+                continue
+            cells = row.cells
+            out.append((cells[0], cells[1], cells[2], cells[3], row.level_id))
+        return out
+```
+
+</details>
+
+### ⚙️ Method `list_pack_songs`
+
+```python
+def list_pack_songs(self, pack: str) -> list[PackSongSummary]
+```
+
+Return songs in `pack` with best clear summary and New flags.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
+        latest = self.latest_sync_run_id()
         with sqlite3.connect(self.db_path) as conn:
             songs = conn.execute(
-                "SELECT level_id, title, pack FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
+                """
+                SELECT level_id, title
+                FROM songs
+                WHERE is_official = 1 AND pack = ?
+                ORDER BY title COLLATE NOCASE
+                """,
+                (pack,),
             ).fetchall()
             clears = conn.execute(
                 """
-                SELECT level_id, difficulty, source, full_combo, rank_name
+                SELECT level_id, difficulty, source, rank_name, full_combo, high_score, sync_run_id
+                FROM clears_current
+                WHERE characteristic = 'Standard'
+                  AND level_id NOT LIKE 'custom_level_%'
+                  AND level_id IN (SELECT level_id FROM songs WHERE pack = ?)
+                """,
+                (pack,),
+            ).fetchall()
+
+        by_level: dict[str, list[tuple[int, str, str, int, int, int | None]]] = {}
+        for level_id, difficulty, source, rank_name, full_combo, high_score, sync_run_id in clears:
+            by_level.setdefault(str(level_id), []).append(
+                (
+                    int(difficulty),
+                    str(source),
+                    str(rank_name),
+                    int(full_combo),
+                    int(high_score),
+                    int(sync_run_id) if sync_run_id is not None else None,
+                )
+            )
+
+        rows: list[PackSongSummary] = []
+        for level_id_raw, title in songs:
+            level_id = str(level_id_raw)
+            entries = by_level.get(level_id, [])
+            is_new = latest is not None and any(sync_id == latest for *_rest, sync_id in entries)
+            best_parts: list[str] = []
+            for diff in STANDARD_DIFFICULTIES:
+                diff_entries = [e for e in entries if e[0] == diff]
+                if not diff_entries:
+                    continue
+                best = max(diff_entries, key=lambda e: (e[3], e[4]))
+                label = DIFFICULTY_NAMES[diff]
+                fc = " FC" if best[3] else ""
+                best_parts.append(f"{label}: {best[2]}{fc}")
+            rows.append(
+                PackSongSummary(
+                    level_id=level_id,
+                    title=str(title),
+                    pack=pack,
+                    is_new=is_new,
+                    summary="; ".join(best_parts) if best_parts else "—",
+                )
+            )
+        return rows
+```
+
+</details>
+
+### ⚙️ Method `list_packs`
+
+```python
+def list_packs(self) -> list[PackSummary]
+```
+
+Return official packs with clear progress and New badge state.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def list_packs(self) -> list[PackSummary]:
+        latest = self.latest_sync_run_id()
+        with sqlite3.connect(self.db_path) as conn:
+            songs = conn.execute(
+                """
+                SELECT pack, level_id, title
+                FROM songs
+                WHERE is_official = 1 AND pack != ''
+                ORDER BY pack COLLATE NOCASE, title COLLATE NOCASE
+                """
+            ).fetchall()
+            clears = conn.execute(
+                """
+                SELECT level_id, difficulty, source, sync_run_id
                 FROM clears_current
                 WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'
                 """
             ).fetchall()
 
-        by_key: dict[tuple[str, int], list[tuple[str, int, str]]] = {}
-        for level_id, diff, src, full_combo, rank_name in clears:
-            by_key.setdefault((str(level_id), int(diff)), []).append((str(src), int(full_combo), str(rank_name)))
+        cleared_keys: set[tuple[str, int]] = set()
+        new_levels: set[str] = set()
+        for level_id, difficulty, _source, sync_run_id in clears:
+            cleared_keys.add((str(level_id), int(difficulty)))
+            if latest is not None and sync_run_id is not None and int(sync_run_id) == latest:
+                new_levels.add(str(level_id))
 
-        for level_id, title, pack in songs:
-            if needle and needle not in str(title).casefold() and needle not in str(pack).casefold():
-                continue
-            for diff in diffs:
-                entries = by_key.get((str(level_id), int(diff)), [])
-                status = _missing_status(entries, source=source, require_fc=require_fc)
-                if status is None:
-                    continue
-                rows.append((str(title), str(pack), DIFFICULTY_NAMES[diff], status, str(level_id)))
+        by_pack: dict[str, list[tuple[str, str]]] = {}
+        for pack, level_id, title in songs:
+            by_pack.setdefault(str(pack), []).append((str(level_id), str(title)))
+
+        rows: list[PackSummary] = []
+        for pack, entries in by_pack.items():
+            level_ids = [level_id for level_id, _title in entries]
+            total_charts = len(level_ids) * len(STANDARD_DIFFICULTIES)
+            clears_count = sum(
+                1 for level_id in level_ids for diff in STANDARD_DIFFICULTIES if (level_id, diff) in cleared_keys
+            )
+            rows.append(
+                PackSummary(
+                    pack=pack,
+                    song_count=len(level_ids),
+                    clears_count=clears_count,
+                    total_charts=total_charts,
+                    is_new=any(level_id in new_levels for level_id in level_ids),
+                    song_level_ids=tuple(level_ids),
+                )
+            )
         return rows
+```
+
+</details>
+
+### ⚙️ Method `list_score_rows`
+
+```python
+def list_score_rows(self, *, mode: str, source: str, difficulty: int | None, require_fc: bool, search: str) -> tuple[list[str], list[ScoreTableRow]]
+```
+
+Return headers and rows for the unified Scores table `mode`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def list_score_rows(
+        self,
+        *,
+        mode: str,
+        source: str,
+        difficulty: int | None,
+        require_fc: bool,
+        search: str,
+    ) -> tuple[list[str], list[ScoreTableRow]]:
+        if mode == "history":
+            return self._score_history(search=search)
+        if mode == "clears":
+            return self._score_clears(source=source, difficulty=difficulty, search=search)
+        if mode == "compare":
+            return self._score_compare(difficulty=difficulty, search=search)
+        return self._score_missing(
+            source=source,
+            difficulty=difficulty,
+            require_fc=require_fc,
+            search=search,
+        )
 ```
 
 </details>
@@ -605,6 +1050,85 @@ def needs_first_run_seed(self) -> bool:
         with sqlite3.connect(self.db_path) as conn:
             sync_runs = conn.execute("SELECT COUNT(*) FROM sync_runs").fetchone()
         return int(sync_runs[0] if sync_runs else 0) == 0
+```
+
+</details>
+
+### ⚙️ Method `official_level_ids`
+
+```python
+def official_level_ids(self) -> list[str]
+```
+
+Return official catalog `level_id` values.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def official_level_ids(self) -> list[str]:
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT level_id FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
+            ).fetchall()
+        return [str(level_id) for (level_id,) in rows]
+```
+
+</details>
+
+### ⚙️ Method `song_detail`
+
+```python
+def song_detail(self, level_id: str) -> SongDetail | None
+```
+
+Return song metadata, current clears, and recent history for `level_id`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def song_detail(self, level_id: str) -> SongDetail | None:
+        latest = self.latest_sync_run_id()
+        with sqlite3.connect(self.db_path) as conn:
+            song = conn.execute(
+                "SELECT level_id, title, pack, is_official FROM songs WHERE level_id = ?",
+                (level_id,),
+            ).fetchone()
+            if song is None:
+                song = (level_id, level_id, "", 0)
+            clears = conn.execute(
+                """
+                SELECT characteristic, difficulty, source, rank_name, full_combo,
+                       high_score, play_count, observed_at, sync_run_id
+                FROM clears_current
+                WHERE level_id = ?
+                ORDER BY characteristic, difficulty, source
+                """,
+                (level_id,),
+            ).fetchall()
+            history = conn.execute(
+                """
+                SELECT characteristic, difficulty, source, rank_name, full_combo,
+                       high_score, play_count, observed_at, sync_run_id
+                FROM clears_history
+                WHERE level_id = ?
+                ORDER BY observed_at DESC, _id DESC
+                LIMIT 40
+                """,
+                (level_id,),
+            ).fetchall()
+
+        current = _clear_detail_rows(list(clears), latest=latest)
+        return SongDetail(
+            level_id=str(song[0]),
+            title=str(song[1]),
+            pack=str(song[2]),
+            is_official=bool(int(song[3])),
+            is_new=any(row.is_new for row in current),
+            clears=tuple(current),
+            history=tuple(_clear_detail_rows(list(history), latest=latest)),
+        )
 ```
 
 </details>
@@ -649,6 +1173,100 @@ def summary_stats(self) -> SummaryStats:
             missing_standard=missing,
             sync_runs=int(sync_runs[0] if sync_runs else 0),
         )
+```
+
+</details>
+
+## 🏛️ Class `PackSongSummary`
+
+```python
+class PackSongSummary
+```
+
+One song card inside an album dialog.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class PackSongSummary:
+
+    level_id: str
+    title: str
+    pack: str
+    is_new: bool
+    summary: str
+```
+
+</details>
+
+## 🏛️ Class `PackSummary`
+
+```python
+class PackSummary
+```
+
+Album grid card for one pack.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class PackSummary:
+
+    pack: str
+    song_count: int
+    clears_count: int
+    total_charts: int
+    is_new: bool
+    song_level_ids: tuple[str, ...]
+```
+
+</details>
+
+## 🏛️ Class `ScoreTableRow`
+
+```python
+class ScoreTableRow
+```
+
+One unified Scores table row with pale/New metadata.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class ScoreTableRow:
+
+    level_id: str
+    cells: tuple[str, ...]
+    is_pale: bool
+    is_new: bool
+```
+
+</details>
+
+## 🏛️ Class `SongDetail`
+
+```python
+class SongDetail
+```
+
+Full song detail payload for the detail dialog.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class SongDetail:
+
+    level_id: str
+    title: str
+    pack: str
+    is_official: bool
+    is_new: bool
+    clears: tuple[ClearDetail, ...]
+    history: tuple[ClearDetail, ...]
 ```
 
 </details>
