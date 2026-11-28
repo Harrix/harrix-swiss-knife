@@ -161,13 +161,19 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         )
 
     def _on_album_activated(self, item: QListWidgetItem) -> None:
-        """Open the album songs dialog for the activated pack card."""
+        """Show the selected pack in the album detail side panel."""
         if self.db_manager is None:
             return
         pack = item.data(_ROLE_PACK)
         if not isinstance(pack, str) or not pack:
             return
-        dialog = dialogs.AlbumSongsDialog(self, db_manager=self.db_manager, pack=pack)
+        self._album_detail.set_pack(pack, self.db_manager)
+
+    def _on_album_song_activated(self, level_id: str) -> None:
+        """Open the song detail dialog from an album song card."""
+        if self.db_manager is None or not level_id:
+            return
+        dialog = dialogs.SongDetailDialog(self, db_manager=self.db_manager, level_id=level_id)
         dialog.exec()
 
     def _on_backup_db(self) -> None:
@@ -532,10 +538,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         """Rebuild the Albums cover grid."""
         if self.db_manager is None:
             return
+        selected_pack = self._album_detail.current_pack()
         search = self.line_search.text().strip().casefold()
         packs = self.db_manager.list_packs()
         self.list_albums.setUpdatesEnabled(False)
         self.list_albums.clear()
+        selected_row = -1
         try:
             for pack in packs:
                 if search and search not in pack.pack.casefold():
@@ -548,8 +556,15 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 item.setSizeHint(QSize(_ALBUM_CARD_WIDTH, _ALBUM_CARD_HEIGHT))
                 item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
                 self.list_albums.addItem(item)
+                if pack.pack == selected_pack:
+                    selected_row = self.list_albums.count() - 1
         finally:
             self.list_albums.setUpdatesEnabled(True)
+        if selected_row >= 0:
+            self.list_albums.setCurrentRow(selected_row)
+            self._album_detail.set_pack(selected_pack, self.db_manager)
+        elif selected_pack:
+            self._album_detail.clear()
 
     def _refresh_all_views(self) -> None:
         """Reload summary and the active tab content."""
@@ -704,6 +719,25 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         return "best"
 
     def _setup_albums_list(self) -> None:
+        layout = self.verticalLayout_albums
+        albums_index = layout.indexOf(self.list_albums)
+        if albums_index >= 0:
+            layout.removeWidget(self.list_albums)
+        self._album_detail = AlbumDetailPanel(self.tab_albums)
+        self._album_detail.song_activated.connect(self._on_album_song_activated)
+        splitter = QSplitter(Qt.Orientation.Horizontal, self.tab_albums)
+        splitter.setObjectName("splitter_albums")
+        splitter.setChildrenCollapsible(False)
+        splitter.addWidget(self.list_albums)
+        splitter.addWidget(self._album_detail)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([640, 420])
+        if albums_index >= 0:
+            layout.insertWidget(albums_index, splitter)
+        else:
+            layout.addWidget(splitter)
+
         self.list_albums.setViewMode(QListWidget.ViewMode.IconMode)
         self.list_albums.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.list_albums.setMovement(QListWidget.Movement.Static)

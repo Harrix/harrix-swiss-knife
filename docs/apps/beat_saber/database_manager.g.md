@@ -231,7 +231,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                     title=str(title),
                     pack=pack,
                     is_new=is_new,
-                    summary="; ".join(best_parts) if best_parts else "—",
+                    summary="\n".join(best_parts) if best_parts else "No clears yet",
                 )
             )
         return rows
@@ -1044,7 +1044,7 @@ def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
                     title=str(title),
                     pack=pack,
                     is_new=is_new,
-                    summary="; ".join(best_parts) if best_parts else "—",
+                    summary="\n".join(best_parts) if best_parts else "No clears yet",
                 )
             )
         return rows
