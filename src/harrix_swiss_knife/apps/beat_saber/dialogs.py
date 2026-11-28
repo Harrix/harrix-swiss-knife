@@ -22,7 +22,12 @@ from PySide6.QtWidgets import (
 
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.beat_saber import covers
-from harrix_swiss_knife.apps.common.ui_chrome import BUTTON_DANGER_BG, MUTED_TEXT, SELECTION_BORDER
+from harrix_swiss_knife.apps.common.ui_chrome import (
+    BRAND_INK,
+    BUTTON_DANGER_BG,
+    MUTED_TEXT,
+    SELECTION_BORDER,
+)
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons, create_lucide_icon
 
 if TYPE_CHECKING:
@@ -76,8 +81,6 @@ class AlbumSongsDialog(QDialog):
         title.setFont(title_font)
         meta.addWidget(title)
         meta.addWidget(QLabel(f"{len(songs)} songs", self))
-        if any(song.is_new for song in songs):
-            meta.addWidget(_new_badge_label(self), alignment=Qt.AlignmentFlag.AlignLeft)
         meta.addStretch(1)
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
@@ -99,16 +102,10 @@ class AlbumSongsDialog(QDialog):
     def _add_song_item(self, song: PackSongSummary) -> None:
         item = QListWidgetItem()
         item.setData(_ROLE_LEVEL_ID, song.level_id)
-        label = song.title
-        if song.is_new:
-            label = f"[New] {label}"
-        item.setText(f"{label}\n{song.summary}")
+        item.setText(f"{song.title}\n{song.summary}")
         thumb = covers.resolve_cached_song_cover(self._db_manager.db_path, song.level_id)
         item.setIcon(QIcon(_load_cover_pixmap(thumb, _THUMB_EDGE)))
         item.setSizeHint(QSize(200, _THUMB_EDGE + 18))
-        if song.is_new:
-            item.setForeground(QColor("#ffffff"))
-            item.setBackground(QColor(BUTTON_DANGER_BG))
         self.list_widget.addItem(item)
 
     def _open_song(self, item: QListWidgetItem) -> None:
@@ -167,8 +164,16 @@ class SongDetailDialog(QDialog):
         pack_line = detail.pack or "—"
         meta.addWidget(QLabel(f"Pack: {pack_line}", self))
         meta.addWidget(QLabel(f"level_id: {detail.level_id}", self))
-        if detail.is_new:
-            meta.addWidget(_new_badge_label(self), alignment=Qt.AlignmentFlag.AlignLeft)
+        new_pc = any(row.is_new and row.source == "pc" for row in detail.clears)
+        new_quest = any(row.is_new and row.source == "quest" for row in detail.clears)
+        if new_pc or new_quest:
+            badges = QHBoxLayout()
+            if new_pc:
+                badges.addWidget(_source_badge_label(self, "PC", SELECTION_BORDER))
+            if new_quest:
+                badges.addWidget(_source_badge_label(self, "Quest", BUTTON_DANGER_BG))
+            badges.addStretch(1)
+            meta.addLayout(badges)
         meta.addStretch(1)
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
@@ -208,13 +213,14 @@ def _clears_table(parent: QWidget, rows: tuple[ClearDetail, ...]) -> QTableWidge
             str(row.high_score),
             str(row.play_count),
             row.observed_at,
-            "New" if row.is_new else "",
+            _new_badge_text(row),
         )
         for c, value in enumerate(values):
             item = QTableWidgetItem(value)
             if row.is_new and c == len(values) - 1:
-                item.setBackground(QColor(BUTTON_DANGER_BG))
+                item.setBackground(QColor(_new_badge_color(row)))
                 item.setForeground(QColor("#ffffff"))
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             elif not row.full_combo and c == _FC_COLUMN:
                 item.setForeground(muted)
             table.setItem(r, c, item)
@@ -235,13 +241,31 @@ def _load_cover_pixmap(path: Path | None, edge: int) -> QPixmap:
     return create_lucide_icon("disc-3", edge, color=SELECTION_BORDER).pixmap(QSize(edge, edge))
 
 
-def _new_badge_label(parent: QWidget) -> QLabel:
-    label = QLabel("New", parent)
+def _new_badge_color(row: ClearDetail) -> str:
+    if row.source == "pc":
+        return SELECTION_BORDER
+    if row.source == "quest":
+        return BUTTON_DANGER_BG
+    return BRAND_INK
+
+
+def _new_badge_text(row: ClearDetail) -> str:
+    if not row.is_new:
+        return ""
+    if row.source == "pc":
+        return "PC"
+    if row.source == "quest":
+        return "Quest"
+    return "New"
+
+
+def _source_badge_label(parent: QWidget, text: str, color: str) -> QLabel:
+    label = QLabel(text, parent)
     label.setAlignment(Qt.AlignmentFlag.AlignCenter)
     label.setStyleSheet(
         f"""
         QLabel {{
-            background-color: {BUTTON_DANGER_BG};
+            background-color: {color};
             color: #ffffff;
             border-radius: 4px;
             padding: 2px 8px;

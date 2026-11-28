@@ -18,6 +18,7 @@ lang: en
   - [⚙️ Method `ensure_schema`](#%EF%B8%8F-method-ensure_schema)
   - [⚙️ Method `is_empty_tracker`](#%EF%B8%8F-method-is_empty_tracker)
   - [⚙️ Method `latest_sync_run_id`](#%EF%B8%8F-method-latest_sync_run_id)
+  - [⚙️ Method `latest_sync_run_ids_by_source`](#%EF%B8%8F-method-latest_sync_run_ids_by_source)
   - [⚙️ Method `list_clears`](#%EF%B8%8F-method-list_clears)
   - [⚙️ Method `list_compare`](#%EF%B8%8F-method-list_compare)
   - [⚙️ Method `list_history`](#%EF%B8%8F-method-list_history)
@@ -32,6 +33,7 @@ lang: en
 - [🏛️ Class `PackSongSummary`](#%EF%B8%8F-class-packsongsummary)
 - [🏛️ Class `PackSummary`](#%EF%B8%8F-class-packsummary)
 - [🏛️ Class `ScoreTableRow`](#%EF%B8%8F-class-scoretablerow)
+  - [⚙️ Method `is_new (property)`](#%EF%B8%8F-method-is_new-property)
 - [🏛️ Class `SongDetail`](#%EF%B8%8F-class-songdetail)
 - [🏛️ Class `SummaryStats`](#%EF%B8%8F-class-summarystats)
 
@@ -113,6 +115,12 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         if row is None or row[0] is None:
             return None
         return int(row[0])
+
+    def latest_sync_run_ids_by_source(self) -> dict[str, int]:
+        """Return `{source: max sync_runs._id}` for PC and Quest syncs."""
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute("SELECT source, MAX(_id) FROM sync_runs GROUP BY source").fetchall()
+        return {str(source): int(max_id) for source, max_id in rows if max_id is not None}
 
     def list_clears(self, *, source: str, search: str) -> list[tuple[str, ...]]:
         """Return current clears rows (legacy helper)."""
@@ -317,7 +325,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
     def song_detail(self, level_id: str) -> SongDetail | None:
         """Return song metadata, current clears, and recent history for `level_id`."""
-        latest = self.latest_sync_run_id()
+        latest_by_source = self.latest_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             song = conn.execute(
                 "SELECT level_id, title, pack, is_official FROM songs WHERE level_id = ?",
@@ -347,7 +355,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 (level_id,),
             ).fetchall()
 
-        current = _clear_detail_rows(list(clears), latest=latest)
+        current = _clear_detail_rows(list(clears), latest_by_source=latest_by_source)
         return SongDetail(
             level_id=str(song[0]),
             title=str(song[1]),
@@ -355,7 +363,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             is_official=bool(int(song[3])),
             is_new=any(row.is_new for row in current),
             clears=tuple(current),
-            history=tuple(_clear_detail_rows(list(history), latest=latest)),
+            history=tuple(_clear_detail_rows(list(history), latest_by_source=latest_by_source)),
         )
 
     def summary_stats(self) -> SummaryStats:
@@ -406,7 +414,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         pale_catalog: bool = True,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         headers = ["Song", "Pack", "Source", "Mode", "Diff", "Rank", "FC", "Score", "Plays", "Observed"]
-        latest = self.latest_sync_run_id()
+        latest_by_source = self.latest_sync_run_ids_by_source()
         needle = search.strip().casefold()
         diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
         songs = self._load_official_songs()
@@ -470,11 +478,11 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                                     "—",
                                 ),
                                 is_pale=True,
-                                is_new=False,
                             )
                         )
                         continue
                     rank_name, full_combo, high_score, play_count, observed_at, sync_id = clear
+                    is_new_pc, is_new_quest = _new_flags_for_source(src, sync_id, latest_by_source)
                     rows.append(
                         ScoreTableRow(
                             level_id=level_id,
@@ -491,7 +499,8 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                                 observed_at,
                             ),
                             is_pale=False,
-                            is_new=latest is not None and sync_id == latest,
+                            is_new_pc=is_new_pc,
+                            is_new_quest=is_new_quest,
                         )
                     )
 
@@ -509,6 +518,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 continue
             rank_name, full_combo, high_score, play_count, observed_at, sync_id = clear
             diff_name = DIFFICULTY_NAMES[diff] if 0 <= diff < len(DIFFICULTY_NAMES) else str(diff)
+            is_new_pc, is_new_quest = _new_flags_for_source(src, sync_id, latest_by_source)
             rows.append(
                 ScoreTableRow(
                     level_id=level_id,
@@ -525,14 +535,15 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                         observed_at,
                     ),
                     is_pale=False,
-                    is_new=latest is not None and sync_id == latest,
+                    is_new_pc=is_new_pc,
+                    is_new_quest=is_new_quest,
                 )
             )
         return headers, rows
 
     def _score_compare(self, *, difficulty: int | None, search: str) -> tuple[list[str], list[ScoreTableRow]]:
         headers = ["Song", "Pack", "Diff", "PC", "PC FC", "Quest", "Quest FC", "Verdict"]
-        latest = self.latest_sync_run_id()
+        latest_by_source = self.latest_sync_run_ids_by_source()
         diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
         needle = search.strip().casefold()
         songs = self._load_official_songs()
@@ -570,25 +581,22 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                     (pc[0], pc[1], pc[2]) if pc else None,
                     (quest[0], quest[1], quest[2]) if quest else None,
                 )
-                is_new = False
-                if latest is not None:
-                    if pc is not None and pc[3] == latest:
-                        is_new = True
-                    if quest is not None and quest[3] == latest:
-                        is_new = True
+                is_new_pc = pc is not None and _is_new_for_source("pc", pc[3], latest_by_source)
+                is_new_quest = quest is not None and _is_new_for_source("quest", quest[3], latest_by_source)
                 rows.append(
                     ScoreTableRow(
                         level_id=level_id,
                         cells=(title, pack, DIFFICULTY_NAMES[diff], pc_rank, pc_fc, quest_rank, quest_fc, verdict),
                         is_pale=pale,
-                        is_new=is_new,
+                        is_new_pc=is_new_pc,
+                        is_new_quest=is_new_quest,
                     )
                 )
         return headers, rows
 
     def _score_history(self, *, search: str, limit: int = 500) -> tuple[list[str], list[ScoreTableRow]]:
         headers = ["Observed", "Song", "Pack", "Source", "Mode", "Diff", "Rank", "FC", "Score"]
-        latest = self.latest_sync_run_id()
+        latest_by_source = self.latest_sync_run_ids_by_source()
         needle = search.strip().casefold()
         with sqlite3.connect(self.db_path) as conn:
             raw = conn.execute(
@@ -632,6 +640,8 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 DIFFICULTY_NAMES[int(difficulty)] if 0 <= int(difficulty) < len(DIFFICULTY_NAMES) else str(difficulty)
             )
             sync_i = int(sync_run_id) if sync_run_id is not None else None
+            source = str(src)
+            is_new_pc, is_new_quest = _new_flags_for_source(source, sync_i, latest_by_source)
             rows.append(
                 ScoreTableRow(
                     level_id=str(level_id),
@@ -639,7 +649,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                         str(observed),
                         str(title),
                         str(pack),
-                        str(src),
+                        source,
                         str(characteristic),
                         diff_name,
                         str(rank_name),
@@ -647,7 +657,8 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                         str(high_score),
                     ),
                     is_pale=False,
-                    is_new=latest is not None and sync_i == latest,
+                    is_new_pc=is_new_pc,
+                    is_new_quest=is_new_quest,
                 )
             )
         return headers, rows
@@ -661,7 +672,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         search: str,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         headers = ["Song", "Pack", "Difficulty", "Status"]
-        latest = self.latest_sync_run_id()
+        latest_by_source = self.latest_sync_run_ids_by_source()
         diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
         needle = search.strip().casefold()
         songs = self._load_official_songs()
@@ -693,13 +704,19 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 entries = by_key.get((level_id, int(diff)), [])
                 status = _missing_status_text(entries, source=source, require_fc=require_fc)
                 is_target = status != "cleared"
-                is_new = latest is not None and any(e[3] == latest for e in entries)
+                is_new_pc = any(
+                    entry[0] == "pc" and _is_new_for_source("pc", entry[3], latest_by_source) for entry in entries
+                )
+                is_new_quest = any(
+                    entry[0] == "quest" and _is_new_for_source("quest", entry[3], latest_by_source) for entry in entries
+                )
                 rows.append(
                     ScoreTableRow(
                         level_id=level_id,
                         cells=(title, pack, DIFFICULTY_NAMES[diff], status),
                         is_pale=not is_target,
-                        is_new=is_new,
+                        is_new_pc=is_new_pc,
+                        is_new_quest=is_new_quest,
                     )
                 )
         return headers, rows
@@ -807,6 +824,26 @@ def latest_sync_run_id(self) -> int | None:
         if row is None or row[0] is None:
             return None
         return int(row[0])
+```
+
+</details>
+
+### ⚙️ Method `latest_sync_run_ids_by_source`
+
+```python
+def latest_sync_run_ids_by_source(self) -> dict[str, int]
+```
+
+Return `{source: max sync_runs._id}` for PC and Quest syncs.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def latest_sync_run_ids_by_source(self) -> dict[str, int]:
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute("SELECT source, MAX(_id) FROM sync_runs GROUP BY source").fetchall()
+        return {str(source): int(max_id) for source, max_id in rows if max_id is not None}
 ```
 
 </details>
@@ -1151,7 +1188,7 @@ Return song metadata, current clears, and recent history for `level_id`.
 
 ```python
 def song_detail(self, level_id: str) -> SongDetail | None:
-        latest = self.latest_sync_run_id()
+        latest_by_source = self.latest_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             song = conn.execute(
                 "SELECT level_id, title, pack, is_official FROM songs WHERE level_id = ?",
@@ -1181,7 +1218,7 @@ def song_detail(self, level_id: str) -> SongDetail | None:
                 (level_id,),
             ).fetchall()
 
-        current = _clear_detail_rows(list(clears), latest=latest)
+        current = _clear_detail_rows(list(clears), latest_by_source=latest_by_source)
         return SongDetail(
             level_id=str(song[0]),
             title=str(song[1]),
@@ -1189,7 +1226,7 @@ def song_detail(self, level_id: str) -> SongDetail | None:
             is_official=bool(int(song[3])),
             is_new=any(row.is_new for row in current),
             clears=tuple(current),
-            history=tuple(_clear_detail_rows(list(history), latest=latest)),
+            history=tuple(_clear_detail_rows(list(history), latest_by_source=latest_by_source)),
         )
 ```
 
@@ -1303,7 +1340,31 @@ class ScoreTableRow:
     level_id: str
     cells: tuple[str, ...]
     is_pale: bool
-    is_new: bool
+    is_new_pc: bool = False
+    is_new_quest: bool = False
+
+    @property
+    def is_new(self) -> bool:
+        """Return `True` when the row is new on PC, Quest, or both."""
+        return self.is_new_pc or self.is_new_quest
+```
+
+</details>
+
+### ⚙️ Method `is_new (property)`
+
+```python
+def is_new(self) -> bool
+```
+
+Return `True` when the row is new on PC, Quest, or both.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def is_new(self) -> bool:
+        return self.is_new_pc or self.is_new_quest
 ```
 
 </details>

@@ -65,8 +65,6 @@ class AlbumSongsDialog(QDialog):
         title.setFont(title_font)
         meta.addWidget(title)
         meta.addWidget(QLabel(f"{len(songs)} songs", self))
-        if any(song.is_new for song in songs):
-            meta.addWidget(_new_badge_label(self), alignment=Qt.AlignmentFlag.AlignLeft)
         meta.addStretch(1)
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
@@ -88,16 +86,10 @@ class AlbumSongsDialog(QDialog):
     def _add_song_item(self, song: PackSongSummary) -> None:
         item = QListWidgetItem()
         item.setData(_ROLE_LEVEL_ID, song.level_id)
-        label = song.title
-        if song.is_new:
-            label = f"[New] {label}"
-        item.setText(f"{label}\n{song.summary}")
+        item.setText(f"{song.title}\n{song.summary}")
         thumb = covers.resolve_cached_song_cover(self._db_manager.db_path, song.level_id)
         item.setIcon(QIcon(_load_cover_pixmap(thumb, _THUMB_EDGE)))
         item.setSizeHint(QSize(200, _THUMB_EDGE + 18))
-        if song.is_new:
-            item.setForeground(QColor("#ffffff"))
-            item.setBackground(QColor(BUTTON_DANGER_BG))
         self.list_widget.addItem(item)
 
     def _open_song(self, item: QListWidgetItem) -> None:
@@ -154,8 +146,6 @@ def __init__(
         title.setFont(title_font)
         meta.addWidget(title)
         meta.addWidget(QLabel(f"{len(songs)} songs", self))
-        if any(song.is_new for song in songs):
-            meta.addWidget(_new_badge_label(self), alignment=Qt.AlignmentFlag.AlignLeft)
         meta.addStretch(1)
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
@@ -236,8 +226,16 @@ class SongDetailDialog(QDialog):
         pack_line = detail.pack or "—"
         meta.addWidget(QLabel(f"Pack: {pack_line}", self))
         meta.addWidget(QLabel(f"level_id: {detail.level_id}", self))
-        if detail.is_new:
-            meta.addWidget(_new_badge_label(self), alignment=Qt.AlignmentFlag.AlignLeft)
+        new_pc = any(row.is_new and row.source == "pc" for row in detail.clears)
+        new_quest = any(row.is_new and row.source == "quest" for row in detail.clears)
+        if new_pc or new_quest:
+            badges = QHBoxLayout()
+            if new_pc:
+                badges.addWidget(_source_badge_label(self, "PC", SELECTION_BORDER))
+            if new_quest:
+                badges.addWidget(_source_badge_label(self, "Quest", BUTTON_DANGER_BG))
+            badges.addStretch(1)
+            meta.addLayout(badges)
         meta.addStretch(1)
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
@@ -315,8 +313,16 @@ def __init__(
         pack_line = detail.pack or "—"
         meta.addWidget(QLabel(f"Pack: {pack_line}", self))
         meta.addWidget(QLabel(f"level_id: {detail.level_id}", self))
-        if detail.is_new:
-            meta.addWidget(_new_badge_label(self), alignment=Qt.AlignmentFlag.AlignLeft)
+        new_pc = any(row.is_new and row.source == "pc" for row in detail.clears)
+        new_quest = any(row.is_new and row.source == "quest" for row in detail.clears)
+        if new_pc or new_quest:
+            badges = QHBoxLayout()
+            if new_pc:
+                badges.addWidget(_source_badge_label(self, "PC", SELECTION_BORDER))
+            if new_quest:
+                badges.addWidget(_source_badge_label(self, "Quest", BUTTON_DANGER_BG))
+            badges.addStretch(1)
+            meta.addLayout(badges)
         meta.addStretch(1)
         header.addLayout(meta, stretch=1)
         root.addLayout(header)

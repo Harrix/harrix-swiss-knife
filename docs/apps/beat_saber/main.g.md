@@ -591,8 +591,6 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         pale_bg.setAlpha(110)
         band_a = QColor("#f7fafc")
         band_b = QColor("#eef3f8")
-        danger = QColor(BUTTON_DANGER_BG)
-        white = QColor("#ffffff")
         previous_level = ""
         band_toggle = False
 
@@ -601,7 +599,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 band_toggle = not band_toggle
                 previous_level = row.level_id
             band = band_a if band_toggle else band_b
-            items = [self._score_new_item(row, danger, white)]
+            items = [self._score_new_item(row)]
             for value in row.cells:
                 item = QStandardItem(str(value))
                 item.setEditable(False)
@@ -622,7 +620,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.tableView_scores.setModel(proxy)
         apply_stored_table_header_sort(self.tableView_scores)
         make_table_columns_resizable(self.tableView_scores, stretch_last=True, force_reinit=True)
-        self.tableView_scores.setColumnWidth(0, 56)
+        self.tableView_scores.setColumnWidth(0, 78)
 
     def _run_with_toast(self, message: str, work: Callable[[], _T]) -> _T:
         """Run blocking I/O off the UI thread while a countdown toast is visible."""
@@ -640,14 +638,26 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             toast.close()
             self._busy_operation = False
 
-    def _score_new_item(self, row: ScoreTableRow, danger: QColor, white: QColor) -> QStandardItem:
-        item = QStandardItem("New" if row.is_new else "")
+    def _score_new_item(self, row: ScoreTableRow) -> QStandardItem:
+        if row.is_new_pc and row.is_new_quest:
+            text = "PC+Quest"
+            background = QColor(BRAND_INK)
+        elif row.is_new_pc:
+            text = "PC"
+            background = QColor(SELECTION_BORDER)
+        elif row.is_new_quest:
+            text = "Quest"
+            background = QColor(BUTTON_DANGER_BG)
+        else:
+            text = ""
+            background = None
+        item = QStandardItem(text)
         item.setEditable(False)
         item.setData(row.level_id, _ROLE_LEVEL_ID)
         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        if row.is_new:
-            item.setBackground(QBrush(danger))
-            item.setForeground(QBrush(white))
+        if background is not None:
+            item.setBackground(QBrush(background))
+            item.setForeground(QBrush(QColor("#ffffff")))
         return item
 
     def _selected_difficulty(self) -> int | None:
