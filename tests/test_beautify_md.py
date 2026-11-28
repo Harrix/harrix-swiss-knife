@@ -38,6 +38,35 @@ def test_beautify_common_default_does_not_delete_g_md(tmp_path: Path) -> None:
     assert dump.exists()
 
 
+def test_beautify_regenerate_cancels_when_only_python_projects(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only Python projects left → incomplete run (no checklist green tint)."""
+    py_project = tmp_path / "lib"
+    py_project.mkdir()
+    (py_project / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+    action = OnBeautifyMdAndRegenerateGMd()
+    cast("Any", action)._cached_config = {
+        "paths_notes": [str(py_project)],
+        "paths_notes_for_summaries": [],
+    }
+    recorded: list[str] = []
+
+    def _record(class_name: str, *, via_cli: bool) -> None:
+        del via_cli
+        recorded.append(class_name)
+
+    monkeypatch.setattr(
+        "harrix_swiss_knife.actions.common.base.record_action_usage",
+        _record,
+    )
+    action(folder_paths=[py_project], noninteractive=True)
+    assert action.run_completed is False
+    assert recorded == []
+    assert any("No note folders to beautify" in line for line in action.result_lines)
+
+
 def test_beautify_regenerate_noninteractive_uses_all_paths_notes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -61,6 +90,36 @@ def test_beautify_regenerate_noninteractive_uses_all_paths_notes(
     monkeypatch.setattr(OnBeautifyMd, "beautify_markdown_common", staticmethod(fake_beautify))
     action.execute(noninteractive=True)
     assert [Path(path).resolve() for path in calls] == [folder_a.resolve(), folder_b.resolve()]
+
+
+def test_beautify_regenerate_omits_python_and_missing_from_checkbox(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Python projects and missing paths are not offered in the checkbox list."""
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    py_project = tmp_path / "lib"
+    py_project.mkdir()
+    (py_project / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+    missing = tmp_path / "gone"
+    action = OnBeautifyMdAndRegenerateGMd()
+    cast("Any", action)._cached_config = {
+        "paths_notes": [str(notes), str(py_project), str(missing)],
+        "paths_notes_for_summaries": [],
+        "path_notes": str(notes),
+    }
+    action.dialogs = MagicMock()
+    action.dialogs.get_checkbox_selection.return_value = [str(notes.resolve())]
+    monkeypatch.setattr(OnBeautifyMd, "beautify_markdown_common", staticmethod(lambda *_a, **_k: None))
+    monkeypatch.setattr(action, "start_thread", lambda work, _after, _title: work())
+
+    action.execute()
+
+    labels = action.dialogs.get_checkbox_selection.call_args.args[2]
+    assert labels == [str(notes.resolve())]
+    assert action.run_completed is True
+    assert not any("Skip" in line for line in action.result_lines)
 
 
 def test_beautify_regenerate_prompts_paths_notes_all_checked_by_default(

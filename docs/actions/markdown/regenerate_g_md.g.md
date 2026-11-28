@@ -73,9 +73,11 @@ class OnRegenerateGMd(ActionBase):
                 self.config["paths_notes"], self.config["path_notes"]
             )
         if not self.folder_path:
+            self.mark_run_cancelled()
             return
 
         if reject_python_project_for_md_beautify(self, self.folder_path, noninteractive=noninteractive):
+            self.mark_run_cancelled()
             return
 
         if noninteractive:
@@ -204,9 +206,11 @@ def execute(
                 self.config["paths_notes"], self.config["path_notes"]
             )
         if not self.folder_path:
+            self.mark_run_cancelled()
             return
 
         if reject_python_project_for_md_beautify(self, self.folder_path, noninteractive=noninteractive):
+            self.mark_run_cancelled()
             return
 
         if noninteractive:

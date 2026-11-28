@@ -6,7 +6,10 @@ from pathlib import Path
 from typing import Any
 
 from harrix_swiss_knife.actions.common.base import ActionBase
-from harrix_swiss_knife.actions.common.python_project import reject_python_project_for_md_beautify
+from harrix_swiss_knife.actions.common.python_project import (
+    is_python_project,
+    reject_python_project_for_md_beautify,
+)
 from harrix_swiss_knife.actions.markdown.beautify_md import OnBeautifyMd
 
 
@@ -24,7 +27,8 @@ class OnBeautifyMdAndRegenerateGMd(ActionBase):
     - Formatting Markdown with the harrix-pylib formatter
 
     In the GUI it opens a checkbox list of `paths_notes` (all checked by default)
-    so several folders can be processed in one run.
+    so several folders can be processed in one run. Missing paths and Python
+    projects (use `hsk py ruff-sort-docs`) are omitted from that list.
 
     """
 
@@ -63,16 +67,26 @@ class OnBeautifyMdAndRegenerateGMd(ActionBase):
             return
         if not selected:
             self.add_line("❌ No note folders selected.")
+            self.mark_run_cancelled()
             if not noninteractive:
                 self.show_result()
             return
 
         kept: list[Path] = []
         for path in selected:
-            if reject_python_project_for_md_beautify(self, path, noninteractive=noninteractive):
+            # Batch filter: log once at the end via helper only for unexpected
+            # explicit paths (checkbox list already omits Python projects).
+            if reject_python_project_for_md_beautify(self, path, noninteractive=True):
+                continue
+            if not path.is_dir():
+                self.add_line(f"⚠️ Skip (not a directory): {path}")
                 continue
             kept.append(path)
         if not kept:
+            self.add_line("❌ No note folders to beautify.")
+            self.mark_run_cancelled()
+            if not noninteractive:
+                self.show_result()
             return
 
         self.folder_paths = kept
@@ -104,11 +118,18 @@ class OnBeautifyMdAndRegenerateGMd(ActionBase):
         self.show_result()
 
     def _configured_note_folders(self) -> list[Path]:
-        """Return existing directories from `paths_notes` (resolved, unique)."""
+        """Return existing note directories from `paths_notes` (resolved, unique).
+
+        Omits missing paths and Python projects. Warnings are logged only when
+        nothing usable remains, so a normal maintenance run is not noisy.
+
+        """
         raw = self.config.get("paths_notes")
         if not isinstance(raw, list):
             return []
         folders: list[Path] = []
+        missing: list[Path] = []
+        python_projects: list[Path] = []
         seen: set[Path] = set()
         for entry in raw:
             path = Path(str(entry)).expanduser()
@@ -118,13 +139,24 @@ class OnBeautifyMdAndRegenerateGMd(ActionBase):
                 self.add_line(f"⚠️ Could not resolve path: {entry}")
                 continue
             if not resolved.is_dir():
-                self.add_line(f"⚠️ Skip (not a directory): {resolved}")
+                missing.append(resolved)
+                continue
+            if is_python_project(resolved):
+                python_projects.append(resolved)
                 continue
             if resolved in seen:
                 continue
             seen.add(resolved)
             folders.append(resolved)
-        return folders
+        if folders:
+            return folders
+        for resolved in missing:
+            self.add_line(f"⚠️ Skip (not a directory): {resolved}")
+        for resolved in python_projects:
+            self.add_line(
+                f"⚠️ Skip (Python project): {resolved}. Use `hsk py ruff-sort-docs` instead.",
+            )
+        return []
 
     def _prompt_note_folders(self) -> list[Path] | None:
         """Show a checkbox list of `paths_notes` with every folder checked by default."""
@@ -161,7 +193,8 @@ class OnBeautifyMdAndRegenerateGMd(ActionBase):
             folders = self._configured_note_folders()
             if not folders:
                 self.add_line(
-                    "❌ folder_path is required when noninteractive is True and `paths_notes` is empty.",
+                    "❌ folder_path is required when noninteractive is True and `paths_notes` "
+                    "has no usable note folders.",
                 )
             return folders
         return self._prompt_note_folders()

@@ -270,7 +270,7 @@ MAINTENANCE_STEP_SPECS: tuple[MaintenanceStepSpec, ...] = (
         "OnBeautifyMdAndRegenerateGMd",
         "Content",
         "file-text",
-        note="Checkbox list of `paths_notes` (all on by default)",
+        note="Checkbox list of note folders from `paths_notes` (skips Python projects)",
     ),
     MaintenanceStepSpec(
         "harrix_swiss_knife.actions.site.generate_static_site",

@@ -213,6 +213,7 @@ class OnBeautifyMd(ActionBase):
                 return
             self.folder_path = Path(folder_path).resolve()
             if reject_python_project_for_md_beautify(self, self.folder_path, noninteractive=True):
+                self.mark_run_cancelled()
                 return
             self.in_thread()
             return
@@ -221,8 +222,10 @@ class OnBeautifyMd(ActionBase):
             self.config["paths_notes"], self.config["path_notes"]
         )
         if not self.folder_path:
+            self.mark_run_cancelled()
             return
         if reject_python_project_for_md_beautify(self, self.folder_path, noninteractive=False):
+            self.mark_run_cancelled()
             return
 
         self.start_thread(self.in_thread, self.thread_after, self.title)
