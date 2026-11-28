@@ -54,6 +54,7 @@ class OnAddRussianWordFormsWithAI(ActionBase):
         if not word:
             self.show_toast("❌ Word is empty.", duration=4000)
             return
+        word = normalize_russian_lemma_input(word)
 
         try:
             prompt_text = build_russian_word_forms_prompt(word, self.config)

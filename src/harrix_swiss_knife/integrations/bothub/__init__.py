@@ -50,6 +50,7 @@ from harrix_swiss_knife.integrations.bothub.qt_runner import (
 from harrix_swiss_knife.integrations.bothub.russian_word_forms import (
     build_russian_word_forms_prompt,
     get_russian_word_forms_prompt_template,
+    normalize_russian_lemma_input,
     parse_russian_word_forms,
 )
 from harrix_swiss_knife.integrations.bothub.speech import (
@@ -124,6 +125,7 @@ __all__ = [
     "get_text_translate_prompt_template",
     "image_bytes_and_mime",
     "image_mime_from_suffix",
+    "normalize_russian_lemma_input",
     "parse_russian_word_forms",
     "qimage_bytes_and_mime",
     "qnetwork_proxy_to_url",

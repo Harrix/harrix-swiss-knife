@@ -17,9 +17,14 @@ Rules:
 - Output ONLY word forms, one form per line.
 - Do not number the lines.
 - Do not add explanations, headers, markdown, quotes, or punctuation around forms.
-- Keep lowercase unless the form is normally capitalized (for example proper names).
+- Use correct Russian dictionary casing, ignoring how the user typed the input:
+  - Common nouns, adjectives, verbs, adverbs → all forms lowercase
+    (пирог, пирога, … — even if the input was Пирог or ПИРОГ).
+  - Personal names, surnames, place names, and other proper names → capital letter
+    on every form as in normal Russian writing (Антон, Антона, … — even if the
+    input was антон or АНТОН).
 - Prefer Cyrillic spellings used in Russian.
-- Include the original lemma itself.
+- Include the original lemma itself with that correct casing as the first line.
 - Deduplicate identical forms.
 - Do not invent rare or archaic forms that almost never appear in modern Russian.
 

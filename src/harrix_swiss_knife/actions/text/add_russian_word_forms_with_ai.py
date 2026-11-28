@@ -10,6 +10,7 @@ from harrix_swiss_knife.integrations.bothub import run_bothub_request
 from harrix_swiss_knife.integrations.bothub.errors import show_bothub_prompt_build_error
 from harrix_swiss_knife.integrations.bothub.russian_word_forms import (
     build_russian_word_forms_prompt,
+    normalize_russian_lemma_input,
     parse_russian_word_forms,
 )
 from harrix_swiss_knife.spellcheck.engine import get_spell_engine
@@ -47,6 +48,7 @@ class OnAddRussianWordFormsWithAI(ActionBase):
         if not word:
             self.show_toast("❌ Word is empty.", duration=4000)
             return
+        word = normalize_russian_lemma_input(word)
 
         try:
             prompt_text = build_russian_word_forms_prompt(word, self.config)

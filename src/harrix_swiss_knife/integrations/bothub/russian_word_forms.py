@@ -28,7 +28,7 @@ def build_russian_word_forms_prompt(word: str, config: dict[str, Any]) -> str:
     return build_prompt(
         config,
         PROMPT_KEY,
-        {"WORD": word.strip()},
+        {"WORD": normalize_russian_lemma_input(word)},
         prompt_display_name=PROMPT_KEY,
     )
 
@@ -38,29 +38,47 @@ def get_russian_word_forms_prompt_template(config: dict[str, Any]) -> str | None
     return get_prompt_template(config, PROMPT_KEY)
 
 
+def normalize_russian_lemma_input(word: str) -> str:
+    """Normalize typed lemma case before prompting / parsing.
+
+    ALL-CAPS Cyrillic input becomes lowercase so the model can apply dictionary
+    casing. Title case and lowercase are left unchanged.
+
+    """
+    cleaned = word.strip()
+    letters = [char for char in cleaned if char.isalpha()]
+    if letters and all(char.isupper() for char in letters):
+        return cleaned.casefold()
+    return cleaned
+
+
 def parse_russian_word_forms(text: str, *, lemma: str = "") -> list[str]:
     """Return unique word forms from an AI response, preserving first-seen order.
 
-    Lines may be bare words or bullet / numbered lists. The lemma is inserted
-    first when it is non-empty and missing from the response. Tokens without
-    Cyrillic letters are ignored, except the lemma itself.
+    Lines may be bare words or bullet / numbered lists. Forms that differ only
+    by letter case are treated as duplicates: the first spelling wins (AI output
+    is parsed before the typed lemma, so dictionary casing from the model wins
+    over ALL-CAPS or Title-case typed input). The lemma is appended only when
+    no case-insensitive match is already present.
 
     """
     forms: list[str] = []
-    seen: set[str] = set()
+    seen_casefold: set[str] = set()
 
     def add(candidate: str, *, allow_latin: bool = False) -> None:
         cleaned = candidate.strip().strip(".,;:!?\"'`«»()[]{}")
-        if not cleaned or cleaned in seen:
+        if not cleaned:
+            return
+        key = cleaned.casefold()
+        if key in seen_casefold:
             return
         if _WORD_TOKEN.fullmatch(cleaned) is None:
             return
         if not allow_latin and _HAS_CYRILLIC.search(cleaned) is None:
             return
-        seen.add(cleaned)
+        seen_casefold.add(key)
         forms.append(cleaned)
 
-    add(lemma, allow_latin=True)
     cleaned = text.strip()
     if cleaned.startswith("```"):
         lines = [line for line in cleaned.splitlines() if not line.strip().startswith("```")]
@@ -77,4 +95,8 @@ def parse_russian_word_forms(text: str, *, lemma: str = "") -> list[str]:
             match = _WORD_TOKEN.search(token)
             if match is not None:
                 add(match.group(0))
+
+    lemma_normalized = normalize_russian_lemma_input(lemma)
+    if lemma_normalized:
+        add(lemma_normalized, allow_latin=True)
     return forms
