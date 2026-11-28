@@ -3,9 +3,24 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+
+from harrix_swiss_knife.spellcheck.user_dict import load_user_words
+
+_HAS_CYRILLIC = re.compile("[\u0400-\u04ff\u0500-\u052f]")
+
+
+def default_english_usr_path() -> Path:
+    """Return the usual DSpellCheck path for `en_US.usr` under `%APPDATA%`."""
+    return default_hunspell_dir() / "en_US.usr"
+
+
+def default_hunspell_dir() -> Path:
+    """Return the usual DSpellCheck Hunspell folder under `%APPDATA%`."""
+    return default_russian_usr_path().parent
 
 
 def default_russian_usr_path() -> Path:
@@ -80,6 +95,16 @@ def merge_words_into_usr(
     return added, already, target
 
 
+def resolve_english_usr_path(config: dict[str, object] | None = None) -> Path:
+    """Return configured English `.usr` path, or `en_US.usr` next to the Russian file."""
+    if config:
+        raw = config.get("path_notepad_pp_hunspell_en_usr")
+        if isinstance(raw, str) and raw.strip():
+            expanded = os.path.expandvars(raw.strip())
+            return Path(expanded).expanduser()
+    return resolve_russian_usr_path(config).with_name("en_US.usr")
+
+
 def resolve_russian_usr_path(config: dict[str, object] | None = None) -> Path:
     """Return configured `path_notepad_pp_hunspell_usr` or the default `ru_RU.usr`."""
     if config:
@@ -97,3 +122,43 @@ def save_usr_words(words: set[str], path: Path) -> None:
     body = "\n".join(ordered)
     text = f"{len(ordered)}\n{body}\n" if ordered else "0\n"
     path.write_text(text, encoding="utf-8")
+
+
+def split_words_by_script(
+    words: list[str] | set[str] | tuple[str, ...],
+) -> tuple[list[str], list[str]]:
+    """Split words into `(cyrillic_or_mixed, latin_only)` lists."""
+    cyrillic: list[str] = []
+    latin: list[str] = []
+    for raw in words:
+        cleaned = str(raw).strip()
+        if not cleaned:
+            continue
+        if _HAS_CYRILLIC.search(cleaned) is not None:
+            cyrillic.append(cleaned)
+        else:
+            latin.append(cleaned)
+    return cyrillic, latin
+
+
+def sync_hsk_user_dict_to_notepad_pp(
+    config: dict[str, object] | None = None,
+    *,
+    extra_words: list[str] | set[str] | tuple[str, ...] | None = None,
+) -> dict[str, tuple[int, int, Path]]:
+    """Merge the HSK user dictionary (plus `extra_words`) into N++ `.usr` files.
+
+    Cyrillic words go to `ru_RU.usr`; Latin-only words go to `en_US.usr`.
+    Returns a map of locale key → `(added, already, path)`.
+
+    """
+    words: set[str] = set(load_user_words())
+    if extra_words:
+        words.update(str(word).strip() for word in extra_words if str(word).strip())
+    cyrillic, latin = split_words_by_script(words)
+    results: dict[str, tuple[int, int, Path]] = {}
+    if cyrillic:
+        results["ru"] = merge_words_into_usr(cyrillic, resolve_russian_usr_path(config))
+    if latin:
+        results["en"] = merge_words_into_usr(latin, resolve_english_usr_path(config))
+    return results

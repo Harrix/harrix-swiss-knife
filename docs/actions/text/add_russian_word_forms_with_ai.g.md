@@ -41,30 +41,6 @@ class OnAddRussianWordFormsWithAI(ActionBase):
         """Ask for a word, generate forms with AI, then merge into spellcheck."""
         self._run(initial_word=kwargs.get("initial_word"))
 
-    def _merge_into_notepad_pp(self, forms: list[str]) -> str:
-        """Merge forms into Notepad++ DSpellCheck `ru_RU.usr`; return a short status."""
-        try:
-            usr_path = resolve_russian_usr_path(self.config)
-            npp_added, npp_already, used_path = merge_words_into_usr(forms, usr_path)
-        except FileNotFoundError as exc:
-            self.add_line(f"⚠️ Notepad++ dictionary skipped: {exc}")
-            return "Notepad++ Hunspell folder missing"
-        except OSError as exc:
-            self.add_line(f"⚠️ Could not update Notepad++ dictionary: {exc}")
-            return f"Notepad++ update failed: {exc}"
-
-        self.add_line(
-            f"📝 Notepad++ `{used_path.name}`: added {npp_added} form(s) ({npp_already} already present).",
-        )
-        if is_notepad_pp_running():
-            self.add_line(
-                "Notepad++ is open — reload dictionaries: "
-                "Plugins → DSpellCheck → Additional Actions → Reload Hunspell Dictionaries "
-                "(or restart Notepad++). Otherwise an in-memory copy may ignore or overwrite the file.",
-            )
-            return f"Notepad++ +{npp_added} (reload DSpellCheck dictionaries while N++ is open)"
-        return f"Notepad++ +{npp_added}"
-
     def _run(self, *, initial_word: str | None = None) -> None:
         word = (initial_word or "").strip()
         if not word:
@@ -95,7 +71,8 @@ class OnAddRussianWordFormsWithAI(ActionBase):
             edited = self.dialogs.get_text_textarea(
                 "Word forms",
                 "Review the forms (one per line), then click OK to add them to the "
-                "HSK spellcheck dictionary and Notepad++ DSpellCheck (ru_RU.usr).",
+                "HSK spellcheck dictionary and sync Notepad++ DSpellCheck "
+                "(ru_RU.usr / en_US.usr).",
                 default_text=forms_text,
                 copy_button=True,
             )
@@ -113,7 +90,7 @@ class OnAddRussianWordFormsWithAI(ActionBase):
             self.add_line(
                 f"📖 `{word}`: added {len(added)} form(s) to the HSK dictionary ({already} already present).",
             )
-            npp_status = self._merge_into_notepad_pp(final_forms)
+            npp_status = self._sync_notepad_pp(final_forms)
             self.show_toast(
                 f"✅ HSK +{len(added)} ({already} present). {npp_status}.",
                 duration=6000,
@@ -130,6 +107,38 @@ class OnAddRussianWordFormsWithAI(ActionBase):
             on_success,
             on_error=on_error,
         )
+
+    def _sync_notepad_pp(self, forms: list[str]) -> str:
+        """Push HSK dictionary (+ new forms) into Notepad++ Hunspell `.usr` files."""
+        try:
+            results = sync_hsk_user_dict_to_notepad_pp(self.config, extra_words=forms)
+        except FileNotFoundError as exc:
+            self.add_line(f"⚠️ Notepad++ dictionary skipped: {exc}")
+            return "Notepad++ Hunspell folder missing"
+        except OSError as exc:
+            self.add_line(f"⚠️ Could not update Notepad++ dictionary: {exc}")
+            return f"Notepad++ update failed: {exc}"
+
+        if not results:
+            return "Notepad++: nothing to sync"
+        parts: list[str] = []
+        total_added = 0
+        for locale, (added, already, used_path) in results.items():
+            total_added += added
+            self.add_line(
+                f"📝 Notepad++ `{used_path.name}` ({locale}): added {added} word(s) ({already} already present).",
+            )
+            parts.append(f"{used_path.name} +{added}")
+        if is_notepad_pp_running():
+            self.add_line(
+                "Notepad++ is open — reload dictionaries: "
+                "Plugins → DSpellCheck → Additional Actions → Reload Hunspell Dictionaries "
+                "(or restart Notepad++). Otherwise an in-memory copy may ignore or overwrite the file.",
+            )
+            return f"Notepad++ {', '.join(parts)} (reload DSpellCheck)"
+        if total_added == 0:
+            return "Notepad++ already in sync"
+        return f"Notepad++ {', '.join(parts)}"
 ```
 
 </details>

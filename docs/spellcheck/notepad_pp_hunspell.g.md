@@ -11,12 +11,53 @@ lang: en
 
 ## Contents
 
+- [🔧 Function `default_english_usr_path`](#-function-default_english_usr_path)
+- [🔧 Function `default_hunspell_dir`](#-function-default_hunspell_dir)
 - [🔧 Function `default_russian_usr_path`](#-function-default_russian_usr_path)
 - [🔧 Function `is_notepad_pp_running`](#-function-is_notepad_pp_running)
 - [🔧 Function `load_usr_words`](#-function-load_usr_words)
 - [🔧 Function `merge_words_into_usr`](#-function-merge_words_into_usr)
+- [🔧 Function `resolve_english_usr_path`](#-function-resolve_english_usr_path)
 - [🔧 Function `resolve_russian_usr_path`](#-function-resolve_russian_usr_path)
 - [🔧 Function `save_usr_words`](#-function-save_usr_words)
+- [🔧 Function `split_words_by_script`](#-function-split_words_by_script)
+- [🔧 Function `sync_hsk_user_dict_to_notepad_pp`](#-function-sync_hsk_user_dict_to_notepad_pp)
+
+</details>
+
+## 🔧 Function `default_english_usr_path`
+
+```python
+def default_english_usr_path() -> Path
+```
+
+Return the usual DSpellCheck path for `en_US.usr` under `%APPDATA%`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def default_english_usr_path() -> Path:
+    return default_hunspell_dir() / "en_US.usr"
+```
+
+</details>
+
+## 🔧 Function `default_hunspell_dir`
+
+```python
+def default_hunspell_dir() -> Path
+```
+
+Return the usual DSpellCheck Hunspell folder under `%APPDATA%`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def default_hunspell_dir() -> Path:
+    return default_russian_usr_path().parent
+```
 
 </details>
 
@@ -142,6 +183,29 @@ def merge_words_into_usr(
 
 </details>
 
+## 🔧 Function `resolve_english_usr_path`
+
+```python
+def resolve_english_usr_path(config: dict[str, object] | None = None) -> Path
+```
+
+Return configured English `.usr` path, or `en_US.usr` next to the Russian file.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def resolve_english_usr_path(config: dict[str, object] | None = None) -> Path:
+    if config:
+        raw = config.get("path_notepad_pp_hunspell_en_usr")
+        if isinstance(raw, str) and raw.strip():
+            expanded = os.path.expandvars(raw.strip())
+            return Path(expanded).expanduser()
+    return resolve_russian_usr_path(config).with_name("en_US.usr")
+```
+
+</details>
+
 ## 🔧 Function `resolve_russian_usr_path`
 
 ```python
@@ -183,6 +247,70 @@ def save_usr_words(words: set[str], path: Path) -> None:
     body = "\n".join(ordered)
     text = f"{len(ordered)}\n{body}\n" if ordered else "0\n"
     path.write_text(text, encoding="utf-8")
+```
+
+</details>
+
+## 🔧 Function `split_words_by_script`
+
+```python
+def split_words_by_script(words: list[str] | set[str] | tuple[str, ...]) -> tuple[list[str], list[str]]
+```
+
+Split words into `(cyrillic_or_mixed, latin_only)` lists.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def split_words_by_script(
+    words: list[str] | set[str] | tuple[str, ...],
+) -> tuple[list[str], list[str]]:
+    cyrillic: list[str] = []
+    latin: list[str] = []
+    for raw in words:
+        cleaned = str(raw).strip()
+        if not cleaned:
+            continue
+        if _HAS_CYRILLIC.search(cleaned) is not None:
+            cyrillic.append(cleaned)
+        else:
+            latin.append(cleaned)
+    return cyrillic, latin
+```
+
+</details>
+
+## 🔧 Function `sync_hsk_user_dict_to_notepad_pp`
+
+```python
+def sync_hsk_user_dict_to_notepad_pp(config: dict[str, object] | None = None, *, extra_words: list[str] | set[str] | tuple[str, ...] | None = None) -> dict[str, tuple[int, int, Path]]
+```
+
+Merge the HSK user dictionary (plus `extra_words`) into N++ `.usr` files.
+
+Cyrillic words go to `ru_RU.usr`; Latin-only words go to `en_US.usr`.
+Returns a map of locale key → `(added, already, path)`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def sync_hsk_user_dict_to_notepad_pp(
+    config: dict[str, object] | None = None,
+    *,
+    extra_words: list[str] | set[str] | tuple[str, ...] | None = None,
+) -> dict[str, tuple[int, int, Path]]:
+    words: set[str] = set(load_user_words())
+    if extra_words:
+        words.update(str(word).strip() for word in extra_words if str(word).strip())
+    cyrillic, latin = split_words_by_script(words)
+    results: dict[str, tuple[int, int, Path]] = {}
+    if cyrillic:
+        results["ru"] = merge_words_into_usr(cyrillic, resolve_russian_usr_path(config))
+    if latin:
+        results["en"] = merge_words_into_usr(latin, resolve_english_usr_path(config))
+    return results
 ```
 
 </details>

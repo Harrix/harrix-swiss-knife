@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from harrix_swiss_knife.spellcheck.notepad_pp_hunspell import (
     load_usr_words,
     merge_words_into_usr,
     resolve_russian_usr_path,
     save_usr_words,
+    split_words_by_script,
+    sync_hsk_user_dict_to_notepad_pp,
 )
+
+if TYPE_CHECKING:
+    import pytest
 
 _ALPHA = "\u0430\u043b\u044c\u0444\u0430"
 _BETA = "\u0431\u0435\u0442\u0430"
@@ -44,3 +50,35 @@ def test_save_and_load_usr_roundtrip(tmp_path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     assert text.startswith("2\n")
     assert load_usr_words(path) == {_ALPHA, _BETA}
+
+
+def test_split_words_by_script() -> None:
+    cyrillic, latin = split_words_by_script([_COMMIT, "png", _COMMIT_GEN, "HSK"])
+    assert cyrillic == [_COMMIT, _COMMIT_GEN]
+    assert latin == ["png", "HSK"]
+
+
+def test_sync_hsk_user_dict_to_notepad_pp(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hunspell = tmp_path / "Hunspell"
+    hunspell.mkdir()
+    ru = hunspell / "ru_RU.usr"
+    en = hunspell / "en_US.usr"
+    save_usr_words(set(), ru)
+    save_usr_words(set(), en)
+    hsk = tmp_path / "spellcheck_user_dict.txt"
+    hsk.write_text(f"{_COMMIT}\npng\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "harrix_swiss_knife.spellcheck.notepad_pp_hunspell.load_user_words",
+        lambda: {_COMMIT, "png"},
+    )
+    results = sync_hsk_user_dict_to_notepad_pp(
+        {"path_notepad_pp_hunspell_usr": str(ru)},
+        extra_words=[_COMMIT_GEN],
+    )
+    assert results["ru"][0] == 2
+    assert results["en"][0] == 1
+    assert load_usr_words(ru) == {_COMMIT, _COMMIT_GEN}
+    assert load_usr_words(en) == {"png"}
