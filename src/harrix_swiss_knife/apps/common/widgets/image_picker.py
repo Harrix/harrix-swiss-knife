@@ -32,7 +32,7 @@ from harrix_swiss_knife.apps.common.ui_chrome import drop_zone_qss
 from harrix_swiss_knife.apps.common.widgets.image_filename_row import ImageFilenameRow
 from harrix_swiss_knife.apps.common.widgets.image_lightbox_dialog import show_image_lightbox
 from harrix_swiss_knife.apps.common.widgets.image_picker_mode import ImagePickerMode
-from harrix_swiss_knife.apps.common.widgets.image_thumbnail_item import ImageThumbnailItem
+from harrix_swiss_knife.apps.common.widgets.image_thumbnail_item import THUMB_SIZE_MIN, ImageThumbnailItem
 from harrix_swiss_knife.apps.common.widgets.path_drop_helpers import (
     get_suggested_basename,
     install_url_drop_handlers,
@@ -74,8 +74,6 @@ _MIME_BY_SUFFIX: dict[str, str] = {
     ".webp": "image/webp",
     ".avif": "image/avif",
 }
-
-_THUMB_SIZE = 96
 
 # Shared look for all modes (same as New Markdown `images` field).
 _DEFAULT_COMPACT_HINT = "Drag and drop images here, or paste (Ctrl+V)"
@@ -180,6 +178,7 @@ class ImagePicker(QWidget):
         self._filename_row: ImageFilenameRow | None = None
         self._on_paths_added: Callable[[list[str]], None] | None = None
         self._thumbnail_items: list[ImageThumbnailItem] = []
+        self._relayouting_thumbs = False
         self._marked_for_removal: set[str] = set()
         self._retired_paths: set[str] = set()
         self._single_soft_removable = False
@@ -294,6 +293,8 @@ class ImagePicker(QWidget):
             elif event.type() in {QEvent.Type.DragLeave, QEvent.Type.Drop}:
                 self._drop_dragging = False
                 self._refresh_drop_style()
+            elif event.type() == QEvent.Type.Resize and self._mode == ImagePickerMode.MULTI:
+                self._relayout_multi_thumbnails()
             elif (
                 event.type() == QEvent.Type.KeyPress
                 and isinstance(event, QKeyEvent)
@@ -302,6 +303,14 @@ class ImagePicker(QWidget):
             ):
                 self._paste_image_from_clipboard()
                 return True
+        scroll = getattr(self, "_thumbs_scroll", None)
+        if (
+            self._mode == ImagePickerMode.MULTI
+            and scroll is not None
+            and watched is scroll.viewport()
+            and event.type() == QEvent.Type.Resize
+        ):
+            self._relayout_multi_thumbnails()
         return super().eventFilter(watched, event)
 
     def get_image_bytes_and_mime(self) -> tuple[bytes, str] | None:
@@ -636,6 +645,31 @@ class ImagePicker(QWidget):
         if temp_path and self._on_paths is not None:
             self._on_paths([temp_path])
 
+    def _compute_multi_thumb_side(self) -> int:
+        """Pick a square side that fills the drop zone, never below `THUMB_SIZE_MIN`."""
+        count = len(self._thumbnail_items)
+        if count <= 0:
+            return THUMB_SIZE_MIN
+        scroll = getattr(self, "_thumbs_scroll", None)
+        drop = getattr(self, "_drop_area", None)
+        avail_w = 0
+        avail_h = 0
+        if scroll is not None:
+            viewport = scroll.viewport()
+            avail_w = max(0, viewport.width() - 8)
+            avail_h = max(0, viewport.height() - 8)
+        if (avail_w <= 0 or avail_h <= 0) and drop is not None:
+            avail_w = max(avail_w, drop.width() - 24)
+            avail_h = max(avail_h, drop.height() - 24)
+        if avail_w <= 0 or avail_h <= 0:
+            return THUMB_SIZE_MIN
+        layout = getattr(self, "_thumbs_layout", None)
+        spacing = layout.spacing() if layout is not None else 8
+        gaps = spacing * max(0, count - 1)
+        by_width = (avail_w - gaps) // count
+        side = min(by_width, avail_h)
+        return max(THUMB_SIZE_MIN, side)
+
     def _copy_to_save_dir_single(self, source: Path) -> Path:
         if self._save_dir is None:
             return source
@@ -876,6 +910,33 @@ class ImagePicker(QWidget):
             if isinstance(button, QPushButton) and button.styleSheet() != sheet:
                 button.setStyleSheet(sheet)
 
+    def _relayout_multi_thumbnails(self) -> None:
+        """Grow thumbnails to fill the drop zone; keep `THUMB_SIZE_MIN` as the floor."""
+        if self._relayouting_thumbs:
+            return
+        if self._mode != ImagePickerMode.MULTI or not self._thumbnail_items:
+            return
+        if not hasattr(self, "_thumbs_scroll") or not hasattr(self, "_thumbs_layout"):
+            return
+        self._relayouting_thumbs = True
+        try:
+            side = self._compute_multi_thumb_side()
+            for thumb in self._thumbnail_items:
+                thumb.set_display_side(side)
+            margins = self._thumbs_layout.contentsMargins()
+            spacing = self._thumbs_layout.spacing()
+            count = len(self._thumbnail_items)
+            width = margins.left() + margins.right() + count * side + spacing * max(0, count - 1)
+            height = margins.top() + margins.bottom() + side
+            viewport = self._thumbs_scroll.viewport()
+            self._thumbs_container.setMinimumSize(
+                max(width, viewport.width() if count == 1 else width),
+                max(height, viewport.height() if count == 1 else height),
+            )
+            self._thumbs_scroll.setMinimumHeight(max(THUMB_SIZE_MIN + 16, min(height, viewport.height() or height)))
+        finally:
+            self._relayouting_thumbs = False
+
     def _resolve_image_path(self, path: str) -> Path | None:
         if not path.strip():
             return None
@@ -1011,7 +1072,8 @@ class ImagePicker(QWidget):
             self._thumbs_container.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self._thumbs_container.installEventFilter(self)
             self._thumbs_scroll.setWidget(self._thumbs_container)
-            self._thumbs_scroll.setMinimumHeight(_THUMB_SIZE + 16)
+            self._thumbs_scroll.setMinimumHeight(THUMB_SIZE_MIN + 16)
+            self._thumbs_scroll.viewport().installEventFilter(self)
             drop_layout.addWidget(self._drop_hint, 1)
             drop_layout.addWidget(self._thumbs_scroll, 1)
             self._update_multi_drop_state()
@@ -1030,6 +1092,8 @@ class ImagePicker(QWidget):
         self._drop_hint.setVisible(not has_images)
         self._thumbs_scroll.setVisible(has_images)
         self._refresh_drop_style()
+        if has_images:
+            self._relayout_multi_thumbnails()
 
 
 def downscale_qimage(qimage: QImage, max_side: int | None) -> QImage:

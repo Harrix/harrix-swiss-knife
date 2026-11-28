@@ -13,7 +13,9 @@ lang: en
 
 - [🏛️ Class `ImageThumbnailItem`](#%EF%B8%8F-class-imagethumbnailitem)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
+  - [⚙️ Method `display_side`](#%EF%B8%8F-method-display_side)
   - [⚙️ Method `mouseReleaseEvent`](#%EF%B8%8F-method-mousereleaseevent)
+  - [⚙️ Method `set_display_side`](#%EF%B8%8F-method-set_display_side)
   - [⚙️ Method `set_marked_for_removal`](#%EF%B8%8F-method-set_marked_for_removal)
 
 </details>
@@ -24,7 +26,7 @@ lang: en
 class ImageThumbnailItem(QFrame)
 ```
 
-Single image thumbnail with remove (or soft-remove / undo) in the top-right corner.
+Single image thumbnail with a compact remove (or soft-remove / undo) control.
 
 <details>
 <summary>Code:</summary>
@@ -48,7 +50,9 @@ class ImageThumbnailItem(QFrame):
         self._soft_remove = soft_remove
         self._on_soft_removal_changed = on_soft_removal_changed
         self._marked_for_removal = False
-        self.setFixedSize(_THUMB_SIZE, _THUMB_SIZE)
+        self._side = THUMB_SIZE_MIN
+        self._source_pixmap: QPixmap | None = None
+        self.setFixedSize(THUMB_SIZE_MIN, THUMB_SIZE_MIN)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setStyleSheet("ImageThumbnailItem { border: none; background: transparent; }")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -58,38 +62,39 @@ class ImageThumbnailItem(QFrame):
         grid.setContentsMargins(2, 2, 2, 2)
         grid.setSpacing(0)
 
-        thumb_label = QLabel()
-        thumb_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        thumb_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, on=True)
+        self._thumb_label = QLabel()
+        self._thumb_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._thumb_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, on=True)
         pixmap = load_image_pixmap(image_path)
         if pixmap is not None and not pixmap.isNull():
-            thumb_label.setPixmap(
-                pixmap.scaled(
-                    _THUMB_SIZE - 8,
-                    _THUMB_SIZE - 8,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
+            self._source_pixmap = pixmap
         else:
-            thumb_label.setText(Path(image_path).name)
-        grid.addWidget(thumb_label, 0, 0)
+            self._thumb_label.setText(Path(image_path).name)
+        grid.addWidget(self._thumb_label, 0, 0)
 
-        remove_btn = QPushButton()
+        remove_btn = QToolButton()
+        remove_btn.setObjectName("imageThumbRemove")
         remove_btn.setFixedSize(_REMOVE_BTN_SIZE, _REMOVE_BTN_SIZE)
         remove_btn.setIconSize(QSize(_REMOVE_ICON_SIZE, _REMOVE_ICON_SIZE))
         remove_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        remove_btn.setAutoRaise(True)
+        remove_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         remove_btn.setStyleSheet(_REMOVE_BUTTON_STYLE)
         remove_btn.setToolTip("Remove image" if not soft_remove else "Mark for removal")
         apply_lucide_button_icon(
             remove_btn,
             _REMOVE_ICON,
             icon_size=_REMOVE_ICON_SIZE,
-            color=_ICON_ON_FILL,
+            color=QColor(BUTTON_DANGER_BG),
         )
         remove_btn.clicked.connect(self._handle_remove_clicked)
         grid.addWidget(remove_btn, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
         self._remove_button = remove_btn
+        self._apply_pixmap()
+
+    def display_side(self) -> int:
+        """Return the current square thumbnail side length in pixels."""
+        return self._side
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Open lightbox on left click; ignore clicks on the remove button."""
@@ -102,6 +107,15 @@ class ImageThumbnailItem(QFrame):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def set_display_side(self, side: int) -> None:
+        """Resize the tile; `side` is clamped to at least `THUMB_SIZE_MIN`."""
+        side = max(THUMB_SIZE_MIN, int(side))
+        if side == self._side and self.width() == side and self.height() == side:
+            return
+        self._side = side
+        self.setFixedSize(side, side)
+        self._apply_pixmap()
 
     def set_marked_for_removal(self, *, marked: bool) -> None:
         """Gray out the thumbnail when marked for removal; show undo control."""
@@ -117,7 +131,7 @@ class ImageThumbnailItem(QFrame):
                 self._remove_button,
                 _UNDO_ICON,
                 icon_size=_REMOVE_ICON_SIZE,
-                color=_ICON_ON_FILL,
+                color=QColor(BUTTON_SUCCESS_BG),
             )
             self._remove_button.setToolTip("Undo removal")
             self.setToolTip("Marked for removal — undo or save to delete from the note")
@@ -128,10 +142,24 @@ class ImageThumbnailItem(QFrame):
                 self._remove_button,
                 _REMOVE_ICON,
                 icon_size=_REMOVE_ICON_SIZE,
-                color=_ICON_ON_FILL,
+                color=QColor(BUTTON_DANGER_BG),
             )
             self._remove_button.setToolTip("Mark for removal")
             self.setToolTip("Click to preview")
+
+    def _apply_pixmap(self) -> None:
+        pixmap = self._source_pixmap
+        if pixmap is None or pixmap.isNull():
+            return
+        inner = max(8, self._side - 8)
+        self._thumb_label.setPixmap(
+            pixmap.scaled(
+                inner,
+                inner,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
 
     def _handle_remove_clicked(self) -> None:
         if self._soft_remove:
@@ -171,7 +199,9 @@ def __init__(
         self._soft_remove = soft_remove
         self._on_soft_removal_changed = on_soft_removal_changed
         self._marked_for_removal = False
-        self.setFixedSize(_THUMB_SIZE, _THUMB_SIZE)
+        self._side = THUMB_SIZE_MIN
+        self._source_pixmap: QPixmap | None = None
+        self.setFixedSize(THUMB_SIZE_MIN, THUMB_SIZE_MIN)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setStyleSheet("ImageThumbnailItem { border: none; background: transparent; }")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -181,38 +211,53 @@ def __init__(
         grid.setContentsMargins(2, 2, 2, 2)
         grid.setSpacing(0)
 
-        thumb_label = QLabel()
-        thumb_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        thumb_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, on=True)
+        self._thumb_label = QLabel()
+        self._thumb_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._thumb_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, on=True)
         pixmap = load_image_pixmap(image_path)
         if pixmap is not None and not pixmap.isNull():
-            thumb_label.setPixmap(
-                pixmap.scaled(
-                    _THUMB_SIZE - 8,
-                    _THUMB_SIZE - 8,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
+            self._source_pixmap = pixmap
         else:
-            thumb_label.setText(Path(image_path).name)
-        grid.addWidget(thumb_label, 0, 0)
+            self._thumb_label.setText(Path(image_path).name)
+        grid.addWidget(self._thumb_label, 0, 0)
 
-        remove_btn = QPushButton()
+        remove_btn = QToolButton()
+        remove_btn.setObjectName("imageThumbRemove")
         remove_btn.setFixedSize(_REMOVE_BTN_SIZE, _REMOVE_BTN_SIZE)
         remove_btn.setIconSize(QSize(_REMOVE_ICON_SIZE, _REMOVE_ICON_SIZE))
         remove_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        remove_btn.setAutoRaise(True)
+        remove_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         remove_btn.setStyleSheet(_REMOVE_BUTTON_STYLE)
         remove_btn.setToolTip("Remove image" if not soft_remove else "Mark for removal")
         apply_lucide_button_icon(
             remove_btn,
             _REMOVE_ICON,
             icon_size=_REMOVE_ICON_SIZE,
-            color=_ICON_ON_FILL,
+            color=QColor(BUTTON_DANGER_BG),
         )
         remove_btn.clicked.connect(self._handle_remove_clicked)
         grid.addWidget(remove_btn, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
         self._remove_button = remove_btn
+        self._apply_pixmap()
+```
+
+</details>
+
+### ⚙️ Method `display_side`
+
+```python
+def display_side(self) -> int
+```
+
+Return the current square thumbnail side length in pixels.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def display_side(self) -> int:
+        return self._side
 ```
 
 </details>
@@ -243,6 +288,29 @@ def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
 
 </details>
 
+### ⚙️ Method `set_display_side`
+
+```python
+def set_display_side(self, side: int) -> None
+```
+
+Resize the tile; `side` is clamped to at least `THUMB_SIZE_MIN`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_display_side(self, side: int) -> None:
+        side = max(THUMB_SIZE_MIN, int(side))
+        if side == self._side and self.width() == side and self.height() == side:
+            return
+        self._side = side
+        self.setFixedSize(side, side)
+        self._apply_pixmap()
+```
+
+</details>
+
 ### ⚙️ Method `set_marked_for_removal`
 
 ```python
@@ -268,7 +336,7 @@ def set_marked_for_removal(self, *, marked: bool) -> None:
                 self._remove_button,
                 _UNDO_ICON,
                 icon_size=_REMOVE_ICON_SIZE,
-                color=_ICON_ON_FILL,
+                color=QColor(BUTTON_SUCCESS_BG),
             )
             self._remove_button.setToolTip("Undo removal")
             self.setToolTip("Marked for removal — undo or save to delete from the note")
@@ -279,7 +347,7 @@ def set_marked_for_removal(self, *, marked: bool) -> None:
                 self._remove_button,
                 _REMOVE_ICON,
                 icon_size=_REMOVE_ICON_SIZE,
-                color=_ICON_ON_FILL,
+                color=QColor(BUTTON_DANGER_BG),
             )
             self._remove_button.setToolTip("Mark for removal")
             self.setToolTip("Click to preview")
