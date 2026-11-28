@@ -20,11 +20,14 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QFileDialog,
+    QHBoxLayout,
+    QLayoutItem,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMenu,
     QMessageBox,
+    QSizePolicy,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -174,10 +177,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         layout = page.layout()
         if not isinstance(layout, QVBoxLayout):
             return
-        if layout.indexOf(self.frame_header) == 0:
-            return
-        self.frame_header.setParent(None)
-        layout.insertWidget(0, self.frame_header)
+        if layout.indexOf(self.frame_header) != 0:
+            self.frame_header.setParent(None)
+            layout.insertWidget(0, self.frame_header, 0)
+        self._tighten_albums_header_layout()
 
     def _init_database(self) -> None:
         """Open `sqlite_beat_saber` (create from `recover.sql` when missing)."""
@@ -783,6 +786,26 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return "quest"
         return "best"
 
+    def _set_layout_row_visible(self, layout: QHBoxLayout, *, visible: bool) -> None:
+        """Show or hide every widget (and spacer height) inside a box layout row."""
+        for index in range(layout.count()):
+            item: QLayoutItem | None = layout.itemAt(index)
+            if item is None:
+                continue
+            widget = item.widget()
+            if widget is not None:
+                widget.setVisible(visible)
+                continue
+            spacer = item.spacerItem()
+            if spacer is not None:
+                spacer.changeSize(
+                    40 if visible else 0,
+                    20 if visible else 0,
+                    QSizePolicy.Policy.Expanding if visible else QSizePolicy.Policy.Fixed,
+                    QSizePolicy.Policy.Minimum if visible else QSizePolicy.Policy.Fixed,
+                )
+        layout.invalidate()
+
     def _setup_albums_list(self) -> None:
         layout = self.verticalLayout_albums
         albums_index = layout.indexOf(self.list_albums)
@@ -793,15 +816,18 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         splitter = QSplitter(Qt.Orientation.Horizontal, self.tab_albums)
         splitter.setObjectName("splitter_albums")
         splitter.setChildrenCollapsible(False)
+        splitter.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         splitter.addWidget(self.list_albums)
         splitter.addWidget(self._album_detail)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
         splitter.setSizes([640, 420])
         if albums_index >= 0:
-            layout.insertWidget(albums_index, splitter)
+            layout.insertWidget(albums_index, splitter, 1)
         else:
-            layout.addWidget(splitter)
+            layout.addWidget(splitter, 1)
+        self._albums_splitter = splitter
+        self._tighten_albums_header_layout()
 
         self.list_albums.setViewMode(QListWidget.ViewMode.IconMode)
         self.list_albums.setResizeMode(QListWidget.ResizeMode.Adjust)
@@ -916,6 +942,21 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._update_cover_status(done=False)
         QTimer.singleShot(500, self._poll_cover_fetch)
 
+    def _tighten_albums_header_layout(self) -> None:
+        """Keep the shared header compact so the albums splitter fills the tab."""
+        self.frame_header.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self.label_summary.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.label_summary.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.verticalLayout_header.setAlignment(Qt.AlignmentFlag.AlignTop)
+        header_index = self.verticalLayout_albums.indexOf(self.frame_header)
+        if header_index >= 0:
+            self.verticalLayout_albums.setStretch(header_index, 0)
+        splitter = getattr(self, "_albums_splitter", None)
+        if splitter is not None:
+            splitter_index = self.verticalLayout_albums.indexOf(splitter)
+            if splitter_index >= 0:
+                self.verticalLayout_albums.setStretch(splitter_index, 1)
+
     def _update_cover_status(
         self,
         *,
@@ -968,7 +1009,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             self.label_mode_caption,
         ):
             widget.setVisible(on_scores)
+        # Hide whole mode row on Albums — spacers alone still reserve vertical space.
+        self._set_layout_row_visible(self.horizontalLayout_modes, visible=on_scores)
         self.line_search.setPlaceholderText("Search pack…" if not on_scores else "Search song or pack…")
+        self._tighten_albums_header_layout()
 
 
 class SongMergeProxyModel(RecordIdSortProxyModel):
