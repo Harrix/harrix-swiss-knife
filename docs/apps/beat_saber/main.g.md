@@ -48,7 +48,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._busy_operation = False
         self._cover_future: Future[covers.CoverFetchResult] | None = None
         self._cover_pool = ThreadPoolExecutor(max_workers=1)
+        self._cover_cancel = threading.Event()
         self._cover_total = 0
+        self._cover_last_progress: covers.CoverFetchProgress | None = None
         self._scores_proxy: SongMergeProxyModel | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
@@ -60,11 +62,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._init_hide_on_close(hide_on_close=hide_on_close)
         self._init_database()
         self._maybe_seed_from_backups()
+        self._ensure_official_catalog()
         self._refresh_all_views()
         self._start_cover_fetch()
 
     def closeEvent(self, event) -> None:  # noqa: ANN001, N802
         """Shut down the cover fetch pool when the window closes."""
+        self._cancel_cover_fetch()
         with contextlib.suppress(Exception):
             self._cover_pool.shutdown(wait=False, cancel_futures=True)
         super().closeEvent(event)
@@ -76,12 +80,26 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return handled
         return cast("tuple[bool, int]", super().nativeEvent(event_type, message))
 
+    def _cancel_cover_fetch(self) -> None:
+        """Request cancellation of the active background cover fetch."""
+        self._cover_cancel.set()
+        future = self._cover_future
+        if future is not None and not future.done():
+            future.cancel()
+
     def _ensure_idle(self) -> bool:
         """Return `True` when no long sync/export/import is already running."""
         if not self._busy_operation:
             return True
         message_box.warning(self, "Beat Saber tracker", "Another operation is already running.")
         return False
+
+    def _ensure_official_catalog(self) -> None:
+        """Upsert bundled official songs so new pack tracks appear without a manual refresh."""
+        if self.db_manager is None or self.presentation_mode:
+            return
+        with contextlib.suppress(Exception):
+            seed_official_catalog(self.db_manager.db_path)
 
     def _host_header_on_current_tab(self) -> None:
         """Keep summary/filters under the caption on the active tab."""
@@ -167,6 +185,72 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
         copied = self._run_with_toast("Backing up Beat Saber database…", _work)
         message_box.information(self, "Backup DB", f"Copied database to:\n{copied}")
+
+    def _on_download_covers(self) -> None:
+        """Cancel background cover fetch and download missing covers with a progress toast."""
+        if self.db_manager is None or not self._ensure_idle():
+            return
+        self._cancel_cover_fetch()
+        future = self._cover_future
+        if future is not None:
+            with contextlib.suppress(Exception):
+                future.result(timeout=15.0)
+        self._cover_future = None
+        self._cover_last_progress = None
+
+        db_path = self.db_manager.db_path
+        cancel_event = threading.Event()
+        latest: dict[str, covers.CoverFetchProgress | None] = {"value": None}
+
+        def _on_progress(progress: covers.CoverFetchProgress) -> None:
+            latest["value"] = progress
+
+        def _work() -> covers.CoverFetchResult:
+            return covers.fetch_missing_song_covers(
+                db_path,
+                retry_misses=True,
+                cancel_event=cancel_event,
+                on_progress=_on_progress,
+            )
+
+        self._busy_operation = True
+        toast = ToastProgressNotification(
+            "Downloading song covers…",
+            total=max(self._cover_total, 1),
+            parent=self,
+            cancellable=True,
+        )
+        toast.cancel_requested.connect(cancel_event.set)
+        toast.start_countdown()
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                job = pool.submit(_work)
+                while not job.done():
+                    progress = latest["value"]
+                    if progress is not None:
+                        toast.set_progress(progress.work_done, max(progress.work_total, 1))
+                        detail = progress.detail or progress.current_level_id
+                        if progress.failed or progress.unavailable:
+                            detail = f"{detail}  |  failed {progress.failed}, unavailable {progress.unavailable}"
+                        toast.set_detail(detail)
+                        toast.set_message(f"Downloading song covers… {progress.cached}/{progress.total_songs}")
+                        self._cover_last_progress = progress
+                        self._update_cover_status(done=False, progress=progress)
+                    toast.pump_events()
+                    sleep(0.05)
+                result = job.result()
+        finally:
+            toast.mark_completed()
+            toast.close()
+            self._busy_operation = False
+
+        self._cover_last_progress = None
+        self.statusBar().showMessage(result.message)
+        message_box.information(self, "Download song covers", result.message)
+        self._refresh_all_views()
+        if not result.cancelled and result.cached < result.total_songs:
+            # Keep quiet background retry for remaining temporary failures.
+            self._start_cover_fetch(retry_misses=False)
 
     def _on_export(self, source: str) -> None:
         if self.db_manager is None or not self._ensure_idle():
@@ -426,16 +510,21 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         future = self._cover_future
         if future is None:
             return
-        self._update_cover_status(done=future.done())
+        progress = self._cover_last_progress
+        self._update_cover_status(done=future.done(), progress=progress)
         if self.tabWidget.currentWidget() is self.tab_albums:
             self._refresh_albums()
         if not future.done():
-            QTimer.singleShot(1500, self._poll_cover_fetch)
+            QTimer.singleShot(1000, self._poll_cover_fetch)
             return
         self._cover_future = None
+        result: covers.CoverFetchResult | None = None
         with contextlib.suppress(Exception):
-            future.result()
-        self._update_cover_status(done=True)
+            result = future.result()
+        if result is not None:
+            self.statusBar().showMessage(result.message)
+        else:
+            self._update_cover_status(done=True, progress=progress)
         if self.tabWidget.currentWidget() is self.tab_albums:
             self._refresh_albums()
 
@@ -669,6 +758,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.action_sync_quest.triggered.connect(self._on_sync_quest)
         self.action_import_backups.triggered.connect(self._on_import_backups)
         self.action_refresh_catalog.triggered.connect(self._on_refresh_catalog)
+        self.action_download_covers.triggered.connect(self._on_download_covers)
         self.action_refresh_views.triggered.connect(self._refresh_all_views)
         self.action_export_pc.triggered.connect(lambda: self._on_export("pc"))
         self.action_export_quest.triggered.connect(lambda: self._on_export("quest"))
@@ -691,10 +781,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._setup_scores_table()
         self._host_header_on_current_tab()
         self._update_filter_visibility()
+        self.statusBar().setVisible(True)
+        self.statusBar().showMessage("Ready")
         self._setup_window_size_and_position()
         self._connect_exit_about_actions()
 
-    def _start_cover_fetch(self) -> None:
+    def _start_cover_fetch(self, *, retry_misses: bool = False) -> None:
         """Fetch missing BeatLeader covers in the background."""
         if self.db_manager is None or self.presentation_mode:
             return
@@ -702,12 +794,29 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return
         db_path = self.db_manager.db_path
         self._cover_total = len(self.db_manager.official_level_ids())
-        self._cover_future = self._cover_pool.submit(covers.fetch_missing_song_covers, db_path)
-        self._update_cover_status(done=False)
-        QTimer.singleShot(750, self._poll_cover_fetch)
+        self._cover_cancel = threading.Event()
+        self._cover_last_progress = None
 
-    def _update_cover_status(self, *, done: bool) -> None:
-        """Show song-cover cache progress on the window status bar."""
+        def _on_progress(progress: covers.CoverFetchProgress) -> None:
+            self._cover_last_progress = progress
+
+        self._cover_future = self._cover_pool.submit(
+            covers.fetch_missing_song_covers,
+            db_path,
+            retry_misses=retry_misses,
+            cancel_event=self._cover_cancel,
+            on_progress=_on_progress,
+        )
+        self._update_cover_status(done=False)
+        QTimer.singleShot(500, self._poll_cover_fetch)
+
+    def _update_cover_status(
+        self,
+        *,
+        done: bool,
+        progress: covers.CoverFetchProgress | None = None,
+    ) -> None:
+        """Show song-cover cache progress on the window status bar (stays until replaced)."""
         if self.db_manager is None:
             return
         total = self._cover_total or len(self.db_manager.official_level_ids())
@@ -715,8 +824,25 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if total <= 0:
             return
         bar = self.statusBar()
+        if progress is not None:
+            cached = progress.cached
+            total = progress.total_songs or total
+            extra = []
+            if progress.failed:
+                extra.append(f"failed {progress.failed}")
+            if progress.unavailable:
+                extra.append(f"unavailable {progress.unavailable}")
+            if progress.detail:
+                extra.append(progress.detail)
+            suffix = f" — {'; '.join(extra)}" if extra else ""
+            if done or progress.cancelled:
+                prefix = "Cover download cancelled" if progress.cancelled else "Song covers"
+                bar.showMessage(f"{prefix}: {cached}/{total}{suffix}")
+            else:
+                bar.showMessage(f"Downloading song covers… {cached}/{total}{suffix}")
+            return
         if done:
-            bar.showMessage(f"Song covers: {cached}/{total}", 8000)
+            bar.showMessage(f"Song covers: {cached}/{total}")
         else:
             bar.showMessage(f"Downloading song covers… {cached}/{total}")
 
@@ -759,7 +885,9 @@ def __init__(self, *, hide_on_close: bool = False, presentation_mode: bool = Fal
         self._busy_operation = False
         self._cover_future: Future[covers.CoverFetchResult] | None = None
         self._cover_pool = ThreadPoolExecutor(max_workers=1)
+        self._cover_cancel = threading.Event()
         self._cover_total = 0
+        self._cover_last_progress: covers.CoverFetchProgress | None = None
         self._scores_proxy: SongMergeProxyModel | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
@@ -771,6 +899,7 @@ def __init__(self, *, hide_on_close: bool = False, presentation_mode: bool = Fal
         self._init_hide_on_close(hide_on_close=hide_on_close)
         self._init_database()
         self._maybe_seed_from_backups()
+        self._ensure_official_catalog()
         self._refresh_all_views()
         self._start_cover_fetch()
 ```
@@ -790,6 +919,7 @@ Shut down the cover fetch pool when the window closes.
 
 ```python
 def closeEvent(self, event) -> None:  # noqa: ANN001, N802
+        self._cancel_cover_fetch()
         with contextlib.suppress(Exception):
             self._cover_pool.shutdown(wait=False, cancel_futures=True)
         super().closeEvent(event)

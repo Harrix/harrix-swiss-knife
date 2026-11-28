@@ -311,6 +311,7 @@
     <addaction name="action_sync_quest"/>
     <addaction name="action_import_backups"/>
     <addaction name="action_refresh_catalog"/>
+    <addaction name="action_download_covers"/>
     <addaction name="action_refresh_views"/>
    </widget>
    <widget class="QMenu" name="menuSaves">
@@ -352,6 +353,14 @@
   <action name="action_refresh_catalog">
    <property name="text">
     <string>Refresh catalog</string>
+   </property>
+  </action>
+  <action name="action_download_covers">
+   <property name="text">
+    <string>Download song covers…</string>
+   </property>
+   <property name="toolTip">
+    <string>Cancel background cover fetch and download missing covers with a progress toast.</string>
    </property>
   </action>
   <action name="action_refresh_views">
