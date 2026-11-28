@@ -33,12 +33,17 @@
     <queries>
         <package android:name="dev.harrix.notes" />
         <package android:name="com.google.android.apps.healthdata" />
+        <package android:name="com.ticktick.task" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="text/markdown" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
             <data android:mimeType="text/plain" />
         </intent>
         <intent>
