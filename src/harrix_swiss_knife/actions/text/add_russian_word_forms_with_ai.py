@@ -1,4 +1,4 @@
-"""Ask AI for Russian word forms and merge them into the spellcheck dictionary."""
+"""Ask AI for Russian word forms and merge them into spellcheck dictionaries."""
 
 from __future__ import annotations
 
@@ -13,11 +13,16 @@ from harrix_swiss_knife.integrations.bothub.russian_word_forms import (
     parse_russian_word_forms,
 )
 from harrix_swiss_knife.spellcheck.engine import get_spell_engine
+from harrix_swiss_knife.spellcheck.notepad_pp_hunspell import (
+    is_notepad_pp_running,
+    merge_words_into_usr,
+    resolve_russian_usr_path,
+)
 from harrix_swiss_knife.spellcheck.user_dict import add_user_words, load_user_words
 
 
 class OnAddRussianWordFormsWithAI(ActionBase):
-    """Expand a Russian lemma into forms and add them to the user dictionary."""
+    """Expand a Russian lemma into forms and add them to the user dictionaries."""
 
     icon = "📖"
     title = "Add Russian word forms with AI…"
@@ -29,6 +34,30 @@ class OnAddRussianWordFormsWithAI(ActionBase):
     def execute(self, *args: Any, **kwargs: Any) -> None:  # noqa: ARG002
         """Ask for a word, generate forms with AI, then merge into spellcheck."""
         self._run(initial_word=kwargs.get("initial_word"))
+
+    def _merge_into_notepad_pp(self, forms: list[str]) -> str:
+        """Merge forms into Notepad++ DSpellCheck `ru_RU.usr`; return a short status."""
+        try:
+            usr_path = resolve_russian_usr_path(self.config)
+            npp_added, npp_already, used_path = merge_words_into_usr(forms, usr_path)
+        except FileNotFoundError as exc:
+            self.add_line(f"⚠️ Notepad++ dictionary skipped: {exc}")
+            return "Notepad++ Hunspell folder missing"
+        except OSError as exc:
+            self.add_line(f"⚠️ Could not update Notepad++ dictionary: {exc}")
+            return f"Notepad++ update failed: {exc}"
+
+        self.add_line(
+            f"📝 Notepad++ `{used_path.name}`: added {npp_added} form(s) ({npp_already} already present).",
+        )
+        if is_notepad_pp_running():
+            self.add_line(
+                "Notepad++ is open — reload dictionaries: "
+                "Plugins → DSpellCheck → Additional Actions → Reload Hunspell Dictionaries "
+                "(or restart Notepad++). Otherwise an in-memory copy may ignore or overwrite the file.",
+            )
+            return f"Notepad++ +{npp_added} (reload DSpellCheck dictionaries while N++ is open)"
+        return f"Notepad++ +{npp_added}"
 
     def _run(self, *, initial_word: str | None = None) -> None:
         word = (initial_word or "").strip()
@@ -59,7 +88,8 @@ class OnAddRussianWordFormsWithAI(ActionBase):
             self.text_to_clipboard(forms_text)
             edited = self.dialogs.get_text_textarea(
                 "Word forms",
-                "Review the forms (one per line), then click OK to add them to the spellcheck dictionary.",
+                "Review the forms (one per line), then click OK to add them to the "
+                "HSK spellcheck dictionary and Notepad++ DSpellCheck (ru_RU.usr).",
                 default_text=forms_text,
                 copy_button=True,
             )
@@ -75,12 +105,14 @@ class OnAddRussianWordFormsWithAI(ActionBase):
             added = [form for form in final_forms if form not in before]
             already = len(final_forms) - len(added)
             self.add_line(
-                f"📖 `{word}`: added {len(added)} form(s) to the spellcheck dictionary ({already} already present).",
+                f"📖 `{word}`: added {len(added)} form(s) to the HSK dictionary ({already} already present).",
             )
+            npp_status = self._merge_into_notepad_pp(final_forms)
             self.show_toast(
-                f"✅ Added {len(added)} form(s) for `{word}` ({already} already present).",
-                duration=5000,
+                f"✅ HSK +{len(added)} ({already} present). {npp_status}.",
+                duration=6000,
             )
+            self.show_result()
 
         def on_error(message: str) -> None:
             message_box.critical(None, "AI Error", message)

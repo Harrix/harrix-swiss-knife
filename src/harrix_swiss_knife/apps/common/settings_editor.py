@@ -1138,9 +1138,11 @@ def _setting_icon(key: str, value: object) -> str:
 
 _SETTING_DESCRIPTIONS: dict[str, str] = {
     "finance_ai_screenshot_fab_enabled": "Floating Add with AI screenshot button",
+    "path_notepad_pp_hunspell_usr": "Notepad++ DSpellCheck Hunspell user dictionary (.usr)",
 }
 _SETTING_ICONS: dict[str, str] = {
     "finance_ai_screenshot_fab_enabled": "camera",
+    "path_notepad_pp_hunspell_usr": "notebook-pen",
 }
 
 
