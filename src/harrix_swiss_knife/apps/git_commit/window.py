@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QKeyEvent, QMouseEvent, QPainter
+from PySide6.QtGui import QColor, QCursor, QIcon, QKeyEvent, QMouseEvent, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTabWidget,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -74,9 +75,18 @@ from harrix_swiss_knife.apps.common.tracker_splitter_settings import load_splitt
 from harrix_swiss_knife.apps.git_commit.charts import GitCommitChartsPage
 from harrix_swiss_knife.apps.git_commit.diff_view import GitDiffEdit
 from harrix_swiss_knife.fluent.app_chrome import install_fluent_app_window, prepare_fluent_app_window
+from harrix_swiss_knife.fluent.paint import paint_surface
 from harrix_swiss_knife.fluent.style import accent_button_qss, push_button_qss, themed_icon
 from harrix_swiss_knife.fluent.theme import bind_theme, palette_for
-from harrix_swiss_knife.fluent.tokens import ICON_SIZE, SPACE_M, SPACE_S, SPACE_XL, SPACE_XS, FluentPalette
+from harrix_swiss_knife.fluent.tokens import (
+    ICON_SIZE,
+    RADIUS_CONTROL,
+    SPACE_M,
+    SPACE_S,
+    SPACE_XL,
+    SPACE_XS,
+    FluentPalette,
+)
 from harrix_swiss_knife.fluent.widgets import (
     FluentLineEdit,
     FluentListWidget,
@@ -110,6 +120,9 @@ _SPLITTER_DEFAULT = (240, 500, 800)
 _REFRESH_MS = 30_000
 _SPLITTER_SAVE_DELAY_MS = 400
 _DISCARD_PREVIEW_LIMIT = 12
+_COPY_FLASH_MS = 900
+_COPY_PATH_TOOLTIP = "Copy relative path"
+_COPY_DONE_ICON = "clipboard-check"
 _REPO_ROLE = Qt.ItemDataRole.UserRole
 _REPO_KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 _REPO_SLUG_ROLE = Qt.ItemDataRole.UserRole + 2
@@ -626,7 +639,7 @@ class DirtyReposCommitWindow(QDialog):
         if basename:
             self._toast("Copied file name" if len(paths) == 1 else "Copied file names")
         else:
-            self._toast("Copied path" if len(paths) == 1 else "Copied paths")
+            self._toast("Copied relative path" if len(paths) == 1 else "Copied relative paths")
 
     def _current_repo(self) -> Path | None:
         item = self._repo_list.currentItem()
@@ -1486,12 +1499,97 @@ class _CheckableFileList(FluentListWidget):
         """Create a compact file list that paints its own checkboxes."""
         super().__init__(parent, compact=True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setMouseTracking(True)
+        self._copy_hover_row = -1
+        self._copy_flash_row = -1
+        self._copy_flash_timer = QTimer(self)
+        self._copy_flash_timer.setSingleShot(True)
+        self._copy_flash_timer.timeout.connect(self._clear_copy_flash)
         self.setItemDelegate(_FileCheckDelegate(self))
+        viewport = self.viewport()
+        viewport.setMouseTracking(True)
+        viewport.installEventFilter(self)
+
+    def copy_row_flashed(self, row: int) -> bool:
+        """Return whether `row` is showing the post-copy flash."""
+        return row >= 0 and row == self._copy_flash_row
+
+    def copy_row_hovered(self, row: int) -> bool:
+        """Return whether the copy control on `row` is hovered."""
+        return row >= 0 and row == self._copy_hover_row
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        """Track copy-button hover for chrome, cursor, and tooltip."""
+        if watched is self.viewport():
+            etype = event.type()
+            if etype == QEvent.Type.MouseMove and isinstance(event, QMouseEvent):
+                self._update_copy_hover(event.position().toPoint())
+            elif etype == QEvent.Type.Leave:
+                self._clear_copy_hover()
+        return super().eventFilter(watched, event)
+
+    def flash_copy_row(self, row: int) -> None:
+        """Briefly highlight the copy control after a successful copy."""
+        if row < 0:
+            return
+        previous = self._copy_flash_row
+        self._copy_flash_row = row
+        self._copy_flash_timer.start(_COPY_FLASH_MS)
+        self._refresh_row(previous)
+        self._refresh_row(row)
 
     def refresh_theme(self) -> None:
         """Re-apply list chrome and collapse the native indicator."""
         super().refresh_theme()
         self.setStyleSheet(self.styleSheet() + "\nQListWidget::indicator { width: 0px; height: 0px; }\n")
+
+    def _clear_copy_flash(self) -> None:
+        previous = self._copy_flash_row
+        self._copy_flash_row = -1
+        self._refresh_row(previous)
+
+    def _clear_copy_hover(self) -> None:
+        previous = self._copy_hover_row
+        self._copy_hover_row = -1
+        self.viewport().unsetCursor()
+        QToolTip.hideText()
+        self._refresh_row(previous)
+
+    def _refresh_row(self, row: int) -> None:
+        if row < 0:
+            return
+        item = self.item(row)
+        if item is None:
+            return
+        index = self.indexFromItem(item)
+        if index.isValid():
+            self.update(index)
+
+    def _update_copy_hover(self, pos: QPoint) -> None:
+        index = self.indexAt(pos)
+        row = -1
+        hit = QRect()
+        if index.isValid():
+            item_rect = self.visualItemRect(self.item(index.row()))
+            hit = _file_copy_hit_rect(item_rect)
+            if hit.contains(pos):
+                row = index.row()
+        previous = self._copy_hover_row
+        if row != previous:
+            self._copy_hover_row = row
+            self._refresh_row(previous)
+            self._refresh_row(row)
+        if row >= 0:
+            self.viewport().setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+            QToolTip.showText(
+                self.viewport().mapToGlobal(pos),
+                _COPY_PATH_TOOLTIP,
+                self.viewport(),
+                hit,
+            )
+        else:
+            self.viewport().unsetCursor()
+            QToolTip.hideText()
 
 
 class _FileCheckDelegate(QStyledItemDelegate):
@@ -1511,11 +1609,12 @@ class _FileCheckDelegate(QStyledItemDelegate):
             and event.button() == Qt.MouseButton.LeftButton
         ):
             point = event.position().toPoint()
-            if _file_copy_rect(option.rect).contains(point):
+            if _file_copy_hit_rect(option.rect).contains(point):
                 if event.type() == QEvent.Type.MouseButtonRelease:
                     path = index.data(_FILE_PATH_ROLE)
                     widget = option.widget
                     if isinstance(path, str) and path and isinstance(widget, _CheckableFileList):
+                        widget.flash_copy_row(index.row())
                         widget.copy_path_clicked.emit(path)
                 return True
             if not _file_check_rect(option.rect).contains(point):
@@ -1567,9 +1666,10 @@ class _FileCheckDelegate(QStyledItemDelegate):
             painter,
             icon_rect,
         )
+        plate = _file_copy_hit_rect(option.rect)
         copy_rect = _file_copy_rect(option.rect)
         path_left = icon_rect.right() + SPACE_S
-        path_right = copy_rect.left() - SPACE_S
+        path_right = plate.left() - SPACE_XS
         path_rect = QRect(path_left, option.rect.top(), max(0, path_right - path_left), option.rect.height())
         painter.save()
         painter.setFont(opt.font)
@@ -1581,10 +1681,17 @@ class _FileCheckDelegate(QStyledItemDelegate):
             elided,
         )
         painter.restore()
-        create_lucide_icon(COPY_BUTTON_ICON, ICON_SIZE, color=palette.text_secondary).paint(
-            painter,
-            copy_rect,
-        )
+        list_widget = widget if isinstance(widget, _CheckableFileList) else None
+        row = index.row()
+        hovered = list_widget is not None and list_widget.copy_row_hovered(row)
+        flashed = list_widget is not None and list_widget.copy_row_flashed(row)
+        if hovered or flashed:
+            fill = palette.subtle_hover if hovered and not flashed else palette.success_bg
+            stroke = palette.success if flashed else palette.control_stroke
+            paint_surface(painter, plate, fill, stroke, RADIUS_CONTROL)
+        glyph = _COPY_DONE_ICON if flashed else COPY_BUTTON_ICON
+        color = palette.success if flashed else (palette.text_primary if hovered else palette.text_secondary)
+        create_lucide_icon(glyph, ICON_SIZE, color=color).paint(painter, copy_rect)
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> QSize:  # noqa: N802
         """Keep the row tall enough for the checkbox."""
@@ -1757,6 +1864,18 @@ def _file_check_rect(item_rect: QRect) -> QRect:
         item_rect.y() + max(0, (item_rect.height() - CHECKBOX_INDICATOR_PX) // 2),
         CHECKBOX_INDICATOR_PX,
         CHECKBOX_INDICATOR_PX,
+    )
+
+
+def _file_copy_hit_rect(item_rect: QRect) -> QRect:
+    """Return the padded hit/hover plate around the copy-path icon."""
+    icon = _file_copy_rect(item_rect)
+    pad = SPACE_XS
+    return QRect(
+        icon.x() - pad,
+        item_rect.y() + max(0, (item_rect.height() - ICON_SIZE - 2 * pad) // 2),
+        ICON_SIZE + 2 * pad,
+        ICON_SIZE + 2 * pad,
     )
 
 

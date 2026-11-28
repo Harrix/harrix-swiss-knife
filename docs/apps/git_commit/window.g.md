@@ -531,7 +531,7 @@ class DirtyReposCommitWindow(QDialog):
         if basename:
             self._toast("Copied file name" if len(paths) == 1 else "Copied file names")
         else:
-            self._toast("Copied path" if len(paths) == 1 else "Copied paths")
+            self._toast("Copied relative path" if len(paths) == 1 else "Copied relative paths")
 
     def _current_repo(self) -> Path | None:
         item = self._repo_list.currentItem()
