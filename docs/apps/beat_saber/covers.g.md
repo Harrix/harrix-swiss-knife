@@ -12,6 +12,7 @@ lang: en
 ## Contents
 
 - [🏛️ Class `CoverFetchResult`](#%EF%B8%8F-class-coverfetchresult)
+- [🔧 Function `cached_song_cover_count`](#-function-cached_song_cover_count)
 - [🔧 Function `covers_root`](#-function-covers_root)
 - [🔧 Function `download_cover_file`](#-function-download_cover_file)
 - [🔧 Function `ensure_cover_dirs`](#-function-ensure_cover_dirs)
@@ -44,6 +45,27 @@ class CoverFetchResult:
     downloaded: int
     failed: int
     skipped: int
+```
+
+</details>
+
+## 🔧 Function `cached_song_cover_count`
+
+```python
+def cached_song_cover_count(db_path: Path) -> int
+```
+
+Return how many song cover files exist under `beat_saber_img/songs`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def cached_song_cover_count(db_path: Path) -> int:
+    songs_dir = covers_root(db_path) / "songs"
+    if not songs_dir.is_dir():
+        return 0
+    return sum(1 for path in songs_dir.iterdir() if path.is_file() and not path.name.endswith(".part"))
 ```
 
 </details>
@@ -183,7 +205,7 @@ def fetch_missing_song_covers(
 ) -> CoverFetchResult:
     ensure_cover_dirs(db_path)
     rows, packs = _load_cover_work(db_path)
-    by_level = {level_id: stored for level_id, stored in rows}
+    by_level = dict(rows)
     progress_lock = threading.Lock()
     counters = {"attempted": 0, "downloaded": 0, "failed": 0, "skipped": 0}
 

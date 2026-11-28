@@ -48,6 +48,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._busy_operation = False
         self._cover_future: Future[covers.CoverFetchResult] | None = None
         self._cover_pool = ThreadPoolExecutor(max_workers=1)
+        self._cover_total = 0
         self._scores_proxy: SongMergeProxyModel | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
@@ -425,6 +426,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         future = self._cover_future
         if future is None:
             return
+        self._update_cover_status(done=future.done())
         if self.tabWidget.currentWidget() is self.tab_albums:
             self._refresh_albums()
         if not future.done():
@@ -433,6 +435,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._cover_future = None
         with contextlib.suppress(Exception):
             future.result()
+        self._update_cover_status(done=True)
         if self.tabWidget.currentWidget() is self.tab_albums:
             self._refresh_albums()
 
@@ -698,8 +701,24 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if self._cover_future is not None and not self._cover_future.done():
             return
         db_path = self.db_manager.db_path
+        self._cover_total = len(self.db_manager.official_level_ids())
         self._cover_future = self._cover_pool.submit(covers.fetch_missing_song_covers, db_path)
+        self._update_cover_status(done=False)
         QTimer.singleShot(750, self._poll_cover_fetch)
+
+    def _update_cover_status(self, *, done: bool) -> None:
+        """Show song-cover cache progress on the window status bar."""
+        if self.db_manager is None:
+            return
+        total = self._cover_total or len(self.db_manager.official_level_ids())
+        cached = covers.cached_song_cover_count(self.db_manager.db_path)
+        if total <= 0:
+            return
+        bar = self.statusBar()
+        if done:
+            bar.showMessage(f"Song covers: {cached}/{total}", 8000)
+        else:
+            bar.showMessage(f"Downloading song covers… {cached}/{total}")
 
     def _update_filter_visibility(self) -> None:
         """Show mode radios on Scores; keep search available on Albums too."""
@@ -740,6 +759,7 @@ def __init__(self, *, hide_on_close: bool = False, presentation_mode: bool = Fal
         self._busy_operation = False
         self._cover_future: Future[covers.CoverFetchResult] | None = None
         self._cover_pool = ThreadPoolExecutor(max_workers=1)
+        self._cover_total = 0
         self._scores_proxy: SongMergeProxyModel | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)

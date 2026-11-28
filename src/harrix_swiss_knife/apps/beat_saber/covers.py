@@ -39,6 +39,14 @@ class CoverFetchResult:
     skipped: int
 
 
+def cached_song_cover_count(db_path: Path) -> int:
+    """Return how many song cover files exist under `beat_saber_img/songs`."""
+    songs_dir = covers_root(db_path) / "songs"
+    if not songs_dir.is_dir():
+        return 0
+    return sum(1 for path in songs_dir.iterdir() if path.is_file() and not path.name.endswith(".part"))
+
+
 def covers_root(db_path: Path) -> Path:
     """Return `{db.parent}/beat_saber_img` beside the tracker database."""
     return Path(db_path).resolve().parent / "beat_saber_img"
