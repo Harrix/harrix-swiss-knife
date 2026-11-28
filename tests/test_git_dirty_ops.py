@@ -21,6 +21,7 @@ from harrix_swiss_knife.actions.common.git_dirty_ops import (
     count_commits_by_day,
     count_recent_commits,
     discard_changed_paths,
+    discard_changed_paths_in_subprocess,
     discover_git_repos,
     github_repo_visibility,
     list_changed_files,
@@ -233,6 +234,23 @@ def test_diff_line_kind_marks_add_delete_and_hunk() -> None:
     assert diff_line_kind("+++ b/file.md") == "meta"
     assert diff_line_kind("--- a/file.md") == "meta"
     assert diff_line_kind(" context") == "context"
+
+
+def test_discard_changed_paths_in_subprocess(tmp_path: Path) -> None:
+    """Child-process discard matches in-process discard for a dirty tree."""
+    repo = tmp_path / "repo"
+    _git_init(repo)
+    tracked = repo / "README.md"
+    tracked.write_text("changed\n", encoding="utf-8")
+    untracked = repo / "scratch.txt"
+    untracked.write_text("tmp\n", encoding="utf-8")
+
+    ok, detail = discard_changed_paths_in_subprocess(repo, ["README.md", "scratch.txt"])
+    assert ok is True
+    assert "Discarded" in detail
+    assert tracked.read_text(encoding="utf-8") == "hello\n"
+    assert not untracked.exists()
+    assert list_changed_files(repo) == []
 
 
 def test_discard_changed_paths_restores_tracked_and_removes_untracked(tmp_path: Path) -> None:

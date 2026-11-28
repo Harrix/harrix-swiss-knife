@@ -35,6 +35,7 @@ lang: en
 - [🔧 Function `count_commits_by_day`](#-function-count_commits_by_day)
 - [🔧 Function `count_recent_commits`](#-function-count_recent_commits)
 - [🔧 Function `discard_changed_paths`](#-function-discard_changed_paths)
+- [🔧 Function `discard_changed_paths_in_subprocess`](#-function-discard_changed_paths_in_subprocess)
 - [🔧 Function `discover_git_repos`](#-function-discover_git_repos)
 - [🔧 Function `ensure_commit_day_cache`](#-function-ensure_commit_day_cache)
 - [🔧 Function `github_repo_visibility`](#-function-github_repo_visibility)
@@ -740,7 +741,7 @@ Discard working-tree and index changes for `paths`. Return `(ok, detail)`.
 
 Tracked paths are restored from `HEAD` (staged + worktree). Untracked paths
 are removed with `git clean -fd`. Newly staged paths that are not in `HEAD`
-are unstaged and deleted.
+are unstaged and deleted. Paths are batched into fewer `git` calls.
 
 <details>
 <summary>Code:</summary>
@@ -763,7 +764,7 @@ def discard_changed_paths(repo: Path, paths: list[str]) -> tuple[bool, str]:
             tracked.append(path)
 
     discarded = 0
-    for path in tracked:
+    for chunk in _chunk_paths(tracked):
         restore = git_run(
             repo,
             "restore",
@@ -771,27 +772,91 @@ def discard_changed_paths(repo: Path, paths: list[str]) -> tuple[bool, str]:
             "--staged",
             "--worktree",
             "--",
-            path,
+            *chunk,
         )
-        if restore.returncode != 0:
-            # Newly staged paths are not in HEAD; unstage, then remove the file.
+        if restore.returncode == 0:
+            discarded += len(chunk)
+            continue
+        # Mixed chunk (e.g. newly staged paths not in HEAD): fall back per path.
+        for path in chunk:
+            one = git_run(
+                repo,
+                "restore",
+                "--source=HEAD",
+                "--staged",
+                "--worktree",
+                "--",
+                path,
+            )
+            if one.returncode == 0:
+                discarded += 1
+                continue
             reset = git_run(repo, "reset", "--", path)
             if reset.returncode != 0:
                 return False, (reset.stderr or reset.stdout or f"git reset failed: {path}").strip()
             clean = git_run(repo, "clean", "-fd", "--", path)
             if clean.returncode != 0:
                 return False, (clean.stderr or clean.stdout or f"git clean failed: {path}").strip()
-        discarded += 1
+            discarded += 1
 
-    if untracked:
-        clean = git_run(repo, "clean", "-fd", "--", *untracked)
+    for chunk in _chunk_paths(untracked):
+        clean = git_run(repo, "clean", "-fd", "--", *chunk)
         if clean.returncode != 0:
             return False, (clean.stderr or clean.stdout or "git clean failed").strip()
-        discarded += len(untracked)
+        discarded += len(chunk)
 
     noun = "path" if discarded == 1 else "paths"
     invalidate_unpushed_cache(repo)
     return True, f"Discarded {discarded} {noun}"
+```
+
+</details>
+
+## 🔧 Function `discard_changed_paths_in_subprocess`
+
+```python
+def discard_changed_paths_in_subprocess(repo: Path, paths: list[str]) -> tuple[bool, str]
+```
+
+Run [`discard_changed_paths`](#-function-discard_changed_paths) in a child process so Git work cannot crash the UI.
+
+Isolates long `git restore` / `git clean` runs from Qt threads that also touch
+the filesystem or load config (those races have produced Windows access
+violations).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def discard_changed_paths_in_subprocess(repo: Path, paths: list[str]) -> tuple[bool, str]:
+    payload = json.dumps({"repo": str(Path(repo).resolve()), "paths": list(paths)})
+    creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "harrix_swiss_knife.actions.common.git_discard_process"],
+            input=payload,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            creationflags=creationflags,
+        )
+    except OSError as exc:
+        return False, f"Could not start discard process: {exc}"
+    raw = (proc.stdout or "").strip()
+    if raw:
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            data = None
+        if isinstance(data, dict):
+            ok = bool(data.get("ok"))
+            detail = str(data.get("detail") or "").strip()
+            if detail:
+                return ok, detail
+    err = (proc.stderr or proc.stdout or f"Discard process failed (exit {proc.returncode})").strip()
+    return False, err
 ```
 
 </details>
@@ -843,25 +908,31 @@ def ensure_commit_day_cache(roots: list[Path], *, force: bool = False) -> None:
 ## 🔧 Function `github_repo_visibility`
 
 ```python
-def github_repo_visibility(owner: str, repo: str) -> str
+def github_repo_visibility(owner: str, repo: str, *, headers: dict[str, str] | None = None) -> str
 ```
 
 Return `public`, `private`, or `unknown` for a GitHub repository.
 
 Uses the configured GitHub token when one is present. A 404 is treated as
 private: without a token GitHub hides private repositories the same way.
-Successful answers are cached for this process.
+Successful answers are cached for this process. Pass `headers` when calling
+in a loop so `config.json` is not re-loaded for every repository.
 
 <details>
 <summary>Code:</summary>
 
 ```python
-def github_repo_visibility(owner: str, repo: str) -> str:
+def github_repo_visibility(
+    owner: str,
+    repo: str,
+    *,
+    headers: dict[str, str] | None = None,
+) -> str:
     key = f"{owner}/{repo}".casefold()
     cached = _visibility_cache.get(key)
     if cached is not None:
         return cached
-    result = _fetch_github_visibility(owner, repo)
+    result = _fetch_github_visibility(owner, repo, headers=headers)
     if result != "unknown":
         _visibility_cache[key] = result
     return result

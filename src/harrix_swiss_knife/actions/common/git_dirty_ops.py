@@ -41,6 +41,8 @@ _HTTP_UNAUTHORIZED = 401
 _HTTP_FORBIDDEN = 403
 _HTTP_NOT_FOUND = 404
 _SCAN_WORKERS = 8
+# Keep batched `git restore` / `git clean` argv under Windows ~8K limits.
+_GIT_PATH_CHUNK = 40
 _GITHUB_SLUG = re.compile(
     r"^(?:https://(?:www\.)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
     r"(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$",
@@ -415,7 +417,7 @@ def discard_changed_paths(repo: Path, paths: list[str]) -> tuple[bool, str]:
 
     Tracked paths are restored from `HEAD` (staged + worktree). Untracked paths
     are removed with `git clean -fd`. Newly staged paths that are not in `HEAD`
-    are unstaged and deleted.
+    are unstaged and deleted. Paths are batched into fewer `git` calls.
 
     """
     repo = repo.resolve()
@@ -434,7 +436,7 @@ def discard_changed_paths(repo: Path, paths: list[str]) -> tuple[bool, str]:
             tracked.append(path)
 
     discarded = 0
-    for path in tracked:
+    for chunk in _chunk_paths(tracked):
         restore = git_run(
             repo,
             "restore",
@@ -442,27 +444,80 @@ def discard_changed_paths(repo: Path, paths: list[str]) -> tuple[bool, str]:
             "--staged",
             "--worktree",
             "--",
-            path,
+            *chunk,
         )
-        if restore.returncode != 0:
-            # Newly staged paths are not in HEAD; unstage, then remove the file.
+        if restore.returncode == 0:
+            discarded += len(chunk)
+            continue
+        # Mixed chunk (e.g. newly staged paths not in HEAD): fall back per path.
+        for path in chunk:
+            one = git_run(
+                repo,
+                "restore",
+                "--source=HEAD",
+                "--staged",
+                "--worktree",
+                "--",
+                path,
+            )
+            if one.returncode == 0:
+                discarded += 1
+                continue
             reset = git_run(repo, "reset", "--", path)
             if reset.returncode != 0:
                 return False, (reset.stderr or reset.stdout or f"git reset failed: {path}").strip()
             clean = git_run(repo, "clean", "-fd", "--", path)
             if clean.returncode != 0:
                 return False, (clean.stderr or clean.stdout or f"git clean failed: {path}").strip()
-        discarded += 1
+            discarded += 1
 
-    if untracked:
-        clean = git_run(repo, "clean", "-fd", "--", *untracked)
+    for chunk in _chunk_paths(untracked):
+        clean = git_run(repo, "clean", "-fd", "--", *chunk)
         if clean.returncode != 0:
             return False, (clean.stderr or clean.stdout or "git clean failed").strip()
-        discarded += len(untracked)
+        discarded += len(chunk)
 
     noun = "path" if discarded == 1 else "paths"
     invalidate_unpushed_cache(repo)
     return True, f"Discarded {discarded} {noun}"
+
+
+def discard_changed_paths_in_subprocess(repo: Path, paths: list[str]) -> tuple[bool, str]:
+    """Run `discard_changed_paths` in a child process so Git work cannot crash the UI.
+
+    Isolates long `git restore` / `git clean` runs from Qt threads that also touch
+    the filesystem or load config (those races have produced Windows access
+    violations).
+
+    """
+    payload = json.dumps({"repo": str(Path(repo).resolve()), "paths": list(paths)})
+    creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "harrix_swiss_knife.actions.common.git_discard_process"],
+            input=payload,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            creationflags=creationflags,
+        )
+    except OSError as exc:
+        return False, f"Could not start discard process: {exc}"
+    raw = (proc.stdout or "").strip()
+    if raw:
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            data = None
+        if isinstance(data, dict):
+            ok = bool(data.get("ok"))
+            detail = str(data.get("detail") or "").strip()
+            if detail:
+                return ok, detail
+    err = (proc.stderr or proc.stdout or f"Discard process failed (exit {proc.returncode})").strip()
+    return False, err
 
 
 def discover_git_repos(root: Path) -> list[FoundGitRepo]:
@@ -485,19 +540,25 @@ def ensure_commit_day_cache(roots: list[Path], *, force: bool = False) -> None:
         load_repo_commit_day_cache(repo, force=force)
 
 
-def github_repo_visibility(owner: str, repo: str) -> str:
+def github_repo_visibility(
+    owner: str,
+    repo: str,
+    *,
+    headers: dict[str, str] | None = None,
+) -> str:
     """Return `public`, `private`, or `unknown` for a GitHub repository.
 
     Uses the configured GitHub token when one is present. A 404 is treated as
     private: without a token GitHub hides private repositories the same way.
-    Successful answers are cached for this process.
+    Successful answers are cached for this process. Pass `headers` when calling
+    in a loop so `config.json` is not re-loaded for every repository.
 
     """
     key = f"{owner}/{repo}".casefold()
     cached = _visibility_cache.get(key)
     if cached is not None:
         return cached
-    result = _fetch_github_visibility(owner, repo)
+    result = _fetch_github_visibility(owner, repo, headers=headers)
     if result != "unknown":
         _visibility_cache[key] = result
     return result
@@ -872,6 +933,13 @@ def _cached_repo_entries(roots: list[Path]) -> list[RepoCommitDayCache]:
     return entries
 
 
+def _chunk_paths(paths: list[str], *, size: int = _GIT_PATH_CHUNK) -> list[list[str]]:
+    """Split pathspecs so batched `git` commands stay under Windows argv limits."""
+    if size <= 0:
+        return [paths] if paths else []
+    return [paths[index : index + size] for index in range(0, len(paths), size)]
+
+
 def _commit_visibility_bucket(repo: Path) -> str:
     """Return `public`, `private`, `local`, or `other` for recent-commit totals."""
     access = read_repo_access(repo)
@@ -926,8 +994,14 @@ def _empty_commit_buckets() -> dict[str, int]:
     return {"public": 0, "private": 0, "local": 0, "other": 0}
 
 
-def _fetch_github_visibility(owner: str, repo: str) -> str:
-    status, payload = _github_repo_payload(owner, repo, headers=github_api_headers(config=load_app_config()))
+def _fetch_github_visibility(
+    owner: str,
+    repo: str,
+    *,
+    headers: dict[str, str] | None = None,
+) -> str:
+    api_headers = headers if headers is not None else github_api_headers(config=load_app_config())
+    status, payload = _github_repo_payload(owner, repo, headers=api_headers)
     if status in {_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN}:
         # A rejected token must not hide a public repository. Ask again without it.
         status, payload = _github_repo_payload(owner, repo, headers=_anonymous_github_headers())

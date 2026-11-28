@@ -49,7 +49,7 @@ from harrix_swiss_knife.actions.common.git_dirty_ops import (
     commit_selected_paths,
     configured_git_roots,
     count_recent_commits,
-    discard_changed_paths,
+    discard_changed_paths_in_subprocess,
     discover_git_repos,
     github_repo_visibility,
     invalidate_unpushed_cache,
@@ -92,6 +92,7 @@ from harrix_swiss_knife.fluent.widgets.menus import FluentMenu
 from harrix_swiss_knife.installer.icon_assets import apply_window_icon
 from harrix_swiss_knife.qt_lucide_checkbox import CHECKBOX_INDICATOR_PX, indicator_colors, paint_lucide_checkbox
 from harrix_swiss_knife.qt_lucide_icon import COPY_BUTTON_ICON, add_lucide_action, create_lucide_icon
+from harrix_swiss_knife.toast_countdown_notification import ToastCountdownNotification
 from harrix_swiss_knife.toast_notification import ToastNotification
 from harrix_swiss_knife.win11_caption import (
     OVERLAY_CAPTION_PROPERTY,
@@ -176,6 +177,7 @@ class DirtyReposCommitWindow(QDialog):
         self._commit_summary_pending = False
         self._push_emphasized = False
         self._commit_emphasized = False
+        self._discard_toast: ToastCountdownNotification | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -411,6 +413,7 @@ class DirtyReposCommitWindow(QDialog):
         """Join Git/commit and Charts QThreads before this window is destroyed."""
         self._refresh_timer.stop()
         self._splitter_save_timer.stop()
+        self._close_discard_toast()
         self._charts_page.stop_background_work()
         for worker in list(self._workers):
             if worker.isRunning() and not worker.wait(3000):
@@ -582,6 +585,14 @@ class DirtyReposCommitWindow(QDialog):
         self._suggestion_subjects = []
         self._suggestions.clear()
         self._sync_suggestions_empty()
+
+    def _close_discard_toast(self) -> None:
+        toast = self._discard_toast
+        self._discard_toast = None
+        if toast is None:
+            return
+        toast.close()
+        toast.deleteLater()
 
     def _commit_push_tooltip(self, status: DirtyRepoStatus | None, *, can_commit: bool) -> str:
         """Explain why Commit & push is enabled or inactive."""
@@ -872,10 +883,26 @@ class DirtyReposCommitWindow(QDialog):
         ):
             return
 
+        # Drop in-flight visibility work that races with Git on the same trees.
+        self._visibility_generation += 1
+        self._refresh_timer.stop()
+        self._close_discard_toast()
+        toast = ToastCountdownNotification(
+            f"Discarding {len(paths)} {noun}…",
+            parent=self,
+        )
+        toast.start_countdown(activate=False)
+        self._discard_toast = toast
+        self.tabWidget.setCurrentIndex(0)
+
         def work() -> tuple[bool, str]:
-            return discard_changed_paths(repo, paths)
+            return discard_changed_paths_in_subprocess(repo, paths)
 
         def done(result: tuple[bool, str]) -> None:
+            self._close_discard_toast()
+            if not self._refresh_timer.isActive():
+                self._refresh_timer.start()
+            self.tabWidget.setCurrentIndex(0)
             ok, detail = result
             if ok:
                 self._toast(f"Discarded {len(paths)} {noun}")
@@ -885,7 +912,13 @@ class DirtyReposCommitWindow(QDialog):
                 self._toast(detail)
                 self._emit_line(f"❌ {repo.name}: {detail}")
 
-        self._run_worker(work, done)
+        def failed(_message: str) -> None:
+            self._close_discard_toast()
+            if not self._refresh_timer.isActive():
+                self._refresh_timer.start()
+            self.tabWidget.setCurrentIndex(0)
+
+        self._run_worker(work, done, busy=True, on_fail=failed)
 
     def _on_file_context_menu(self, pos: QPoint) -> None:
         """Copy paths or discard changes for the list selection."""
@@ -1200,6 +1233,8 @@ class DirtyReposCommitWindow(QDialog):
         self._run_worker(work, done, busy=True, on_fail=failed)
 
     def _resolve_repo_visibility(self) -> None:
+        if self._busy:
+            return
         pending: list[tuple[Path, str, str]] = []
         for row in range(self._repo_list.count()):
             item = self._repo_list.item(row)
@@ -1218,9 +1253,16 @@ class DirtyReposCommitWindow(QDialog):
             return
 
         def work() -> dict[Path, tuple[str, int]]:
+            from harrix_swiss_knife.actions.common.github_https import (  # noqa: PLC0415
+                github_api_headers,
+            )
+            from harrix_swiss_knife.config_model import load_app_config  # noqa: PLC0415
+
+            # Load config once — re-resolving snippets per repo races with discard.
+            headers = github_api_headers(config=load_app_config())
             found: dict[Path, tuple[str, int]] = {}
             for path, owner, name in pending:
-                visibility = github_repo_visibility(owner, name)
+                visibility = github_repo_visibility(owner, name, headers=headers)
                 ahead = unpushed_commit_count(path) if visibility == "public" else 0
                 found[path] = (visibility, ahead)
             return found
