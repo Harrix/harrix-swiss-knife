@@ -12,8 +12,8 @@ from PySide6.QtCore import QRect, Qt, QTimer
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QWidget
 
+from harrix_swiss_knife.actions.images.screenshot_region import OnScreenshotRegion
 from harrix_swiss_knife.actions.images.screenshot_region_clipboard import OnScreenshotRegionClipboard
-from harrix_swiss_knife.actions.images.screenshot_region_keep_windows import OnScreenshotRegionKeepWindows
 from harrix_swiss_knife.actions.images.screenshot_region_translate import OnScreenshotRegionTranslate
 from harrix_swiss_knife.screenshot import capture
 from harrix_swiss_knife.screenshot.region_overlay import RegionOverlay
@@ -53,7 +53,7 @@ def test_capture_region_activates_restored_windows_when_preview_skipped(
     monkeypatch.setattr(capture, "bring_window_to_foreground", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(capture, "show_screenshot_preview", MagicMock)
 
-    result = capture.capture_region(show_preview=False, show_shutter_button=False)
+    result = capture.capture_region(show_preview=False, show_shutter_button=False, hide_app=True)
 
     assert result is image
     assert restore_kwargs == [True]
@@ -73,12 +73,12 @@ def test_capture_region_closes_popups_before_hiding_windows(
     monkeypatch.setattr(capture, "bring_window_to_foreground", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(capture, "show_screenshot_preview", lambda _image: MagicMock())
 
-    capture.capture_region(show_preview=True, show_shutter_button=False)
+    capture.capture_region(show_preview=True, show_shutter_button=False, hide_app=True)
 
     assert order[:2] == ["popup", "hide"]
 
 
-def test_capture_region_hides_windows_when_modal_is_visible(
+def test_capture_region_hides_windows_when_requested(
     qapp: QApplication,  # noqa: ARG001
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -98,14 +98,14 @@ def test_capture_region_hides_windows_when_modal_is_visible(
     monkeypatch.setattr(capture, "show_screenshot_preview", MagicMock)
 
     try:
-        result = capture.capture_region(show_preview=False, show_shutter_button=False)
+        result = capture.capture_region(show_preview=False, show_shutter_button=False, hide_app=True)
         assert result is image
         assert hide_calls == [1]
     finally:
         dialog.close()
 
 
-def test_capture_region_keeps_app_windows_visible(
+def test_capture_region_keeps_app_windows_visible_by_default(
     qapp: QApplication,  # noqa: ARG001
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -120,7 +120,7 @@ def test_capture_region_keeps_app_windows_visible(
     monkeypatch.setattr(capture, "bring_window_to_foreground", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(capture, "show_screenshot_preview", MagicMock)
 
-    result = capture.capture_region(show_preview=False, show_shutter_button=False, hide_app=False)
+    result = capture.capture_region(show_preview=False, show_shutter_button=False)
 
     assert result is image
     assert hide_calls == []
@@ -148,7 +148,7 @@ def test_capture_region_restores_without_activate_when_preview_opens(
     fake_window = MagicMock()
     monkeypatch.setattr(capture, "show_screenshot_preview", lambda _image: fake_window)
 
-    result = capture.capture_region(show_preview=True, show_shutter_button=False)
+    result = capture.capture_region(show_preview=True, show_shutter_button=False, hide_app=True)
 
     assert result is image
     assert restore_kwargs == [False]
@@ -196,10 +196,11 @@ def test_example_config_binds_clipboard_screenshot_hotkeys() -> None:
     assert OnScreenshotRegionTranslate.quick_launcher is True
 
 
-def test_example_config_does_not_bind_removed_clipboard_keep_windows_action() -> None:
+def test_example_config_does_not_bind_removed_keep_windows_actions() -> None:
     data = json.loads(_EXAMPLE_CONFIG.read_text(encoding="utf-8"))
     actions = {entry.get("action") for entry in data["hotkeys"]}
     assert "OnScreenshotRegionClipboardKeepWindows" not in actions
+    assert "OnScreenshotRegionKeepWindows" not in actions
 
 
 def test_exec_overlay_conceals_windows_under_show_app(
@@ -333,7 +334,10 @@ def test_hide_session_toggles_keep_windows(
     assert session.hidden == ["hidden"]
 
 
-def test_keep_windows_action_keeps_app_visible(qapp: QApplication, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ARG001
+def test_screenshot_region_action_keeps_app_visible_by_default(
+    qapp: QApplication,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     image = _sample_image()
     calls: list[dict[str, object]] = []
 
@@ -342,7 +346,7 @@ def test_keep_windows_action_keeps_app_visible(qapp: QApplication, monkeypatch: 
         return image
 
     monkeypatch.setattr(
-        "harrix_swiss_knife.actions.images.screenshot_region_keep_windows.capture_region",
+        "harrix_swiss_knife.actions.images.screenshot_region.capture_region",
         fake_capture_region,
     )
 
@@ -357,10 +361,10 @@ def test_keep_windows_action_keeps_app_visible(qapp: QApplication, monkeypatch: 
         toasts.append({"message": message, "collapsed": collapsed})
 
     toasts: list[dict[str, object]] = []
-    monkeypatch.setattr(OnScreenshotRegionKeepWindows, "show_toast", _silent_toast)
-    OnScreenshotRegionKeepWindows()()
+    monkeypatch.setattr(OnScreenshotRegion, "show_toast", _silent_toast)
+    OnScreenshotRegion()()
     assert calls == [
-        {"show_preview": True, "show_shutter_button": True, "hide_app": False},
+        {"show_preview": True, "show_shutter_button": True},
     ]
     assert toasts == [{"message": "Screenshot copied to clipboard", "collapsed": True}]
 

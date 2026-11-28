@@ -147,7 +147,7 @@ class ImagePicker(QWidget):
 
     def capture_screenshot_region(self) -> None:
         """Capture a screen region via `capture_region` and feed it into the picker."""
-        image = capture_region(show_preview=False, show_shutter_button=True)
+        image = capture_region(show_preview=False, show_shutter_button=True, hide_app=True)
         if image is None or image.isNull():
             return
         # `capture_region` already copies the image to the clipboard.
@@ -1159,7 +1159,7 @@ Capture a screen region via `capture_region` and feed it into the picker.
 
 ```python
 def capture_screenshot_region(self) -> None:
-        image = capture_region(show_preview=False, show_shutter_button=True)
+        image = capture_region(show_preview=False, show_shutter_button=True, hide_app=True)
         if image is None or image.isNull():
             return
         # `capture_region` already copies the image to the clipboard.

@@ -24,10 +24,10 @@ class OnScreenshotRegionClipboard(ActionBase)
 
 Capture a screen region to the clipboard without opening the preview window.
 
-Same ShareX-like selection as [`OnScreenshotRegion`](screenshot_region.g.md#%EF%B8%8F-class-onscreenshotregion), starting with the
-clipboard-only shutter button on so the preview window is skipped. A
-visible modal dialog stays on screen so it can be snapped. The
-keep-Windows button can still show or hide app Windows and re-grab.
+Same ShareX-like selection as `OnScreenshotRegion` (app Windows visible by
+default), starting with the clipboard-only shutter button on so the preview
+window is skipped. The keep-Windows button can still show or hide app
+Windows and re-grab.
 
 <details>
 <summary>Code:</summary>

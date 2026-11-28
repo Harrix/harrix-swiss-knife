@@ -11,10 +11,10 @@ from harrix_swiss_knife.screenshot import capture_region
 class OnScreenshotRegion(ActionBase):
     """Capture a screen region to the clipboard.
 
-    Starts in region-selection mode with the app hidden. A leftover modal
-    result dialog does not turn keep-Windows on. The left shutter column can
-    arrange the desktop, keep app Windows visible (re-grabs), skip the preview
-    (clipboard only), adjust the frame, or show guides; close cancels.
+    Starts in region-selection mode with Harrix app Windows visible so they can
+    appear in the shot. The keep-Windows shutter button can hide them and
+    re-grab. The left shutter column can also arrange the desktop, skip the
+    preview (clipboard only), adjust the frame, or show guides; close cancels.
 
     """
 

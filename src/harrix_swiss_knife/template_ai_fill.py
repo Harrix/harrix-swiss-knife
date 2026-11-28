@@ -61,7 +61,7 @@ def fill_template_fields_from_screenshot_ai(
         )
         return None
 
-    image = capture_region(show_preview=False, show_shutter_button=True)
+    image = capture_region(show_preview=False, show_shutter_button=True, hide_app=True)
     if image is None or image.isNull():
         return None
 

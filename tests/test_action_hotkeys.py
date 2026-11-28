@@ -1,4 +1,4 @@
-"""Tests for global action hotkeys in config.json."""
+"""Tests for global action hotkeys in `config.json`."""
 
 from __future__ import annotations
 
@@ -36,21 +36,6 @@ def isolated_main_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pat
     return main_config
 
 
-@pytest.mark.usefixtures("isolated_main_config")
-def test_load_action_hotkeys_reads_main_config() -> None:
-    assert load_action_hotkeys() == [
-        ActionHotkeyBinding(action="OnQuickLauncher", hotkey="Ctrl+Shift+F1"),
-        ActionHotkeyBinding(action="OnScreenshotRegion", hotkey="Ctrl+Shift+F2"),
-    ]
-
-
-@pytest.mark.usefixtures("isolated_main_config")
-def test_load_hotkeys_for_action() -> None:
-    assert load_hotkeys_for_action("OnQuickLauncher") == ["Ctrl+Shift+F1"]
-    assert load_hotkeys_for_action("OnScreenshotRegion") == ["Ctrl+Shift+F2"]
-    assert load_hotkeys_for_action("Missing") == []
-
-
 def test_load_action_hotkeys_from_dict_supports_multiple_keys() -> None:
     config = {
         "hotkeys": [
@@ -63,11 +48,15 @@ def test_load_action_hotkeys_from_dict_supports_multiple_keys() -> None:
     ]
 
 
-def test_load_action_hotkeys_returns_empty_when_missing() -> None:
-    assert load_action_hotkeys({}) == []
+@pytest.mark.usefixtures("isolated_main_config")
+def test_load_action_hotkeys_reads_main_config() -> None:
+    assert load_action_hotkeys() == [
+        ActionHotkeyBinding(action="OnQuickLauncher", hotkey="Ctrl+Shift+F1"),
+        ActionHotkeyBinding(action="OnScreenshotRegion", hotkey="Ctrl+Shift+F2"),
+    ]
 
 
-def test_load_action_hotkeys_keeps_show_app_and_renames_clipboard_keep_windows() -> None:
+def test_load_action_hotkeys_renames_retired_keep_windows_actions() -> None:
     config = {
         "hotkeys": [
             {"action": "OnScreenshotRegionKeepWindows", "hotkeys": ["Ctrl+Shift+4"]},
@@ -75,6 +64,17 @@ def test_load_action_hotkeys_keeps_show_app_and_renames_clipboard_keep_windows()
         ],
     }
     assert load_action_hotkeys(config) == [
-        ActionHotkeyBinding(action="OnScreenshotRegionKeepWindows", hotkey="Ctrl+Shift+4"),
+        ActionHotkeyBinding(action="OnScreenshotRegion", hotkey="Ctrl+Shift+4"),
         ActionHotkeyBinding(action="OnScreenshotRegionClipboard", hotkey="Ctrl+Alt+4"),
     ]
+
+
+def test_load_action_hotkeys_returns_empty_when_missing() -> None:
+    assert load_action_hotkeys({}) == []
+
+
+@pytest.mark.usefixtures("isolated_main_config")
+def test_load_hotkeys_for_action() -> None:
+    assert load_hotkeys_for_action("OnQuickLauncher") == ["Ctrl+Shift+F1"]
+    assert load_hotkeys_for_action("OnScreenshotRegion") == ["Ctrl+Shift+F2"]
+    assert load_hotkeys_for_action("Missing") == []

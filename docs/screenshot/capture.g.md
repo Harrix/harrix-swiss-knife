@@ -33,18 +33,19 @@ Optionally hides application Windows for the whole session, freezes the desktop
 for region selection, copies the cropped region to the clipboard, restores
 Windows, and optionally shows a preview in the foreground.
 
-When `hide_app` is `None` (the default), application Windows are hidden.
-A leftover modal result dialog (table, OCR, Finance) must not switch the
-shutter to keep-Windows: that left the dialog ApplicationModal on top of
-the overlay, so the next `Ctrl+Shift+3` could not draw a region.
+When `hide_app` is `None` or `False` (the default), application Windows stay
+visible for the grab so they appear in the freeze (for example a Result
+dialog or tracker). After the grab they are concealed for the overlay pass:
+a live modal HWND would sit above the Tool overlay and swallow clicks even
+with `WA_TransparentForMouseEvents`, which looks like a frozen selection.
+The keep-Windows shutter button can flip this during selection: the overlay
+closes, Windows are hidden or restored, and a fresh grab opens a new overlay.
 
-When `hide_app` is `False`, application Windows stay visible for the grab so
-they appear in the freeze (for example a Result dialog or tracker). After the
-grab they are concealed for the overlay pass: a live modal HWND would sit
-above the Tool overlay and swallow clicks even with `WA_TransparentForMouseEvents`,
-which looks like a frozen selection. The keep-Windows shutter button can flip
-this during selection: the overlay closes, Windows are hidden or restored, and
-a fresh grab opens a new overlay.
+When `hide_app` is `True`, application Windows are concealed before the grab
+(in-app capture such as ImagePicker / Finance). A leftover modal result
+dialog (table, OCR, Finance) must not switch the shutter to keep-Windows:
+that left the dialog ApplicationModal on top of the overlay, so the next
+capture hotkey could not draw a region.
 
 When `show_shutter_button` is `True`, arrange, adjust, guides, keep-Windows,
 clipboard-only, OCR + translate, and close buttons are embedded in the
@@ -64,8 +65,8 @@ Args:
 - `ocr_translate` (`bool`): If `True`, starts with OCR + translate enabled
   (implies skipping the preview when left on).
 - `show_shutter_button` (`bool`): If `True`, shows the mode-toggle shutter controls.
-- `hide_app` (`bool | None`): If `True` or `None`, conceals application
-  Windows before the grab. If `False`, they stay visible.
+- `hide_app` (`bool | None`): If `True`, conceals application Windows before
+  the grab. If `False` or `None`, they stay visible.
 
 Returns:
 
@@ -87,7 +88,7 @@ def capture_region(
         return None
 
     if hide_app is None:
-        hide_app = True
+        hide_app = False
 
     _prepare_freeze_for_capture(hide_app=hide_app)
     close_active_popups()
@@ -222,7 +223,9 @@ def select_region(*, show_shutter_button: bool = True, hide_app: bool | None = N
 Select a screen region and return its global logical rectangle.
 
 Same overlay workflow as [`capture_region`](#-function-capture_region), but does not crop an image or copy
-to the clipboard. Used before screen recording.
+to the clipboard. Used before screen recording. When `hide_app` is `None`,
+Windows stay visible (same default as [`capture_region`](#-function-capture_region)); pass `True` to
+conceal them for recording.
 
 <details>
 <summary>Code:</summary>
@@ -238,7 +241,7 @@ def select_region(
         return None
 
     if hide_app is None:
-        hide_app = True
+        hide_app = False
 
     _prepare_freeze_for_capture(hide_app=hide_app)
     close_active_popups()

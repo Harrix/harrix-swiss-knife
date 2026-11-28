@@ -31,26 +31,30 @@ def qapp() -> QApplication:
 
 def test_collect_quick_launcher_actions_finds_marked_actions() -> None:
     actions = collect_quick_launcher_actions(get_menu_structure())
-    assert len(actions) == 17
     assert {cls.__name__ for cls in actions} == {
+        "OnAddRussianWordFormsWithAI",
         "OnCheckSiteBlocking",
         "OnCloseAllAdobe",
-        "OnFlipSlashes",
-        "OnNameGitCommitWithAI",
+        "OnCommands",
         "OnFixTextWithAI",
-        "OnRewriteTextWithAI",
-        "OnSpeechToTextWithAI",
         "OnFixTextWithAIFromClipboard",
+        "OnFlipSlashes",
+        "OnGitCommit",
+        "OnNameGitCommitWithAI",
         "OnNewMarkdown",
         "OnOptimizeClipboard",
         "OnOptimizeClipboardDialog",
         "OnRecordRegion",
+        "OnRewriteTextWithAI",
+        "OnRunMaintenanceChecklist",
         "OnScreenshotRegion",
         "OnScreenshotRegionClipboard",
-        "OnScreenshotRegionKeepWindows",
         "OnScreenshotRegionTranslate",
+        "OnShrinkPdfBottomMargin",
         "OnSnippets",
+        "OnSpeechToTextWithAI",
     }
+    assert len(actions) == 21
 
 
 def test_collect_quick_launcher_actions_sorted_by_title() -> None:

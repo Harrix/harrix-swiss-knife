@@ -46,7 +46,7 @@ def record_region(*, on_finished: Callable[[Path], None] | None = None) -> bool:
         )
         return False
 
-    rect = select_region(show_shutter_button=True)
+    rect = select_region(show_shutter_button=True, hide_app=True)
     if rect is None or rect.isEmpty():
         return False
 

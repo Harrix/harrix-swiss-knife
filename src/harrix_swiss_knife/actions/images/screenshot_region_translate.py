@@ -29,8 +29,9 @@ from harrix_swiss_knife.screenshot import capture_region
 class OnScreenshotRegionTranslate(ActionBase):
     """Capture a screen region, recognize text with AI, and translate when needed.
 
-    Skips the screenshot preview when the OCR + translate shutter toggle stays
-    on (default for this action). Uses `apps.local_language` (default `ru`): if
+    App Windows stay visible by default (same as `OnScreenshotRegion`). Skips
+    the screenshot preview when the OCR + translate shutter toggle stays on
+    (default for this action). Uses `apps.local_language` (default `ru`): if
     the recognized text is already in that language, only that text is shown;
     otherwise original and translation appear side by side.
 
