@@ -542,7 +542,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         return headers, rows
 
     def _score_compare(self, *, difficulty: int | None, search: str) -> tuple[list[str], list[ScoreTableRow]]:
-        headers = ["Song", "Pack", "Diff", "PC", "PC FC", "Quest", "Quest FC", "Verdict"]
+        headers = ["Song", "Pack", "Diff", "PC / Quest", "PC / Quest Full Combo", "Verdict"]
         latest_by_source = self.latest_sync_run_ids_by_source()
         diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
         needle = search.strip().casefold()
@@ -574,9 +574,9 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 quest = lookup.get((level_id, int(diff), "quest"))
                 pale = pc is None and quest is None
                 pc_rank = pc[0] if pc else "—"
-                pc_fc = "yes" if pc and pc[1] else "—"
                 quest_rank = quest[0] if quest else "—"
-                quest_fc = "yes" if quest and quest[1] else "—"
+                pc_fc = "Full Combo" if pc and pc[1] else "—"
+                quest_fc = "Full Combo" if quest and quest[1] else "—"
                 verdict = _compare_verdict(
                     (pc[0], pc[1], pc[2]) if pc else None,
                     (quest[0], quest[1], quest[2]) if quest else None,
@@ -586,7 +586,14 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 rows.append(
                     ScoreTableRow(
                         level_id=level_id,
-                        cells=(title, pack, DIFFICULTY_NAMES[diff], pc_rank, pc_fc, quest_rank, quest_fc, verdict),
+                        cells=(
+                            title,
+                            pack,
+                            DIFFICULTY_NAMES[diff],
+                            f"{pc_rank}/{quest_rank}",
+                            f"{pc_fc}/{quest_fc}",
+                            verdict,
+                        ),
                         is_pale=pale,
                         is_new_pc=is_new_pc,
                         is_new_quest=is_new_quest,
