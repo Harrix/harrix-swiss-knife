@@ -421,12 +421,14 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         return adb, authorized[0]
 
     def _poll_cover_fetch(self) -> None:
-        """Refresh albums when a background cover fetch finishes."""
+        """Refresh albums while covers download, then once more when finished."""
         future = self._cover_future
         if future is None:
             return
+        if self.tabWidget.currentWidget() is self.tab_albums:
+            self._refresh_albums()
         if not future.done():
-            QTimer.singleShot(750, self._poll_cover_fetch)
+            QTimer.singleShot(1500, self._poll_cover_fetch)
             return
         self._cover_future = None
         with contextlib.suppress(Exception):
@@ -816,7 +818,7 @@ class SongMergeProxyModel(RecordIdSortProxyModel):
         self._song_column = 1
         self._level_role = _ROLE_LEVEL_ID
 
-    def data(  # noqa: N802
+    def data(
         self,
         index: QModelIndex | QPersistentModelIndex,
         role: int = int(Qt.ItemDataRole.DisplayRole),
@@ -874,7 +876,7 @@ Return blank song text when the previous visible row is the same song.
 <summary>Code:</summary>
 
 ```python
-def data(  # noqa: N802
+def data(
         self,
         index: QModelIndex | QPersistentModelIndex,
         role: int = int(Qt.ItemDataRole.DisplayRole),

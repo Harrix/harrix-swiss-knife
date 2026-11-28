@@ -69,22 +69,22 @@ def covers_root(db_path: Path) -> Path:
 ## 🔧 Function `download_cover_file`
 
 ```python
-def download_cover_file(url: str, dest: Path, *, timeout_s: float = 20.0) -> bool
+def download_cover_file(url: str, dest: Path, *, timeout_s: float = _DOWNLOAD_TIMEOUT_S) -> bool
 ```
 
-Download `url` into `dest` (JPEG bytes). Return `True` on success.
+Download `url` into `dest` (image bytes). Return `True` on success.
 
 <details>
 <summary>Code:</summary>
 
 ```python
-def download_cover_file(url: str, dest: Path, *, timeout_s: float = 20.0) -> bool:
+def download_cover_file(url: str, dest: Path, *, timeout_s: float = _DOWNLOAD_TIMEOUT_S) -> bool:
     if not url.startswith(("http://", "https://")):
         return False
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
+        request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})  # noqa: S310
         with urllib.request.urlopen(request, timeout=timeout_s) as response:  # noqa: S310
             data = response.read()
         if not data:
@@ -124,7 +124,7 @@ def ensure_cover_dirs(db_path: Path) -> Path:
 ## 🔧 Function `fetch_beatleader_cover_url`
 
 ```python
-def fetch_beatleader_cover_url(level_id: str, *, timeout_s: float = 12.0) -> str | None
+def fetch_beatleader_cover_url(level_id: str, *, timeout_s: float = _API_TIMEOUT_S) -> str | None
 ```
 
 Look up a BeatLeader `coverImage` URL for an official `level_id`.
@@ -133,7 +133,7 @@ Look up a BeatLeader `coverImage` URL for an official `level_id`.
 <summary>Code:</summary>
 
 ```python
-def fetch_beatleader_cover_url(level_id: str, *, timeout_s: float = 12.0) -> str | None:
+def fetch_beatleader_cover_url(level_id: str, *, timeout_s: float = _API_TIMEOUT_S) -> str | None:
     for suffix in _DIFFICULTY_SUFFIXES:
         url = f"https://api.beatleader.com/leaderboard/{level_id}{suffix}"
         try:
@@ -143,7 +143,11 @@ def fetch_beatleader_cover_url(level_id: str, *, timeout_s: float = 12.0) -> str
             )
             with urllib.request.urlopen(request, timeout=timeout_s) as response:  # noqa: S310
                 payload = json.loads(response.read().decode("utf-8", errors="replace"))
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
+        except urllib.error.HTTPError as exc:
+            if exc.code in {404, 400}:
+                continue
+            continue
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
             continue
         song = payload.get("song") if isinstance(payload, dict) else None
         if not isinstance(song, dict):
@@ -159,58 +163,103 @@ def fetch_beatleader_cover_url(level_id: str, *, timeout_s: float = 12.0) -> str
 ## 🔧 Function `fetch_missing_song_covers`
 
 ```python
-def fetch_missing_song_covers(db_path: Path, *, limit: int | None = None) -> CoverFetchResult
+def fetch_missing_song_covers(db_path: Path, *, limit: int | None = None, on_progress: Callable[[], None] | None = None) -> CoverFetchResult
 ```
 
 Download missing official song covers into `beat_saber_img/songs`.
+
+Pack covers are filled first (one song per pack) so the Albums grid fills
+quickly, then remaining song covers download in parallel.
 
 <details>
 <summary>Code:</summary>
 
 ```python
-def fetch_missing_song_covers(db_path: Path, *, limit: int | None = None) -> CoverFetchResult:
+def fetch_missing_song_covers(
+    db_path: Path,
+    *,
+    limit: int | None = None,
+    on_progress: Callable[[], None] | None = None,
+) -> CoverFetchResult:
     ensure_cover_dirs(db_path)
-    with sqlite3.connect(db_path) as conn:
-        cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(songs)")}
-        if "cover_url" in cols:
-            rows = conn.execute(
-                "SELECT level_id, cover_url FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
-            ).fetchall()
-        else:
-            rows = [
-                (level_id, "")
-                for (level_id,) in conn.execute(
-                    "SELECT level_id FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
-                ).fetchall()
-            ]
+    rows, packs = _load_cover_work(db_path)
+    by_level = {level_id: stored for level_id, stored in rows}
+    progress_lock = threading.Lock()
+    counters = {"attempted": 0, "downloaded": 0, "failed": 0, "skipped": 0}
 
-    attempted = 0
-    downloaded = 0
-    failed = 0
-    skipped = 0
-    for level_id_raw, stored_url in rows:
-        level_id = str(level_id_raw)
+    def _bump(key: str) -> None:
+        with progress_lock:
+            counters[key] += 1
+
+    def _notify() -> None:
+        if on_progress is not None:
+            on_progress()
+
+    def _fetch_one(level_id: str) -> bool:
         dest = song_cover_path(db_path, level_id)
         if dest.is_file():
-            skipped += 1
-            continue
-        if limit is not None and attempted >= limit:
-            break
-        attempted += 1
-        cover_url = str(stored_url).strip() if stored_url else ""
+            _bump("skipped")
+            return True
+        if limit is not None:
+            with progress_lock:
+                if counters["attempted"] >= limit:
+                    return False
+                counters["attempted"] += 1
+        else:
+            _bump("attempted")
+        stored = by_level.get(level_id, "")
+        cover_url = stored.strip() if stored and stored != _COVER_MISS else ""
+        if stored == _COVER_MISS:
+            _bump("skipped")
+            return False
         if not cover_url:
             cover_url = fetch_beatleader_cover_url(level_id) or ""
-            if cover_url:
-                store_cover_url(db_path, level_id, cover_url)
+            store_cover_url(db_path, level_id, cover_url or _COVER_MISS)
         if not cover_url:
-            failed += 1
-            continue
+            _bump("failed")
+            return False
         if download_cover_file(cover_url, dest):
-            downloaded += 1
-        else:
-            failed += 1
+            _bump("downloaded")
+            _ensure_pack_cover_for_song(db_path, level_id, packs)
+            _notify()
+            return True
+        _bump("failed")
+        return False
+
+    # Pass 1: one missing song per pack without a pack cover (Albums fill first).
+    priority: list[str] = []
+    seen: set[str] = set()
+    for pack, level_ids in packs.items():
+        if pack_cover_path(db_path, pack).is_file():
+            continue
+        if any(resolve_cached_song_cover(db_path, level_id) is not None for level_id in level_ids):
+            _ensure_pack_cover_from_songs(db_path, pack, level_ids)
+            continue
+        for level_id in level_ids:
+            if level_id in by_level and level_id not in seen:
+                priority.append(level_id)
+                seen.add(level_id)
+                break
+
+    remaining = [level_id for level_id, _stored in rows if level_id not in seen]
+    ordered = [*priority, *remaining]
+
+    with ThreadPoolExecutor(max_workers=_FETCH_WORKERS) as pool:
+        futures = [pool.submit(_fetch_one, level_id) for level_id in ordered]
+        for future in as_completed(futures):
+            with progress_lock:
+                if limit is not None and counters["attempted"] >= limit:
+                    break
+            future.result()
+
     _refresh_pack_covers(db_path)
-    return CoverFetchResult(attempted=attempted, downloaded=downloaded, failed=failed, skipped=skipped)
+    _notify()
+    return CoverFetchResult(
+        attempted=counters["attempted"],
+        downloaded=counters["downloaded"],
+        failed=counters["failed"],
+        skipped=counters["skipped"],
+    )
 ```
 
 </details>
@@ -327,7 +376,7 @@ Persist `cover_url` on the `songs` row when the column exists.
 
 ```python
 def store_cover_url(db_path: Path, level_id: str, cover_url: str) -> None:
-    with sqlite3.connect(db_path) as conn:
+    with _STORE_LOCK, sqlite3.connect(db_path) as conn:
         cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(songs)")}
         if "cover_url" not in cols:
             return
