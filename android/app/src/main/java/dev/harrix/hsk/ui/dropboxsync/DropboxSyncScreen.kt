@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.text.format.DateUtils
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,20 +19,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -77,7 +71,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.harrix.hsk.R
@@ -1067,7 +1060,9 @@ private fun FolderPickerDialog(
         properties =
         DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
+            // Fit the dialog window above status/nav bars. Compose WindowInsets inside
+            // Dialog often report navigationBars=0 (already consumed by the Activity).
+            decorFitsSystemWindows = true,
             dismissOnBackPress = true,
             dismissOnClickOutside = false,
         ),
@@ -1075,7 +1070,8 @@ private fun FolderPickerDialog(
         val view = LocalView.current
         SideEffect {
             val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-            WindowCompat.setDecorFitsSystemWindows(window, false)
+            // Keep IME from covering the create-folder field.
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         BackHandler(onBack = onBack)
         Surface(
@@ -1085,8 +1081,7 @@ private fun FolderPickerDialog(
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = hskScaffoldContainerColor(),
-                // Horizontal only here; top/bottom bars apply their own system insets.
-                contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
                     TopAppBar(
                         title = {
@@ -1113,7 +1108,7 @@ private fun FolderPickerDialog(
                             }
                         },
                         colors = hskTopAppBarColors(),
-                        windowInsets = WindowInsets.statusBars,
+                        windowInsets = WindowInsets(0, 0, 0, 0),
                         expandedHeight = HskTopAppBarHeight,
                     )
                 },
@@ -1142,25 +1137,16 @@ private fun FolderPickerBottomBar(
     onCreateMatchingFolder: (() -> Unit)? = null,
 ) {
     val createMatching = onCreateMatchingFolder
-    val bottomInsets = WindowInsets.navigationBars.union(WindowInsets.ime)
     Surface(tonalElevation = 2.dp) {
         Column(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(bottomInsets)
+                .heightIn(max = 280.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Button(
-                onClick = onUseFolder,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                ButtonIconLabel(
-                    icon = LucideIcons.FolderCheck,
-                    label = stringResource(R.string.dropbox_sync_use_this_folder),
-                )
-            }
             if (matchingFolderName.isNotBlank() && createMatching != null) {
                 OutlinedButton(
                     onClick = createMatching,
@@ -1191,7 +1177,7 @@ private fun FolderPickerBottomBar(
                     modifier =
                     Modifier
                         .weight(1f)
-                        .height(56.dp),
+                        .height(52.dp),
                 )
                 TextButton(onClick = onCreateFolder) {
                     ButtonIconLabel(
@@ -1199,6 +1185,15 @@ private fun FolderPickerBottomBar(
                         label = stringResource(R.string.dropbox_sync_create_folder),
                     )
                 }
+            }
+            Button(
+                onClick = onUseFolder,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                ButtonIconLabel(
+                    icon = LucideIcons.FolderCheck,
+                    label = stringResource(R.string.dropbox_sync_use_this_folder),
+                )
             }
         }
     }
