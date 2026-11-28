@@ -542,7 +542,15 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         return headers, rows
 
     def _score_compare(self, *, difficulty: int | None, search: str) -> tuple[list[str], list[ScoreTableRow]]:
-        headers = ["Song", "Pack", "Diff", "PC / Quest", "PC / Quest Full Combo", "Verdict"]
+        headers = [
+            "Song",
+            "Pack",
+            "Diff",
+            "PC / Quest",
+            "PC / Quest Full Combo",
+            "PC / Quest Score",
+            "Verdict",
+        ]
         latest_by_source = self.latest_sync_run_ids_by_source()
         diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
         needle = search.strip().casefold()
@@ -550,18 +558,20 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         with sqlite3.connect(self.db_path) as conn:
             clears = conn.execute(
                 """
-                SELECT level_id, difficulty, source, full_combo, rank_name, max_rank, sync_run_id
+                SELECT level_id, difficulty, source, full_combo, rank_name, max_rank,
+                       high_score, sync_run_id
                 FROM clears_current
                 WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'
                 """
             ).fetchall()
 
-        lookup: dict[tuple[str, int, str], tuple[str, int, int, int | None]] = {}
-        for level_id, diff, src, full_combo, rank_name, max_rank, sync_run_id in clears:
+        lookup: dict[tuple[str, int, str], tuple[str, int, int, int, int | None]] = {}
+        for level_id, diff, src, full_combo, rank_name, max_rank, high_score, sync_run_id in clears:
             lookup[(str(level_id), int(diff), str(src))] = (
                 str(rank_name),
                 int(full_combo),
                 int(max_rank),
+                int(high_score),
                 int(sync_run_id) if sync_run_id is not None else None,
             )
 
@@ -577,12 +587,14 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 quest_rank = quest[0] if quest else "—"
                 pc_fc = "Full Combo" if pc and pc[1] else "—"
                 quest_fc = "Full Combo" if quest and quest[1] else "—"
+                pc_score = str(pc[3]) if pc else "—"
+                quest_score = str(quest[3]) if quest else "—"
                 verdict = _compare_verdict(
                     (pc[0], pc[1], pc[2]) if pc else None,
                     (quest[0], quest[1], quest[2]) if quest else None,
                 )
-                is_new_pc = pc is not None and _is_new_for_source("pc", pc[3], latest_by_source)
-                is_new_quest = quest is not None and _is_new_for_source("quest", quest[3], latest_by_source)
+                is_new_pc = pc is not None and _is_new_for_source("pc", pc[4], latest_by_source)
+                is_new_quest = quest is not None and _is_new_for_source("quest", quest[4], latest_by_source)
                 rows.append(
                     ScoreTableRow(
                         level_id=level_id,
@@ -592,6 +604,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                             DIFFICULTY_NAMES[diff],
                             f"{pc_rank}/{quest_rank}",
                             f"{pc_fc}/{quest_fc}",
+                            f"{pc_score}/{quest_score}",
                             verdict,
                         ),
                         is_pale=pale,
