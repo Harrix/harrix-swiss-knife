@@ -58,7 +58,7 @@ from harrix_swiss_knife.apps.snippets.parse import (
 )
 from harrix_swiss_knife.apps.snippets.paste import clone_clipboard_mime, paste_text_then_restore_clipboard
 from harrix_swiss_knife.apps.snippets.scripts import ScriptsPanel
-from harrix_swiss_knife.apps.snippets.seed import ensure_seed_emojis
+from harrix_swiss_knife.apps.snippets.seed import ensure_seed_colors, ensure_seed_emojis
 from harrix_swiss_knife.apps.snippets.sort import sort_items
 from harrix_swiss_knife.apps.snippets.zone_panel import ZonePanel, add_sort_menu_actions
 from harrix_swiss_knife.fluent.app_chrome import CAPTION_TABS_PROPERTY, install_fluent_app_window
@@ -633,6 +633,7 @@ class SnippetsDialog(QDialog):
         )
         if self.db_manager is not None:
             ensure_seed_emojis(self.db_manager)
+            ensure_seed_colors(self.db_manager)
 
     def _mark_used(self, item_id: int) -> None:
         if self.db_manager is not None:

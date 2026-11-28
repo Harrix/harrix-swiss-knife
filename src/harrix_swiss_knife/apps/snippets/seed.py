@@ -251,6 +251,7 @@ SEED_COLORS: tuple[tuple[str, str], ...] = (
     ("#36434f", "gray color, as well as dark background"),
     ("#122a3a", "dark grey"),
     ("#121e28", "almost black"),
+    ("#000000", "black"),
     ("#79b1d1", "cyan"),
     ("#3a78bc", "blue"),
     ("#038387", "turquoise"),
@@ -309,6 +310,17 @@ def build_recover_sql() -> str:
     )
     lines.append("")
     return "\n".join(lines)
+
+
+def ensure_seed_colors(manager: DatabaseManager) -> int:
+    """Insert seed colors that are missing from an existing snippets database."""
+    existing = {item.value.casefold() for item in manager.list_items(ZONE_COLOR)}
+    missing = [(value, hint) for value, hint in SEED_COLORS if value.casefold() not in existing]
+    if not missing:
+        return 0
+    if not manager.add_items(ZONE_COLOR, missing):
+        return 0
+    return len(missing)
 
 
 def ensure_seed_emojis(manager: DatabaseManager) -> int:

@@ -33,6 +33,7 @@ def load_annotation_colors() -> list[tuple[str, str]]:
         from harrix_swiss_knife.apps.snippets.database_manager import DatabaseManager  # noqa: PLC0415
 
         manager = DatabaseManager(str(db_path))
+        ensure_seed_colors(manager)
         items = manager.list_items(ZONE_COLOR)
         manager.close()
     except (OSError, RuntimeError, ValueError):

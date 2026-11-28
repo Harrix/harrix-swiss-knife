@@ -12,6 +12,7 @@ lang: en
 ## Contents
 
 - [🔧 Function `build_recover_sql`](#-function-build_recover_sql)
+- [🔧 Function `ensure_seed_colors`](#-function-ensure_seed_colors)
 - [🔧 Function `ensure_seed_emojis`](#-function-ensure_seed_emojis)
 - [🔧 Function `extract_phrase_emojis`](#-function-extract_phrase_emojis)
 - [🔧 Function `seed_emojis`](#-function-seed_emojis)
@@ -65,6 +66,30 @@ def build_recover_sql() -> str:
     )
     lines.append("")
     return "\n".join(lines)
+```
+
+</details>
+
+## 🔧 Function `ensure_seed_colors`
+
+```python
+def ensure_seed_colors(manager: DatabaseManager) -> int
+```
+
+Insert seed colors that are missing from an existing snippets database.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def ensure_seed_colors(manager: DatabaseManager) -> int:
+    existing = {item.value.casefold() for item in manager.list_items(ZONE_COLOR)}
+    missing = [(value, hint) for value, hint in SEED_COLORS if value.casefold() not in existing]
+    if not missing:
+        return 0
+    if not manager.add_items(ZONE_COLOR, missing):
+        return 0
+    return len(missing)
 ```
 
 </details>

@@ -573,6 +573,7 @@ class SnippetsDialog(QDialog):
         )
         if self.db_manager is not None:
             ensure_seed_emojis(self.db_manager)
+            ensure_seed_colors(self.db_manager)
 
     def _mark_used(self, item_id: int) -> None:
         if self.db_manager is not None:

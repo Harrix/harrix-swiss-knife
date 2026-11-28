@@ -47,9 +47,11 @@ from harrix_swiss_knife.apps.snippets.parse import (
 )
 from harrix_swiss_knife.apps.snippets.scripts import SCRIPT_SECTIONS, ScriptsPanel
 from harrix_swiss_knife.apps.snippets.seed import (
+    SEED_COLORS,
     SEED_EMOJIS_BASE,
     SEED_PHRASES,
     build_recover_sql,
+    ensure_seed_colors,
     ensure_seed_emojis,
     extract_phrase_emojis,
     seed_emojis,
@@ -263,6 +265,21 @@ def test_emoji_zone_items_have_icon_without_caption(qapp: QApplication) -> None:
     assert not item.icon().isNull()
     assert panel._list.font().family() == MONO_FONT_FAMILY
     panel.close()
+
+
+def test_ensure_seed_colors_inserts_black(qapp: QApplication, tmp_path: Path) -> None:  # noqa: ARG001
+    assert ("#000000", "black") in SEED_COLORS
+    db_path = tmp_path / "snippets.db"
+    assert QtSqliteDatabaseManagerBase.create_database_from_sql(str(db_path), str(_RECOVER_SQL))
+    manager = DatabaseManager(str(db_path))
+    try:
+        black = next(item for item in manager.list_items("color") if item.value.casefold() == "#000000")
+        assert manager.delete_item(black.item_id)
+        assert ensure_seed_colors(manager) == 1
+        assert "#000000" in {item.value.casefold() for item in manager.list_items("color")}
+        assert ensure_seed_colors(manager) == 0
+    finally:
+        manager.close()
 
 
 def test_ensure_seed_emojis_inserts_missing(qapp: QApplication, tmp_path: Path) -> None:  # noqa: ARG001
