@@ -9,14 +9,16 @@ lang: en
 ## 🔧 Function `suggest_categories`
 
 ```python
-def suggest_categories(description: str, history_pairs: Sequence[tuple[str, str, int]], category_names: Sequence[str], *, category_aliases: Mapping[str, Sequence[str]] | None = None, limit: int = _DEFAULT_LIMIT, min_score: float = _DEFAULT_MIN_SCORE, min_length: int = _DEFAULT_MIN_LENGTH) -> list[str]
+def suggest_categories(description: str, history_pairs: Sequence[tuple[str, str, int]], category_names: Sequence[str], *, category_aliases: Mapping[str, Sequence[str]] | None = None, limit: int = _DEFAULT_LIMIT, min_score: float | None = None, min_length: int = _DEFAULT_MIN_LENGTH) -> list[str]
 ```
 
-Return up to `limit` category names suggested for [`description`](../../fluent/widgets/cards.g.md#%EF%B8%8F-method-description).
+Return up to `limit` category names suggested for `description`.
 
 Prefers close matches to past descriptions (weighted by how often that pair
-was used), then category English/local names. Token prefix and typo-tolerant
-matches are used instead of loose full-string fuzzy matching.
+was used), then category English/local names. History matches use a lower
+threshold than label-only matches so store names and phrases from past
+transactions surface more reliably. Token equality, stems, prefixes, and
+typo-tolerant matches are used instead of loose full-string fuzzy matching.
 
 <details>
 <summary>Code:</summary>
@@ -29,10 +31,10 @@ def suggest_categories(
     *,
     category_aliases: Mapping[str, Sequence[str]] | None = None,
     limit: int = _DEFAULT_LIMIT,
-    min_score: float = _DEFAULT_MIN_SCORE,
+    min_score: float | None = None,
     min_length: int = _DEFAULT_MIN_LENGTH,
 ) -> list[str]:
-    query = description.strip().lower()
+    query = _normalize(description)
     if len(query) < min_length:
         return []
 
@@ -40,22 +42,27 @@ def suggest_categories(
     if not allowed:
         return []
 
+    history_min = _HISTORY_MIN_SCORE if min_score is None else min_score
+    alias_min = _ALIAS_MIN_SCORE if min_score is None else max(min_score, _ALIAS_MIN_SCORE)
+
     scores: dict[str, float] = {}
     history_counts: dict[str, int] = {}
+    from_history: set[str] = set()
 
     for row in history_pairs:
         category_name = row[1]
         if not category_name or category_name not in allowed:
             continue
-        past = str(row[0]).strip().lower()
+        past = _normalize(str(row[0]))
         count = max(int(row[2]), 1)
         score = _score_texts(query, past)
-        if score < min_score:
+        if score < history_min:
             continue
         previous = scores.get(category_name, 0.0)
         if score > previous:
             scores[category_name] = score
-        history_counts[category_name] = history_counts.get(category_name, 0) + max(count, 1)
+        history_counts[category_name] = history_counts.get(category_name, 0) + count
+        from_history.add(category_name)
 
     for category_name in allowed:
         aliases = [category_name]
@@ -63,11 +70,13 @@ def suggest_categories(
             aliases.extend(category_aliases.get(category_name, ()))
         best_alias = 0.0
         for alias in aliases:
-            text = str(alias).strip().lower()
+            text = _normalize(str(alias))
             if not text:
                 continue
             best_alias = max(best_alias, _score_texts(query, text))
-        if best_alias < min_score:
+            if _has_whole_phrase(query, text):
+                best_alias = max(best_alias, 0.96)
+        if best_alias < alias_min:
             continue
         previous = scores.get(category_name, 0.0)
         if best_alias > previous:
@@ -76,7 +85,11 @@ def suggest_categories(
     ranked = sorted(
         scores.items(),
         key=lambda item: (
-            -(item[1] + _FREQUENCY_BONUS * math.log10(1 + history_counts.get(item[0], 0))),
+            -(
+                item[1]
+                + (_HISTORY_RANK_BONUS if item[0] in from_history else 0.0)
+                + _FREQUENCY_BONUS * math.log10(1 + history_counts.get(item[0], 0))
+            ),
             item[0].lower(),
         ),
     )
