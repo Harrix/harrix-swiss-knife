@@ -260,7 +260,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             by_pack.setdefault(str(pack), []).append((str(level_id), str(title)))
 
         rows: list[PackSummary] = []
-        for pack, entries in by_pack.items():
+        for pack, entries in sorted(by_pack.items(), key=lambda item: pack_sort_key(item[0])):
             level_ids = [level_id for level_id, _title in entries]
             total_charts = len(level_ids) * len(STANDARD_DIFFICULTIES)
             clears_count = sum(
@@ -1038,7 +1038,7 @@ def list_packs(self) -> list[PackSummary]:
             by_pack.setdefault(str(pack), []).append((str(level_id), str(title)))
 
         rows: list[PackSummary] = []
-        for pack, entries in by_pack.items():
+        for pack, entries in sorted(by_pack.items(), key=lambda item: pack_sort_key(item[0])):
             level_ids = [level_id for level_id, _title in entries]
             total_charts = len(level_ids) * len(STANDARD_DIFFICULTIES)
             clears_count = sum(

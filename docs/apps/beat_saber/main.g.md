@@ -543,15 +543,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 item = QListWidgetItem()
                 item.setData(_ROLE_PACK, pack.pack)
                 progress = f"{pack.clears_count}/{pack.total_charts} charts"
-                label = f"{pack.pack}\n{pack.song_count} songs · {progress}"
-                if pack.is_new:
-                    label = f"New\n{label}"
-                item.setText(label)
+                item.setText(f"{pack.pack}\n{pack.song_count} songs · {progress}")
                 item.setIcon(QIcon(self._pack_cover_pixmap(pack)))
-                item.setSizeHint(QSize(_ALBUM_ICON + 28, _ALBUM_ICON + 64))
-                if pack.is_new:
-                    item.setBackground(QBrush(QColor(BUTTON_DANGER_BG)))
-                    item.setForeground(QBrush(QColor("#ffffff")))
+                item.setSizeHint(QSize(_ALBUM_CARD_WIDTH, _ALBUM_CARD_HEIGHT))
+                item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
                 self.list_albums.addItem(item)
         finally:
             self.list_albums.setUpdatesEnabled(True)
@@ -705,7 +700,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.list_albums.setSpacing(16)
         self.list_albums.setUniformItemSizes(True)
         self.list_albums.setWordWrap(True)
+        self.list_albums.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.list_albums.setIconSize(QSize(_ALBUM_ICON, _ALBUM_ICON))
+        self.list_albums.setGridSize(QSize(_ALBUM_CARD_WIDTH + 16, _ALBUM_CARD_HEIGHT + 16))
         self.list_albums.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list_albums.itemClicked.connect(self._on_album_activated)
         self.list_albums.itemActivated.connect(self._on_album_activated)

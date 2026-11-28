@@ -8,6 +8,7 @@ from pathlib import Path
 
 from harrix_swiss_knife.apps.common.qt_database_manager_base import QtSqliteDatabaseManagerBase
 from harrix_swiss_knife.beat_saber_saves.ingest import STANDARD_DIFFICULTIES
+from harrix_swiss_knife.beat_saber_saves.pack_order import pack_sort_key
 from harrix_swiss_knife.beat_saber_saves.report import DIFFICULTY_NAMES
 
 
@@ -211,7 +212,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             by_pack.setdefault(str(pack), []).append((str(level_id), str(title)))
 
         rows: list[PackSummary] = []
-        for pack, entries in by_pack.items():
+        for pack, entries in sorted(by_pack.items(), key=lambda item: pack_sort_key(item[0])):
             level_ids = [level_id for level_id, _title in entries]
             total_charts = len(level_ids) * len(STANDARD_DIFFICULTIES)
             clears_count = sum(
