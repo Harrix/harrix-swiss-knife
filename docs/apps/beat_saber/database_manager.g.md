@@ -167,19 +167,29 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             ).fetchall()
             clears = conn.execute(
                 """
-                SELECT level_id, difficulty, source, rank_name, full_combo, high_score, sync_run_id
+                SELECT level_id, characteristic, difficulty, source, rank_name, full_combo,
+                       high_score, sync_run_id
                 FROM clears_current
-                WHERE characteristic = 'Standard'
-                  AND level_id NOT LIKE 'custom_level_%'
+                WHERE level_id NOT LIKE 'custom_level_%'
                   AND level_id IN (SELECT level_id FROM songs WHERE pack = ?)
                 """,
                 (pack,),
             ).fetchall()
 
-        by_level: dict[str, list[tuple[int, str, str, int, int, int | None]]] = {}
-        for level_id, difficulty, source, rank_name, full_combo, high_score, sync_run_id in clears:
+        by_level: dict[str, list[tuple[str, int, str, str, int, int, int | None]]] = {}
+        for (
+            level_id,
+            characteristic,
+            difficulty,
+            source,
+            rank_name,
+            full_combo,
+            high_score,
+            sync_run_id,
+        ) in clears:
             by_level.setdefault(str(level_id), []).append(
                 (
+                    str(characteristic),
                     int(difficulty),
                     str(source),
                     str(rank_name),
@@ -195,14 +205,18 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             entries = by_level.get(level_id, [])
             is_new = latest is not None and any(sync_id == latest for *_rest, sync_id in entries)
             best_parts: list[str] = []
-            for diff in STANDARD_DIFFICULTIES:
-                diff_entries = [e for e in entries if e[0] == diff]
-                if not diff_entries:
-                    continue
-                best = max(diff_entries, key=lambda e: (e[3], e[4]))
-                label = DIFFICULTY_NAMES[diff]
-                fc = " FC" if best[3] else ""
-                best_parts.append(f"{label}: {best[2]}{fc}")
+            modes = sorted({characteristic for characteristic, *_rest in entries}) or ["Standard"]
+            for characteristic in modes:
+                mode_entries = [e for e in entries if e[0] == characteristic]
+                for diff in STANDARD_DIFFICULTIES:
+                    diff_entries = [e for e in mode_entries if e[1] == diff]
+                    if not diff_entries:
+                        continue
+                    best = max(diff_entries, key=lambda e: (e[4], e[5]))
+                    label = DIFFICULTY_NAMES[diff]
+                    fc = " FC" if best[4] else ""
+                    mode_prefix = "" if characteristic == "Standard" else f"{characteristic} "
+                    best_parts.append(f"{mode_prefix}{label}: {best[3]}{fc}")
             rows.append(
                 PackSongSummary(
                     level_id=level_id,
@@ -480,6 +494,40 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                             is_new=latest is not None and sync_id == latest,
                         )
                     )
+
+        # Played OneSaber / NoArrows / 360 / etc. — shown when present (no pale catalog fill).
+        title_by_id = {level_id: (title, pack) for level_id, title, pack in songs}
+        for (level_id, characteristic, diff, src), clear in by_key.items():
+            if characteristic == "Standard":
+                continue
+            if source in {"pc", "quest"} and src != source:
+                continue
+            if difficulty is not None and diff != difficulty:
+                continue
+            title, pack = title_by_id.get(level_id, (level_id, ""))
+            if needle and needle not in title.casefold() and needle not in pack.casefold():
+                continue
+            rank_name, full_combo, high_score, play_count, observed_at, sync_id = clear
+            diff_name = DIFFICULTY_NAMES[diff] if 0 <= diff < len(DIFFICULTY_NAMES) else str(diff)
+            rows.append(
+                ScoreTableRow(
+                    level_id=level_id,
+                    cells=(
+                        title,
+                        pack,
+                        src,
+                        characteristic,
+                        diff_name,
+                        rank_name,
+                        "yes" if full_combo else "—",
+                        str(high_score),
+                        str(play_count),
+                        observed_at,
+                    ),
+                    is_pale=False,
+                    is_new=latest is not None and sync_id == latest,
+                )
+            )
         return headers, rows
 
     def _score_compare(self, *, difficulty: int | None, search: str) -> tuple[list[str], list[ScoreTableRow]]:
@@ -883,19 +931,29 @@ def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
             ).fetchall()
             clears = conn.execute(
                 """
-                SELECT level_id, difficulty, source, rank_name, full_combo, high_score, sync_run_id
+                SELECT level_id, characteristic, difficulty, source, rank_name, full_combo,
+                       high_score, sync_run_id
                 FROM clears_current
-                WHERE characteristic = 'Standard'
-                  AND level_id NOT LIKE 'custom_level_%'
+                WHERE level_id NOT LIKE 'custom_level_%'
                   AND level_id IN (SELECT level_id FROM songs WHERE pack = ?)
                 """,
                 (pack,),
             ).fetchall()
 
-        by_level: dict[str, list[tuple[int, str, str, int, int, int | None]]] = {}
-        for level_id, difficulty, source, rank_name, full_combo, high_score, sync_run_id in clears:
+        by_level: dict[str, list[tuple[str, int, str, str, int, int, int | None]]] = {}
+        for (
+            level_id,
+            characteristic,
+            difficulty,
+            source,
+            rank_name,
+            full_combo,
+            high_score,
+            sync_run_id,
+        ) in clears:
             by_level.setdefault(str(level_id), []).append(
                 (
+                    str(characteristic),
                     int(difficulty),
                     str(source),
                     str(rank_name),
@@ -911,14 +969,18 @@ def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
             entries = by_level.get(level_id, [])
             is_new = latest is not None and any(sync_id == latest for *_rest, sync_id in entries)
             best_parts: list[str] = []
-            for diff in STANDARD_DIFFICULTIES:
-                diff_entries = [e for e in entries if e[0] == diff]
-                if not diff_entries:
-                    continue
-                best = max(diff_entries, key=lambda e: (e[3], e[4]))
-                label = DIFFICULTY_NAMES[diff]
-                fc = " FC" if best[3] else ""
-                best_parts.append(f"{label}: {best[2]}{fc}")
+            modes = sorted({characteristic for characteristic, *_rest in entries}) or ["Standard"]
+            for characteristic in modes:
+                mode_entries = [e for e in entries if e[0] == characteristic]
+                for diff in STANDARD_DIFFICULTIES:
+                    diff_entries = [e for e in mode_entries if e[1] == diff]
+                    if not diff_entries:
+                        continue
+                    best = max(diff_entries, key=lambda e: (e[4], e[5]))
+                    label = DIFFICULTY_NAMES[diff]
+                    fc = " FC" if best[4] else ""
+                    mode_prefix = "" if characteristic == "Standard" else f"{characteristic} "
+                    best_parts.append(f"{mode_prefix}{label}: {best[3]}{fc}")
             rows.append(
                 PackSongSummary(
                     level_id=level_id,

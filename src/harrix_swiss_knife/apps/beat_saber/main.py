@@ -86,7 +86,7 @@ _ROLE_PACK = Qt.ItemDataRole.UserRole + 2
 _ALBUM_ICON = 128
 _MODE_CAPTIONS = {
     "history": "History: recent clear events from sync and import.",
-    "clears": "Clears: official Standard charts; unplayed rows stay visible but pale.",
+    "clears": "Clears: Standard charts (pale if unplayed) plus played OneSaber/NoArrows/360/etc.",
     "missing": "Missing: charts you still need; already cleared rows stay pale.",
     "compare": "Compare: PC vs Quest; charts with no clear on either stay pale.",
 }

@@ -40,6 +40,11 @@
     "pack": "Hip Hop Mixtape 2"
   },
   {
+    "level_id": "6Foot7Foot",
+    "title": "6 FOOT 7 FOOT",
+    "pack": "Official (from saves)"
+  },
+  {
     "level_id": "ASkyFullOfStars",
     "title": "A Sky Full of Stars",
     "pack": "Coldplay"
@@ -63,6 +68,11 @@
     "level_id": "Accelerate",
     "title": "Accelerate",
     "pack": "Official (from saves)"
+  },
+  {
+    "level_id": "AdventureOfALifetime",
+    "title": "Adventure Of A Lifetime",
+    "pack": "Coldplay"
   },
   {
     "level_id": "Alejandro",
@@ -118,6 +128,11 @@
     "level_id": "AnotherOneBitesTheDust",
     "title": "Another One Bites The Dust",
     "pack": "Queen"
+  },
+  {
+    "level_id": "APT",
+    "title": "APT.",
+    "pack": "Official (from saves)"
   },
   {
     "level_id": "APTByROSBrunoMarsRelease29September2026",
@@ -283,6 +298,11 @@
     "level_id": "BreakingTheHabit",
     "title": "Breaking the Habit",
     "pack": "Linkin Park"
+  },
+  {
+    "level_id": "Breathe",
+    "title": "Breathe",
+    "pack": "The Prodigy"
   },
   {
     "level_id": "Breezer",
@@ -540,12 +560,12 @@
     "pack": "BTS"
   },
   {
-    "level_id": "TheEdgeOfGlory",
+    "level_id": "EdgeOfGlory",
     "title": "Edge Of Glory",
     "pack": "Lady Gaga"
   },
   {
-    "level_id": "EdgeOfGlory",
+    "level_id": "TheEdgeOfGlory",
     "title": "Edge Of Glory",
     "pack": "Lady Gaga"
   },
@@ -670,6 +690,11 @@
     "pack": "Coldplay"
   },
   {
+    "level_id": "feelslikeimfallinginlove",
+    "title": "feelslikeimfallinginlove",
+    "pack": "Official (from saves)"
+  },
+  {
     "level_id": "FightingMyself",
     "title": "Fighting Myself",
     "pack": "Linkin Park x Mike Shinoda"
@@ -698,6 +723,11 @@
     "level_id": "Firestarter",
     "title": "Firestarter",
     "pack": "Original Soundtrack 5"
+  },
+  {
+    "level_id": "FirestarterTheProdigy",
+    "title": "Firestarter",
+    "pack": "The Prodigy"
   },
   {
     "level_id": "FirstOfTheYear",
@@ -778,6 +808,11 @@
     "level_id": "GhostRelease29January2020",
     "title": "Ghost Release: 29 January 2020",
     "pack": "Camellia"
+  },
+  {
+    "level_id": "Ghostbusters",
+    "title": "Ghostbusters",
+    "pack": "Official (from saves)"
   },
   {
     "level_id": "GhostbustersByRayParkerJrRelease15October2026",
@@ -940,6 +975,11 @@
     "pack": "The Weeknd"
   },
   {
+    "level_id": "ILikeIt",
+    "title": "I Like It",
+    "pack": "Official (from saves)"
+  },
+  {
     "level_id": "INeedYou",
     "title": "I Need You",
     "pack": "Original Soundtrack 2"
@@ -1010,6 +1050,11 @@
     "pack": "Hip Hop Mixtape 2"
   },
   {
+    "level_id": "IndustryBaby",
+    "title": "Industry Baby",
+    "pack": "Official (from saves)"
+  },
+  {
     "level_id": "IntoTheDream",
     "title": "Into The Dream",
     "pack": "Original Soundtrack 4"
@@ -1068,6 +1113,11 @@
     "level_id": "KingNothing",
     "title": "King Nothing",
     "pack": "Metallica"
+  },
+  {
+    "level_id": "KissMeMore",
+    "title": "Kiss Me More",
+    "pack": "Official (from saves)"
   },
   {
     "level_id": "Legend",
@@ -1170,6 +1220,11 @@
     "pack": "Britney Spears"
   },
   {
+    "level_id": "MePortoBonito",
+    "title": "Me Porto Bonito",
+    "pack": "Official (from saves)"
+  },
+  {
     "level_id": "MePortoBonitoByBadBunnyFeatChenchoCorleoneRelease5February2026",
     "title": "Me Porto Bonito by Bad Bunny (feat. Chencho Corleone) Release: 5 February 2026",
     "pack": "Rocket League x Monstercat"
@@ -1198,6 +1253,11 @@
     "level_id": "MILLIONDOLLARBABY",
     "title": "MILLION DOLLAR BABY",
     "pack": "Hip Hop Mixtape 2"
+  },
+  {
+    "level_id": "MillionDollarBaby",
+    "title": "Million Dollar Baby",
+    "pack": "Official (from saves)"
   },
   {
     "level_id": "Minority",
@@ -1233,6 +1293,11 @@
     "level_id": "NewDivide",
     "title": "New Divide",
     "pack": "Linkin Park"
+  },
+  {
+    "level_id": "NissanAltima",
+    "title": "Nissan Altima",
+    "pack": "Official (from saves)"
   },
   {
     "level_id": "NostalgiaIsACurse",
@@ -1273,6 +1338,11 @@
     "level_id": "NuthinButAGThang",
     "title": "Nuthin But a G Thang",
     "pack": "Hip Hop Mixtape"
+  },
+  {
+    "level_id": "Omen",
+    "title": "Omen",
+    "pack": "The Prodigy"
   },
   {
     "level_id": "OneHope",
@@ -1615,6 +1685,11 @@
     "pack": "Queen"
   },
   {
+    "level_id": "StressedOut",
+    "title": "Stressed Out",
+    "pack": "Imagine Dragons"
+  },
+  {
     "level_id": "StressedOutByTwentyOnePilotsRelease26March2026",
     "title": "Stressed Out by Twenty One Pilots Release: 26 March 2026",
     "pack": "Rocket League x Monstercat"
@@ -1640,6 +1715,11 @@
     "pack": "Panic! At The Disco"
   },
   {
+    "level_id": "SurroundSound",
+    "title": "Surround Sound",
+    "pack": "Official (from saves)"
+  },
+  {
     "level_id": "SweetChildOMine",
     "title": "Sweet Child O' Mine",
     "pack": "Rock Mixtape"
@@ -1653,6 +1733,11 @@
     "level_id": "TakeMyBreath",
     "title": "Take My Breath",
     "pack": "The Weeknd"
+  },
+  {
+    "level_id": "Talk",
+    "title": "Talk",
+    "pack": "Official (from saves)"
   },
   {
     "level_id": "Technologic",
@@ -1790,6 +1875,11 @@
     "pack": "Official (from saves)"
   },
   {
+    "level_id": "Trouble",
+    "title": "Trouble",
+    "pack": "Official (from saves)"
+  },
+  {
     "level_id": "TruthHurts",
     "title": "Truth Hurts",
     "pack": "Lizzo"
@@ -1797,6 +1887,11 @@
   {
     "level_id": "TurnMeOn",
     "title": "Turn Me On",
+    "pack": "Official (from saves)"
+  },
+  {
+    "level_id": "TvOff",
+    "title": "tv off",
     "pack": "Official (from saves)"
   },
   {
@@ -1938,6 +2033,11 @@
     "level_id": "YouShouldSeeMeInACrown",
     "title": "You Should See Me In a Crown",
     "pack": "Billie Eilish"
+  },
+  {
+    "level_id": "Zombie",
+    "title": "Zombie",
+    "pack": "Official (from saves)"
   },
   {
     "level_id": "ZombieByYUNGBLUDRelease25June2026",
