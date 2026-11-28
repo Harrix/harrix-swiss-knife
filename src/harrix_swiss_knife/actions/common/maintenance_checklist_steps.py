@@ -96,6 +96,18 @@ def format_last_used(iso_stamp: str | None) -> str:
     return local.strftime("%Y-%m-%d %H:%M")
 
 
+def is_last_used_today(iso_stamp: str | None) -> bool:
+    """Return whether `iso_stamp` falls on the local calendar day (not rolling 24h)."""
+    parsed = _parse_last_used(iso_stamp)
+    if parsed is None:
+        return False
+    now = datetime.now(UTC).astimezone()
+    local = parsed.astimezone()
+    if local > now:
+        return False
+    return local.date() == now.date()
+
+
 def is_last_used_within(iso_stamp: str | None, *, hours: float = 24) -> bool:
     """Return whether `iso_stamp` falls within the last `hours` (inclusive of now)."""
     parsed = _parse_last_used(iso_stamp)

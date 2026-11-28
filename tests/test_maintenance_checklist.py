@@ -19,6 +19,7 @@ from harrix_swiss_knife.actions.common.maintenance_checklist_steps import (
     MAINTENANCE_STEP_SPECS,
     UPDATE_HSK_STEP_CLASS,
     format_last_used,
+    is_last_used_today,
     is_last_used_within,
     load_show_update_hsk_step,
     maintenance_groups,
@@ -157,6 +158,19 @@ def test_git_repos_step_tint_follows_all_clean_status(
         dialog.close()
         dialog.deleteLater()
         OnRunMaintenanceChecklist.clear_checklist_dialog()
+
+
+def test_is_last_used_today_uses_local_calendar_day() -> None:
+    assert is_last_used_today("") is False
+    assert is_last_used_today(None) is False
+    now = datetime.now(UTC).astimezone()
+    assert is_last_used_today(now.isoformat(timespec="seconds"))
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if midnight < now:
+        assert is_last_used_today(midnight.isoformat(timespec="seconds"))
+    yesterday_noon = (now - timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0)
+    assert not is_last_used_today(yesterday_noon.isoformat(timespec="seconds"))
+    assert not is_last_used_today((now + timedelta(hours=1)).isoformat(timespec="seconds"))
 
 
 def test_is_last_used_within_last_day() -> None:

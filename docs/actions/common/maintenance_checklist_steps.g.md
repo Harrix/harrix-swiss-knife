@@ -16,6 +16,7 @@ lang: en
   - [⚙️ Method `title (property)`](#%EF%B8%8F-method-title-property)
 - [🏛️ Class `MaintenanceStepSpec`](#%EF%B8%8F-class-maintenancestepspec)
 - [🔧 Function `format_last_used`](#-function-format_last_used)
+- [🔧 Function `is_last_used_today`](#-function-is_last_used_today)
 - [🔧 Function `is_last_used_within`](#-function-is_last_used_within)
 - [🔧 Function `last_used_for_class`](#-function-last_used_for_class)
 - [🔧 Function `load_git_repos_all_clean`](#-function-load_git_repos_all_clean)
@@ -164,6 +165,31 @@ def format_last_used(iso_stamp: str | None) -> str:
         days = seconds // _SECONDS_PER_DAY
         return f"{days} d ago"
     return local.strftime("%Y-%m-%d %H:%M")
+```
+
+</details>
+
+## 🔧 Function `is_last_used_today`
+
+```python
+def is_last_used_today(iso_stamp: str | None) -> bool
+```
+
+Return whether `iso_stamp` falls on the local calendar day (not rolling 24h).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def is_last_used_today(iso_stamp: str | None) -> bool:
+    parsed = _parse_last_used(iso_stamp)
+    if parsed is None:
+        return False
+    now = datetime.now(UTC).astimezone()
+    local = parsed.astimezone()
+    if local > now:
+        return False
+    return local.date() == now.date()
 ```
 
 </details>

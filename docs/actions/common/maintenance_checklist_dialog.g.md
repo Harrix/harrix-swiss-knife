@@ -73,7 +73,7 @@ class MaintenanceChecklistDialog(QDialog):
         body_layout.addWidget(
             FluentText(
                 "Run update, sync, and check actions. Last run comes from action usage; "
-                "green cards ran in the last 24 hours "
+                "green cards ran today "
                 "(Git / Full PY checks stay green on last success, red on failure); "
                 "Done marks steps finished in this session.",
                 body,
@@ -326,7 +326,7 @@ class MaintenanceChecklistDialog(QDialog):
         if class_name == CHECK_PYTHON_PROJECTS_STEP_CLASS:
             passed = load_py_check_all_passed()
             return passed is True, passed is False
-        return is_last_used_within(stamp, hours=24), False
+        return is_last_used_today(stamp), False
 
     def _visible_row_count(self) -> int:
         return sum(1 for row in self._rows.values() if self._row_is_listed(row))
@@ -390,7 +390,7 @@ def __init__(
         body_layout.addWidget(
             FluentText(
                 "Run update, sync, and check actions. Last run comes from action usage; "
-                "green cards ran in the last 24 hours "
+                "green cards ran today "
                 "(Git / Full PY checks stay green on last success, red on failure); "
                 "Done marks steps finished in this session.",
                 body,
