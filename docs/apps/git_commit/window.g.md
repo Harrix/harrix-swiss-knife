@@ -366,7 +366,7 @@ class DirtyReposCommitWindow(QDialog):
         self._sync_suggestions_empty()
 
     def _apply_visibility_statuses(self, found: dict[Path, tuple[str, int]]) -> None:
-        """Store public unpushed counts discovered while resolving visibility."""
+        """Store cloud unpushed counts discovered while resolving visibility."""
         updated: list[DirtyRepoStatus] = []
         changed = False
         for status in self._statuses:
@@ -375,11 +375,8 @@ class DirtyReposCommitWindow(QDialog):
                 updated.append(status)
                 continue
             visibility, ahead = payload
-            if visibility == "public" and (status.unpushed != ahead or status.access_kind != "public"):
-                updated.append(replace(status, unpushed=ahead, access_kind="public"))
-                changed = True
-            elif visibility == "private" and (status.unpushed > 0 or status.access_kind != "private"):
-                updated.append(replace(status, unpushed=0, access_kind="private"))
+            if visibility in {"public", "private"} and (status.unpushed != ahead or status.access_kind != visibility):
+                updated.append(replace(status, unpushed=ahead, access_kind=visibility))
                 changed = True
             else:
                 updated.append(status)
@@ -515,8 +512,8 @@ class DirtyReposCommitWindow(QDialog):
             return "Select a repository"
         if status.access_kind == "local":
             return "Local repositories are not pushed"
-        if status.access_kind != "public":
-            return "Commit & push is available for public repositories"
+        if not is_cloud_access(status.access_kind):
+            return "Commit & push is available for cloud repositories"
         return "Commit selected files, then push all unpushed commits"
 
     def _copy_file_texts(self, paths: list[str], *, basename: bool) -> None:
@@ -604,7 +601,7 @@ class DirtyReposCommitWindow(QDialog):
                 return
             if not files:
                 status = self._current_status()
-                if status is not None and status.access_kind == "public" and status.unpushed > 0:
+                if status is not None and is_cloud_access(status.access_kind) and status.unpushed > 0:
                     self._populate_files([])
                     self._clear_suggestions()
                     self._show_unpushed_note(status)
@@ -731,10 +728,10 @@ class DirtyReposCommitWindow(QDialog):
         self._run_worker(work, done)
 
     def _on_commit_and_push(self) -> None:
-        """Commit selected paths, then push all unpushed commits on public repos."""
+        """Commit selected paths, then push all unpushed commits on cloud repos."""
         repo = self._current_repo()
         status = self._current_status()
-        if repo is None or status is None or self._busy or status.access_kind != "public":
+        if repo is None or status is None or self._busy or not is_cloud_access(status.access_kind):
             return
         paths = self._checked_paths()
         subject = self._subject.text().strip()
@@ -877,7 +874,7 @@ class DirtyReposCommitWindow(QDialog):
 
     def _on_push(self) -> None:
         status = self._current_status()
-        if status is None or self._busy or status.access_kind != "public" or status.unpushed <= 0:
+        if status is None or self._busy or not is_cloud_access(status.access_kind) or status.unpushed <= 0:
             return
         repo = status.path
 
@@ -1028,8 +1025,8 @@ class DirtyReposCommitWindow(QDialog):
             return "Select a repository"
         if status.access_kind == "local":
             return "Local repositories are not pushed"
-        if status.access_kind != "public":
-            return "Push is available for public repositories"
+        if not is_cloud_access(status.access_kind):
+            return "Push is available for cloud repositories"
         if status.unpushed <= 0:
             return "Nothing to push"
         noun = "commit" if status.unpushed == 1 else "commits"
@@ -1168,7 +1165,7 @@ class DirtyReposCommitWindow(QDialog):
             found: dict[Path, tuple[str, int]] = {}
             for path, owner, name in pending:
                 visibility = github_repo_visibility(owner, name, headers=headers)
-                ahead = unpushed_commit_count(path) if visibility == "public" else 0
+                ahead = unpushed_commit_count(path) if visibility in {"public", "private"} else 0
                 found[path] = (visibility, ahead)
             return found
 
@@ -1272,7 +1269,7 @@ class DirtyReposCommitWindow(QDialog):
         if dirty_count:
             parts.append(f"{dirty_count} with uncommitted changes")
         if push_count:
-            parts.append(f"{push_count} public with unpushed commits")
+            parts.append(f"{push_count} with unpushed commits")
         self._status_label.setText(", ".join(parts) + f" · {count} listed.")
 
     def _set_statuses(self, statuses: list[DirtyRepoStatus]) -> None:
@@ -1295,10 +1292,10 @@ class DirtyReposCommitWindow(QDialog):
         self._right_stack.setCurrentWidget(self._diff_empty)
 
     def _show_unpushed_note(self, status: DirtyRepoStatus) -> None:
-        """Explain a clean public repository and offer to push its commits."""
+        """Explain a clean cloud repository and offer to push its commits."""
         noun = "commit" if status.unpushed == 1 else "commits"
         self._unpushed_label.setText(
-            f"{status.unpushed} {noun} on this public repository are not on the remote. The working tree is clean.",
+            f"{status.unpushed} {noun} on this repository are not on the remote. The working tree is clean.",
         )
         self._unpushed_push.setText(f"Push {status.unpushed} {noun}")
         self._right_stack.setCurrentWidget(self._unpushed_note)
@@ -1366,13 +1363,13 @@ class DirtyReposCommitWindow(QDialog):
         self._style_commit_button()
         self._commit_button.setDefault(is_local)
         self._commit_push_button.setDefault(not is_local)
-        can_commit_push = enabled and status is not None and status.access_kind == "public"
+        can_commit_push = enabled and status is not None and is_cloud_access(status.access_kind)
         self._commit_push_button.setEnabled(can_commit_push)
         self._commit_push_button.setToolTip(self._commit_push_tooltip(status, can_commit=enabled))
-        can_push = not self._busy and status is not None and status.access_kind == "public" and status.unpushed > 0
+        can_push = not self._busy and status is not None and is_cloud_access(status.access_kind) and status.unpushed > 0
         self._push_button.setEnabled(can_push)
         self._push_button.setToolTip(self._push_tooltip(status))
-        # Accent Push when the tree is clean and only a public push remains.
+        # Accent Push when the tree is clean and only a cloud push remains.
         self._push_emphasized = can_push and self._file_list.count() == 0
         self._style_push_button()
         self._unpushed_push.setEnabled(can_push)

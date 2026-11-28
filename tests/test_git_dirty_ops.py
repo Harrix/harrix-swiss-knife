@@ -24,6 +24,7 @@ from harrix_swiss_knife.actions.common.git_dirty_ops import (
     discard_changed_paths_in_subprocess,
     discover_git_repos,
     github_repo_visibility,
+    is_cloud_access,
     list_changed_files,
     open_github_desktop_nonblocking,
     order_repo_statuses,
@@ -317,6 +318,14 @@ def test_github_repo_visibility_retries_without_rejected_token(monkeypatch: pyte
     git_dirty_ops._visibility_cache.clear()
 
 
+def test_is_cloud_access_kinds() -> None:
+    assert is_cloud_access("public")
+    assert is_cloud_access("private")
+    assert is_cloud_access("remote")
+    assert not is_cloud_access("local")
+    assert not is_cloud_access("")
+
+
 def test_open_github_desktop_nonblocking_detaches_from_console(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -491,11 +500,11 @@ def test_scan_dirty_repos_finds_only_dirty_children(tmp_path: Path) -> None:
     assert [item.path.resolve() for item in found] == [dirty.resolve()]
 
 
-def test_scan_includes_public_unpushed_and_skips_private_and_local(
+def test_scan_includes_cloud_unpushed_and_skips_clean_local(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Clean public repos with unpushed commits are listed; local and private are not."""
+    """Clean cloud repos with unpushed commits are listed; clean local commits are not."""
     root = tmp_path / "roots"
     public = root / "public-repo"
     private = root / "private-repo"
@@ -516,10 +525,13 @@ def test_scan_includes_public_unpushed_and_skips_private_and_local(
 
     monkeypatch.setattr(git_dirty_ops, "github_repo_visibility", visibility)
     found = {item.path.name: item for item in scan_dirty_repos([root])}
-    assert set(found) == {"public-repo"}
+    assert set(found) == {"public-repo", "private-repo"}
     assert found["public-repo"].unpushed == 1
     assert found["public-repo"].files == ()
     assert found["public-repo"].access_kind == "public"
+    assert found["private-repo"].unpushed == 1
+    assert found["private-repo"].files == ()
+    assert found["private-repo"].access_kind == "private"
 
 
 def test_unpushed_commit_count_ignores_repos_without_remote(tmp_path: Path) -> None:

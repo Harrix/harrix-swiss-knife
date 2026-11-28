@@ -98,12 +98,12 @@ class DayCommitCounts:
 
 @dataclass(frozen=True, slots=True)
 class DirtyRepoStatus:
-    """One repository with optional uncommitted files and/or public unpushed commits.
+    """One repository with optional uncommitted files and/or cloud unpushed commits.
 
     `unpushed` is the number of commits on `HEAD` that are not on any
-    remote-tracking branch. It stays `0` for local repositories and for
-    anything that is not a public GitHub repository. Clean repositories may
-    still appear in the Git commit list with empty `files` and `unpushed=0`.
+    remote-tracking branch. It stays `0` for local repositories (no remote).
+    Clean cloud repositories may still appear in the Git commit list with empty
+    `files` and `unpushed=0`.
 
     """
 
@@ -135,7 +135,7 @@ class DirtyRepoStatus:
 
     @property
     def needs_attention(self) -> bool:
-        """Return whether the repo needs a commit or a public push."""
+        """Return whether the repo needs a commit or a cloud push."""
         return bool(self.files) or self.unpushed > 0
 
 
@@ -226,16 +226,14 @@ def attention_status(
     resolve_visibility: bool = True,
     fresh_unpushed: bool = False,
 ) -> DirtyRepoStatus | None:
-    """Return a status when `repo` has uncommitted files or public unpushed commits.
+    """Return a status when `repo` has uncommitted files or cloud unpushed commits.
 
-    Local repositories are judged only by the working tree. A clean public
-    GitHub repository is included when `HEAD` has commits that are not on a
-    remote-tracking branch. Private and unknown remotes are not listed for
-    push alone.
+    Local repositories are judged only by the working tree. A clean cloud
+    repository (public or private GitHub, or other remote) is included when
+    `HEAD` has commits that are not on a remote-tracking branch.
 
     `resolve_visibility` asks GitHub when the cached visibility is missing.
     Refresh on the UI thread should pass `False` and reuse the cache.
-    Cached private repositories skip the unpushed `rev-list` entirely.
 
     """
     status = build_repo_status(
@@ -261,19 +259,17 @@ def build_repo_status(
     repo = repo.resolve()
     files = tuple(list_changed_files(repo))
     access = read_repo_access(repo)
-    if access.kind in {"local", "private"}:
+    if access.kind == "local":
         unpushed = 0
     else:
         unpushed = unpushed_commit_count(repo, fresh=fresh_unpushed)
-        if unpushed and access.kind == "remote" and access.github_slug and resolve_visibility:
+        if access.kind == "remote" and access.github_slug and resolve_visibility:
             owner, _, name = access.github_slug.partition("/")
             if owner and name:
                 access = repo_access_from_remote(
                     access.remote_url,
                     visibility=github_repo_visibility(owner, name),
                 )
-        if access.kind != "public":
-            unpushed = 0
     return DirtyRepoStatus(path=repo, files=files, unpushed=unpushed, access_kind=access.kind)
 
 
@@ -577,6 +573,11 @@ def invalidate_unpushed_cache(repo: Path | None = None) -> None:
         _unpushed_cache.pop(key, None)
 
 
+def is_cloud_access(kind: str) -> bool:
+    """Return whether `kind` is a repository with a remote (not local-only)."""
+    return kind in {"public", "private", "remote"}
+
+
 def list_changed_files(repo: Path) -> list[ChangedFile]:
     """Parse `git status --porcelain` into changed files.
 
@@ -828,7 +829,7 @@ def scan_all_repo_statuses(roots: list[Path]) -> list[DirtyRepoStatus]:
 
 
 def scan_dirty_repos(roots: list[Path]) -> list[DirtyRepoStatus]:
-    """Find repos under `roots` that need a commit or a public push.
+    """Find repos under `roots` that need a commit or a cloud push.
 
     A root is checked itself when it is a Git repository, otherwise its
     immediate child repositories are checked. Local repositories are included
