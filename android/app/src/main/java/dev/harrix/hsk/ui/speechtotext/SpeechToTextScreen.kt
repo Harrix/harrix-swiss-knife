@@ -403,6 +403,10 @@ fun SpeechToTextScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 onRecognize = { viewModel.recognize(selectedItem.id) },
                 onCancel = { viewModel.cancelRecognition(selectedItem.id) },
+                onRecordNew = {
+                    closeDetail()
+                    startOrRequestMic(MicAction.Start)
+                },
                 onDelete = {
                     viewModel.deleteItem(selectedItem.id)
                     closeDetail()
@@ -783,6 +787,7 @@ private fun SpeechMessageDetail(
     hasApiKey: Boolean,
     onRecognize: () -> Unit,
     onCancel: () -> Unit,
+    onRecordNew: () -> Unit,
     onDelete: () -> Unit,
     onTextChange: (String) -> Unit,
     onCopy: () -> Unit,
@@ -861,6 +866,15 @@ private fun SpeechMessageDetail(
                     )
                     Spacer(modifier = Modifier.size(6.dp))
                     Text(stringResource(R.string.speech_to_text_cancel_recognition))
+                }
+                Button(onClick = onRecordNew, modifier = Modifier.fillMaxWidth()) {
+                    Icon(
+                        imageVector = LucideIcons.Mic,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(stringResource(R.string.speech_to_text_record_new))
                 }
             }
 

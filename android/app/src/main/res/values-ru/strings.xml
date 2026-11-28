@@ -314,7 +314,7 @@
     <string name="speech_to_text_ask_ai_model_use_settings">Модель из настроек</string>
     <string name="speech_to_text_answering">Ответ AI…</string>
     <string name="speech_to_text_single_line">В одну строку</string>
-    <string name="speech_to_text_record_new">Новая запись</string>
+    <string name="speech_to_text_record_new">Записать новую запись</string>
     <string name="speech_to_text_error_title">Ошибка AI</string>
     <string name="speech_to_text_error_ok">OK</string>
     <string name="speech_to_text_permission_denied">Для записи речи нужен доступ к микрофону.</string>
