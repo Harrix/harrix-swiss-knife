@@ -450,7 +450,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                     continue
                 item = QListWidgetItem()
                 item.setData(_ROLE_PACK, pack.pack)
-                progress = f"{pack.clears_count}/{pack.total_charts}"
+                progress = f"{pack.clears_count}/{pack.total_charts} charts"
                 label = f"{pack.pack}\n{pack.song_count} songs · {progress}"
                 if pack.is_new:
                     label = f"New\n{label}"
