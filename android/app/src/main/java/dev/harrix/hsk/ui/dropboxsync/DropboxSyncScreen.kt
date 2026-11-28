@@ -6,7 +6,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.text.format.DateUtils
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,13 +18,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -52,7 +55,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,14 +65,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.harrix.hsk.R
@@ -257,6 +255,8 @@ fun DropboxSyncScreen(
     if (showEditor) {
         FolderPairEditorDialog(
             initial = editingPair,
+            // Keep editor state while folder pickers cover the screen (not Dialog windows).
+            dialogVisible = !showLocalPicker && !showRemotePicker,
             onDismiss = { showEditor = false },
             onSave = { pair ->
                 viewModel.savePair(pair)
@@ -529,6 +529,7 @@ private fun FolderPairEditorDialog(
     onSave: (FolderPair) -> Unit,
     onPickLocal: (currentPath: String, matchingName: String, onPicked: (String) -> Unit) -> Unit,
     onPickRemote: ((String) -> Unit) -> Unit,
+    dialogVisible: Boolean = true,
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
@@ -553,6 +554,10 @@ private fun FolderPairEditorDialog(
                 storageType = StorageType.Saf
             }
         }
+
+    if (!dialogVisible) {
+        return
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -885,7 +890,6 @@ private fun LocalFolderPickerScreen(
         }
 
     FolderPickerDialog(
-        onDismiss = onDismiss,
         onBack = {
             when {
                 showingRoots -> onDismiss()
@@ -997,7 +1001,6 @@ private fun DropboxRemotePickerScreen(
         }
 
     FolderPickerDialog(
-        onDismiss = onDismiss,
         onBack = {
             if (canGoUp) {
                 onNavigate(parentPath)
@@ -1048,80 +1051,62 @@ private fun DropboxRemotePickerScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FolderPickerDialog(
-    onDismiss: () -> Unit,
     onBack: () -> Unit,
     title: String,
     subtitle: String,
     bottomBar: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties =
-        DialogProperties(
-            usePlatformDefaultWidth = false,
-            // Fit the dialog window above status/nav bars. Compose WindowInsets inside
-            // Dialog often report navigationBars=0 (already consumed by the Activity).
-            decorFitsSystemWindows = true,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false,
-        ),
+    // Full-screen overlay in the Activity hierarchy (not a Dialog window) so
+    // Compose WindowInsets match the rest of the app and clear the system nav bar.
+    BackHandler(onBack = onBack)
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = hskScaffoldContainerColor(),
     ) {
-        val view = LocalView.current
-        SideEffect {
-            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-            // Keep IME from covering the create-folder field.
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        }
-        BackHandler(onBack = onBack)
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = hskScaffoldContainerColor(),
-        ) {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                containerColor = hskScaffoldContainerColor(),
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    TopAppBar(
-                        title = {
-                            Column {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = onBack) {
-                                Icon(
-                                    LucideIcons.ArrowBack,
-                                    contentDescription = stringResource(R.string.about_back),
-                                )
-                            }
-                        },
-                        colors = hskTopAppBarColors(),
-                        windowInsets = WindowInsets(0, 0, 0, 0),
-                        expandedHeight = HskTopAppBarHeight,
-                    )
-                },
-                bottomBar = bottomBar,
-            ) { padding ->
-                Box(
-                    modifier =
-                    Modifier
-                        .padding(padding)
-                        .fillMaxSize(),
-                ) {
-                    content()
-                }
+        Scaffold(
+            modifier = Modifier.fillMaxSize().imePadding(),
+            containerColor = hskScaffoldContainerColor(),
+            contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                LucideIcons.ArrowBack,
+                                contentDescription = stringResource(R.string.about_back),
+                            )
+                        }
+                    },
+                    colors = hskTopAppBarColors(),
+                    windowInsets = hskTopAppBarWindowInsets(),
+                    expandedHeight = HskTopAppBarHeight,
+                )
+            },
+            bottomBar = bottomBar,
+        ) { padding ->
+            Box(
+                modifier =
+                Modifier
+                    .padding(padding)
+                    .fillMaxSize(),
+            ) {
+                content()
             }
         }
     }
@@ -1142,11 +1127,19 @@ private fun FolderPickerBottomBar(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = 280.dp)
-                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            Button(
+                onClick = onUseFolder,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                ButtonIconLabel(
+                    icon = LucideIcons.FolderCheck,
+                    label = stringResource(R.string.dropbox_sync_use_this_folder),
+                )
+            }
             if (matchingFolderName.isNotBlank() && createMatching != null) {
                 OutlinedButton(
                     onClick = createMatching,
@@ -1185,15 +1178,6 @@ private fun FolderPickerBottomBar(
                         label = stringResource(R.string.dropbox_sync_create_folder),
                     )
                 }
-            }
-            Button(
-                onClick = onUseFolder,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                ButtonIconLabel(
-                    icon = LucideIcons.FolderCheck,
-                    label = stringResource(R.string.dropbox_sync_use_this_folder),
-                )
             }
         }
     }
