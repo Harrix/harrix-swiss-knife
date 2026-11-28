@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QIcon, QKeyEvent, QMouseEvent, QPainter
+from PySide6.QtGui import QColor, QCursor, QHelpEvent, QIcon, QKeyEvent, QMouseEvent, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -1526,6 +1526,8 @@ class _CheckableFileList(FluentListWidget):
                 self._update_copy_hover(event.position().toPoint())
             elif etype == QEvent.Type.Leave:
                 self._clear_copy_hover()
+            elif etype == QEvent.Type.ToolTip and isinstance(event, QHelpEvent):
+                return self._handle_copy_tooltip(event)
         return super().eventFilter(watched, event)
 
     def flash_copy_row(self, row: int) -> None:
@@ -1555,6 +1557,23 @@ class _CheckableFileList(FluentListWidget):
         QToolTip.hideText()
         self._refresh_row(previous)
 
+    def _handle_copy_tooltip(self, event: QHelpEvent) -> bool:
+        """Show copy tip on the icon; otherwise let the row status tip win."""
+        pos = event.pos()
+        index = self.indexAt(pos)
+        if not index.isValid():
+            return False
+        item = self.item(index.row())
+        if item is None:
+            return False
+        hit = _file_copy_hit_rect(self.visualItemRect(item))
+        if not hit.contains(pos):
+            return False
+        # Anchor below the plate so the tip does not sit under the cursor.
+        tip_pos = self.viewport().mapToGlobal(QPoint(hit.center().x(), hit.bottom() + 4))
+        QToolTip.showText(tip_pos, _COPY_PATH_TOOLTIP, self.viewport(), hit)
+        return True
+
     def _refresh_row(self, row: int) -> None:
         if row < 0:
             return
@@ -1568,28 +1587,22 @@ class _CheckableFileList(FluentListWidget):
     def _update_copy_hover(self, pos: QPoint) -> None:
         index = self.indexAt(pos)
         row = -1
-        hit = QRect()
         if index.isValid():
-            item_rect = self.visualItemRect(self.item(index.row()))
-            hit = _file_copy_hit_rect(item_rect)
-            if hit.contains(pos):
+            item = self.item(index.row())
+            if item is not None and _file_copy_hit_rect(self.visualItemRect(item)).contains(pos):
                 row = index.row()
         previous = self._copy_hover_row
         if row != previous:
             self._copy_hover_row = row
             self._refresh_row(previous)
             self._refresh_row(row)
+            if row >= 0:
+                # Drop the row "Modified: …" tip so it cannot fight the copy tip.
+                QToolTip.hideText()
         if row >= 0:
             self.viewport().setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-            QToolTip.showText(
-                self.viewport().mapToGlobal(pos),
-                _COPY_PATH_TOOLTIP,
-                self.viewport(),
-                hit,
-            )
         else:
             self.viewport().unsetCursor()
-            QToolTip.hideText()
 
 
 class _FileCheckDelegate(QStyledItemDelegate):
