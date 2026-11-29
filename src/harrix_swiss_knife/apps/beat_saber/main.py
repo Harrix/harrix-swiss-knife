@@ -689,8 +689,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             require_fc=self.check_require_fc.isChecked(),
             search=self.line_search.text(),
         )
-        display_headers = ["New", *headers]
-        # New is column 0; Song is 2 in History (after Observed) else 1.
+        # Column 0 is the PC/Quest sync badge (no "New" label on the chip).
+        display_headers = ["", *headers]
+        # Badge is column 0; Song is 2 in History (after Observed) else 1.
         song_column = 2 if mode == "history" else 1
 
         model = QStandardItemModel(self)

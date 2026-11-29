@@ -220,7 +220,7 @@ def _fc_text(state: SourceClearState | None) -> str:
 
 def _history_table(parent: QWidget, rows: tuple[ClearDetail, ...]) -> QTableWidget:
     table = QTableWidget(parent)
-    headers = ["Mode", "Diff", "Rank", "FC", "Score", "Plays", "Observed", "New"]
+    headers = ["Mode", "Diff", "Rank", "FC", "Score", "Plays", "Observed", ""]
     table.setColumnCount(len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.setRowCount(len(rows))
@@ -287,7 +287,7 @@ def _new_badge_text(row: ClearDetail) -> str:
         return "PC"
     if row.source == "quest":
         return "Quest"
-    return "New"
+    return ""
 
 
 def _progress_table(parent: QWidget, charts: tuple[ChartProgressRow, ...]) -> QTableWidget:
