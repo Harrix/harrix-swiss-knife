@@ -424,8 +424,10 @@ Args:
 
 ```python
 def restore_app_windows(widgets: list[ConcealedWindow], *, activate: bool = True) -> None:
-    hide_items = [item for item in widgets if item.mode == "hide"]
-    opacity_owners, opacity_modals = _split_opacity_items(widgets)
+    # Windows may be closed while the overlay runs (e.g. Git commit closed).
+    alive = [item for item in widgets if isValid(item.widget)]
+    hide_items = [item for item in alive if item.mode == "hide"]
+    opacity_owners, opacity_modals = _split_opacity_items(alive)
 
     for item in hide_items:
         item.widget.show()
@@ -435,20 +437,22 @@ def restore_app_windows(widgets: list[ConcealedWindow], *, activate: bool = True
         _restore_opacity_item(item)
 
     for item in opacity_owners:
-        item.widget.raise_()
+        if isValid(item.widget):
+            item.widget.raise_()
     for item in opacity_modals:
-        item.widget.raise_()
+        if isValid(item.widget):
+            item.widget.raise_()
 
     QApplication.processEvents()
 
     if not activate:
-        _drop_stay_on_top_except(widgets, None)
+        _drop_stay_on_top_except(alive, None)
         QApplication.processEvents()
         return
 
-    focus_target = _pick_focus_target(widgets)
+    focus_target = _pick_focus_target(alive)
     if focus_target is not None:
-        _drop_stay_on_top_except(widgets, focus_target)
+        _drop_stay_on_top_except(alive, focus_target)
         _bring_to_foreground(focus_target)
         QApplication.processEvents()
         # Show/raise of owners can land after the first raise; pin the modal again.

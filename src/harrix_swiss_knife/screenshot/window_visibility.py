@@ -284,8 +284,10 @@ def restore_app_windows(widgets: list[ConcealedWindow], *, activate: bool = True
       Defaults to `True`.
 
     """
-    hide_items = [item for item in widgets if item.mode == "hide"]
-    opacity_owners, opacity_modals = _split_opacity_items(widgets)
+    # Windows may be closed while the overlay runs (e.g. Git commit closed).
+    alive = [item for item in widgets if isValid(item.widget)]
+    hide_items = [item for item in alive if item.mode == "hide"]
+    opacity_owners, opacity_modals = _split_opacity_items(alive)
 
     for item in hide_items:
         item.widget.show()
@@ -295,20 +297,22 @@ def restore_app_windows(widgets: list[ConcealedWindow], *, activate: bool = True
         _restore_opacity_item(item)
 
     for item in opacity_owners:
-        item.widget.raise_()
+        if isValid(item.widget):
+            item.widget.raise_()
     for item in opacity_modals:
-        item.widget.raise_()
+        if isValid(item.widget):
+            item.widget.raise_()
 
     QApplication.processEvents()
 
     if not activate:
-        _drop_stay_on_top_except(widgets, None)
+        _drop_stay_on_top_except(alive, None)
         QApplication.processEvents()
         return
 
-    focus_target = _pick_focus_target(widgets)
+    focus_target = _pick_focus_target(alive)
     if focus_target is not None:
-        _drop_stay_on_top_except(widgets, focus_target)
+        _drop_stay_on_top_except(alive, focus_target)
         _bring_to_foreground(focus_target)
         QApplication.processEvents()
         # Show/raise of owners can land after the first raise; pin the modal again.
@@ -452,6 +456,8 @@ def _drop_stay_on_top_except(widgets: list[ConcealedWindow], focus_target: QWidg
 
     """
     for item in widgets:
+        if not isValid(item.widget):
+            continue
         if focus_target is not None and item.widget is focus_target:
             continue
         if not item.stay_on_top:
@@ -514,7 +520,7 @@ def _is_64_bit() -> bool:
 
 def _is_modal_dialog(widget: QWidget) -> bool:
     """Return whether `widget` is a modal dialog that must not be `hide()`'d."""
-    if not isinstance(widget, QDialog):
+    if not isValid(widget) or not isinstance(widget, QDialog):
         return False
     return widget.isModal() or widget.windowModality() != Qt.WindowModality.NonModal
 
@@ -531,7 +537,11 @@ def _item_is_modal(item: ConcealedWindow) -> bool:
     - `bool`: `True` when the window should be treated as a modal dialog.
 
     """
-    return item.modality != Qt.WindowModality.NonModal or _is_modal_dialog(item.widget)
+    if item.modality != Qt.WindowModality.NonModal:
+        return True
+    if not isValid(item.widget):
+        return False
+    return _is_modal_dialog(item.widget)
 
 
 def _message_box_exec_is_running(widget: QWidget) -> bool:
@@ -587,19 +597,27 @@ def _pick_focus_target(widgets: list[ConcealedWindow]) -> QWidget | None:
     last_visible: QWidget | None = None
     active: QWidget | None = None
     for item in widgets:
+        if not isValid(item.widget):
+            continue
         if item.was_active:
             active = item.widget
         if item.widget.isVisible():
             last_visible = item.widget
     for item in reversed(widgets):
+        if not isValid(item.widget):
+            continue
         if _item_is_modal(item) and item.was_active:
             return item.widget
     for item in reversed(widgets):
+        if not isValid(item.widget):
+            continue
         if _item_is_modal(item):
             return item.widget
-    if active is not None:
+    if active is not None and isValid(active):
         return active
-    return last_visible
+    if last_visible is not None and isValid(last_visible):
+        return last_visible
+    return None
 
 
 def _release_foreign_input_grab() -> None:
@@ -620,6 +638,8 @@ def _restore_opacity_item(item: ConcealedWindow) -> None:
     - `item` (`ConcealedWindow`): Window state captured before concealment.
 
     """
+    if not isValid(item.widget):
+        return
     _set_native_click_through(item.widget, enabled=False)
     item.widget.setAttribute(
         Qt.WidgetAttribute.WA_TransparentForMouseEvents,
@@ -736,7 +756,7 @@ def _split_opacity_items(widgets: list[ConcealedWindow]) -> tuple[list[Concealed
     owners: list[ConcealedWindow] = []
     modals: list[ConcealedWindow] = []
     for item in widgets:
-        if item.mode != "opacity":
+        if item.mode != "opacity" or not isValid(item.widget):
             continue
         if _item_is_modal(item):
             modals.append(item)

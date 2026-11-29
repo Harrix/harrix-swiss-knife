@@ -297,6 +297,28 @@ def test_restore_app_windows_prefers_modal_dialog_for_focus(qapp: QApplication) 
     modal.close()
 
 
+def test_restore_app_windows_skips_deleted_widgets(qapp: QApplication) -> None:
+    """Closing a concealed window mid-capture must not crash restore."""
+    alive = QWidget()
+    alive.show()
+    doomed = QDialog()
+    doomed.setModal(True)
+    doomed.show()
+    QApplication.processEvents()
+
+    widgets = [
+        ConcealedWindow(alive, "hide", was_active=True),
+        ConcealedWindow(doomed, "opacity", modality=Qt.WindowModality.ApplicationModal),
+    ]
+    doomed.close()
+    doomed.deleteLater()
+    qapp.processEvents()
+
+    restore_app_windows(widgets, activate=False)
+    assert alive.isVisible()
+    alive.close()
+
+
 def test_restore_clears_stay_on_top_on_sibling_of_focus(qapp: QApplication) -> None:  # noqa: ARG001
     """Command cards stay-on-top must not cover Finance after a screenshot."""
     cards = QWidget()
