@@ -1,0 +1,317 @@
+package dev.harrix.hsk.ui.visitedplaces
+
+import android.app.Application
+import android.location.Location
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
+import dev.harrix.hsk.visitedplaces.GoogleTimelineImporter
+import dev.harrix.hsk.visitedplaces.ImportRun
+import dev.harrix.hsk.visitedplaces.LiveVisitIngest
+import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
+import dev.harrix.hsk.visitedplaces.VisitSource
+import dev.harrix.hsk.visitedplaces.VisitedCell
+import dev.harrix.hsk.visitedplaces.VisitedPlacesDatabase
+import dev.harrix.hsk.visitedplaces.VisitedPlacesLocationService
+import dev.harrix.hsk.visitedplaces.VisitedPlacesPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.math.abs
+
+class VisitedPlacesViewModel(
+    application: Application,
+) : AndroidViewModel(application) {
+    private val preferences = VisitedPlacesPreferences(application)
+    private val database = VisitedPlacesDatabase(application)
+    private val ingest = LiveVisitIngest(database, preferences)
+    private val photoImporter = PhotoVisitImporter(application, database, preferences)
+    private val googleImporter = GoogleTimelineImporter(database)
+    private val fused = LocationServices.getFusedLocationProviderClient(application)
+
+    var trackingEnabled by mutableStateOf(preferences.trackingEnabled)
+        private set
+    var layerLive by mutableStateOf(preferences.layerLive)
+        private set
+    var layerPhotos by mutableStateOf(preferences.layerPhotos)
+        private set
+    var layerGoogle by mutableStateOf(preferences.layerGoogle)
+        private set
+    var cells by mutableStateOf<List<VisitedCell>>(emptyList())
+        private set
+    var cameraLat by mutableStateOf<Double?>(preferences.lastAcceptedLatitude)
+        private set
+    var cameraLng by mutableStateOf<Double?>(preferences.lastAcceptedLongitude)
+        private set
+    var currentLat by mutableStateOf<Double?>(null)
+        private set
+    var currentLng by mutableStateOf<Double?>(null)
+        private set
+    var currentAccuracy by mutableStateOf<Float?>(null)
+        private set
+    var showConfirmSheet by mutableStateOf(false)
+        private set
+    var pickMode by mutableStateOf(false)
+        private set
+    var statusMessage by mutableStateOf<String?>(null)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var photoCount by mutableIntStateOf(0)
+        private set
+    var googleCount by mutableIntStateOf(0)
+        private set
+    var liveCount by mutableIntStateOf(0)
+        private set
+    var lastPhotoImport by mutableStateOf<ImportRun?>(null)
+        private set
+    var lastGoogleImport by mutableStateOf<ImportRun?>(null)
+        private set
+
+    init {
+        refreshCells()
+        refreshStats()
+        requestCurrentLocation(promptIfMismatch = true)
+    }
+
+    fun refreshCells() {
+        val sources =
+            buildSet {
+                if (layerLive) add(VisitSource.Live)
+                if (layerPhotos) add(VisitSource.Photos)
+                if (layerGoogle) add(VisitSource.Google)
+            }
+        cells = database.listCells(sources)
+    }
+
+    private fun refreshStats() {
+        liveCount = database.countBySource(VisitSource.Live)
+        photoCount = database.countBySource(VisitSource.Photos)
+        googleCount = database.countBySource(VisitSource.Google)
+        lastPhotoImport = database.lastImportRun(VisitSource.Photos)
+        lastGoogleImport = database.lastImportRun(VisitSource.Google)
+    }
+
+    fun updateTrackingEnabled(enabled: Boolean) {
+        trackingEnabled = enabled
+        preferences.trackingEnabled = enabled
+        val app = getApplication<Application>()
+        if (enabled) {
+            VisitedPlacesLocationService.start(app)
+        } else {
+            VisitedPlacesLocationService.stop(app)
+        }
+    }
+
+    fun setLayer(
+        source: VisitSource,
+        enabled: Boolean,
+    ) {
+        preferences.setLayerEnabled(source, enabled)
+        when (source) {
+            VisitSource.Live -> layerLive = enabled
+            VisitSource.Photos -> layerPhotos = enabled
+            VisitSource.Google -> layerGoogle = enabled
+        }
+        refreshCells()
+    }
+
+    fun requestCurrentLocation(promptIfMismatch: Boolean) {
+        viewModelScope.launch {
+            val location = fetchCurrentLocation() ?: return@launch
+            currentLat = location.latitude
+            currentLng = location.longitude
+            currentAccuracy = if (location.hasAccuracy()) location.accuracy else null
+            if (cameraLat == null || cameraLng == null) {
+                cameraLat = location.latitude
+                cameraLng = location.longitude
+            }
+            if (promptIfMismatch) {
+                maybeShowConfirm(location)
+            }
+        }
+    }
+
+    private suspend fun fetchCurrentLocation(): Location? = withContext(Dispatchers.IO) {
+        try {
+            val token = CancellationTokenSource()
+            suspendCancellableCoroutine { cont ->
+                fused
+                    .getCurrentLocation(
+                        Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+                        token.token,
+                    ).addOnSuccessListener { location ->
+                        if (cont.isActive) {
+                            cont.resume(location)
+                        }
+                    }.addOnFailureListener {
+                        if (cont.isActive) {
+                            cont.resume(null)
+                        }
+                    }
+                cont.invokeOnCancellation { token.cancel() }
+            }
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun maybeShowConfirm(location: Location) {
+        val last = preferences.lastAcceptedFix()
+        val accuracyBad =
+            location.hasAccuracy() &&
+                location.accuracy > 80f
+        val mismatch =
+            if (last == null) {
+                false
+            } else {
+                val distance =
+                    FloatArray(1)
+                Location.distanceBetween(
+                    last.latitude,
+                    last.longitude,
+                    location.latitude,
+                    location.longitude,
+                    distance,
+                )
+                distance[0] > 400f
+            }
+        showConfirmSheet = accuracyBad || mismatch || last == null
+    }
+
+    fun dismissConfirmSheet() {
+        showConfirmSheet = false
+    }
+
+    fun confirmCurrentLocation() {
+        val lat = currentLat ?: return
+        val lng = currentLng ?: return
+        ingest.onLocation(
+            latitude = lat,
+            longitude = lng,
+            accuracyMeters = currentAccuracy,
+            timeMs = System.currentTimeMillis(),
+            manual = true,
+        )
+        cameraLat = lat
+        cameraLng = lng
+        showConfirmSheet = false
+        pickMode = false
+        refreshCells()
+        refreshStats()
+    }
+
+    fun enablePickMode() {
+        pickMode = true
+        showConfirmSheet = false
+    }
+
+    fun onMapClick(
+        lat: Double,
+        lng: Double,
+    ) {
+        if (!pickMode) {
+            return
+        }
+        ingest.onLocation(
+            latitude = lat,
+            longitude = lng,
+            accuracyMeters = 5f,
+            timeMs = System.currentTimeMillis(),
+            manual = true,
+        )
+        currentLat = lat
+        currentLng = lng
+        cameraLat = lat
+        cameraLng = lng
+        pickMode = false
+        refreshCells()
+        refreshStats()
+    }
+
+    fun markImHere() {
+        requestCurrentLocation(promptIfMismatch = false)
+        viewModelScope.launch {
+            val location = fetchCurrentLocation() ?: return@launch
+            currentLat = location.latitude
+            currentLng = location.longitude
+            currentAccuracy = if (location.hasAccuracy()) location.accuracy else null
+            ingest.onLocation(
+                latitude = location.latitude,
+                longitude = location.longitude,
+                accuracyMeters = currentAccuracy,
+                timeMs = System.currentTimeMillis(),
+                manual = true,
+            )
+            cameraLat = location.latitude
+            cameraLng = location.longitude
+            refreshCells()
+            refreshStats()
+        }
+    }
+
+    fun scanPhotos() {
+        if (busy) {
+            return
+        }
+        busy = true
+        statusMessage = null
+        viewModelScope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    photoImporter.scanAll()
+                }
+            statusMessage = "Photos: +${result.accepted}, skipped ${result.skipped}"
+            busy = false
+            refreshCells()
+            refreshStats()
+        }
+    }
+
+    fun importGoogleUri(uri: Uri) {
+        if (busy) {
+            return
+        }
+        busy = true
+        statusMessage = null
+        viewModelScope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
+                        googleImporter.importStream(stream, uri.lastPathSegment)
+                    }
+                }
+            statusMessage =
+                if (result == null) {
+                    "Could not read Google Timeline file"
+                } else {
+                    "Google (${result.format}): +${result.accepted}, skipped ${result.skipped}"
+                }
+            busy = false
+            refreshCells()
+            refreshStats()
+        }
+    }
+
+    fun clearStatus() {
+        statusMessage = null
+    }
+
+    fun locationLooksConsistent(): Boolean {
+        val last = preferences.lastAcceptedFix() ?: return false
+        val lat = currentLat ?: return false
+        val lng = currentLng ?: return false
+        return abs(last.latitude - lat) < 0.005 && abs(last.longitude - lng) < 0.005
+    }
+}

@@ -1,0 +1,168 @@
+package dev.harrix.hsk.visitedplaces
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import dev.harrix.hsk.MainActivity
+import dev.harrix.hsk.R
+
+/** Foreground fused-location collector for live visit cells. */
+class VisitedPlacesLocationService : Service() {
+    private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
+    private lateinit var preferences: VisitedPlacesPreferences
+    private lateinit var ingest: LiveVisitIngest
+
+    private val callback =
+        object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                val location = result.lastLocation ?: return
+                ingest.onLocation(
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
+                    timeMs = location.time.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                )
+            }
+        }
+
+    override fun onCreate() {
+        super.onCreate()
+        preferences = VisitedPlacesPreferences(this)
+        val database = VisitedPlacesDatabase(this)
+        ingest = LiveVisitIngest(database, preferences)
+        ensureChannel()
+    }
+
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopTracking()
+                return START_NOT_STICKY
+            }
+
+            else -> startTracking()
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        runCatching { fused.removeLocationUpdates(callback) }
+        super.onDestroy()
+    }
+
+    private fun startTracking() {
+        preferences.trackingEnabled = true
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        val request =
+            LocationRequest
+                .Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, INTERVAL_MS)
+                .setMinUpdateIntervalMillis(MIN_INTERVAL_MS)
+                .setMinUpdateDistanceMeters(25f)
+                .build()
+        try {
+            fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
+        } catch (_: SecurityException) {
+            stopTracking()
+        }
+    }
+
+    private fun stopTracking() {
+        preferences.trackingEnabled = false
+        runCatching { fused.removeLocationUpdates(callback) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return
+        }
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val channel =
+            NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.visited_places_notification_channel),
+                NotificationManager.IMPORTANCE_LOW,
+            )
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(): Notification {
+        val openIntent =
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val stopIntent =
+            PendingIntent.getService(
+                this,
+                1,
+                Intent(this, VisitedPlacesLocationService::class.java).setAction(ACTION_STOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        return NotificationCompat
+            .Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(getString(R.string.visited_places_notification_title))
+            .setContentText(getString(R.string.visited_places_notification_text))
+            .setContentIntent(openIntent)
+            .setOngoing(true)
+            .addAction(
+                0,
+                getString(R.string.visited_places_notification_stop),
+                stopIntent,
+            )
+            .build()
+    }
+
+    companion object {
+        const val ACTION_STOP: String = "dev.harrix.hsk.visitedplaces.STOP"
+        private const val CHANNEL_ID = "visited_places_tracking"
+        private const val NOTIFICATION_ID = 47201
+        private const val INTERVAL_MS = 120_000L
+        private const val MIN_INTERVAL_MS = 60_000L
+
+        fun start(context: Context) {
+            val intent = Intent(context, VisitedPlacesLocationService::class.java)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            val intent =
+                Intent(context, VisitedPlacesLocationService::class.java).setAction(ACTION_STOP)
+            context.startService(intent)
+        }
+    }
+}

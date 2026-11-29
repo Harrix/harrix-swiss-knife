@@ -80,6 +80,7 @@ import dev.harrix.hsk.ui.theme.hskScaffoldContainerColor
 import dev.harrix.hsk.ui.theme.hskScaffoldContentWindowInsets
 import dev.harrix.hsk.ui.theme.hskTopAppBarColors
 import dev.harrix.hsk.ui.theme.hskTopAppBarWindowInsets
+import dev.harrix.hsk.ui.visitedplaces.VisitedPlacesScreen
 import kotlinx.coroutines.launch
 
 private val UtilityCardMinHeight = 104.dp
@@ -103,6 +104,7 @@ private enum class AppDestination {
     Movies,
     HealthConnect,
     DropboxSync,
+    VisitedPlaces,
 }
 
 private data class UtilityCardItem(
@@ -123,6 +125,7 @@ private val HubDestinations =
         AppDestination.Movies,
         AppDestination.HealthConnect,
         AppDestination.DropboxSync,
+        AppDestination.VisitedPlaces,
     )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -336,6 +339,13 @@ fun MainScreen(
                     onPendingConfirmConsume = { dropboxConfirmPairId = null },
                     pendingOAuthUri = dropboxOAuthUri,
                     onPendingOAuthUriConsume = { dropboxOAuthUri = null },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            AppDestination.VisitedPlaces -> {
+                VisitedPlacesScreen(
+                    onClose = { destination = AppDestination.Home },
                     modifier = Modifier.fillMaxSize(),
                 )
             }

@@ -592,7 +592,11 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.androidx.health.connect)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.play.services.location)
+    implementation(libs.maplibre.android.sdk)
     testImplementation(libs.junit)
+    // Real org.json for JVM unit tests (Android stub is not mocked).
+    testImplementation("org.json:json:20240303")
     debugImplementation(libs.androidx.compose.ui.tooling)
     detektPlugins(libs.detekt.compose.rules)
 }
