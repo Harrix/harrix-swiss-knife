@@ -29,6 +29,7 @@ from harrix_swiss_knife.cli_menu import show_action_class_context_menu
 from harrix_swiss_knife.fluent.app_chrome import install_fluent_app_window, prepare_fluent_app_window
 from harrix_swiss_knife.fluent.theme import bind_theme, css, mix, palette_for
 from harrix_swiss_knife.fluent.tokens import (
+    CARD_GRID_SPACING,
     COMMAND_CARD_MIN_SCALE,
     ICON_TILE_HEIGHT,
     ICON_TILE_ICON_SIZE,
@@ -62,8 +63,11 @@ CAPTURE_PICKER_ACTIONS: tuple[type[ActionBase], ...] = (
     OnRecordRegion,
 )
 
-_OVERLAY_MIN_SIZE = QSize(640, 280)
-_OVERLAY_DEFAULT_SIZE = QSize(720, 360)
+_CARD_COUNT = len(CAPTURE_PICKER_ACTIONS)
+_GRID_WIDTH = _CARD_COUNT * ICON_TILE_WIDTH + max(0, _CARD_COUNT - 1) * CARD_GRID_SPACING
+_OVERLAY_H_PAD = SPACE_L * 2
+_OVERLAY_DEFAULT_SIZE = QSize(_GRID_WIDTH + _OVERLAY_H_PAD, 360)
+_OVERLAY_MIN_SIZE = QSize(int(_GRID_WIDTH * COMMAND_CARD_MIN_SCALE) + _OVERLAY_H_PAD, 280)
 
 
 class CaptureActionPickerDialog(QDialog):
