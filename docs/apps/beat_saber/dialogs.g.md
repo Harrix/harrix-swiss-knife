@@ -44,7 +44,7 @@ class AlbumSongsDialog(QDialog):
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
         self.setWindowTitle(pack)
-        self.resize(640, 520)
+        self.resize(720, 560)
 
         songs = db_manager.list_pack_songs(pack)
         root = QVBoxLayout(self)
@@ -89,7 +89,8 @@ class AlbumSongsDialog(QDialog):
         item.setText(f"{song.title}\n{song.summary}")
         thumb = covers.resolve_cached_song_cover(self._db_manager.db_path, song.level_id)
         item.setIcon(QIcon(_load_cover_pixmap(thumb, _THUMB_EDGE)))
-        item.setSizeHint(QSize(200, _THUMB_EDGE + 18))
+        line_count = max(2, song.summary.count("\n") + 2)
+        item.setSizeHint(QSize(240, max(_THUMB_EDGE + 18, 18 * line_count)))
         self.list_widget.addItem(item)
 
     def _open_song(self, item: QListWidgetItem) -> None:
@@ -125,7 +126,7 @@ def __init__(
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
         self.setWindowTitle(pack)
-        self.resize(640, 520)
+        self.resize(720, 560)
 
         songs = db_manager.list_pack_songs(pack)
         root = QVBoxLayout(self)
@@ -173,7 +174,7 @@ def __init__(
 class SongDetailDialog(QDialog)
 ```
 
-Modal dialog with cover, clears, and recent history for one song.
+Modal dialog with cover, PC/Quest clears matrix, and recent history.
 
 <details>
 <summary>Code:</summary>
@@ -204,7 +205,7 @@ class SongDetailDialog(QDialog):
             return
 
         self.setWindowTitle(detail.title)
-        self.resize(720, 560)
+        self.resize(860, 640)
         root = QVBoxLayout(self)
 
         header = QHBoxLayout()
@@ -226,8 +227,8 @@ class SongDetailDialog(QDialog):
         pack_line = detail.pack or "—"
         meta.addWidget(QLabel(f"Pack: {pack_line}", self))
         meta.addWidget(QLabel(f"level_id: {detail.level_id}", self))
-        new_pc = any(row.is_new and row.source == "pc" for row in detail.clears)
-        new_quest = any(row.is_new and row.source == "quest" for row in detail.clears)
+        new_pc = any(row.pc is not None and row.pc.is_new for row in detail.charts)
+        new_quest = any(row.quest is not None and row.quest.is_new for row in detail.charts)
         if new_pc or new_quest:
             badges = QHBoxLayout()
             if new_pc:
@@ -236,17 +237,29 @@ class SongDetailDialog(QDialog):
                 badges.addWidget(_source_badge_label(self, "Quest", BUTTON_DANGER_BG))
             badges.addStretch(1)
             meta.addLayout(badges)
+        legend = QLabel("Green = SS+FC · Amber = SS without FC · Red = not SS or missing FC · — = not cleared", self)
+        legend.setWordWrap(True)
+        legend.setStyleSheet(f"color: {MUTED_TEXT};")
+        meta.addWidget(legend)
         meta.addStretch(1)
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        root.addWidget(QLabel("Clears", self))
-        clears_table = _clears_table(self, detail.clears)
-        root.addWidget(clears_table, stretch=2)
+        root.addWidget(QLabel("Clears (PC · Quest)", self))
+        root.addWidget(_progress_table(self, detail.charts), stretch=3)
 
-        root.addWidget(QLabel("Recent history", self))
-        history_table = _clears_table(self, detail.history)
-        root.addWidget(history_table, stretch=2)
+        history_pc = tuple(row for row in detail.history if row.source == "pc")
+        history_quest = tuple(row for row in detail.history if row.source == "quest")
+        history_row = QHBoxLayout()
+        pc_col = QVBoxLayout()
+        pc_col.addWidget(QLabel("Recent history · PC", self))
+        pc_col.addWidget(_history_table(self, history_pc), stretch=1)
+        quest_col = QVBoxLayout()
+        quest_col.addWidget(QLabel("Recent history · Quest", self))
+        quest_col.addWidget(_history_table(self, history_quest), stretch=1)
+        history_row.addLayout(pc_col, stretch=1)
+        history_row.addLayout(quest_col, stretch=1)
+        root.addLayout(history_row, stretch=2)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
@@ -291,7 +304,7 @@ def __init__(
             return
 
         self.setWindowTitle(detail.title)
-        self.resize(720, 560)
+        self.resize(860, 640)
         root = QVBoxLayout(self)
 
         header = QHBoxLayout()
@@ -313,8 +326,8 @@ def __init__(
         pack_line = detail.pack or "—"
         meta.addWidget(QLabel(f"Pack: {pack_line}", self))
         meta.addWidget(QLabel(f"level_id: {detail.level_id}", self))
-        new_pc = any(row.is_new and row.source == "pc" for row in detail.clears)
-        new_quest = any(row.is_new and row.source == "quest" for row in detail.clears)
+        new_pc = any(row.pc is not None and row.pc.is_new for row in detail.charts)
+        new_quest = any(row.quest is not None and row.quest.is_new for row in detail.charts)
         if new_pc or new_quest:
             badges = QHBoxLayout()
             if new_pc:
@@ -323,17 +336,29 @@ def __init__(
                 badges.addWidget(_source_badge_label(self, "Quest", BUTTON_DANGER_BG))
             badges.addStretch(1)
             meta.addLayout(badges)
+        legend = QLabel("Green = SS+FC · Amber = SS without FC · Red = not SS or missing FC · — = not cleared", self)
+        legend.setWordWrap(True)
+        legend.setStyleSheet(f"color: {MUTED_TEXT};")
+        meta.addWidget(legend)
         meta.addStretch(1)
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        root.addWidget(QLabel("Clears", self))
-        clears_table = _clears_table(self, detail.clears)
-        root.addWidget(clears_table, stretch=2)
+        root.addWidget(QLabel("Clears (PC · Quest)", self))
+        root.addWidget(_progress_table(self, detail.charts), stretch=3)
 
-        root.addWidget(QLabel("Recent history", self))
-        history_table = _clears_table(self, detail.history)
-        root.addWidget(history_table, stretch=2)
+        history_pc = tuple(row for row in detail.history if row.source == "pc")
+        history_quest = tuple(row for row in detail.history if row.source == "quest")
+        history_row = QHBoxLayout()
+        pc_col = QVBoxLayout()
+        pc_col.addWidget(QLabel("Recent history · PC", self))
+        pc_col.addWidget(_history_table(self, history_pc), stretch=1)
+        quest_col = QVBoxLayout()
+        quest_col.addWidget(QLabel("Recent history · Quest", self))
+        quest_col.addWidget(_history_table(self, history_quest), stretch=1)
+        history_row.addLayout(pc_col, stretch=1)
+        history_row.addLayout(quest_col, stretch=1)
+        root.addLayout(history_row, stretch=2)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)

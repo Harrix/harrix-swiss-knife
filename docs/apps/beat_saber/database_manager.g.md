@@ -11,6 +11,7 @@ lang: en
 
 ## Contents
 
+- [🏛️ Class `ChartProgressRow`](#%EF%B8%8F-class-chartprogressrow)
 - [🏛️ Class `ClearDetail`](#%EF%B8%8F-class-cleardetail)
 - [🏛️ Class `DatabaseManager`](#%EF%B8%8F-class-databasemanager)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
@@ -31,11 +32,38 @@ lang: en
   - [⚙️ Method `song_detail`](#%EF%B8%8F-method-song_detail)
   - [⚙️ Method `summary_stats`](#%EF%B8%8F-method-summary_stats)
 - [🏛️ Class `PackSongSummary`](#%EF%B8%8F-class-packsongsummary)
+  - [⚙️ Method `summary (property)`](#%EF%B8%8F-method-summary-property)
 - [🏛️ Class `PackSummary`](#%EF%B8%8F-class-packsummary)
 - [🏛️ Class `ScoreTableRow`](#%EF%B8%8F-class-scoretablerow)
   - [⚙️ Method `is_new (property)`](#%EF%B8%8F-method-is_new-property)
 - [🏛️ Class `SongDetail`](#%EF%B8%8F-class-songdetail)
+- [🏛️ Class `SourceClearState`](#%EF%B8%8F-class-sourceclearstate)
+  - [⚙️ Method `is_ss (property)`](#%EF%B8%8F-method-is_ss-property)
 - [🏛️ Class `SummaryStats`](#%EF%B8%8F-class-summarystats)
+
+</details>
+
+## 🏛️ Class `ChartProgressRow`
+
+```python
+class ChartProgressRow
+```
+
+One catalog chart with optional PC and Quest clears.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class ChartProgressRow:
+
+    characteristic: str
+    difficulty: int
+    difficulty_name: str
+    label: str
+    pc: SourceClearState | None
+    quest: SourceClearState | None
+```
 
 </details>
 
@@ -161,8 +189,8 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         return out
 
     def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
-        """Return songs in `pack` with best clear summary and New flags."""
-        latest = self.latest_sync_run_id()
+        """Return songs in `pack` with PC/Quest chart progress rows."""
+        latest_by_source = self.latest_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             songs = conn.execute(
                 """
@@ -170,6 +198,14 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 FROM songs
                 WHERE is_official = 1 AND pack = ?
                 ORDER BY title COLLATE NOCASE
+                """,
+                (pack,),
+            ).fetchall()
+            modes = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty
+                FROM song_modes
+                WHERE level_id IN (SELECT level_id FROM songs WHERE pack = ?)
                 """,
                 (pack,),
             ).fetchall()
@@ -184,7 +220,11 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 (pack,),
             ).fetchall()
 
-        by_level: dict[str, list[tuple[str, int, str, str, int, int, int | None]]] = {}
+        modes_by_level: dict[str, set[tuple[str, int]]] = {}
+        for level_id, characteristic, difficulty in modes:
+            modes_by_level.setdefault(str(level_id), set()).add((str(characteristic), int(difficulty)))
+
+        clears_by_level: dict[str, dict[tuple[str, int, str], tuple[str, bool, int, bool]]] = {}
         for (
             level_id,
             characteristic,
@@ -195,43 +235,40 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             high_score,
             sync_run_id,
         ) in clears:
-            by_level.setdefault(str(level_id), []).append(
-                (
-                    str(characteristic),
-                    int(difficulty),
-                    str(source),
-                    str(rank_name),
-                    int(full_combo),
-                    int(high_score),
-                    int(sync_run_id) if sync_run_id is not None else None,
-                )
+            level_key = str(level_id)
+            chart_key = (str(characteristic), int(difficulty), str(source))
+            sync_i = int(sync_run_id) if sync_run_id is not None else None
+            clears_by_level.setdefault(level_key, {})[chart_key] = (
+                str(rank_name),
+                bool(int(full_combo)),
+                int(high_score),
+                _is_new_for_source(str(source), sync_i, latest_by_source),
             )
 
         rows: list[PackSongSummary] = []
         for level_id_raw, title in songs:
             level_id = str(level_id_raw)
-            entries = by_level.get(level_id, [])
-            is_new = latest is not None and any(sync_id == latest for *_rest, sync_id in entries)
-            best_parts: list[str] = []
-            modes = sorted({characteristic for characteristic, *_rest in entries}) or ["Standard"]
-            for characteristic in modes:
-                mode_entries = [e for e in entries if e[0] == characteristic]
-                for diff in STANDARD_DIFFICULTIES:
-                    diff_entries = [e for e in mode_entries if e[1] == diff]
-                    if not diff_entries:
-                        continue
-                    best = max(diff_entries, key=lambda e: (e[4], e[5]))
-                    label = DIFFICULTY_NAMES[diff]
-                    fc = " FC" if best[4] else ""
-                    mode_prefix = "" if characteristic == "Standard" else f"{characteristic} "
-                    best_parts.append(f"{mode_prefix}{label}: {best[3]}{fc}")
+            level_clears = clears_by_level.get(level_id, {})
+            chart_keys = set(modes_by_level.get(level_id, set()))
+            if not chart_keys:
+                chart_keys = {("Standard", diff) for diff in STANDARD_DIFFICULTIES}
+            for characteristic, difficulty, _source in level_clears:
+                chart_keys.add((characteristic, difficulty))
+            charts = tuple(
+                _chart_progress_row(characteristic, difficulty, level_clears)
+                for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
+            )
+            is_new_pc = any(row.pc is not None and row.pc.is_new for row in charts)
+            is_new_quest = any(row.quest is not None and row.quest.is_new for row in charts)
             rows.append(
                 PackSongSummary(
                     level_id=level_id,
                     title=str(title),
                     pack=pack,
-                    is_new=is_new,
-                    summary="\n".join(best_parts) if best_parts else "No clears yet",
+                    is_new=is_new_pc or is_new_quest,
+                    is_new_pc=is_new_pc,
+                    is_new_quest=is_new_quest,
+                    charts=charts,
                 )
             )
         return rows
@@ -333,13 +370,20 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             ).fetchone()
             if song is None:
                 song = (level_id, level_id, "", 0)
+            modes = conn.execute(
+                """
+                SELECT characteristic, difficulty
+                FROM song_modes
+                WHERE level_id = ?
+                """,
+                (level_id,),
+            ).fetchall()
             clears = conn.execute(
                 """
                 SELECT characteristic, difficulty, source, rank_name, full_combo,
                        high_score, play_count, observed_at, sync_run_id
                 FROM clears_current
                 WHERE level_id = ?
-                ORDER BY characteristic, difficulty, source
                 """,
                 (level_id,),
             ).fetchall()
@@ -356,6 +400,25 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             ).fetchall()
 
         current = _clear_detail_rows(list(clears), latest_by_source=latest_by_source)
+        current.sort(key=lambda row: (*chart_sort_key(row.characteristic, row.difficulty), row.source))
+        chart_keys = {(str(characteristic), int(difficulty)) for characteristic, difficulty in modes}
+        if not chart_keys:
+            chart_keys = {("Standard", diff) for diff in STANDARD_DIFFICULTIES}
+        for row in current:
+            chart_keys.add((row.characteristic, row.difficulty))
+        clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool]] = {
+            (row.characteristic, row.difficulty, row.source): (
+                row.rank_name,
+                row.full_combo,
+                row.high_score,
+                row.is_new,
+            )
+            for row in current
+        }
+        charts = tuple(
+            _chart_progress_row(characteristic, difficulty, clears_map)
+            for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
+        )
         return SongDetail(
             level_id=str(song[0]),
             title=str(song[1]),
@@ -363,6 +426,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             is_official=bool(int(song[3])),
             is_new=any(row.is_new for row in current),
             clears=tuple(current),
+            charts=charts,
             history=tuple(_clear_detail_rows(list(history), latest_by_source=latest_by_source)),
         )
 
@@ -968,14 +1032,14 @@ def list_missing(
 def list_pack_songs(self, pack: str) -> list[PackSongSummary]
 ```
 
-Return songs in `pack` with best clear summary and New flags.
+Return songs in `pack` with PC/Quest chart progress rows.
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
-        latest = self.latest_sync_run_id()
+        latest_by_source = self.latest_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             songs = conn.execute(
                 """
@@ -983,6 +1047,14 @@ def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
                 FROM songs
                 WHERE is_official = 1 AND pack = ?
                 ORDER BY title COLLATE NOCASE
+                """,
+                (pack,),
+            ).fetchall()
+            modes = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty
+                FROM song_modes
+                WHERE level_id IN (SELECT level_id FROM songs WHERE pack = ?)
                 """,
                 (pack,),
             ).fetchall()
@@ -997,7 +1069,11 @@ def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
                 (pack,),
             ).fetchall()
 
-        by_level: dict[str, list[tuple[str, int, str, str, int, int, int | None]]] = {}
+        modes_by_level: dict[str, set[tuple[str, int]]] = {}
+        for level_id, characteristic, difficulty in modes:
+            modes_by_level.setdefault(str(level_id), set()).add((str(characteristic), int(difficulty)))
+
+        clears_by_level: dict[str, dict[tuple[str, int, str], tuple[str, bool, int, bool]]] = {}
         for (
             level_id,
             characteristic,
@@ -1008,43 +1084,40 @@ def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
             high_score,
             sync_run_id,
         ) in clears:
-            by_level.setdefault(str(level_id), []).append(
-                (
-                    str(characteristic),
-                    int(difficulty),
-                    str(source),
-                    str(rank_name),
-                    int(full_combo),
-                    int(high_score),
-                    int(sync_run_id) if sync_run_id is not None else None,
-                )
+            level_key = str(level_id)
+            chart_key = (str(characteristic), int(difficulty), str(source))
+            sync_i = int(sync_run_id) if sync_run_id is not None else None
+            clears_by_level.setdefault(level_key, {})[chart_key] = (
+                str(rank_name),
+                bool(int(full_combo)),
+                int(high_score),
+                _is_new_for_source(str(source), sync_i, latest_by_source),
             )
 
         rows: list[PackSongSummary] = []
         for level_id_raw, title in songs:
             level_id = str(level_id_raw)
-            entries = by_level.get(level_id, [])
-            is_new = latest is not None and any(sync_id == latest for *_rest, sync_id in entries)
-            best_parts: list[str] = []
-            modes = sorted({characteristic for characteristic, *_rest in entries}) or ["Standard"]
-            for characteristic in modes:
-                mode_entries = [e for e in entries if e[0] == characteristic]
-                for diff in STANDARD_DIFFICULTIES:
-                    diff_entries = [e for e in mode_entries if e[1] == diff]
-                    if not diff_entries:
-                        continue
-                    best = max(diff_entries, key=lambda e: (e[4], e[5]))
-                    label = DIFFICULTY_NAMES[diff]
-                    fc = " FC" if best[4] else ""
-                    mode_prefix = "" if characteristic == "Standard" else f"{characteristic} "
-                    best_parts.append(f"{mode_prefix}{label}: {best[3]}{fc}")
+            level_clears = clears_by_level.get(level_id, {})
+            chart_keys = set(modes_by_level.get(level_id, set()))
+            if not chart_keys:
+                chart_keys = {("Standard", diff) for diff in STANDARD_DIFFICULTIES}
+            for characteristic, difficulty, _source in level_clears:
+                chart_keys.add((characteristic, difficulty))
+            charts = tuple(
+                _chart_progress_row(characteristic, difficulty, level_clears)
+                for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
+            )
+            is_new_pc = any(row.pc is not None and row.pc.is_new for row in charts)
+            is_new_quest = any(row.quest is not None and row.quest.is_new for row in charts)
             rows.append(
                 PackSongSummary(
                     level_id=level_id,
                     title=str(title),
                     pack=pack,
-                    is_new=is_new,
-                    summary="\n".join(best_parts) if best_parts else "No clears yet",
+                    is_new=is_new_pc or is_new_quest,
+                    is_new_pc=is_new_pc,
+                    is_new_quest=is_new_quest,
+                    charts=charts,
                 )
             )
         return rows
@@ -1216,13 +1289,20 @@ def song_detail(self, level_id: str) -> SongDetail | None:
             ).fetchone()
             if song is None:
                 song = (level_id, level_id, "", 0)
+            modes = conn.execute(
+                """
+                SELECT characteristic, difficulty
+                FROM song_modes
+                WHERE level_id = ?
+                """,
+                (level_id,),
+            ).fetchall()
             clears = conn.execute(
                 """
                 SELECT characteristic, difficulty, source, rank_name, full_combo,
                        high_score, play_count, observed_at, sync_run_id
                 FROM clears_current
                 WHERE level_id = ?
-                ORDER BY characteristic, difficulty, source
                 """,
                 (level_id,),
             ).fetchall()
@@ -1239,6 +1319,25 @@ def song_detail(self, level_id: str) -> SongDetail | None:
             ).fetchall()
 
         current = _clear_detail_rows(list(clears), latest_by_source=latest_by_source)
+        current.sort(key=lambda row: (*chart_sort_key(row.characteristic, row.difficulty), row.source))
+        chart_keys = {(str(characteristic), int(difficulty)) for characteristic, difficulty in modes}
+        if not chart_keys:
+            chart_keys = {("Standard", diff) for diff in STANDARD_DIFFICULTIES}
+        for row in current:
+            chart_keys.add((row.characteristic, row.difficulty))
+        clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool]] = {
+            (row.characteristic, row.difficulty, row.source): (
+                row.rank_name,
+                row.full_combo,
+                row.high_score,
+                row.is_new,
+            )
+            for row in current
+        }
+        charts = tuple(
+            _chart_progress_row(characteristic, difficulty, clears_map)
+            for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
+        )
         return SongDetail(
             level_id=str(song[0]),
             title=str(song[1]),
@@ -1246,6 +1345,7 @@ def song_detail(self, level_id: str) -> SongDetail | None:
             is_official=bool(int(song[3])),
             is_new=any(row.is_new for row in current),
             clears=tuple(current),
+            charts=charts,
             history=tuple(_clear_detail_rows(list(history), latest_by_source=latest_by_source)),
         )
 ```
@@ -1302,7 +1402,7 @@ def summary_stats(self) -> SummaryStats:
 class PackSongSummary
 ```
 
-One song card inside an album dialog.
+One song card inside an album panel.
 
 <details>
 <summary>Code:</summary>
@@ -1314,7 +1414,48 @@ class PackSongSummary:
     title: str
     pack: str
     is_new: bool
-    summary: str
+    is_new_pc: bool
+    is_new_quest: bool
+    charts: tuple[ChartProgressRow, ...]
+
+    @property
+    def summary(self) -> str:
+        """Return a plain-text progress summary for tooltips and legacy lists."""
+        lines: list[str] = []
+        for chart in self.charts:
+            pc = _format_source_summary(chart.pc)
+            quest = _format_source_summary(chart.quest)
+            if pc == "—" and quest == "—":
+                lines.append(f"{chart.label}: —")
+            else:
+                lines.append(f"{chart.label}: PC {pc} · Quest {quest}")
+        return "\n".join(lines) if lines else "No charts yet"
+```
+
+</details>
+
+### ⚙️ Method `summary (property)`
+
+```python
+def summary(self) -> str
+```
+
+Return a plain-text progress summary for tooltips and legacy lists.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def summary(self) -> str:
+        lines: list[str] = []
+        for chart in self.charts:
+            pc = _format_source_summary(chart.pc)
+            quest = _format_source_summary(chart.quest)
+            if pc == "—" and quest == "—":
+                lines.append(f"{chart.label}: —")
+            else:
+                lines.append(f"{chart.label}: PC {pc} · Quest {quest}")
+        return "\n".join(lines) if lines else "No charts yet"
 ```
 
 </details>
@@ -1409,7 +1550,53 @@ class SongDetail:
     is_official: bool
     is_new: bool
     clears: tuple[ClearDetail, ...]
+    charts: tuple[ChartProgressRow, ...]
     history: tuple[ClearDetail, ...]
+```
+
+</details>
+
+## 🏛️ Class `SourceClearState`
+
+```python
+class SourceClearState
+```
+
+Best clear on one source for a chart.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class SourceClearState:
+
+    rank_name: str
+    full_combo: bool
+    high_score: int
+    is_new: bool
+
+    @property
+    def is_ss(self) -> bool:
+        """Return `True` when the rank is SS or SSS."""
+        return is_ss_rank(self.rank_name)
+```
+
+</details>
+
+### ⚙️ Method `is_ss (property)`
+
+```python
+def is_ss(self) -> bool
+```
+
+Return `True` when the rank is SS or SSS.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def is_ss(self) -> bool:
+        return is_ss_rank(self.rank_name)
 ```
 
 </details>

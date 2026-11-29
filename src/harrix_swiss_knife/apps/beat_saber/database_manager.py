@@ -7,9 +7,27 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harrix_swiss_knife.apps.common.qt_database_manager_base import QtSqliteDatabaseManagerBase
+from harrix_swiss_knife.beat_saber_saves.chart_order import (
+    chart_label,
+    chart_sort_key,
+    difficulty_display_name,
+    is_ss_rank,
+)
 from harrix_swiss_knife.beat_saber_saves.ingest import STANDARD_DIFFICULTIES
 from harrix_swiss_knife.beat_saber_saves.pack_order import pack_sort_key
 from harrix_swiss_knife.beat_saber_saves.report import DIFFICULTY_NAMES
+
+
+@dataclass(frozen=True, slots=True)
+class ChartProgressRow:
+    """One catalog chart with optional PC and Quest clears."""
+
+    characteristic: str
+    difficulty: int
+    difficulty_name: str
+    label: str
+    pc: SourceClearState | None
+    quest: SourceClearState | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,8 +129,8 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         return out
 
     def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
-        """Return songs in `pack` with best clear summary and New flags."""
-        latest = self.latest_sync_run_id()
+        """Return songs in `pack` with PC/Quest chart progress rows."""
+        latest_by_source = self.latest_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             songs = conn.execute(
                 """
@@ -120,6 +138,14 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 FROM songs
                 WHERE is_official = 1 AND pack = ?
                 ORDER BY title COLLATE NOCASE
+                """,
+                (pack,),
+            ).fetchall()
+            modes = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty
+                FROM song_modes
+                WHERE level_id IN (SELECT level_id FROM songs WHERE pack = ?)
                 """,
                 (pack,),
             ).fetchall()
@@ -134,7 +160,11 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 (pack,),
             ).fetchall()
 
-        by_level: dict[str, list[tuple[str, int, str, str, int, int, int | None]]] = {}
+        modes_by_level: dict[str, set[tuple[str, int]]] = {}
+        for level_id, characteristic, difficulty in modes:
+            modes_by_level.setdefault(str(level_id), set()).add((str(characteristic), int(difficulty)))
+
+        clears_by_level: dict[str, dict[tuple[str, int, str], tuple[str, bool, int, bool]]] = {}
         for (
             level_id,
             characteristic,
@@ -145,43 +175,40 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             high_score,
             sync_run_id,
         ) in clears:
-            by_level.setdefault(str(level_id), []).append(
-                (
-                    str(characteristic),
-                    int(difficulty),
-                    str(source),
-                    str(rank_name),
-                    int(full_combo),
-                    int(high_score),
-                    int(sync_run_id) if sync_run_id is not None else None,
-                )
+            level_key = str(level_id)
+            chart_key = (str(characteristic), int(difficulty), str(source))
+            sync_i = int(sync_run_id) if sync_run_id is not None else None
+            clears_by_level.setdefault(level_key, {})[chart_key] = (
+                str(rank_name),
+                bool(int(full_combo)),
+                int(high_score),
+                _is_new_for_source(str(source), sync_i, latest_by_source),
             )
 
         rows: list[PackSongSummary] = []
         for level_id_raw, title in songs:
             level_id = str(level_id_raw)
-            entries = by_level.get(level_id, [])
-            is_new = latest is not None and any(sync_id == latest for *_rest, sync_id in entries)
-            best_parts: list[str] = []
-            modes = sorted({characteristic for characteristic, *_rest in entries}) or ["Standard"]
-            for characteristic in modes:
-                mode_entries = [e for e in entries if e[0] == characteristic]
-                for diff in STANDARD_DIFFICULTIES:
-                    diff_entries = [e for e in mode_entries if e[1] == diff]
-                    if not diff_entries:
-                        continue
-                    best = max(diff_entries, key=lambda e: (e[4], e[5]))
-                    label = DIFFICULTY_NAMES[diff]
-                    fc = " FC" if best[4] else ""
-                    mode_prefix = "" if characteristic == "Standard" else f"{characteristic} "
-                    best_parts.append(f"{mode_prefix}{label}: {best[3]}{fc}")
+            level_clears = clears_by_level.get(level_id, {})
+            chart_keys = set(modes_by_level.get(level_id, set()))
+            if not chart_keys:
+                chart_keys = {("Standard", diff) for diff in STANDARD_DIFFICULTIES}
+            for characteristic, difficulty, _source in level_clears:
+                chart_keys.add((characteristic, difficulty))
+            charts = tuple(
+                _chart_progress_row(characteristic, difficulty, level_clears)
+                for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
+            )
+            is_new_pc = any(row.pc is not None and row.pc.is_new for row in charts)
+            is_new_quest = any(row.quest is not None and row.quest.is_new for row in charts)
             rows.append(
                 PackSongSummary(
                     level_id=level_id,
                     title=str(title),
                     pack=pack,
-                    is_new=is_new,
-                    summary="\n".join(best_parts) if best_parts else "No clears yet",
+                    is_new=is_new_pc or is_new_quest,
+                    is_new_pc=is_new_pc,
+                    is_new_quest=is_new_quest,
+                    charts=charts,
                 )
             )
         return rows
@@ -283,13 +310,20 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             ).fetchone()
             if song is None:
                 song = (level_id, level_id, "", 0)
+            modes = conn.execute(
+                """
+                SELECT characteristic, difficulty
+                FROM song_modes
+                WHERE level_id = ?
+                """,
+                (level_id,),
+            ).fetchall()
             clears = conn.execute(
                 """
                 SELECT characteristic, difficulty, source, rank_name, full_combo,
                        high_score, play_count, observed_at, sync_run_id
                 FROM clears_current
                 WHERE level_id = ?
-                ORDER BY characteristic, difficulty, source
                 """,
                 (level_id,),
             ).fetchall()
@@ -306,6 +340,25 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             ).fetchall()
 
         current = _clear_detail_rows(list(clears), latest_by_source=latest_by_source)
+        current.sort(key=lambda row: (*chart_sort_key(row.characteristic, row.difficulty), row.source))
+        chart_keys = {(str(characteristic), int(difficulty)) for characteristic, difficulty in modes}
+        if not chart_keys:
+            chart_keys = {("Standard", diff) for diff in STANDARD_DIFFICULTIES}
+        for row in current:
+            chart_keys.add((row.characteristic, row.difficulty))
+        clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool]] = {
+            (row.characteristic, row.difficulty, row.source): (
+                row.rank_name,
+                row.full_combo,
+                row.high_score,
+                row.is_new,
+            )
+            for row in current
+        }
+        charts = tuple(
+            _chart_progress_row(characteristic, difficulty, clears_map)
+            for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
+        )
         return SongDetail(
             level_id=str(song[0]),
             title=str(song[1]),
@@ -313,6 +366,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             is_official=bool(int(song[3])),
             is_new=any(row.is_new for row in current),
             clears=tuple(current),
+            charts=charts,
             history=tuple(_clear_detail_rows(list(history), latest_by_source=latest_by_source)),
         )
 
@@ -694,13 +748,28 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
 @dataclass(frozen=True, slots=True)
 class PackSongSummary:
-    """One song card inside an album dialog."""
+    """One song card inside an album panel."""
 
     level_id: str
     title: str
     pack: str
     is_new: bool
-    summary: str
+    is_new_pc: bool
+    is_new_quest: bool
+    charts: tuple[ChartProgressRow, ...]
+
+    @property
+    def summary(self) -> str:
+        """Return a plain-text progress summary for tooltips and legacy lists."""
+        lines: list[str] = []
+        for chart in self.charts:
+            pc = _format_source_summary(chart.pc)
+            quest = _format_source_summary(chart.quest)
+            if pc == "—" and quest == "—":
+                lines.append(f"{chart.label}: —")
+            else:
+                lines.append(f"{chart.label}: PC {pc} · Quest {quest}")
+        return "\n".join(lines) if lines else "No charts yet"
 
 
 @dataclass(frozen=True, slots=True)
@@ -741,7 +810,23 @@ class SongDetail:
     is_official: bool
     is_new: bool
     clears: tuple[ClearDetail, ...]
+    charts: tuple[ChartProgressRow, ...]
     history: tuple[ClearDetail, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SourceClearState:
+    """Best clear on one source for a chart."""
+
+    rank_name: str
+    full_combo: bool
+    high_score: int
+    is_new: bool
+
+    @property
+    def is_ss(self) -> bool:
+        """Return `True` when the rank is SS or SSS."""
+        return is_ss_rank(self.rank_name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -755,6 +840,22 @@ class SummaryStats:
     fc_quest: int
     missing_standard: int
     sync_runs: int
+
+
+def _chart_progress_row(
+    characteristic: str,
+    difficulty: int,
+    clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool]],
+) -> ChartProgressRow:
+    """Build one PC/Quest progress row for a catalog chart."""
+    return ChartProgressRow(
+        characteristic=characteristic,
+        difficulty=difficulty,
+        difficulty_name=difficulty_display_name(difficulty),
+        label=chart_label(characteristic, difficulty),
+        pc=_source_clear_state(clears_map.get((characteristic, difficulty, "pc"))),
+        quest=_source_clear_state(clears_map.get((characteristic, difficulty, "quest"))),
+    )
 
 
 def _clear_detail_rows(
@@ -820,6 +921,13 @@ def _compare_verdict(
     return "different"
 
 
+def _format_source_summary(state: SourceClearState | None) -> str:
+    if state is None:
+        return "—"
+    fc = " FC" if state.full_combo else ""
+    return f"{state.rank_name}{fc}"
+
+
 def _is_new_for_source(source: str, sync_run_id: int | None, latest_by_source: dict[str, int]) -> bool:
     """Return whether `sync_run_id` is the newest sync for `source`."""
     if sync_run_id is None:
@@ -866,3 +974,15 @@ def _new_flags_for_source(
     if source == "quest":
         return False, True
     return False, False
+
+
+def _source_clear_state(raw: tuple[str, bool, int, bool] | None) -> SourceClearState | None:
+    if raw is None:
+        return None
+    rank_name, full_combo, high_score, is_new = raw
+    return SourceClearState(
+        rank_name=rank_name,
+        full_combo=full_combo,
+        high_score=high_score,
+        is_new=is_new,
+    )
