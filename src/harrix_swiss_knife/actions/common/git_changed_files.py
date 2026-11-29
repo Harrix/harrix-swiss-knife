@@ -5,6 +5,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from harrix_swiss_knife.actions.common.git_cmd import decode_git_path
+
 _PORCELAIN_PATH_OFFSET = 3  # "XY " then path
 _PORCELAIN_MIN_LEN = _PORCELAIN_PATH_OFFSET + 1
 
@@ -79,7 +81,17 @@ def list_git_changed_files(repo: Path) -> list[Path]:
 
     """
     repo = repo.resolve()
-    argv = ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=all", "--no-renames"]
+    argv = [
+        "git",
+        "-C",
+        str(repo),
+        "-c",
+        "core.quotepath=false",
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--no-renames",
+    ]
     proc = subprocess.run(
         argv,
         capture_output=True,
@@ -114,7 +126,5 @@ def _porcelain_path(line: str) -> str | None:
     """Extract the path from a porcelain v1 status line (`XY PATH`)."""
     if len(line) < _PORCELAIN_MIN_LEN or line[2] != " ":
         return None
-    path = line[_PORCELAIN_PATH_OFFSET:]
-    if path.startswith('"') and path.endswith('"'):
-        path = path[1:-1].encode("utf-8").decode("unicode_escape")
-    return path.replace("\\", "/")
+    path = decode_git_path(line[_PORCELAIN_PATH_OFFSET:])
+    return path or None

@@ -23,7 +23,7 @@ import harrix_pylib as h
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-from harrix_swiss_knife.actions.common.git_cmd import git_porcelain, git_run
+from harrix_swiss_knife.actions.common.git_cmd import decode_git_path, git_porcelain, git_run
 from harrix_swiss_knife.actions.common.github_https import (
     GITHUB_USER_AGENT,
     github_api_headers,
@@ -34,7 +34,6 @@ from harrix_swiss_knife.integrations.http_transport import https_ssl_context
 from harrix_swiss_knife.paths import get_config_path_str
 
 _PORCELAIN_MIN_LEN = 4
-_QUOTED_MIN_LEN = 2
 _GITHUB_VISIBILITY_TIMEOUT_S = 8
 _HTTP_OK = 200
 _HTTP_UNAUTHORIZED = 401
@@ -714,11 +713,10 @@ def parse_porcelain_files(porcelain: str) -> list[ChangedFile]:
             continue
         status = line[:2]
         rest = line[3:]
-        if len(rest) >= _QUOTED_MIN_LEN and rest[0] == '"' and rest[-1] == '"':
-            rest = rest[1:-1]
         path = rest.split(" -> ", 1)[1].strip() if " -> " in rest else rest.strip()
+        path = decode_git_path(path)
         if path:
-            files.append(ChangedFile(path=path.replace("\\", "/"), status=status))
+            files.append(ChangedFile(path=path, status=status))
     return files
 
 

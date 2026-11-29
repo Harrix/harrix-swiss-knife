@@ -144,7 +144,17 @@ omitted. Rename detection is disabled (`--no-renames`) for simpler parsing.
 ```python
 def list_git_changed_files(repo: Path) -> list[Path]:
     repo = repo.resolve()
-    argv = ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=all", "--no-renames"]
+    argv = [
+        "git",
+        "-C",
+        str(repo),
+        "-c",
+        "core.quotepath=false",
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--no-renames",
+    ]
     proc = subprocess.run(
         argv,
         capture_output=True,

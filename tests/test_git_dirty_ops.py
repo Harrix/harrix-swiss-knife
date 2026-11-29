@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 from harrix_swiss_knife.actions.common import git_dirty_ops
+from harrix_swiss_knife.actions.common.git_cmd import decode_git_path
 from harrix_swiss_knife.actions.common.git_dirty_ops import (
     ChangedFile,
     DirtyRepoStatus,
@@ -228,6 +229,13 @@ def test_count_recent_commits_splits_public_private_and_skips_old(
     assert missing.yesterday.total == 0
 
 
+def test_decode_git_path_unescapes_cyrillic_octal() -> None:
+    # UTF-8 U+0410 U+043D U+043D U+0430 = D0 90 D0 BD D0 BD D0 B0
+    path = decode_git_path('"Quotes/Fiction/\\320\\220\\320\\275\\320\\275\\320\\260.md"')
+    assert path == "Quotes/Fiction/\u0410\u043d\u043d\u0430.md"
+    assert "/320/" not in path
+
+
 def test_diff_line_kind_marks_add_delete_and_hunk() -> None:
     assert diff_line_kind("+added") == "add"
     assert diff_line_kind("-removed") == "delete"
@@ -394,6 +402,14 @@ def test_parse_github_slug_accepts_https_and_ssh() -> None:
     assert parse_github_slug("git@github.com:harrix/notes.git") == ("harrix", "notes")
     assert parse_github_slug("ssh://git@github.com/harrix/notes") == ("harrix", "notes")
     assert parse_github_slug("https://gitlab.com/harrix/notes.git") is None
+
+
+def test_parse_porcelain_decodes_quoted_octal_before_slash_normalize() -> None:
+    r"""Replacing backslashes before unescaping must not turn \320 into /320."""
+    files = parse_porcelain_files(' D "Quotes/Fiction/\\320\\220\\320\\275\\320\\275\\320\\260.md"\n')
+    assert len(files) == 1
+    assert files[0].status == " D"
+    assert files[0].path == "Quotes/Fiction/\u0410\u043d\u043d\u0430.md"
 
 
 def test_parse_porcelain_files_rename_and_plain() -> None:

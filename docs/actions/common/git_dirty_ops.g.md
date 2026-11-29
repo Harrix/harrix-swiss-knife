@@ -1200,11 +1200,10 @@ def parse_porcelain_files(porcelain: str) -> list[ChangedFile]:
             continue
         status = line[:2]
         rest = line[3:]
-        if len(rest) >= _QUOTED_MIN_LEN and rest[0] == '"' and rest[-1] == '"':
-            rest = rest[1:-1]
         path = rest.split(" -> ", 1)[1].strip() if " -> " in rest else rest.strip()
+        path = decode_git_path(path)
         if path:
-            files.append(ChangedFile(path=path.replace("\\", "/"), status=status))
+            files.append(ChangedFile(path=path, status=status))
     return files
 ```
 

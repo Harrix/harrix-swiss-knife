@@ -618,11 +618,9 @@ class DirtyReposCommitWindow(QDialog):
                 return "Enter a commit message"
             return "Cannot commit"
         if status is None:
-            return "Select a repository"
+            return "Commit selected files, then push all unpushed commits"
         if status.access_kind == "local":
             return "Local repositories are not pushed"
-        if not is_cloud_access(status.access_kind):
-            return "Commit & push is available for cloud repositories"
         return "Commit selected files, then push all unpushed commits"
 
     def _copy_file_texts(self, paths: list[str], *, basename: bool) -> None:
@@ -650,9 +648,18 @@ class DirtyReposCommitWindow(QDialog):
         repo = self._current_repo()
         if repo is None:
             return None
+        try:
+            resolved = repo.resolve()
+        except OSError:
+            resolved = repo
         for status in self._statuses:
             if status.path == repo:
                 return status
+            try:
+                if status.path.resolve() == resolved:
+                    return status
+            except OSError:
+                continue
         return None
 
     def _emit_line(self, line: str) -> None:
@@ -840,7 +847,9 @@ class DirtyReposCommitWindow(QDialog):
         """Commit selected paths, then push all unpushed commits on cloud repos."""
         repo = self._current_repo()
         status = self._current_status()
-        if repo is None or status is None or self._busy or not is_cloud_access(status.access_kind):
+        if repo is None or self._busy:
+            return
+        if status is not None and status.access_kind == "local":
             return
         paths = self._checked_paths()
         subject = self._subject.text().strip()
@@ -983,7 +992,7 @@ class DirtyReposCommitWindow(QDialog):
 
     def _on_push(self) -> None:
         status = self._current_status()
-        if status is None or self._busy or not is_cloud_access(status.access_kind) or status.unpushed <= 0:
+        if status is None or self._busy or status.access_kind == "local" or status.unpushed <= 0:
             return
         repo = status.path
 
@@ -1134,8 +1143,6 @@ class DirtyReposCommitWindow(QDialog):
             return "Select a repository"
         if status.access_kind == "local":
             return "Local repositories are not pushed"
-        if not is_cloud_access(status.access_kind):
-            return "Push is available for cloud repositories"
         if status.unpushed <= 0:
             return "Nothing to push"
         noun = "commit" if status.unpushed == 1 else "commits"
@@ -1472,10 +1479,11 @@ class DirtyReposCommitWindow(QDialog):
         self._style_commit_button()
         self._commit_button.setDefault(is_local)
         self._commit_push_button.setDefault(not is_local)
-        can_commit_push = enabled and status is not None and is_cloud_access(status.access_kind)
+        # Any non-local repo can Commit & push (public, private, or unresolved remote).
+        can_commit_push = enabled and not is_local
         self._commit_push_button.setEnabled(can_commit_push)
         self._commit_push_button.setToolTip(self._commit_push_tooltip(status, can_commit=enabled))
-        can_push = not self._busy and status is not None and is_cloud_access(status.access_kind) and status.unpushed > 0
+        can_push = not self._busy and status is not None and not is_local and status.unpushed > 0
         self._push_button.setEnabled(can_push)
         self._push_button.setToolTip(self._push_tooltip(status))
         # Accent Push when the tree is clean and only a cloud push remains.
