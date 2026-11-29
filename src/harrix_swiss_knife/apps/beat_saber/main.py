@@ -587,7 +587,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         progress = self._cover_last_progress
         self._update_cover_status(done=future.done(), progress=progress)
         if self.tabWidget.currentWidget() is self.tab_albums:
-            self._refresh_albums()
+            # Update icons in place so scroll position is not reset every second.
+            self._refresh_album_icons()
         if not future.done():
             QTimer.singleShot(1000, self._poll_cover_fetch)
             return
@@ -602,6 +603,22 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if self.tabWidget.currentWidget() is self.tab_albums:
             self._refresh_albums()
 
+    def _refresh_album_icons(self) -> None:
+        """Update pack cover icons without rebuilding the list (keeps scroll)."""
+        if self.db_manager is None:
+            return
+        packs_by_name = {pack.pack: pack for pack in self.db_manager.list_packs()}
+        for index in range(self.list_albums.count()):
+            item = self.list_albums.item(index)
+            if item is None:
+                continue
+            pack_name = item.data(_ROLE_PACK)
+            if not isinstance(pack_name, str):
+                continue
+            pack = packs_by_name.get(pack_name)
+            if pack is not None:
+                item.setIcon(QIcon(self._pack_cover_pixmap(pack)))
+
     def _refresh_albums(self) -> None:
         """Rebuild the Albums cover grid."""
         if self.db_manager is None:
@@ -609,6 +626,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         selected_pack = self._album_detail.current_pack()
         search = self.line_search.text().strip().casefold()
         packs = self.db_manager.list_packs()
+        scroll_value = self.list_albums.verticalScrollBar().value()
         self.list_albums.setUpdatesEnabled(False)
         self.list_albums.clear()
         selected_row = -1
@@ -638,6 +656,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             self._album_detail.set_pack(selected_pack, self.db_manager)
         else:
             self._album_detail.clear()
+        # setCurrentRow scrolls the selected item into view; restore the user's position.
+        self.list_albums.verticalScrollBar().setValue(scroll_value)
+        QTimer.singleShot(0, lambda value=scroll_value: self.list_albums.verticalScrollBar().setValue(value))
 
     def _refresh_all_views(self) -> None:
         """Reload summary and the active tab content."""
