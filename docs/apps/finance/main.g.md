@@ -4913,9 +4913,11 @@ class MainWindow(
 
         # Show results
         if success_count > 0:
-            current_date: QDate = self.dateEdit.date()
             self._refresh_after_transaction_add(categories_may_change=True)
-            self.dateEdit.setDate(current_date)
+            # Keep the New transaction date in sync with the purchases just added.
+            purchase_qdate = QDate.fromString(purchase_date, "yyyy-MM-dd")
+            if purchase_qdate.isValid():
+                self.dateEdit.setDate(purchase_qdate)
             # `update_all` used to call `_clear_all_forms`; keep the category reset here.
             self._clear_category_selection()
 
