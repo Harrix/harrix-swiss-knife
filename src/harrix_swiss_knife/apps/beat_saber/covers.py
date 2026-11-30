@@ -15,6 +15,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from http import HTTPStatus
+from importlib import resources
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,8 @@ _RELEASE_SUFFIX_RE = re.compile(r"\s*Release:\s*.*$", re.IGNORECASE)
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _COVER_MISS = "-"
 _COVER_SOURCE_MARKER = ".cover_source_v2"
+# Pack slots used to be filled by copying the first song cover; clear those once.
+_PACK_COVER_MARKER = ".pack_cover_source_v1"
 _API_TIMEOUT_S = 6.0
 _MUSIC_TIMEOUT_S = 8.0
 _FALLBACK_TIMEOUT_S = 4.0
@@ -36,7 +39,6 @@ _DOWNLOAD_TIMEOUT_S = 12.0
 _FETCH_WORKERS = 8
 _MUSIC_API_WORKERS = 3
 _STORE_LOCK = threading.Lock()
-_PACK_LOCK = threading.Lock()
 _MUSIC_API_SEM = threading.Semaphore(_MUSIC_API_WORKERS)
 _NON_ARTIST_PACK_FRAGMENTS = (
     "original soundtrack",
@@ -80,6 +82,21 @@ class CoverFetchResult:
 
 
 @dataclass(frozen=True, slots=True)
+class PackCoverFetchResult:
+    """Outcome of an album/pack cover download pass."""
+
+    attempted: int
+    downloaded: int
+    failed: int
+    skipped: int
+    unmatched: int
+    cancelled: bool
+    total_packs: int
+    cached: int
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
 class _CoverUrlLookup:
     url: str | None
     permanent_miss: bool
@@ -111,6 +128,18 @@ class _SongCoverMeta:
     pack: str
 
 
+def cached_pack_cover_count(db_path: Path) -> int:
+    """Return how many dedicated pack cover files exist under `beat_saber_img/packs`."""
+    packs_dir = covers_root(db_path) / "packs"
+    if not packs_dir.is_dir():
+        return 0
+    return sum(
+        1
+        for path in packs_dir.iterdir()
+        if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
+    )
+
+
 def cached_song_cover_count(db_path: Path) -> int:
     """Return how many song cover files exist under `beat_saber_img/songs`."""
     songs_dir = covers_root(db_path) / "songs"
@@ -136,6 +165,15 @@ def clear_cover_misses(db_path: Path) -> int:
         )
         conn.commit()
         return int(cursor.rowcount)
+
+
+def clear_pack_cover(db_path: Path, pack: str) -> bool:
+    """Remove the dedicated pack cover file when present. Return `True` if deleted."""
+    path = pack_cover_path(db_path, pack)
+    if not path.is_file():
+        return False
+    path.unlink(missing_ok=True)
+    return True
 
 
 def covers_root(db_path: Path) -> Path:
@@ -400,6 +438,89 @@ def fetch_itunes_cover_url(title: str, pack: str, *, timeout_s: float = _MUSIC_T
     )
 
 
+def fetch_missing_pack_covers(
+    db_path: Path,
+    *,
+    overwrite: bool = True,
+    cancel_event: threading.Event | None = None,
+    on_progress: Callable[[str], None] | None = None,
+) -> PackCoverFetchResult:
+    """Download dedicated album covers from curated Spotify playlist oEmbed URLs.
+
+    Pack names map to public Beat Saber Spotify playlists shipped in
+    `spotify_pack_playlists.json`. Existing song-copied pack files are cleared once
+    so the Albums grid stops showing a random track cover as the album art.
+
+    """
+    ensure_cover_dirs(db_path)
+    _maybe_reset_song_copied_pack_covers(db_path)
+    playlist_ids = load_spotify_pack_playlist_ids()
+    _songs, packs = _load_cover_work(db_path)
+    pack_names = sorted(packs.keys(), key=str.casefold)
+    total_packs = len(pack_names)
+    downloaded = 0
+    failed = 0
+    skipped = 0
+    unmatched = 0
+    attempted = 0
+    cancelled = False
+
+    for pack in pack_names:
+        if cancel_event is not None and cancel_event.is_set():
+            cancelled = True
+            break
+        dest = pack_cover_path(db_path, pack)
+        if dest.is_file() and not overwrite:
+            skipped += 1
+            if on_progress is not None:
+                on_progress(f"Keep existing: {pack}")
+            continue
+        playlist_id = playlist_ids.get(pack)
+        if not playlist_id:
+            unmatched += 1
+            if on_progress is not None:
+                on_progress(f"No Spotify mapping: {pack}")
+            continue
+        attempted += 1
+        if on_progress is not None:
+            on_progress(f"Looking up {pack}…")
+        cover_url = fetch_spotify_playlist_cover_url(playlist_id)
+        if not cover_url:
+            failed += 1
+            if on_progress is not None:
+                on_progress(f"oEmbed failed: {pack}")
+            continue
+        if on_progress is not None:
+            on_progress(f"Downloading {pack}…")
+        if download_cover_file(cover_url, dest):
+            downloaded += 1
+            if on_progress is not None:
+                on_progress(f"Saved {pack}")
+        else:
+            failed += 1
+            if on_progress is not None:
+                on_progress(f"Download failed: {pack}")
+
+    cached = cached_pack_cover_count(db_path)
+    message = (
+        f"Album covers: {cached}/{total_packs}"
+        f" (downloaded {downloaded}, failed {failed}, skipped {skipped}, unmatched {unmatched})"
+    )
+    if cancelled:
+        message = f"Album cover download cancelled. {message}"
+    return PackCoverFetchResult(
+        attempted=attempted,
+        downloaded=downloaded,
+        failed=failed,
+        skipped=skipped,
+        unmatched=unmatched,
+        cancelled=cancelled,
+        total_packs=total_packs,
+        cached=cached,
+        message=message,
+    )
+
+
 def fetch_missing_song_covers(
     db_path: Path,
     *,
@@ -410,12 +531,14 @@ def fetch_missing_song_covers(
 ) -> CoverFetchResult:
     """Download missing official song covers into `beat_saber_img/songs`.
 
-    Pack covers are filled first (one song per pack) so the Albums grid fills
-    quickly, then remaining song covers download in parallel.
+    Prefer one song per pack early so the Albums grid has a temporary fallback
+    while dedicated pack covers are still missing. Pack slots are never overwritten
+    with song art (use `fetch_missing_pack_covers` / Set album cover).
 
     """
     ensure_cover_dirs(db_path)
     _maybe_reset_stale_cover_misses(db_path)
+    _maybe_reset_song_copied_pack_covers(db_path)
     if retry_misses:
         clear_cover_misses(db_path)
     songs, packs = _load_cover_work(db_path)
@@ -503,7 +626,6 @@ def fetch_missing_song_covers(
             state.detail = f"Downloading {level_id}…"
         _notify()
         if download_cover_file(cover_url, dest):
-            _ensure_pack_cover_for_song(db_path, level_id, packs)
             with progress_lock:
                 state.counters["downloaded"] += 1
                 state.detail = f"Saved {level_id}"
@@ -520,7 +642,6 @@ def fetch_missing_song_covers(
         if pack_cover_path(db_path, pack).is_file():
             continue
         if any(resolve_cached_song_cover(db_path, level_id) is not None for level_id in level_ids):
-            _ensure_pack_cover_from_songs(db_path, pack, level_ids)
             continue
         for level_id in level_ids:
             if level_id in by_level and level_id not in seen:
@@ -554,7 +675,6 @@ def fetch_missing_song_covers(
                     break
             future.result()
 
-    _refresh_pack_covers(db_path)
     cancelled = _cancelled() or state.cancelled
     cached = cached_song_cover_count(db_path)
     message = (
@@ -636,13 +756,55 @@ def fetch_song_cover_url(level_id: str, title: str, pack: str) -> _CoverUrlLooku
     )
 
 
+def fetch_spotify_playlist_cover_url(playlist_id: str, *, timeout_s: float = _MUSIC_TIMEOUT_S) -> str | None:
+    """Return the public oEmbed thumbnail URL for a Spotify playlist ID."""
+    cleaned = playlist_id.strip()
+    if not cleaned:
+        return None
+    target = f"https://open.spotify.com/playlist/{cleaned}"
+    url = "https://open.spotify.com/oembed?url=" + urllib.parse.quote(target)
+    try:
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": _USER_AGENT, "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=timeout_s) as response:  # noqa: S310
+            payload = json.loads(response.read().decode("utf-8", errors="replace"))
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    thumb = payload.get("thumbnail_url")
+    return thumb if isinstance(thumb, str) and thumb.startswith("http") else None
+
+
+def has_dedicated_pack_cover(db_path: Path, pack: str) -> bool:
+    """Return `True` when a dedicated album cover file exists for `pack`."""
+    return pack_cover_path(db_path, pack).is_file()
+
+
+def load_spotify_pack_playlist_ids() -> dict[str, str]:
+    """Load pack name → Spotify playlist ID from packaged JSON."""
+    package = resources.files("harrix_swiss_knife.beat_saber_saves")
+    data_file = package.joinpath("data/spotify_pack_playlists.json")
+    payload = json.loads(data_file.read_text(encoding="utf-8"))
+    packs = payload.get("packs") if isinstance(payload, dict) else None
+    if not isinstance(packs, dict):
+        return {}
+    return {
+        str(pack): str(playlist_id)
+        for pack, playlist_id in packs.items()
+        if isinstance(pack, str) and isinstance(playlist_id, str) and pack and playlist_id
+    }
+
+
 def pack_cover_path(db_path: Path, pack: str) -> Path:
-    """Return the on-disk path for a pack cover (may not exist yet)."""
+    """Return the on-disk path for a dedicated pack cover (may not exist yet)."""
     return covers_root(db_path) / "packs" / f"{safe_cover_stem(pack)}.jpg"
 
 
 def resolve_cached_pack_cover(db_path: Path, pack: str, song_level_ids: list[str]) -> Path | None:
-    """Return pack cover, else the first existing song cover in the pack."""
+    """Return dedicated pack cover, else the first existing song cover in the pack."""
     pack_path = pack_cover_path(db_path, pack)
     if pack_path.is_file():
         return pack_path
@@ -663,6 +825,23 @@ def safe_cover_stem(value: str) -> str:
     """Sanitize `value` for use as a cover filename stem."""
     cleaned = _SAFE_RE.sub("_", value.strip()).strip("._")
     return (cleaned or "unknown")[:160]
+
+
+def set_pack_cover_from_file(db_path: Path, pack: str, source: Path) -> bool:
+    """Copy/replace the dedicated pack cover from a local image file."""
+    if not source.is_file():
+        return False
+    ensure_cover_dirs(db_path)
+    dest = pack_cover_path(db_path, pack)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    try:
+        shutil.copyfile(source, tmp)
+        tmp.replace(dest)
+    except OSError:
+        if tmp.is_file():
+            tmp.unlink(missing_ok=True)
+        return False
+    return True
 
 
 def song_cover_path(db_path: Path, level_id: str) -> Path:
@@ -756,29 +935,6 @@ def _deezer_search(
         if isinstance(cover, str) and cover.startswith("http"):
             return _CoverUrlLookup(url=cover, permanent_miss=False, source="deezer")
     return _CoverUrlLookup(url=None, permanent_miss=True, error="no match", source="deezer")
-
-
-def _ensure_pack_cover_for_song(db_path: Path, level_id: str, packs: dict[str, list[str]]) -> None:
-    for pack, level_ids in packs.items():
-        if level_id in level_ids:
-            _ensure_pack_cover_from_songs(db_path, pack, level_ids)
-            return
-
-
-def _ensure_pack_cover_from_songs(db_path: Path, pack: str, level_ids: list[str]) -> None:
-    dest = pack_cover_path(db_path, pack)
-    with _PACK_LOCK:
-        if dest.is_file():
-            return
-        for level_id in level_ids:
-            src = resolve_cached_song_cover(db_path, level_id)
-            if src is None:
-                continue
-            try:
-                shutil.copy2(src, dest)
-            except OSError:
-                continue
-            return
 
 
 def _is_non_artist_pack(pack: str) -> bool:
@@ -881,6 +1037,23 @@ def _load_cover_work(db_path: Path) -> tuple[list[_SongCoverMeta], dict[str, lis
     return songs, packs
 
 
+def _maybe_reset_song_copied_pack_covers(db_path: Path) -> None:
+    """One-time clear of pack slots that were filled by copying song covers."""
+    root = ensure_cover_dirs(db_path)
+    marker = root / _PACK_COVER_MARKER
+    if marker.is_file():
+        return
+    packs_dir = root / "packs"
+    if packs_dir.is_dir():
+        for path in packs_dir.iterdir():
+            if path.is_file() and not path.name.startswith("."):
+                path.unlink(missing_ok=True)
+    try:
+        marker.write_text("1\n", encoding="utf-8")
+    except OSError:
+        return
+
+
 def _maybe_reset_stale_cover_misses(db_path: Path) -> None:
     """One-time clear of BeatLeader-only miss markers after cover-source upgrade."""
     root = ensure_cover_dirs(db_path)
@@ -898,11 +1071,3 @@ def _norm_text(value: str) -> str:
     decomposed = unicodedata.normalize("NFKD", value)
     stripped = "".join(char for char in decomposed if not unicodedata.combining(char))
     return _NON_ALNUM_RE.sub("", stripped.casefold())
-
-
-def _refresh_pack_covers(db_path: Path) -> None:
-    """Copy the first available song cover into each pack cover slot."""
-    ensure_cover_dirs(db_path)
-    _songs, packs = _load_cover_work(db_path)
-    for pack, level_ids in packs.items():
-        _ensure_pack_cover_from_songs(db_path, pack, level_ids)

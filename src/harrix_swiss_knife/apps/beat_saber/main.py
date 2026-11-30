@@ -245,6 +245,27 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         dialog = dialogs.SongDetailDialog(self, db_manager=self.db_manager, level_id=level_id)
         dialog.exec()
 
+    def _on_albums_context_menu(self, pos: QPoint) -> None:
+        """Set / clear a dedicated album cover for the pack under the cursor."""
+        if self.db_manager is None:
+            return
+        item = self.list_albums.itemAt(pos)
+        if item is None:
+            return
+        pack_name = item.data(_ROLE_PACK)
+        if not isinstance(pack_name, str) or not pack_name:
+            return
+        menu = QMenu(self)
+        set_action = menu.addAction("Set album cover…")
+        clear_action = menu.addAction("Clear album cover")
+        clear_action.setEnabled(covers.has_dedicated_pack_cover(self.db_manager.db_path, pack_name))
+        chosen = menu.exec(self.list_albums.viewport().mapToGlobal(pos))
+        if chosen is set_action:
+            self._set_album_cover_from_file(pack_name)
+        elif chosen is clear_action and covers.clear_pack_cover(self.db_manager.db_path, pack_name):
+            self.statusBar().showMessage(f"Cleared album cover for {pack_name}")
+            self._refresh_albums()
+
     def _on_backup_db(self) -> None:
         if self.db_manager is None or not self._ensure_idle():
             return
@@ -260,6 +281,53 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
         copied = self._run_with_toast("Backing up Beat Saber database…", _work)
         message_box.information(self, "Backup DB", f"Copied database to:\n{copied}")
+
+    def _on_download_album_covers(self) -> None:
+        """Download dedicated pack covers from curated Spotify playlists."""
+        if self.db_manager is None or not self._ensure_idle():
+            return
+        db_path = self.db_manager.db_path
+        cancel_event = threading.Event()
+        latest: dict[str, str] = {"value": ""}
+
+        def _on_progress(detail: str) -> None:
+            latest["value"] = detail
+
+        def _work() -> covers.PackCoverFetchResult:
+            return covers.fetch_missing_pack_covers(
+                db_path,
+                overwrite=True,
+                cancel_event=cancel_event,
+                on_progress=_on_progress,
+            )
+
+        self._busy_operation = True
+        toast = ToastProgressNotification(
+            "Downloading album covers…",
+            total=max(len(covers.load_spotify_pack_playlist_ids()), 1),
+            parent=self,
+            cancellable=True,
+        )
+        toast.cancel_requested.connect(cancel_event.set)
+        toast.start_countdown()
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                job = pool.submit(_work)
+                while not job.done():
+                    detail = latest["value"]
+                    if detail:
+                        toast.set_detail(detail)
+                    toast.pump_events()
+                    sleep(0.05)
+                result = job.result()
+        finally:
+            toast.mark_completed()
+            toast.close()
+            self._busy_operation = False
+
+        self.statusBar().showMessage(result.message)
+        message_box.information(self, "Download album covers", result.message)
+        self._refresh_all_views()
 
     def _on_download_covers(self) -> None:
         """Cancel background cover fetch and download missing covers with a progress toast."""
@@ -854,6 +922,34 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return "quest"
         return "best"
 
+    def _set_album_cover_from_file(self, pack_name: str) -> None:
+        if self.db_manager is None:
+            return
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            f"Set album cover — {pack_name}",
+            "",
+            "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All files (*.*)",
+        )
+        if not chosen:
+            return
+        source = Path(chosen)
+        pixmap = QPixmap(str(source))
+        if pixmap.isNull():
+            message_box.warning(self, "Set album cover", f"Could not read image:\n{source}")
+            return
+        dest = covers.pack_cover_path(self.db_manager.db_path, pack_name)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not pixmap.save(str(dest), "JPG", 92) and not covers.set_pack_cover_from_file(
+            self.db_manager.db_path,
+            pack_name,
+            source,
+        ):
+            message_box.warning(self, "Set album cover", f"Could not save cover for {pack_name}")
+            return
+        self.statusBar().showMessage(f"Saved album cover for {pack_name}")
+        self._refresh_albums()
+
     def _set_layout_row_visible(self, layout: QHBoxLayout, *, visible: bool) -> None:
         """Show or hide every widget (and spacer height) inside a box layout row."""
         for index in range(layout.count()):
@@ -909,6 +1005,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.list_albums.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list_albums.itemClicked.connect(self._on_album_activated)
         self.list_albums.itemActivated.connect(self._on_album_activated)
+        self.list_albums.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.list_albums.customContextMenuRequested.connect(self._on_albums_context_menu)
         self.list_albums.setStyleSheet(
             f"""
             QListWidget {{
@@ -959,6 +1057,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.action_import_backups.triggered.connect(self._on_import_backups)
         self.action_refresh_catalog.triggered.connect(self._on_refresh_catalog)
         self.action_download_covers.triggered.connect(self._on_download_covers)
+        self.action_download_album_covers.triggered.connect(self._on_download_album_covers)
         self.action_refresh_views.triggered.connect(self._refresh_all_views)
         self.action_export_pc.triggered.connect(lambda: self._on_export("pc"))
         self.action_export_quest.triggered.connect(lambda: self._on_export("quest"))

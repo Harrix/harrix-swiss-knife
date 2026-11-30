@@ -312,6 +312,7 @@
     <addaction name="action_import_backups"/>
     <addaction name="action_refresh_catalog"/>
     <addaction name="action_download_covers"/>
+    <addaction name="action_download_album_covers"/>
     <addaction name="action_refresh_views"/>
    </widget>
    <widget class="QMenu" name="menuSaves">
@@ -361,6 +362,14 @@
    </property>
    <property name="toolTip">
     <string>Cancel background cover fetch and download missing covers with a progress toast.</string>
+   </property>
+  </action>
+  <action name="action_download_album_covers">
+   <property name="text">
+    <string>Download album covers from Spotify…</string>
+   </property>
+   <property name="toolTip">
+    <string>Fetch dedicated Beat Saber pack covers from curated public Spotify playlists.</string>
    </property>
   </action>
   <action name="action_refresh_views">

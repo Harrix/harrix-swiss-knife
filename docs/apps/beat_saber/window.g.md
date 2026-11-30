@@ -48,6 +48,18 @@ class Ui_MainWindow(object):
             )
         )
         # endif // QT_CONFIG(tooltip)
+        self.action_download_album_covers.setText(
+            QCoreApplication.translate("MainWindow", "Download album covers from Spotify\u2026", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.action_download_album_covers.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Fetch dedicated Beat Saber pack covers from curated public Spotify playlists.",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
         self.action_refresh_views.setText(QCoreApplication.translate("MainWindow", "Refresh views", None))
         self.action_export_pc.setText(QCoreApplication.translate("MainWindow", "Export PC", None))
         self.action_export_quest.setText(QCoreApplication.translate("MainWindow", "Export Quest", None))
@@ -130,6 +142,8 @@ class Ui_MainWindow(object):
         self.action_refresh_catalog.setObjectName("action_refresh_catalog")
         self.action_download_covers = QAction(MainWindow)
         self.action_download_covers.setObjectName("action_download_covers")
+        self.action_download_album_covers = QAction(MainWindow)
+        self.action_download_album_covers.setObjectName("action_download_album_covers")
         self.action_refresh_views = QAction(MainWindow)
         self.action_refresh_views.setObjectName("action_refresh_views")
         self.action_export_pc = QAction(MainWindow)
@@ -299,6 +313,7 @@ class Ui_MainWindow(object):
         self.menuSync.addAction(self.action_import_backups)
         self.menuSync.addAction(self.action_refresh_catalog)
         self.menuSync.addAction(self.action_download_covers)
+        self.menuSync.addAction(self.action_download_album_covers)
         self.menuSync.addAction(self.action_refresh_views)
         self.menuSaves.addAction(self.action_export_pc)
         self.menuSaves.addAction(self.action_export_quest)
@@ -341,6 +356,18 @@ def retranslateUi(self, MainWindow):
         self.action_download_covers.setToolTip(
             QCoreApplication.translate(
                 "MainWindow", "Cancel background cover fetch and download missing covers with a progress toast.", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.action_download_album_covers.setText(
+            QCoreApplication.translate("MainWindow", "Download album covers from Spotify\u2026", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.action_download_album_covers.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Fetch dedicated Beat Saber pack covers from curated public Spotify playlists.",
+                None,
             )
         )
         # endif // QT_CONFIG(tooltip)
@@ -441,6 +468,8 @@ def setupUi(self, MainWindow):
         self.action_refresh_catalog.setObjectName("action_refresh_catalog")
         self.action_download_covers = QAction(MainWindow)
         self.action_download_covers.setObjectName("action_download_covers")
+        self.action_download_album_covers = QAction(MainWindow)
+        self.action_download_album_covers.setObjectName("action_download_album_covers")
         self.action_refresh_views = QAction(MainWindow)
         self.action_refresh_views.setObjectName("action_refresh_views")
         self.action_export_pc = QAction(MainWindow)
@@ -610,6 +639,7 @@ def setupUi(self, MainWindow):
         self.menuSync.addAction(self.action_import_backups)
         self.menuSync.addAction(self.action_refresh_catalog)
         self.menuSync.addAction(self.action_download_covers)
+        self.menuSync.addAction(self.action_download_album_covers)
         self.menuSync.addAction(self.action_refresh_views)
         self.menuSaves.addAction(self.action_export_pc)
         self.menuSaves.addAction(self.action_export_quest)
