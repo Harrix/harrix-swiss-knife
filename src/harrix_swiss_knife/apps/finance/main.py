@@ -1332,12 +1332,21 @@ class MainWindow(
         """Open Finance settings and apply floating screenshot button prefs after close."""
         ensure_fab_enabled_setting()
         from harrix_swiss_knife.apps.common.settings_editor import SettingsEditorDialog  # noqa: PLC0415
+        from harrix_swiss_knife.apps.finance.default_currency_settings import (  # noqa: PLC0415
+            attach_finance_default_currency_settings,
+        )
 
         dialog = SettingsEditorDialog(
             cast("QWidget", self),
             app_id=type(self).settings_app_id,
             window_title=f"{type(self).about_app_name} settings",
         )
+        if self.db_manager is not None:
+            attach_finance_default_currency_settings(
+                dialog,
+                self.db_manager,
+                on_changed=self._mark_default_currency_changed,
+            )
         apply_app_window_size_and_position(dialog)
         dialog.exec()
         self._sync_ai_screenshot_fab_from_settings()

@@ -11,7 +11,7 @@ import contextlib
 import copy
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 import harrix_pylib as h
 from PySide6.QtCore import Qt, Signal
@@ -275,6 +275,7 @@ class SettingsEditorDialog(QDialog):
         self._saved_snapshot = copy.deepcopy(self.config_data)
         self._page_title: TitleLabel | None = None
         self._page_caption: CaptionLabel | None = None
+        self._settings_extras: SettingsExtras | None = None
 
         self._setup_ui()
         install_fluent_app_window(self)
@@ -290,6 +291,21 @@ class SettingsEditorDialog(QDialog):
         """Refit multiline fields when the dialog width changes."""
         super().resizeEvent(event)
         self._fit_multiline_widgets()
+
+    def set_settings_extras(self, extras: SettingsExtras | None) -> None:
+        """Attach optional app-specific cards and refresh the current category page."""
+        self._settings_extras = extras
+        current = getattr(getattr(self, "list_categories", None), "current", None)
+        if not isinstance(current, str) or not current:
+            current = next(iter(self.categories), "")
+        if not current:
+            return
+        self._save_current_category()
+        self._clear_settings_layout()
+        self.input_widgets.clear()
+        self._snippet_editors.clear()
+        self._field_save_buttons.clear()
+        self._render_category(current)
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
         """Refit multiline fields when the dialog is shown."""
@@ -674,6 +690,9 @@ class SettingsEditorDialog(QDialog):
             self.settings_layout.addWidget(group)
             for key, value in advanced.items():
                 self._render_advanced_setting(group, cat_name, key, value)
+        extras = self._settings_extras
+        if extras is not None:
+            extras.render(cat_name, self.settings_layout, host=self)
         self._fit_multiline_widgets()
 
     def _render_simple_setting(self, group: FluentGroupBox, cat_name: str, key: str, value: object) -> None:
@@ -876,6 +895,13 @@ class SettingsEditorDialog(QDialog):
         cat_name, key = widget_key.split("::", 1)
         value = self.categories.get(cat_name, {}).get(key)
         return str(value) if isinstance(value, str) else ""
+
+
+class SettingsExtras(Protocol):
+    """Optional app-specific cards rendered into a settings category page."""
+
+    def render(self, cat_name: str, layout: QVBoxLayout, *, host: QWidget) -> None:
+        """Add widgets for `cat_name` into `layout` (owned by `host`)."""
 
 
 def assemble_config(categories: dict[str, dict[str, Any]], key_order: list[str]) -> dict[str, Any]:

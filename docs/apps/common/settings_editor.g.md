@@ -22,7 +22,10 @@ lang: en
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-2)
   - [⚙️ Method `reject`](#%EF%B8%8F-method-reject)
   - [⚙️ Method `resizeEvent`](#%EF%B8%8F-method-resizeevent)
+  - [⚙️ Method `set_settings_extras`](#%EF%B8%8F-method-set_settings_extras)
   - [⚙️ Method `showEvent`](#%EF%B8%8F-method-showevent)
+- [🏛️ Class `SettingsExtras`](#%EF%B8%8F-class-settingsextras)
+  - [⚙️ Method `render`](#%EF%B8%8F-method-render)
 - [🔧 Function `assemble_config`](#-function-assemble_config)
 - [🔧 Function `config_key_belongs_to_app`](#-function-config_key_belongs_to_app)
 - [🔧 Function `filter_config_categories`](#-function-filter_config_categories)
@@ -436,6 +439,7 @@ class SettingsEditorDialog(QDialog):
         self._saved_snapshot = copy.deepcopy(self.config_data)
         self._page_title: TitleLabel | None = None
         self._page_caption: CaptionLabel | None = None
+        self._settings_extras: SettingsExtras | None = None
 
         self._setup_ui()
         install_fluent_app_window(self)
@@ -451,6 +455,21 @@ class SettingsEditorDialog(QDialog):
         """Refit multiline fields when the dialog width changes."""
         super().resizeEvent(event)
         self._fit_multiline_widgets()
+
+    def set_settings_extras(self, extras: SettingsExtras | None) -> None:
+        """Attach optional app-specific cards and refresh the current category page."""
+        self._settings_extras = extras
+        current = getattr(getattr(self, "list_categories", None), "current", None)
+        if not isinstance(current, str) or not current:
+            current = next(iter(self.categories), "")
+        if not current:
+            return
+        self._save_current_category()
+        self._clear_settings_layout()
+        self.input_widgets.clear()
+        self._snippet_editors.clear()
+        self._field_save_buttons.clear()
+        self._render_category(current)
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
         """Refit multiline fields when the dialog is shown."""
@@ -835,6 +854,9 @@ class SettingsEditorDialog(QDialog):
             self.settings_layout.addWidget(group)
             for key, value in advanced.items():
                 self._render_advanced_setting(group, cat_name, key, value)
+        extras = self._settings_extras
+        if extras is not None:
+            extras.render(cat_name, self.settings_layout, host=self)
         self._fit_multiline_widgets()
 
     def _render_simple_setting(self, group: FluentGroupBox, cat_name: str, key: str, value: object) -> None:
@@ -1092,6 +1114,7 @@ def __init__(
         self._saved_snapshot = copy.deepcopy(self.config_data)
         self._page_title: TitleLabel | None = None
         self._page_caption: CaptionLabel | None = None
+        self._settings_extras: SettingsExtras | None = None
 
         self._setup_ui()
         install_fluent_app_window(self)
@@ -1139,6 +1162,35 @@ def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
 
 </details>
 
+### ⚙️ Method `set_settings_extras`
+
+```python
+def set_settings_extras(self, extras: SettingsExtras | None) -> None
+```
+
+Attach optional app-specific cards and refresh the current category page.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_settings_extras(self, extras: SettingsExtras | None) -> None:
+        self._settings_extras = extras
+        current = getattr(getattr(self, "list_categories", None), "current", None)
+        if not isinstance(current, str) or not current:
+            current = next(iter(self.categories), "")
+        if not current:
+            return
+        self._save_current_category()
+        self._clear_settings_layout()
+        self.input_widgets.clear()
+        self._snippet_editors.clear()
+        self._field_save_buttons.clear()
+        self._render_category(current)
+```
+
+</details>
+
 ### ⚙️ Method `showEvent`
 
 ```python
@@ -1154,6 +1206,43 @@ Refit multiline fields when the dialog is shown.
 def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
         super().showEvent(event)
         self._fit_multiline_widgets()
+```
+
+</details>
+
+## 🏛️ Class `SettingsExtras`
+
+```python
+class SettingsExtras(Protocol)
+```
+
+Optional app-specific cards rendered into a settings category page.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class SettingsExtras(Protocol):
+
+    def render(self, cat_name: str, layout: QVBoxLayout, *, host: QWidget) -> None:
+        """Add widgets for `cat_name` into `layout` (owned by `host`)."""
+```
+
+</details>
+
+### ⚙️ Method `render`
+
+```python
+def render(self, cat_name: str, layout: QVBoxLayout, *, host: QWidget) -> None
+```
+
+Add widgets for `cat_name` into `layout` (owned by `host`).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def render(self, cat_name: str, layout: QVBoxLayout, *, host: QWidget) -> None:
 ```
 
 </details>
