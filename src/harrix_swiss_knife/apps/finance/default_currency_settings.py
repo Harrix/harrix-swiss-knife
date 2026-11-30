@@ -13,8 +13,6 @@ from harrix_swiss_knife.fluent.widgets import FluentGroupBox, FluentSettingEdito
 from harrix_swiss_knife.qt_lucide_icon import SAVE_BUTTON_ICON, make_lucide_push_button, style_accept_button
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from PySide6.QtWidgets import QWidget
 
     from harrix_swiss_knife.apps.finance.database_manager import DatabaseManager
@@ -23,17 +21,12 @@ if TYPE_CHECKING:
 class FinanceDefaultCurrencySettings:
     """Render and save the Finance default currency inside SettingsEditorDialog."""
 
-    def __init__(
-        self,
-        db_manager: DatabaseManager,
-        *,
-        on_changed: Callable[[], None] | None = None,
-    ) -> None:
-        """Store the open Finance database and optional change callback."""
+    def __init__(self, db_manager: DatabaseManager) -> None:
+        """Store the open Finance database."""
         self._db = db_manager
-        self._on_changed = on_changed
         self._combo: QComboBox | None = None
         self._host: QWidget | None = None
+        self.changed = False
 
     def render(self, cat_name: str, layout: QVBoxLayout, *, host: QWidget) -> None:
         """Add the Default currency card on the General settings page."""
@@ -83,8 +76,7 @@ class FinanceDefaultCurrencySettings:
         except Exception as exc:
             message_box.warning(self._host, "Database Error", f"Failed to set default currency: {exc}")
             return
-        if self._on_changed is not None:
-            self._on_changed()
+        self.changed = True
         status = getattr(self._host, "status_label", None)
         if status is not None:
             status.setText(f"Default currency set to {currency_code}")
@@ -107,10 +99,12 @@ class FinanceDefaultCurrencySettings:
 def attach_finance_default_currency_settings(
     dialog: Any,
     db_manager: DatabaseManager,
-    *,
-    on_changed: Callable[[], None] | None = None,
 ) -> FinanceDefaultCurrencySettings:
-    """Install the default-currency extras renderer on a settings dialog."""
-    extras = FinanceDefaultCurrencySettings(db_manager, on_changed=on_changed)
+    """Install the default-currency extras renderer on a settings dialog.
+
+    Callers should refresh Finance after `dialog.exec()` when `extras.changed`.
+
+    """
+    extras = FinanceDefaultCurrencySettings(db_manager)
     dialog.set_settings_extras(extras)
     return extras

@@ -32,17 +32,12 @@ Render and save the Finance default currency inside SettingsEditorDialog.
 ```python
 class FinanceDefaultCurrencySettings:
 
-    def __init__(
-        self,
-        db_manager: DatabaseManager,
-        *,
-        on_changed: Callable[[], None] | None = None,
-    ) -> None:
-        """Store the open Finance database and optional change callback."""
+    def __init__(self, db_manager: DatabaseManager) -> None:
+        """Store the open Finance database."""
         self._db = db_manager
-        self._on_changed = on_changed
         self._combo: QComboBox | None = None
         self._host: QWidget | None = None
+        self.changed = False
 
     def render(self, cat_name: str, layout: QVBoxLayout, *, host: QWidget) -> None:
         """Add the Default currency card on the General settings page."""
@@ -92,8 +87,7 @@ class FinanceDefaultCurrencySettings:
         except Exception as exc:
             message_box.warning(self._host, "Database Error", f"Failed to set default currency: {exc}")
             return
-        if self._on_changed is not None:
-            self._on_changed()
+        self.changed = True
         status = getattr(self._host, "status_label", None)
         if status is not None:
             status.setText(f"Default currency set to {currency_code}")
@@ -118,25 +112,20 @@ class FinanceDefaultCurrencySettings:
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, db_manager: DatabaseManager, *, on_changed: Callable[[], None] | None = None) -> None
+def __init__(self, db_manager: DatabaseManager) -> None
 ```
 
-Store the open Finance database and optional change callback.
+Store the open Finance database.
 
 <details>
 <summary>Code:</summary>
 
 ```python
-def __init__(
-        self,
-        db_manager: DatabaseManager,
-        *,
-        on_changed: Callable[[], None] | None = None,
-    ) -> None:
+def __init__(self, db_manager: DatabaseManager) -> None:
         self._db = db_manager
-        self._on_changed = on_changed
         self._combo: QComboBox | None = None
         self._host: QWidget | None = None
+        self.changed = False
 ```
 
 </details>
@@ -191,10 +180,12 @@ def render(self, cat_name: str, layout: QVBoxLayout, *, host: QWidget) -> None:
 ## 🔧 Function `attach_finance_default_currency_settings`
 
 ```python
-def attach_finance_default_currency_settings(dialog: Any, db_manager: DatabaseManager, *, on_changed: Callable[[], None] | None = None) -> FinanceDefaultCurrencySettings
+def attach_finance_default_currency_settings(dialog: Any, db_manager: DatabaseManager) -> FinanceDefaultCurrencySettings
 ```
 
 Install the default-currency extras renderer on a settings dialog.
+
+Callers should refresh Finance after `dialog.exec()` when `extras.changed`.
 
 <details>
 <summary>Code:</summary>
@@ -203,10 +194,8 @@ Install the default-currency extras renderer on a settings dialog.
 def attach_finance_default_currency_settings(
     dialog: Any,
     db_manager: DatabaseManager,
-    *,
-    on_changed: Callable[[], None] | None = None,
 ) -> FinanceDefaultCurrencySettings:
-    extras = FinanceDefaultCurrencySettings(db_manager, on_changed=on_changed)
+    extras = FinanceDefaultCurrencySettings(db_manager)
     dialog.set_settings_extras(extras)
     return extras
 ```

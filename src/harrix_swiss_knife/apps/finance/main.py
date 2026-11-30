@@ -1335,14 +1335,15 @@ class MainWindow(
             app_id=type(self).settings_app_id,
             window_title=f"{type(self).about_app_name} settings",
         )
+        currency_extras = None
         if self.db_manager is not None:
-            attach_finance_default_currency_settings(
-                dialog,
-                self.db_manager,
-                on_changed=self._mark_default_currency_changed,
-            )
+            # Refresh after Settings closes — rebuilding under the modal triggers
+            # Qt "centralWidgetWindow must be a top level window" warnings.
+            currency_extras = attach_finance_default_currency_settings(dialog, self.db_manager)
         apply_app_window_size_and_position(dialog)
         dialog.exec()
+        if currency_extras is not None and currency_extras.changed:
+            self._mark_default_currency_changed()
         self._sync_ai_screenshot_fab_from_settings()
 
     def on_show_all_records_clicked(self) -> None:

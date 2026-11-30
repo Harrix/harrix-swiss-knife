@@ -19,14 +19,18 @@ def test_default_currency_change_refreshes_summaries_and_table() -> None:
 
 
 def test_finance_default_currency_settings_renders_on_general() -> None:
-    """Extras only mount on the General category page."""
+    """Extras only mount on the General category page; Save sets `changed` for post-exec refresh."""
     source = inspect.getsource(FinanceDefaultCurrencySettings.render)
     assert 'if cat_name != "General":' in source
-    assert "set_default_currency" in inspect.getsource(FinanceDefaultCurrencySettings._on_save)
+    save_source = inspect.getsource(FinanceDefaultCurrencySettings._on_save)
+    assert "set_default_currency" in save_source
+    assert "self.changed = True" in save_source
+    assert "_on_changed" not in save_source
 
 
 def test_finance_settings_attach_default_currency() -> None:
     """Finance settings should attach the DB-backed default currency card."""
     source = inspect.getsource(MainWindow.on_settings)
     assert "attach_finance_default_currency_settings" in source
-    assert "on_changed=self._mark_default_currency_changed" in source
+    assert "currency_extras.changed" in source
+    assert "_mark_default_currency_changed" in source

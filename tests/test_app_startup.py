@@ -108,6 +108,9 @@ def test_is_ignored_qt_message_filters_svg_noise() -> None:
         r"ERROR:C:\Users\qt\work\qt\qtwebengine_build\src\3rdparty\chromium\ui\gl\\"
         r"direct_composition_support.cc:513",
     )
+    assert is_ignored_qt_message(
+        'Qt: QWidgetWindow(0x29e1bb142b0, name="centralWidgetWindow") must be a top level window. (None:0)',
+    )
     assert not is_ignored_qt_message("QPainter::begin: Paint device returned engine == 0")
     assert not is_ignored_qt_message("")
 
