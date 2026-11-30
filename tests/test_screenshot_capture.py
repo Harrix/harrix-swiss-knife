@@ -16,6 +16,7 @@ from harrix_swiss_knife.actions.images.screenshot_region import OnScreenshotRegi
 from harrix_swiss_knife.actions.images.screenshot_region_clipboard import OnScreenshotRegionClipboard
 from harrix_swiss_knife.actions.images.screenshot_region_translate import OnScreenshotRegionTranslate
 from harrix_swiss_knife.screenshot import capture
+from harrix_swiss_knife.screenshot.dpi import ScreenGrab
 from harrix_swiss_knife.screenshot.region_overlay import RegionOverlay
 
 if TYPE_CHECKING:
@@ -153,6 +154,55 @@ def test_capture_region_restores_without_activate_when_preview_opens(
     assert result is image
     assert restore_kwargs == [False]
     assert brought == [fake_window]
+
+
+def test_capture_via_subprocess_hides_windows_during_child(
+    qapp: QApplication,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Show-app freezes pixels, then conceals live HWNDs while the child runs."""
+    image = _sample_image()
+    hide_calls: list[int] = []
+    restore_calls: list[bool] = []
+    during: dict[str, object] = {}
+
+    monkeypatch.setattr(capture, "hide_app_windows", lambda: hide_calls.append(1) or ["stashed"])
+    monkeypatch.setattr(
+        capture,
+        "restore_app_windows",
+        lambda _widgets, *, activate=True: restore_calls.append(activate),
+    )
+    monkeypatch.setattr(capture, "_wait_ms", lambda _ms: None)
+    monkeypatch.setattr(capture, "take_pending_screen_freeze", lambda: None)
+    monkeypatch.setattr(
+        capture,
+        "grab_all_screens",
+        lambda: (
+            [ScreenGrab(geometry=QRect(0, 0, 8, 8), dpr=1.0, pixmap=QPixmap(8, 8))],
+            QRect(0, 0, 8, 8),
+        ),
+    )
+    monkeypatch.setattr(capture, "write_freeze_dir", lambda *_args, **_kwargs: None)
+
+    def fake_invoke(payload: dict[str, object]) -> dict[str, object]:
+        during["hides"] = list(hide_calls)
+        during["payload_mode"] = payload.get("mode")
+        out = Path(str(payload["out_image"]))
+        image.save(str(out))
+        return {"ok": True, "cancelled": False, "ocr_translate": False, "clipboard_only": True}
+
+    monkeypatch.setattr(capture, "_invoke_capture_process", fake_invoke)
+    monkeypatch.setattr(capture, "_copy_image_to_clipboard", lambda _image: None)
+
+    session = capture._HideSession(hide_app=False, show_preview=False)
+    result = capture._capture_via_subprocess(mode="image", with_controls=False, session=session)
+
+    assert result is not None
+    assert not result.isNull()
+    assert during["hides"] == [1]
+    assert during["payload_mode"] == "image"
+    assert hide_calls == [1]
+    assert restore_calls == [False]
 
 
 def test_clipboard_action_skips_preview(qapp: QApplication, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ARG001
@@ -394,6 +444,24 @@ def test_show_toast_collapsed_starts_pinned(qapp: QApplication, monkeypatch: pyt
         "activate": False,
         "pinned": True,
     }
+
+
+def test_write_load_freeze_dir_roundtrip(qapp: QApplication, tmp_path: Path) -> None:  # noqa: ARG001
+    pixmap = QPixmap(16, 12)
+    pixmap.fill(Qt.GlobalColor.red)
+    grabs = [
+        ScreenGrab(geometry=QRect(0, 0, 16, 12), dpr=1.0, pixmap=pixmap),
+    ]
+    geometry = QRect(0, 0, 16, 12)
+    freeze_dir = tmp_path / "freeze"
+    capture.write_freeze_dir(grabs, geometry, freeze_dir)
+    loaded = capture.load_freeze_dir(freeze_dir)
+    assert loaded is not None
+    loaded_grabs, loaded_geometry = loaded
+    assert loaded_geometry == geometry
+    assert len(loaded_grabs) == 1
+    assert loaded_grabs[0].geometry == grabs[0].geometry
+    assert not loaded_grabs[0].pixmap.isNull()
 
 
 def _sample_image() -> QImage:

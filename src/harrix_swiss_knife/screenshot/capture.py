@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QEventLoop, QRect, QTimer
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QApplication, QDialog
 
 from harrix_swiss_knife.screenshot.dpi import ScreenGrab
@@ -32,10 +40,11 @@ from harrix_swiss_knife.screenshot.window_visibility import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QWidget
 
 _HIDE_SETTLE_MS = 200
+_CAPTURE_CHILD_ENV = "HSK_CAPTURE_CHILD"
+_CAPTURE_INPROCESS_ENV = "HSK_CAPTURE_INPROCESS"
 
 # Optional freeze from a capture hotkey long-press (consumed by the next overlay pass).
 _pending_screen_freeze: tuple[list[ScreenGrab], QRect] | None = None
@@ -103,8 +112,10 @@ def capture_region(
     editable (move/resize) until Enter or double-click; close cancels. A floating
     camera button returns to region selection with a fresh grab.
 
-    Every capture overlay runs modally via `exec()`. The optional preview window is
-    non-modal so later captures can add tabs to an already open preview.
+    Region selection runs in an isolated child process with its own
+    `QApplication`, so open modal dialogs in the tray app cannot freeze the
+    overlay. The optional preview window stays in-process and is non-modal so
+    later captures can add tabs to an already open preview.
 
     Args:
 
@@ -114,7 +125,8 @@ def capture_region(
       (implies skipping the preview when left on).
     - `show_shutter_button` (`bool`): If `True`, shows the mode-toggle shutter controls.
     - `hide_app` (`bool | None`): If `True`, conceals application Windows before
-      the grab. If `False` or `None`, they stay visible.
+      the grab. If `False` or `None`, they stay visible for the freeze, then are
+      concealed while the child overlay runs.
 
     Returns:
 
@@ -194,6 +206,56 @@ def grab_all_screens() -> tuple[list[ScreenGrab], QRect]:
     return grabs, primary.virtualGeometry()
 
 
+def load_freeze_dir(directory: Path) -> tuple[list[ScreenGrab], QRect] | None:
+    """Load a freeze written by `write_freeze_dir`, or `None` when invalid."""
+    meta_path = directory / "freeze.json"
+    if not meta_path.is_file():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    screens_raw = meta.get("screens")
+    if not isinstance(screens_raw, list):
+        return None
+    grabs: list[ScreenGrab] = []
+    for item in screens_raw:
+        if not isinstance(item, dict):
+            continue
+        file_name = item.get("file")
+        if not isinstance(file_name, str) or not file_name.strip():
+            continue
+        pixmap = QPixmap(str(directory / file_name))
+        if pixmap.isNull():
+            continue
+        try:
+            x = int(item["x"])
+            y = int(item["y"])
+            width = int(item["w"])
+            height = int(item["h"])
+            dpr = float(item.get("dpr", 1.0))
+        except (KeyError, TypeError, ValueError):
+            continue
+        grabs.append(
+            ScreenGrab(
+                geometry=QRect(x, y, width, height),
+                dpr=dpr if dpr > 0 else 1.0,
+                pixmap=pixmap,
+            ),
+        )
+    if not grabs:
+        return None
+    try:
+        geometry = QRect(int(meta["x"]), int(meta["y"]), int(meta["w"]), int(meta["h"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if geometry.isEmpty():
+        return None
+    return grabs, geometry
+
+
 def prepare_capture_long_press_freeze() -> bool:
     """Grab all screens now and store them for the next show-app overlay pass.
 
@@ -268,7 +330,44 @@ def take_pending_screen_freeze() -> tuple[list[ScreenGrab], QRect] | None:
     return pending
 
 
+def write_freeze_dir(grabs: Sequence[ScreenGrab], geometry: QRect, directory: Path) -> None:
+    """Persist per-monitor freezes as PNG + JSON for the capture child process."""
+    directory.mkdir(parents=True, exist_ok=True)
+    screens: list[dict[str, object]] = []
+    for index, grab in enumerate(grabs):
+        name = f"screen_{index}.png"
+        path = directory / name
+        grab.pixmap.toImage().save(str(path))  # format from .png suffix
+        g = grab.geometry
+        screens.append(
+            {
+                "file": name,
+                "x": g.x(),
+                "y": g.y(),
+                "w": g.width(),
+                "h": g.height(),
+                "dpr": grab.dpr,
+            },
+        )
+    meta = {
+        "x": geometry.x(),
+        "y": geometry.y(),
+        "w": geometry.width(),
+        "h": geometry.height(),
+        "screens": screens,
+    }
+    (directory / "freeze.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
 def _capture_loop(*, with_controls: bool, session: _HideSession) -> QImage | None:
+    """Run region capture; default path is an isolated child process."""
+    if _prefer_inprocess_capture():
+        return _capture_loop_local(with_controls=with_controls, session=session)
+    result = _capture_via_subprocess(mode="image", with_controls=with_controls, session=session)
+    return result if isinstance(result, QImage) else None
+
+
+def _capture_loop_local(*, with_controls: bool, session: _HideSession) -> QImage | None:
     """Alternate between region selection and desktop-arrangement until done."""
     adjust_mode = False
     guides_mode = False
@@ -276,6 +375,7 @@ def _capture_loop(*, with_controls: bool, session: _HideSession) -> QImage | Non
     clipboard_only = not session.show_preview and not ocr_translate
     # Pending long-press freeze is only for show-app; hide-app always live-grabs.
     use_pending_freeze = not session.hide_app
+    allow_keep_windows = not _is_capture_child()
     while True:
         window_rects = list_snappable_window_rects(exclude_hwnds=session.exclude_hwnds())
         grabs, geometry = _grabs_for_overlay_pass(use_pending=use_pending_freeze)
@@ -289,13 +389,16 @@ def _capture_loop(*, with_controls: bool, session: _HideSession) -> QImage | Non
             screen_grabs=grabs,
             with_shutter_controls=with_controls,
             window_rects=window_rects,
-            keep_windows=not session.hide_app,
+            keep_windows=not session.hide_app and allow_keep_windows,
             clipboard_only=clipboard_only,
             ocr_translate=ocr_translate,
             adjust_mode=adjust_mode,
             guides_mode=guides_mode,
+            allow_keep_windows=allow_keep_windows,
         )
-        result = _exec_overlay(overlay, conceal_under=not session.hide_app)
+        # Child process has no sibling HWNDs; never conceal_under there.
+        conceal = not session.hide_app and not _is_capture_child()
+        result = _exec_overlay(overlay, conceal_under=conceal)
         adjust_mode = overlay.adjust_mode
         guides_mode = overlay.guides_mode
         clipboard_only = overlay.clipboard_only
@@ -323,6 +426,77 @@ def _capture_loop(*, with_controls: bool, session: _HideSession) -> QImage | Non
         if arrange.exec() != int(QDialog.DialogCode.Accepted):
             return None
         _wait_ms(_HIDE_SETTLE_MS)
+
+
+def _capture_via_subprocess(
+    *,
+    mode: str,
+    with_controls: bool,
+    session: _HideSession,
+) -> QImage | QRect | None:
+    """Hide tray Windows, run the overlay child, then restore and return the result."""
+    work = Path(tempfile.mkdtemp(prefix="hsk-capture-"))
+    overlay_hidden: list[ConcealedWindow] = []
+    try:
+        freeze_dir: Path | None = None
+        if not session.hide_app:
+            pending = take_pending_screen_freeze()
+            if pending is None:
+                grabs, geometry = grab_all_screens()
+                if grabs:
+                    pending = (grabs, geometry)
+            if pending is not None:
+                freeze_dir = work / "freeze"
+                write_freeze_dir(pending[0], pending[1], freeze_dir)
+
+        # Freeze already includes HSK pixels; conceal live HWNDs so they cannot
+        # sit above the child overlay (Finance text-import modal, Result, …).
+        if not session.hidden:
+            overlay_hidden = hide_app_windows()
+            if overlay_hidden:
+                _wait_ms(_HIDE_SETTLE_MS)
+
+        out_image = work / "out.png"
+        payload: dict[str, Any] = {
+            "mode": mode,
+            "with_controls": with_controls,
+            "show_preview": session.show_preview,
+            "ocr_translate": session.ocr_translate,
+            "freeze_dir": str(freeze_dir) if freeze_dir is not None else None,
+            "out_image": str(out_image),
+        }
+        result = _invoke_capture_process(payload)
+        session.ocr_translate = bool(result.get("ocr_translate", False))
+        clipboard_only = bool(result.get("clipboard_only", False))
+        session.show_preview = not clipboard_only and not session.ocr_translate
+        if not result.get("ok") or result.get("cancelled"):
+            return None
+        if mode == "rect":
+            rect_raw = result.get("rect")
+            if not isinstance(rect_raw, dict):
+                return None
+            try:
+                rect = QRect(
+                    int(rect_raw["x"]),
+                    int(rect_raw["y"]),
+                    int(rect_raw["w"]),
+                    int(rect_raw["h"]),
+                )
+            except (KeyError, TypeError, ValueError):
+                return None
+            return None if rect.isEmpty() else rect
+        if not out_image.is_file():
+            return None
+        image = QImage(str(out_image))
+        if image.isNull():
+            return None
+        _copy_image_to_clipboard(image)
+        return image
+    finally:
+        if overlay_hidden:
+            # Parent session.hidden (hide_app=True) is restored by capture_region.
+            restore_app_windows(overlay_hidden, activate=False)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _copy_image_to_clipboard(image: QImage) -> None:
@@ -378,6 +552,47 @@ def _hwnds_from_widgets(widgets: Iterable[QWidget]) -> list[int]:
     return handles
 
 
+def _invoke_capture_process(payload: dict[str, Any]) -> dict[str, Any]:
+    """Spawn `capture_process` and parse its JSON stdout."""
+    env = os.environ.copy()
+    env[_CAPTURE_CHILD_ENV] = "1"
+    # Child must show a GUI overlay — never CREATE_NO_WINDOW.
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-m", "harrix_swiss_knife.screenshot.capture_process"],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            check=False,
+            timeout=600,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "cancelled": True, "detail": str(exc)}
+    raw = (completed.stdout or "").strip()
+    if not raw:
+        detail = (completed.stderr or "").strip() or f"exit {completed.returncode}"
+        return {"ok": False, "cancelled": True, "detail": detail}
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return {"ok": False, "cancelled": True, "detail": f"Bad capture stdout: {raw[:200]}"}
+    return data if isinstance(data, dict) else {"ok": False, "cancelled": True, "detail": "Invalid result"}
+
+
+def _is_capture_child() -> bool:
+    return os.environ.get(_CAPTURE_CHILD_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
+def _prefer_inprocess_capture() -> bool:
+    """Use the in-process overlay when already the child or when forced for tests."""
+    if _is_capture_child():
+        return True
+    return os.environ.get(_CAPTURE_INPROCESS_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
 def _prepare_freeze_for_capture(*, hide_app: bool) -> None:
     """Decide whether the next overlay uses a pre-popup freeze or a live grab.
 
@@ -394,10 +609,19 @@ def _prepare_freeze_for_capture(*, hide_app: bool) -> None:
 
 
 def _select_loop(*, with_controls: bool, session: _HideSession) -> QRect | None:
+    """Run region selection; default path is an isolated child process."""
+    if _prefer_inprocess_capture():
+        return _select_loop_local(with_controls=with_controls, session=session)
+    result = _capture_via_subprocess(mode="rect", with_controls=with_controls, session=session)
+    return result if isinstance(result, QRect) else None
+
+
+def _select_loop_local(*, with_controls: bool, session: _HideSession) -> QRect | None:
     """Alternate between region selection and desktop-arrangement until a rect is chosen."""
     adjust_mode = False
     guides_mode = False
     use_pending_freeze = not session.hide_app
+    allow_keep_windows = not _is_capture_child()
     while True:
         window_rects = list_snappable_window_rects(exclude_hwnds=session.exclude_hwnds())
         grabs, geometry = _grabs_for_overlay_pass(use_pending=use_pending_freeze)
@@ -411,13 +635,15 @@ def _select_loop(*, with_controls: bool, session: _HideSession) -> QRect | None:
             screen_grabs=grabs,
             with_shutter_controls=with_controls,
             window_rects=window_rects,
-            keep_windows=not session.hide_app,
+            keep_windows=not session.hide_app and allow_keep_windows,
             clipboard_only=True,
             select_rect_only=True,
             adjust_mode=adjust_mode,
             guides_mode=guides_mode,
+            allow_keep_windows=allow_keep_windows,
         )
-        result = _exec_overlay(overlay, conceal_under=not session.hide_app)
+        conceal = not session.hide_app and not _is_capture_child()
+        result = _exec_overlay(overlay, conceal_under=conceal)
         adjust_mode = overlay.adjust_mode
         guides_mode = overlay.guides_mode
 

@@ -14,10 +14,12 @@ lang: en
 - [🔧 Function `capture_region`](#-function-capture_region)
 - [🔧 Function `clear_pending_screen_freeze`](#-function-clear_pending_screen_freeze)
 - [🔧 Function `grab_all_screens`](#-function-grab_all_screens)
+- [🔧 Function `load_freeze_dir`](#-function-load_freeze_dir)
 - [🔧 Function `prepare_capture_long_press_freeze`](#-function-prepare_capture_long_press_freeze)
 - [🔧 Function `select_region`](#-function-select_region)
 - [🔧 Function `set_pending_screen_freeze`](#-function-set_pending_screen_freeze)
 - [🔧 Function `take_pending_screen_freeze`](#-function-take_pending_screen_freeze)
+- [🔧 Function `write_freeze_dir`](#-function-write_freeze_dir)
 
 </details>
 
@@ -55,8 +57,10 @@ skips the preview and starts OCR/translate; adjust keeps the next selection
 editable (move/resize) until Enter or double-click; close cancels. A floating
 camera button returns to region selection with a fresh grab.
 
-Every capture overlay runs modally via `exec()`. The optional preview window is
-non-modal so later captures can add tabs to an already open preview.
+Region selection runs in an isolated child process with its own
+`QApplication`, so open modal dialogs in the tray app cannot freeze the
+overlay. The optional preview window stays in-process and is non-modal so
+later captures can add tabs to an already open preview.
 
 Args:
 
@@ -66,7 +70,8 @@ Args:
   (implies skipping the preview when left on).
 - `show_shutter_button` (`bool`): If `True`, shows the mode-toggle shutter controls.
 - `hide_app` (`bool | None`): If `True`, conceals application Windows before
-  the grab. If `False` or `None`, they stay visible.
+  the grab. If `False` or `None`, they stay visible for the freeze, then are
+  concealed while the child overlay runs.
 
 Returns:
 
@@ -178,6 +183,69 @@ def grab_all_screens() -> tuple[list[ScreenGrab], QRect]:
             ),
         )
     return grabs, primary.virtualGeometry()
+```
+
+</details>
+
+## 🔧 Function `load_freeze_dir`
+
+```python
+def load_freeze_dir(directory: Path) -> tuple[list[ScreenGrab], QRect] | None
+```
+
+Load a freeze written by [`write_freeze_dir`](#-function-write_freeze_dir), or `None` when invalid.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def load_freeze_dir(directory: Path) -> tuple[list[ScreenGrab], QRect] | None:
+    meta_path = directory / "freeze.json"
+    if not meta_path.is_file():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    screens_raw = meta.get("screens")
+    if not isinstance(screens_raw, list):
+        return None
+    grabs: list[ScreenGrab] = []
+    for item in screens_raw:
+        if not isinstance(item, dict):
+            continue
+        file_name = item.get("file")
+        if not isinstance(file_name, str) or not file_name.strip():
+            continue
+        pixmap = QPixmap(str(directory / file_name))
+        if pixmap.isNull():
+            continue
+        try:
+            x = int(item["x"])
+            y = int(item["y"])
+            width = int(item["w"])
+            height = int(item["h"])
+            dpr = float(item.get("dpr", 1.0))
+        except (KeyError, TypeError, ValueError):
+            continue
+        grabs.append(
+            ScreenGrab(
+                geometry=QRect(x, y, width, height),
+                dpr=dpr if dpr > 0 else 1.0,
+                pixmap=pixmap,
+            ),
+        )
+    if not grabs:
+        return None
+    try:
+        geometry = QRect(int(meta["x"]), int(meta["y"]), int(meta["w"]), int(meta["h"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if geometry.isEmpty():
+        return None
+    return grabs, geometry
 ```
 
 </details>
@@ -300,6 +368,48 @@ def take_pending_screen_freeze() -> tuple[list[ScreenGrab], QRect] | None:
     pending = _pending_screen_freeze
     _pending_screen_freeze = None
     return pending
+```
+
+</details>
+
+## 🔧 Function `write_freeze_dir`
+
+```python
+def write_freeze_dir(grabs: Sequence[ScreenGrab], geometry: QRect, directory: Path) -> None
+```
+
+Persist per-monitor freezes as PNG + JSON for the capture child process.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def write_freeze_dir(grabs: Sequence[ScreenGrab], geometry: QRect, directory: Path) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    screens: list[dict[str, object]] = []
+    for index, grab in enumerate(grabs):
+        name = f"screen_{index}.png"
+        path = directory / name
+        grab.pixmap.toImage().save(str(path))  # format from .png suffix
+        g = grab.geometry
+        screens.append(
+            {
+                "file": name,
+                "x": g.x(),
+                "y": g.y(),
+                "w": g.width(),
+                "h": g.height(),
+                "dpr": grab.dpr,
+            },
+        )
+    meta = {
+        "x": geometry.x(),
+        "y": geometry.y(),
+        "w": geometry.width(),
+        "h": geometry.height(),
+        "screens": screens,
+    }
+    (directory / "freeze.json").write_text(json.dumps(meta), encoding="utf-8")
 ```
 
 </details>

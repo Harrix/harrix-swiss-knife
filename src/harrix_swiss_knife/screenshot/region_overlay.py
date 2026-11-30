@@ -116,6 +116,7 @@ class RegionOverlay(QDialog):
         select_rect_only: bool = False,
         adjust_mode: bool = False,
         guides_mode: bool = False,
+        allow_keep_windows: bool = True,
     ) -> None:
         """Create a fullscreen overlay for region selection, displaying the frozen desktop.
 
@@ -134,6 +135,7 @@ class RegionOverlay(QDialog):
           (used for screen recording).
         - `adjust_mode` (`bool`): If `True`, start with adjust-region enabled.
         - `guides_mode` (`bool`): If `True`, start with composition guides enabled.
+        - `allow_keep_windows` (`bool`): When `False`, omit the Show Harrix app control.
 
         """
         super().__init__(None)
@@ -190,10 +192,15 @@ class RegionOverlay(QDialog):
 
         if with_shutter_controls:
             panel_parent: QWidget = self._primary_pane() or self
-            panel = ShutterPanel(panel_parent, capture_options=not select_rect_only)
+            panel = ShutterPanel(
+                panel_parent,
+                capture_options=not select_rect_only,
+                allow_keep_windows=allow_keep_windows,
+            )
             panel.set_mode("selection")
             if not select_rect_only:
-                panel.set_keep_windows(enabled=keep_windows)
+                if allow_keep_windows:
+                    panel.set_keep_windows(enabled=keep_windows)
                 if ocr_translate:
                     panel.set_ocr_translate(enabled=True)
                 else:

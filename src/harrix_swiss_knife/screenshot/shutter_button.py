@@ -215,7 +215,13 @@ class ShutterPanel(QWidget):
     keep_windows_toggled = Signal(bool)
     triggered = Signal()
 
-    def __init__(self, parent: QWidget | None = None, *, capture_options: bool = True) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        capture_options: bool = True,
+        allow_keep_windows: bool = True,
+    ) -> None:
         """Create the shutter panel with desktop/adjust/close controls.
 
         Args:
@@ -223,6 +229,8 @@ class ShutterPanel(QWidget):
         - `parent` (`QWidget | None`): Parent widget.
         - `capture_options` (`bool`): When `False` (screen recording), hide Adjust /
           Show Harrix app / Clipboard / OCR — only Desktop, Guides, and Cancel remain.
+        - `allow_keep_windows` (`bool`): When `False`, hide Show Harrix app (isolated
+          capture process cannot re-show parent Windows mid-session).
 
         """
         super().__init__(parent)
@@ -231,6 +239,7 @@ class ShutterPanel(QWidget):
         self.setAutoFillBackground(False)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self._capture_options = capture_options
+        self._allow_keep_windows = allow_keep_windows
         self._available_height = _primary_available_height()
         self._collapsed = False
         self._mode: ShutterMode = "selection"
@@ -521,7 +530,7 @@ class ShutterPanel(QWidget):
     def _apply_capture_option_visibility(self) -> None:
         show = self._capture_options and self._mode == "selection"
         self._set_row_visible(self._adjust_row, visible=show)
-        self._set_row_visible(self._keep_windows_row, visible=show)
+        self._set_row_visible(self._keep_windows_row, visible=show and self._allow_keep_windows)
         self._set_row_visible(self._clipboard_row, visible=show)
         self._set_row_visible(self._ocr_row, visible=show)
         if not show:
@@ -530,6 +539,8 @@ class ShutterPanel(QWidget):
             self._clipboard_button.setChecked(False)
             self._ocr_translate_button.setChecked(False)
             self.set_edit_keys_visible(visible=False)
+        elif not self._allow_keep_windows:
+            self._keep_windows_button.setChecked(False)
 
     def _apply_drag(self, global_mouse: QPoint) -> None:
         self._user_moved = True
