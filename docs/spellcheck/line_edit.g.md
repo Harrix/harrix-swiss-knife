@@ -69,7 +69,7 @@ class LineEditSpellController(QObject):
     def _draw_underlines(self, painter: QPainter) -> None:
         line_edit = self._line_edit
         text = line_edit.text()
-        if not text:
+        if not text or not self._misspellings:
             return
         option = QStyleOptionFrame()
         line_edit.initStyleOption(option)
@@ -77,13 +77,23 @@ class LineEditSpellController(QObject):
         margins = line_edit.textMargins()
         clip_left, clip_right = _line_edit_text_clip_x(line_edit, contents, margins.left(), margins.right())
         fm = line_edit.fontMetrics()
-        origin = _line_edit_text_origin_x(line_edit, clip_left)
         underline_y = _line_edit_underline_y(line_edit, contents, margins.top(), margins.bottom(), fm)
+        # Keep the layout alive while reading cursorToX (QTextLine borrows from it).
+        layout = QTextLayout(text, line_edit.font())
+        layout.beginLayout()
+        created = layout.createLine()
+        layout_line = created if isinstance(created, QTextLine) else QTextLine()
+        if layout_line.isValid():
+            layout_line.setLineWidth(10_000_000)
+        layout.endLayout()
+        if not layout_line.isValid():
+            return
+        origin = _text_origin_x(line_edit, layout_line, clip_left)
         painter.setClipRect(QRect(clip_left, contents.top(), max(0, clip_right - clip_left), contents.height()))
         painter.setPen(QPen(_WAVE_COLOR, 1))
         for start, end in self._misspellings:
-            x1 = origin + fm.horizontalAdvance(text[:start])
-            x2 = origin + fm.horizontalAdvance(text[:end])
+            x1 = origin + _cursor_to_x(layout_line, start)
+            x2 = origin + _cursor_to_x(layout_line, end)
             if x2 < x1:
                 x1, x2 = x2, x1
             if x2 <= clip_left or x1 >= clip_right:

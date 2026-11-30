@@ -8,7 +8,8 @@ from harrix_swiss_knife.spellcheck.engine import SpellEngine, get_spell_engine
 from harrix_swiss_knife.spellcheck.tokenize import iter_word_spans
 
 _MISS_FORMAT = QTextCharFormat()
-_MISS_FORMAT.setUnderlineStyle(QTextCharFormat.UnderlineStyle.WaveUnderline)
+# SpellCheckUnderline tracks glyph ink more tightly than WaveUnderline on Windows.
+_MISS_FORMAT.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SpellCheckUnderline)
 _MISS_FORMAT.setUnderlineColor(QColor(220, 50, 47))
 
 

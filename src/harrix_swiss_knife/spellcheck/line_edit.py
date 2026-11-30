@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 
 from PySide6.QtCore import QObject, QRect, QTimer
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPaintEvent, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPaintEvent, QPen, QTextLayout, QTextLine
 from PySide6.QtWidgets import QLineEdit, QStyle, QStyleOptionFrame, QWidget
 
 from harrix_swiss_knife.spellcheck.engine import SpellEngine, get_spell_engine
@@ -54,7 +54,7 @@ class LineEditSpellController(QObject):
     def _draw_underlines(self, painter: QPainter) -> None:
         line_edit = self._line_edit
         text = line_edit.text()
-        if not text:
+        if not text or not self._misspellings:
             return
         option = QStyleOptionFrame()
         line_edit.initStyleOption(option)
@@ -62,13 +62,23 @@ class LineEditSpellController(QObject):
         margins = line_edit.textMargins()
         clip_left, clip_right = _line_edit_text_clip_x(line_edit, contents, margins.left(), margins.right())
         fm = line_edit.fontMetrics()
-        origin = _line_edit_text_origin_x(line_edit, clip_left)
         underline_y = _line_edit_underline_y(line_edit, contents, margins.top(), margins.bottom(), fm)
+        # Keep the layout alive while reading cursorToX (QTextLine borrows from it).
+        layout = QTextLayout(text, line_edit.font())
+        layout.beginLayout()
+        created = layout.createLine()
+        layout_line = created if isinstance(created, QTextLine) else QTextLine()
+        if layout_line.isValid():
+            layout_line.setLineWidth(10_000_000)
+        layout.endLayout()
+        if not layout_line.isValid():
+            return
+        origin = _text_origin_x(line_edit, layout_line, clip_left)
         painter.setClipRect(QRect(clip_left, contents.top(), max(0, clip_right - clip_left), contents.height()))
         painter.setPen(QPen(_WAVE_COLOR, 1))
         for start, end in self._misspellings:
-            x1 = origin + fm.horizontalAdvance(text[:start])
-            x2 = origin + fm.horizontalAdvance(text[:end])
+            x1 = origin + _cursor_to_x(layout_line, start)
+            x2 = origin + _cursor_to_x(layout_line, end)
             if x2 < x1:
                 x1, x2 = x2, x1
             if x2 <= clip_left or x1 >= clip_right:
@@ -98,6 +108,14 @@ class LineEditSpellController(QObject):
 
     def _schedule(self, _text: str = "") -> None:
         self._timer.start()
+
+
+def _cursor_to_x(layout_line: QTextLine, index: int) -> float:
+    """Return the layout X for a caret index (PySide stubs type `cursorToX` loosely)."""
+    result = layout_line.cursorToX(index)
+    if isinstance(result, tuple) and result:
+        return float(result[0])
+    return float(result)  # ty: ignore[invalid-argument-type]
 
 
 def _draw_wave(painter: QPainter, x1: float, x2: float, y: float) -> None:
@@ -147,23 +165,6 @@ def _line_edit_text_clip_x(
     return left, right
 
 
-def _line_edit_text_origin_x(line_edit: QLineEdit, fallback_left: int) -> float:
-    """Return the horizontal pixel origin of text index 0.
-
-    A leading icon shifts glyphs away from `textMargins()`. The caret already sits
-    on the visible glyph, so the origin is caret position minus the advance before it.
-    That same difference includes horizontal scroll.
-
-    """
-    text = line_edit.text()
-    cursor = min(max(line_edit.cursorPosition(), 0), len(text))
-    cursor_rect = line_edit.cursorRect()
-    if cursor_rect.height() <= 0:
-        return float(fallback_left)
-    advance = line_edit.fontMetrics().horizontalAdvance(text[:cursor])
-    return float(cursor_rect.x()) - float(advance)
-
-
 def _line_edit_underline_y(
     line_edit: QLineEdit,
     contents: QRect,
@@ -182,3 +183,35 @@ def _line_edit_underline_y(
     v_offset = max(0, (available - fm.height()) // 2)
     baseline = contents.top() + margin_top + v_offset + fm.ascent()
     return min(baseline + underline_from_baseline, contents.bottom() - 1)
+
+
+def _text_origin_x(line_edit: QLineEdit, layout_line: QTextLine, clip_left: int) -> float:
+    """Return widget X of text index 0, including leading icons and scroll.
+
+    Prefer the caret at index 0: some styles report a misleading `cursorRect` at
+    the end of the string (about one character too far left), which shifted the
+    whole wave. When index 0 is scrolled out of view, fall back to the live caret
+    minus the layout X for the current cursor index.
+
+    """
+    text = line_edit.text()
+    old = line_edit.cursorPosition()
+    updates = line_edit.updatesEnabled()
+    line_edit.blockSignals(True)  # noqa: FBT003
+    line_edit.setUpdatesEnabled(False)
+    try:
+        line_edit.setCursorPosition(0)
+        origin = float(line_edit.cursorRect().x())
+    finally:
+        line_edit.setCursorPosition(old)
+        line_edit.setUpdatesEnabled(updates)
+        line_edit.blockSignals(False)  # noqa: FBT003
+
+    # Scrolled: caret for index 0 is clamped / off the visible text strip.
+    if origin < float(clip_left) - 1.0:
+        cursor = min(max(old, 0), len(text))
+        cursor_rect = line_edit.cursorRect()
+        if cursor_rect.height() <= 0:
+            return float(clip_left)
+        return float(cursor_rect.x()) - _cursor_to_x(layout_line, cursor)
+    return origin
