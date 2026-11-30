@@ -68,6 +68,7 @@ def test_income_minus_expense_chart_wired() -> None:
     assert "show_zero_line" in draw
     assert "color_markers_by_sign" in draw
     assert "chart_danger_color" in draw
+    assert "_plot_signed_net_line_segments" in draw
 
 
 def test_year_start_prompt_only_when_switching_chart_type() -> None:

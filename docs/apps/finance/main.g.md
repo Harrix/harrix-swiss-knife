@@ -2362,16 +2362,14 @@ class MainWindow(
                 alpha=0.95,
                 zorder=2,
             )
-        ax.plot(
-            x_nums,
-            y_values,
-            color=color,
-            linewidth=CHART_LINEWIDTH,
-            marker=None if color_markers_by_sign else ("o" if sparse else None),
-            markersize=CHART_MARKERSIZE,
-            zorder=3,
-        )
         if color_markers_by_sign:
+            self._plot_signed_net_line_segments(
+                ax,
+                x_nums,
+                y_values,
+                positive_color=color,
+                negative_color=danger,
+            )
             pos_xy = [(x, y) for x, y in zip(x_nums, y_values, strict=True) if y >= 0]
             neg_xy = [(x, y) for x, y in zip(x_nums, y_values, strict=True) if y < 0]
             if pos_xy:
@@ -2394,6 +2392,16 @@ class MainWindow(
                     edgecolors="white",
                     linewidths=0.6,
                 )
+        else:
+            ax.plot(
+                x_nums,
+                y_values,
+                color=color,
+                linewidth=CHART_LINEWIDTH,
+                marker="o" if sparse else None,
+                markersize=CHART_MARKERSIZE,
+                zorder=3,
+            )
         self._annotate_balance_chart_extrema(
             ax,
             series,
@@ -4939,6 +4947,60 @@ class MainWindow(
         ax.set_xticks(self._sparse_integer_ticks(max_x_limit))
         ax.grid(visible=True, alpha=0.3)
         ax.legend(loc="upper left", fontsize=10)
+
+    @staticmethod
+    def _plot_signed_net_line_segments(
+        ax: Any,
+        x_nums: list[float],
+        y_values: list[float],
+        *,
+        positive_color: str,
+        negative_color: str,
+    ) -> None:
+        """Draw line segments in positive/negative colors, splitting at zero crossings."""
+        if len(x_nums) < 2:
+            return
+        for index in range(len(x_nums) - 1):
+            x0 = x_nums[index]
+            y0 = y_values[index]
+            x1 = x_nums[index + 1]
+            y1 = y_values[index + 1]
+            y0_nonneg = y0 >= 0
+            y1_nonneg = y1 >= 0
+            if y0_nonneg == y1_nonneg:
+                segment_color = positive_color if y0_nonneg else negative_color
+                ax.plot(
+                    [x0, x1],
+                    [y0, y1],
+                    color=segment_color,
+                    linewidth=CHART_LINEWIDTH,
+                    solid_capstyle="round",
+                    zorder=3,
+                )
+                continue
+            if y1 == y0:
+                continue
+            # y0 + t*(y1 - y0) = 0
+            t = y0 / (y0 - y1)
+            xc = x0 + t * (x1 - x0)
+            first_color = positive_color if y0_nonneg else negative_color
+            second_color = positive_color if y1_nonneg else negative_color
+            ax.plot(
+                [x0, xc],
+                [y0, 0.0],
+                color=first_color,
+                linewidth=CHART_LINEWIDTH,
+                solid_capstyle="round",
+                zorder=3,
+            )
+            ax.plot(
+                [xc, x1],
+                [0.0, y1],
+                color=second_color,
+                linewidth=CHART_LINEWIDTH,
+                solid_capstyle="round",
+                zorder=3,
+            )
 
     @requires_database(is_show_warning=False)
     def _populate_chart_categories_list(self) -> None:
