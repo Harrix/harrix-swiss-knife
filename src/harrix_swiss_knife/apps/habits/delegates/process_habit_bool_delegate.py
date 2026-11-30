@@ -116,6 +116,7 @@ class ProcessHabitBoolDelegate(QStyledItemDelegate):
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
         """Draw row background and dashboard-style day circles."""
+        cell_rect = _cell_paint_rect(option, index)
         self.initStyleOption(option, index)
         style = option.widget.style() if option.widget is not None else QApplication.style()
 
@@ -128,13 +129,13 @@ class ProcessHabitBoolDelegate(QStyledItemDelegate):
         state = cell_state_from_index(index)
         if state == "absent":
             if _is_same_cell(index, self._hover_index):
-                _paint_dual_circles(painter, option)
+                _paint_dual_circles(painter, cell_rect, option.font)
             else:
-                _paint_day_circle(painter, _centered_circle_rect(option.rect), None, font=option.font)
+                _paint_day_circle(painter, _centered_circle_rect(cell_rect), None, font=option.font)
         elif state == "checked":
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 1, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 1, font=option.font)
         else:
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 0, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 0, font=option.font)
         painter.restore()
 
     def sizeHint(  # noqa: N802
@@ -191,6 +192,19 @@ def parse_process_habit_bool(value: object, record_id: object) -> ProcessHabitBo
     return "unchecked"
 
 
+def _cell_paint_rect(
+    option: QStyleOptionViewItem,
+    index: QModelIndex | QPersistentModelIndex,
+) -> QRect:
+    """Return the full cell rect for centering (prefer `visualRect` over option)."""
+    view = option.widget
+    if isinstance(view, QAbstractItemView):
+        visual = view.visualRect(index)
+        if visual.isValid() and visual.width() > 0 and visual.height() > 0:
+            return visual
+    return QRect(option.rect)
+
+
 def _center_rect(outer: QRect, size: QSize) -> QRect:
     """Center a rectangle of given size inside outer."""
     x = outer.x() + (outer.width() - size.width()) // 2
@@ -240,11 +254,11 @@ def _paint_day_circle(painter: QPainter, rect: QRect, value: int | None, *, font
     paint_habit_day_circle(painter, QRectF(rect), value, font=font)
 
 
-def _paint_dual_circles(painter: QPainter, option: QStyleOptionViewItem) -> None:
-    indicator_size = _circle_indicator_size(option.rect)
-    unchecked_rect, checked_rect = _dual_circle_rects(option.rect, indicator_size)
-    _paint_day_circle(painter, unchecked_rect, 0, font=option.font)
-    _paint_day_circle(painter, checked_rect, 1, font=option.font)
+def _paint_dual_circles(painter: QPainter, cell_rect: QRect, font: QFont) -> None:
+    indicator_size = _circle_indicator_size(cell_rect)
+    unchecked_rect, checked_rect = _dual_circle_rects(cell_rect, indicator_size)
+    _paint_day_circle(painter, unchecked_rect, 0, font=font)
+    _paint_day_circle(painter, checked_rect, 1, font=font)
 
 
 def _persistent_index_equals(

@@ -144,6 +144,7 @@ class ProcessHabitIntDelegate(QStyledItemDelegate):
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
         """Draw row background and dashboard-style day circles."""
+        cell_rect = _cell_paint_rect(option, index)
         self.initStyleOption(option, index)
         style = option.widget.style() if option.widget is not None else QApplication.style()
 
@@ -155,13 +156,13 @@ class ProcessHabitIntDelegate(QStyledItemDelegate):
         state = cell_state_from_index(index)
         if state == "absent":
             if _is_same_cell(index, self._hover_index):
-                _paint_int_picker(painter, option)
+                _paint_int_picker(painter, cell_rect, option)
             else:
-                _paint_day_circle(painter, _centered_circle_rect(option.rect), None, font=option.font)
+                _paint_day_circle(painter, _centered_circle_rect(cell_rect), None, font=option.font)
         elif state == "zero":
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 0, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 0, font=option.font)
         elif state == "one":
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 1, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 1, font=option.font)
         else:
             display = index.data(Qt.ItemDataRole.DisplayRole)
             try:
@@ -169,7 +170,7 @@ class ProcessHabitIntDelegate(QStyledItemDelegate):
             except (TypeError, ValueError):
                 value = None
             if value is not None:
-                _paint_day_circle(painter, _centered_circle_rect(option.rect), value, font=option.font)
+                _paint_day_circle(painter, _centered_circle_rect(cell_rect), value, font=option.font)
         painter.restore()
 
     def sizeHint(  # noqa: N802
@@ -384,6 +385,7 @@ def paint(
         option: QStyleOptionViewItem,
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
+        cell_rect = _cell_paint_rect(option, index)
         self.initStyleOption(option, index)
         style = option.widget.style() if option.widget is not None else QApplication.style()
 
@@ -395,13 +397,13 @@ def paint(
         state = cell_state_from_index(index)
         if state == "absent":
             if _is_same_cell(index, self._hover_index):
-                _paint_int_picker(painter, option)
+                _paint_int_picker(painter, cell_rect, option)
             else:
-                _paint_day_circle(painter, _centered_circle_rect(option.rect), None, font=option.font)
+                _paint_day_circle(painter, _centered_circle_rect(cell_rect), None, font=option.font)
         elif state == "zero":
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 0, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 0, font=option.font)
         elif state == "one":
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 1, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 1, font=option.font)
         else:
             display = index.data(Qt.ItemDataRole.DisplayRole)
             try:
@@ -409,7 +411,7 @@ def paint(
             except (TypeError, ValueError):
                 value = None
             if value is not None:
-                _paint_day_circle(painter, _centered_circle_rect(option.rect), value, font=option.font)
+                _paint_day_circle(painter, _centered_circle_rect(cell_rect), value, font=option.font)
         painter.restore()
 ```
 

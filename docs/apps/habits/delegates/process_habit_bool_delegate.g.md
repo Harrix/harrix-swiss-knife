@@ -115,6 +115,7 @@ class ProcessHabitBoolDelegate(QStyledItemDelegate):
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
         """Draw row background and dashboard-style day circles."""
+        cell_rect = _cell_paint_rect(option, index)
         self.initStyleOption(option, index)
         style = option.widget.style() if option.widget is not None else QApplication.style()
 
@@ -127,13 +128,13 @@ class ProcessHabitBoolDelegate(QStyledItemDelegate):
         state = cell_state_from_index(index)
         if state == "absent":
             if _is_same_cell(index, self._hover_index):
-                _paint_dual_circles(painter, option)
+                _paint_dual_circles(painter, cell_rect, option.font)
             else:
-                _paint_day_circle(painter, _centered_circle_rect(option.rect), None, font=option.font)
+                _paint_day_circle(painter, _centered_circle_rect(cell_rect), None, font=option.font)
         elif state == "checked":
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 1, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 1, font=option.font)
         else:
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 0, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 0, font=option.font)
         painter.restore()
 
     def sizeHint(  # noqa: N802
@@ -305,6 +306,7 @@ def paint(
         option: QStyleOptionViewItem,
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
+        cell_rect = _cell_paint_rect(option, index)
         self.initStyleOption(option, index)
         style = option.widget.style() if option.widget is not None else QApplication.style()
 
@@ -317,13 +319,13 @@ def paint(
         state = cell_state_from_index(index)
         if state == "absent":
             if _is_same_cell(index, self._hover_index):
-                _paint_dual_circles(painter, option)
+                _paint_dual_circles(painter, cell_rect, option.font)
             else:
-                _paint_day_circle(painter, _centered_circle_rect(option.rect), None, font=option.font)
+                _paint_day_circle(painter, _centered_circle_rect(cell_rect), None, font=option.font)
         elif state == "checked":
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 1, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 1, font=option.font)
         else:
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 0, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 0, font=option.font)
         painter.restore()
 ```
 

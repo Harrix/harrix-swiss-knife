@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from harrix_swiss_knife.apps.habits.delegates.process_habit_bool_delegate import (
     _MIN_CELL_HEIGHT,
+    _cell_paint_rect,
     _centered_circle_rect,
     _circle_indicator_size,
     _is_same_cell,
@@ -151,6 +152,7 @@ class ProcessHabitIntDelegate(QStyledItemDelegate):
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
         """Draw row background and dashboard-style day circles."""
+        cell_rect = _cell_paint_rect(option, index)
         self.initStyleOption(option, index)
         style = option.widget.style() if option.widget is not None else QApplication.style()
 
@@ -162,13 +164,13 @@ class ProcessHabitIntDelegate(QStyledItemDelegate):
         state = cell_state_from_index(index)
         if state == "absent":
             if _is_same_cell(index, self._hover_index):
-                _paint_int_picker(painter, option)
+                _paint_int_picker(painter, cell_rect, option)
             else:
-                _paint_day_circle(painter, _centered_circle_rect(option.rect), None, font=option.font)
+                _paint_day_circle(painter, _centered_circle_rect(cell_rect), None, font=option.font)
         elif state == "zero":
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 0, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 0, font=option.font)
         elif state == "one":
-            _paint_day_circle(painter, _centered_circle_rect(option.rect), 1, font=option.font)
+            _paint_day_circle(painter, _centered_circle_rect(cell_rect), 1, font=option.font)
         else:
             display = index.data(Qt.ItemDataRole.DisplayRole)
             try:
@@ -176,7 +178,7 @@ class ProcessHabitIntDelegate(QStyledItemDelegate):
             except (TypeError, ValueError):
                 value = None
             if value is not None:
-                _paint_day_circle(painter, _centered_circle_rect(option.rect), value, font=option.font)
+                _paint_day_circle(painter, _centered_circle_rect(cell_rect), value, font=option.font)
         painter.restore()
 
     def sizeHint(  # noqa: N802
@@ -237,9 +239,9 @@ def _int_picker_rects(outer: QRect, indicator_size: QSize) -> tuple[QRect, QRect
     return unchecked, checked, input_rect
 
 
-def _paint_int_picker(painter: QPainter, option: QStyleOptionViewItem) -> None:
-    indicator_size = _circle_indicator_size(option.rect)
-    unchecked_rect, checked_rect, input_rect = _int_picker_rects(option.rect, indicator_size)
+def _paint_int_picker(painter: QPainter, cell_rect: QRect, option: QStyleOptionViewItem) -> None:
+    indicator_size = _circle_indicator_size(cell_rect)
+    unchecked_rect, checked_rect, input_rect = _int_picker_rects(cell_rect, indicator_size)
     _paint_day_circle(painter, unchecked_rect, 0, font=option.font)
     _paint_day_circle(painter, checked_rect, 1, font=option.font)
 

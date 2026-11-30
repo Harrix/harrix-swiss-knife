@@ -562,10 +562,15 @@ class MainWindow(
         # Create model
         model = QStandardItemModel()
         model.setHorizontalHeaderLabels(headers)
+        date_header = model.horizontalHeaderItem(0)
+        if date_header is not None:
+            date_header.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         for col_idx, (_habit_id, _habit_name, _is_bool, emoji, lucide) in enumerate(habits, start=1):
             header_item = model.horizontalHeaderItem(col_idx)
             if header_item is None:
                 continue
+            # Center Lucide / emoji + title over the value circles in each column.
+            header_item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
             icon = habit_display_icon(emoji=emoji, lucide_name=str(lucide or ""))
             if not icon.isNull():
                 header_item.setIcon(icon)
@@ -589,6 +594,7 @@ class MainWindow(
                 item = QStandardItem(str(value)) if value is not None else QStandardItem("")
 
                 set_day_band(item, row_color)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
                 item.setEditable(not is_bool_habit)
 
                 # Store record_id and habit_id in UserRole for auto-save
