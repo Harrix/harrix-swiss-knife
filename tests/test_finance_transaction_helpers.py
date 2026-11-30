@@ -9,6 +9,7 @@ from harrix_swiss_knife.apps.common.chart_theme import CHART_COMPARE_CURRENT_COL
 from harrix_swiss_knife.apps.finance.transaction_helpers import (
     compute_balance_compare_last_years,
     compute_balance_series,
+    compute_period_expense_share_stacks,
     compute_period_net_flow_series,
     iter_period_buckets,
     iter_period_end_dates,
@@ -65,6 +66,29 @@ def test_compute_balance_series_single_currency() -> None:
     ]
     series = compute_balance_series(transactions, [], cast("Any", db), ["2024-01-31"])
     assert series == [("2024-01-31", 60.0)]
+
+
+def test_compute_period_expense_share_stacks_folds_other() -> None:
+    db = _FakeDbManager()
+    transactions = [
+        [1, 50_00, "expense", "Food", "RUB", "2024-01-10", "", 0, "", "₽"],
+        [2, 30_00, "expense", "Cafe", "RUB", "2024-01-12", "", 0, "", "₽"],
+        [3, 10_00, "expense", "Books", "RUB", "2024-01-20", "", 0, "", "₽"],
+        [4, 5_00, "expense", "Pets", "RUB", "2024-01-22", "", 0, "", "₽"],
+        [5, 100_00, "income", "Salary", "RUB", "2024-01-01", "", 1, "", "₽"],
+    ]
+    period_ends, names, matrix = compute_period_expense_share_stacks(
+        transactions,
+        cast("Any", db),
+        "2024-01-01",
+        "2024-01-31",
+        "Months",
+        expense_names={"Food", "Cafe", "Books", "Pets"},
+        max_categories=3,
+    )
+    assert period_ends == ["2024-01-31"]
+    assert names == ["Food", "Cafe", "Other"]
+    assert matrix == [[50.0], [30.0], [15.0]]
 
 
 def test_compute_period_net_flow_series_income_minus_expense() -> None:

@@ -28,6 +28,7 @@ lang: en
 - [🔧 Function `compute_cumulative_compare_last_years`](#-function-compute_cumulative_compare_last_years)
 - [🔧 Function `compute_cumulative_compare_same_months`](#-function-compute_cumulative_compare_same_months)
 - [🔧 Function `compute_fast_balance_check`](#-function-compute_fast_balance_check)
+- [🔧 Function `compute_period_expense_share_stacks`](#-function-compute_period_expense_share_stacks)
 - [🔧 Function `compute_period_flow_by_category`](#-function-compute_period_flow_by_category)
 - [🔧 Function `compute_period_flow_compare_last_years`](#-function-compute_period_flow_compare_last_years)
 - [🔧 Function `compute_period_flow_series`](#-function-compute_period_flow_series)
@@ -961,6 +962,91 @@ def compute_fast_balance_check(
         currencies_by_id=currencies_by_id,
     )
     return accounting_balance, accounts_balance, difference, accounting_balance_latest, natural_rows
+```
+
+</details>
+
+## 🔧 Function `compute_period_expense_share_stacks`
+
+```python
+def compute_period_expense_share_stacks(transaction_rows: list[list[Any]], db_manager: DatabaseManager | None, date_from: str, date_to: str, period: str, expense_names: set[str], *, max_categories: int = _EXPENSE_SHARE_DEFAULT_MAX_CATEGORIES, ctx: ChartComputeContext | None = None) -> tuple[list[str], list[str], list[list[float]]]
+```
+
+Build stacked expense amounts per period for share charts.
+
+Returns period-end dates, category labels (largest totals first; remainder
+folded into `Other` when above `max_categories`), and a matrix of amounts
+`values[category_index][period_index]` in the default currency.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def compute_period_expense_share_stacks(
+    transaction_rows: list[list[Any]],
+    db_manager: DatabaseManager | None,
+    date_from: str,
+    date_to: str,
+    period: str,
+    expense_names: set[str],
+    *,
+    max_categories: int = _EXPENSE_SHARE_DEFAULT_MAX_CATEGORIES,
+    ctx: ChartComputeContext | None = None,
+) -> tuple[list[str], list[str], list[list[float]]]:
+    if db_manager is None or not expense_names or max_categories <= 0:
+        return [], [], []
+
+    buckets = iter_period_buckets(date_from, date_to, period)
+    if not buckets:
+        return [], [], []
+
+    matching: list[tuple[str, str, float]] = [
+        (str(row[3]), str(row[5]), _amount_in_default(row, db_manager, ctx))
+        for row in transaction_rows
+        if _transaction_matches_chart_filter(row, expense_names, 0)
+    ]
+    if not matching:
+        return [], [], []
+
+    period_ends = [bucket_end for _bucket_start, bucket_end in buckets]
+    totals_by_name: defaultdict[str, float] = defaultdict(float)
+    per_period: list[defaultdict[str, float]] = [defaultdict(float) for _ in period_ends]
+    for name, date_str, amount in matching:
+        for index, (bucket_start, bucket_end) in enumerate(buckets):
+            if bucket_start <= date_str <= bucket_end:
+                per_period[index][name] += amount
+                totals_by_name[name] += amount
+                break
+
+    ranked = sorted(
+        (name for name, total in totals_by_name.items() if total > 0),
+        key=lambda name: (-totals_by_name[name], name),
+    )
+    if not ranked:
+        return [], [], []
+
+    if len(ranked) > max_categories:
+        keep = ranked[: max_categories - 1]
+        other_names = set(ranked[max_categories - 1 :])
+        category_names = [*keep, _EXPENSE_SHARE_OTHER_LABEL]
+    else:
+        other_names = set()
+        category_names = ranked
+
+    name_index = {name: index for index, name in enumerate(category_names)}
+    other_index = name_index.get(_EXPENSE_SHARE_OTHER_LABEL)
+    matrix: list[list[float]] = [[0.0] * len(period_ends) for _name in category_names]
+    for period_i, bucket_totals in enumerate(per_period):
+        for name, amount in bucket_totals.items():
+            if name in name_index:
+                target = name_index[name]
+            elif name in other_names and other_index is not None:
+                target = other_index
+            else:
+                continue
+            matrix[target][period_i] += amount
+
+    return period_ends, category_names, matrix
 ```
 
 </details>

@@ -22,6 +22,7 @@ def test_chart_categories_list_enabled_only_for_category_charts() -> None:
     assert "radioButton_type_of_chart_compare_last.isChecked()" in uses
     assert "radioButton_expense_and_income.isChecked()" in uses
     assert "radioButton_type_of_chart_income_minus_expense.isChecked()" in uses
+    assert "radioButton_type_of_chart_expense_share.isChecked()" in uses
     assert "radioButton_type_of_chart_balance" not in uses
     assert "radioButton_type_of_chart_average_salary" not in uses
     sync = inspect.getsource(MainWindow._sync_chart_categories_enabled)
@@ -35,6 +36,17 @@ def test_compare_controls_rebuild_finance_chart() -> None:
     source = inspect.getsource(MainWindow._install_chart_toolbar)
     assert "toolbar.connect_changed(self._update_finance_chart)" in source
     assert "toolbar.bind_host(self)" in source
+
+
+def test_expense_share_chart_wired() -> None:
+    """Expense share uses stacked period matrix and expense-only categories."""
+    update = inspect.getsource(MainWindow._update_finance_chart)
+    assert "radioButton_type_of_chart_expense_share.isChecked()" in update
+    assert "compute_period_expense_share_stacks" in update
+    assert "_draw_expense_share_chart" in update
+    draw = inspect.getsource(MainWindow._draw_expense_share_chart)
+    assert "label_mode_from_combo" in draw
+    assert "ax.bar" in draw
 
 
 def test_finance_toolbar_mode_sync_covers_compare_and_salary() -> None:

@@ -1765,6 +1765,7 @@ class MainWindow(
             self.radioButton_expense_and_income.isChecked()
             or self.radioButton_expense_and_income_compare_last_years.isChecked()
             or self.radioButton_type_of_chart_income_minus_expense.isChecked()
+            or self.radioButton_type_of_chart_expense_share.isChecked()
             or self.radioButton_type_of_chart_category.isChecked()
             or self.radioButton_type_of_chart_compare_last.isChecked()
             or self.radioButton_type_of_chart_compare_same_months.isChecked()
@@ -1991,11 +1992,13 @@ class MainWindow(
         # Chart type radios + shared toolbar (period / dates / compare).
         self._ensure_finance_heatmap_chart_radio()
         self._ensure_income_minus_expense_chart_radio()
+        self._ensure_expense_share_chart_radio()
         self.radioButton_type_of_chart_balance.toggled.connect(self._update_finance_chart)
         self.radioButton_type_of_chart_balance_compare_last_years.toggled.connect(self._update_finance_chart)
         self.radioButton_expense_and_income.toggled.connect(self._update_finance_chart)
         self.radioButton_type_of_chart_income_minus_expense.toggled.connect(self._update_finance_chart)
         self.radioButton_expense_and_income_compare_last_years.toggled.connect(self._update_finance_chart)
+        self.radioButton_type_of_chart_expense_share.toggled.connect(self._update_finance_chart)
         self.radioButton_type_of_chart_category.toggled.connect(self._update_finance_chart)
         self.radioButton_type_of_chart_compare_last.toggled.connect(self._update_finance_chart)
         self.radioButton_type_of_chart_compare_same_months.toggled.connect(self._update_finance_chart)
@@ -2801,6 +2804,107 @@ class MainWindow(
         self._finish_finance_axes(ax)
         self._add_chart_canvas(fig)
 
+    def _draw_expense_share_chart(
+        self,
+        period_ends: list[str],
+        category_names: list[str],
+        matrix: list[list[float]],
+        period: str,
+        currency_symbol: str,
+    ) -> None:
+        """Draw stacked expense bars with per-segment share % and period totals."""
+        if not period_ends or not category_names or not matrix:
+            return
+
+        fig = themed_figure(figsize=(12, 6), dpi=100)
+        ax = fig.add_subplot(111)
+        x_positions = list(range(len(period_ends)))
+        totals = [sum(matrix[cat_i][period_i] for cat_i in range(len(category_names))) for period_i in x_positions]
+        bottoms = [0.0] * len(period_ends)
+        label_mode = label_mode_from_combo(self)
+        show_labels = label_mode != "off"
+
+        for cat_i, category_name in enumerate(category_names):
+            values = matrix[cat_i]
+            color = chart_series_color(cat_i)
+            bars = ax.bar(
+                x_positions,
+                values,
+                bottom=bottoms,
+                width=0.72,
+                color=color,
+                label=category_name,
+                edgecolor="white",
+                linewidth=0.4,
+            )
+            if show_labels:
+                for period_i, bar in enumerate(bars):
+                    value = values[period_i]
+                    total = totals[period_i]
+                    if value <= 0 or total <= 0:
+                        continue
+                    percent = 100.0 * value / total
+                    if label_mode == "auto" and percent < _EXPENSE_SHARE_AUTO_MIN_PERCENT:
+                        continue
+                    ax.text(
+                        bar.get_x() + bar.get_width() / 2,
+                        bottoms[period_i] + value / 2,
+                        f"{percent:.1f}%",
+                        ha="center",
+                        va="center",
+                        fontsize=7,
+                        color="#1a1a1a",
+                    )
+            bottoms = [bottom + value for bottom, value in zip(bottoms, values, strict=True)]
+
+        if show_labels:
+            for period_i, total in enumerate(totals):
+                if total <= 0:
+                    continue
+                ax.text(
+                    x_positions[period_i],
+                    total,
+                    with_currency(f"{total:,.0f}", currency_symbol),
+                    ha="center",
+                    va="bottom",
+                    fontsize=8,
+                    fontweight="bold",
+                    style="italic",
+                )
+
+        tick_labels = [self._format_chart_period_date(date_str, period) for date_str in period_ends]
+        ax.set_xticks(x_positions)
+        ax.set_xticklabels(tick_labels, rotation=45, ha="right")
+        ax.set_xlabel("Period", fontsize=CHART_LABEL_FONTSIZE)
+        y_label = self._apply_currency_axis_scale(ax, totals, currency_symbol, "Expense")
+        ax.set_ylabel(y_label, fontsize=CHART_LABEL_FONTSIZE)
+        ax.set_title("Expense share", fontsize=CHART_TITLE_FONTSIZE, fontweight="bold")
+        ax.legend(loc="upper left", fontsize=CHART_LEGEND_FONTSIZE, framealpha=0.9)
+        self._finish_finance_axes(ax)
+        stats = self._format_default_stats(totals, currency_symbol) if len(totals) > 1 else ""
+        self._add_chart_canvas(fig, stats_text=stats)
+
+    def _ensure_expense_share_chart_radio(self) -> None:
+        """Add Expense share chart radio when the generated UI does not include it."""
+        existing = getattr(self, "radioButton_type_of_chart_expense_share", None)
+        if isinstance(existing, QRadioButton):
+            return
+        group = getattr(self, "groupBox_type_of_charts", None)
+        layout = getattr(self, "verticalLayout_23", None)
+        if group is None or layout is None:
+            return
+        radio = QRadioButton("Expense share", group)
+        radio.setObjectName("radioButton_type_of_chart_expense_share")
+        after = getattr(self, "radioButton_type_of_chart_income_minus_expense", None)
+        if not isinstance(after, QRadioButton):
+            after = getattr(self, "radioButton_expense_and_income", None)
+        insert_at = layout.indexOf(after) + 1 if isinstance(after, QRadioButton) else -1
+        if insert_at > 0:
+            layout.insertWidget(insert_at, radio)
+        else:
+            layout.addWidget(radio)
+        self.radioButton_type_of_chart_expense_share = radio
+
     def _ensure_finance_heatmap_chart_radio(self) -> None:
         """Add the Heatmap chart type radio when the generated UI does not include it."""
         existing = getattr(self, "radioButton_type_of_chart_heatmap", None)
@@ -3164,6 +3268,7 @@ class MainWindow(
             self.radioButton_expense_and_income,
             self.radioButton_type_of_chart_income_minus_expense,
             self.radioButton_expense_and_income_compare_last_years,
+            self.radioButton_type_of_chart_expense_share,
             self.radioButton_type_of_chart_category,
             self.radioButton_type_of_chart_compare_last,
             self.radioButton_type_of_chart_compare_same_months,
@@ -6985,6 +7090,37 @@ class MainWindow(
                     title="Income - Expense",
                     axis_noun="Net",
                     show_zero_line=True,
+                )
+                return
+
+            if self.radioButton_type_of_chart_expense_share.isChecked():
+                if not expense_names:
+                    self._show_no_data_label(
+                        self.verticalLayout_charts_content,
+                        "Please select at least one expense category",
+                    )
+                    return
+                period_ends, category_names, matrix = compute_period_expense_share_stacks(
+                    transaction_rows,
+                    self.db_manager,
+                    date_from,
+                    date_to,
+                    period,
+                    expense_names,
+                    ctx=chart_ctx,
+                )
+                if not period_ends or not category_names:
+                    self._show_no_data_label(
+                        self.verticalLayout_charts_content,
+                        "No data for the selected period",
+                    )
+                    return
+                self._draw_expense_share_chart(
+                    period_ends,
+                    category_names,
+                    matrix,
+                    period,
+                    currency_symbol,
                 )
                 return
 

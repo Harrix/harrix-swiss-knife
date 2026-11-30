@@ -1691,6 +1691,13 @@
                 </widget>
                </item>
                <item>
+                <widget class="QRadioButton" name="radioButton_type_of_chart_expense_share">
+                 <property name="text">
+                  <string>Expense share</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
                 <widget class="QRadioButton" name="radioButton_type_of_chart_category">
                  <property name="text">
                   <string>Category</string>
