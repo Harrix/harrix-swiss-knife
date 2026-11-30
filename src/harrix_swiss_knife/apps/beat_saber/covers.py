@@ -443,13 +443,15 @@ def fetch_missing_pack_covers(
     *,
     overwrite: bool = True,
     cancel_event: threading.Event | None = None,
-    on_progress: Callable[[str], None] | None = None,
+    on_progress: Callable[[int, int, str], None] | None = None,
 ) -> PackCoverFetchResult:
     """Download dedicated album covers from curated Spotify playlist oEmbed URLs.
 
     Pack names map to public Beat Saber Spotify playlists shipped in
     `spotify_pack_playlists.json`. Existing song-copied pack files are cleared once
     so the Albums grid stops showing a random track cover as the album art.
+
+    `on_progress` receives `(done, total, detail)` after each pack is handled.
 
     """
     ensure_cover_dirs(db_path)
@@ -464,6 +466,11 @@ def fetch_missing_pack_covers(
     unmatched = 0
     attempted = 0
     cancelled = False
+    done = 0
+
+    def _report(detail: str) -> None:
+        if on_progress is not None:
+            on_progress(done, max(total_packs, 1), detail)
 
     for pack in pack_names:
         if cancel_event is not None and cancel_event.is_set():
@@ -472,34 +479,32 @@ def fetch_missing_pack_covers(
         dest = pack_cover_path(db_path, pack)
         if dest.is_file() and not overwrite:
             skipped += 1
-            if on_progress is not None:
-                on_progress(f"Keep existing: {pack}")
+            done += 1
+            _report(f"Keep existing: {pack}")
             continue
         playlist_id = playlist_ids.get(pack)
         if not playlist_id:
             unmatched += 1
-            if on_progress is not None:
-                on_progress(f"No Spotify mapping: {pack}")
+            done += 1
+            _report(f"No Spotify mapping: {pack}")
             continue
         attempted += 1
-        if on_progress is not None:
-            on_progress(f"Looking up {pack}…")
+        _report(f"Looking up {pack}…")
         cover_url = fetch_spotify_playlist_cover_url(playlist_id)
         if not cover_url:
             failed += 1
-            if on_progress is not None:
-                on_progress(f"oEmbed failed: {pack}")
+            done += 1
+            _report(f"oEmbed failed: {pack}")
             continue
-        if on_progress is not None:
-            on_progress(f"Downloading {pack}…")
+        _report(f"Downloading {pack}…")
         if download_cover_file(cover_url, dest):
             downloaded += 1
-            if on_progress is not None:
-                on_progress(f"Saved {pack}")
+            done += 1
+            _report(f"Saved {pack}")
         else:
             failed += 1
-            if on_progress is not None:
-                on_progress(f"Download failed: {pack}")
+            done += 1
+            _report(f"Download failed: {pack}")
 
     cached = cached_pack_cover_count(db_path)
     message = (

@@ -219,10 +219,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return
         db_path = self.db_manager.db_path
         cancel_event = threading.Event()
-        latest: dict[str, str] = {"value": ""}
+        latest: dict[str, int | str] = {"done": 0, "total": 1, "detail": ""}
 
-        def _on_progress(detail: str) -> None:
-            latest["value"] = detail
+        def _on_progress(done: int, total: int, detail: str) -> None:
+            latest["done"] = done
+            latest["total"] = max(total, 1)
+            latest["detail"] = detail
 
         def _work() -> covers.PackCoverFetchResult:
             return covers.fetch_missing_pack_covers(
@@ -245,9 +247,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             with ThreadPoolExecutor(max_workers=1) as pool:
                 job = pool.submit(_work)
                 while not job.done():
-                    detail = latest["value"]
+                    done = int(latest["done"])
+                    total = int(latest["total"])
+                    detail = str(latest["detail"])
+                    toast.set_progress(done, total)
                     if detail:
                         toast.set_detail(detail)
+                        toast.set_message(f"Downloading album covers… {done}/{total}")
                     toast.pump_events()
                     sleep(0.05)
                 result = job.result()
