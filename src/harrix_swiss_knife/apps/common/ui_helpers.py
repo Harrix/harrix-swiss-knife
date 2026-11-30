@@ -16,12 +16,12 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QComboBox
+from PySide6.QtWidgets import QApplication, QComboBox, QWidget
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-    from PySide6.QtWidgets import QAbstractItemView, QWidget
+    from PySide6.QtWidgets import QAbstractItemView
 else:
     from PySide6.QtWidgets import QAbstractItemDelegate, QAbstractItemView
 
@@ -60,11 +60,43 @@ def close_table_editor_if_open(view: QAbstractItemView) -> None:
     - `view` (`QAbstractItemView`): Table or list view that may have an active editor.
 
     """
+    if view.state() != QAbstractItemView.State.EditingState:
+        return
     editor = _active_table_editor(view)
     if editor is None:
         return
+    # Write through the delegate, then close with NoHint. Relying on
+    # SubmitModelCache alone can leave the model unchanged when focus already
+    # left the editor (screenshot overlay), and a later commitData warns that
+    # the editor no longer belongs to the view.
+    index = view.currentIndex()
+    model = view.model()
+    if index.isValid() and model is not None:
+        delegate = view.itemDelegateForIndex(index)
+        if delegate is not None:
+            delegate.setModelData(editor, model, index)
+    view.closeEditor(editor, QAbstractItemDelegate.EndEditHint.NoHint)
 
-    view.closeEditor(editor, QAbstractItemDelegate.EndEditHint.SubmitModelCache)
+
+def end_open_item_view_editing(root: QWidget | None = None) -> None:
+    """Commit and close inline editors under `root`, or under every top-level window.
+
+    Call this before screenshot conceal / model reset so `processEvents` cannot
+    rebuild a proxy while Qt is still closing an editor.
+
+    Args:
+
+    - `root` (`QWidget | None`): Widget tree to search. `None` scans all top-level
+      Windows.
+
+    """
+    app = QApplication.instance()
+    if app is None:
+        return
+    roots = [root] if root is not None else [widget for widget in app.topLevelWidgets() if widget.isVisible()]
+    for widget in roots:
+        for view in widget.findChildren(QAbstractItemView):
+            close_table_editor_if_open(view)
 
 
 def enumerate_stripped_non_empty_lines(text: str, start: int = 1) -> Iterator[tuple[int, str]]:
@@ -221,17 +253,22 @@ def _active_table_editor(view: QAbstractItemView) -> QWidget | None:
         if editor is not None:
             return editor
 
+    viewport = view.viewport()
     # Temporary QAbstractItemDelegate editors are focus children, not index widgets.
     # Walk up from the focused child (checkbox, line edit, …) to the editor root
     # that Qt registered under the viewport — closing a child warns and fails.
     focus = view.focusWidget()
-    if focus is None or focus is view:
-        return None
-    viewport = view.viewport()
-    widget: QWidget | None = focus
-    while widget is not None and widget is not view and widget is not viewport:
-        parent = widget.parentWidget()
-        if parent is viewport or parent is view:
-            return widget
-        widget = parent
+    if focus is not None and focus is not view:
+        widget: QWidget | None = focus
+        while widget is not None and widget is not view and widget is not viewport:
+            parent = widget.parentWidget()
+            if parent is viewport or parent is view:
+                return widget
+            widget = parent
+
+    # Screenshot overlay / another window often steals focus before hide runs.
+    # Fall back to the temporary editor still parented under the viewport.
+    for child in viewport.children():
+        if isinstance(child, QWidget) and child.isWidgetType():
+            return child
     return None

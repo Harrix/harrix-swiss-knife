@@ -474,6 +474,16 @@ class TransactionDayHeaderProxy(QAbstractProxyModel):
 
     def _rebuild_mapping(self) -> None:
         self._rebuild_scheduled = False
+        # Closing an editor writes the model and can schedule this rebuild via
+        # dataChanged. beginResetModel before closeEditor finishes orphans the
+        # editor and Qt warns commitData/closeEditor do not belong to the view.
+        parent = self.parent()
+        if isinstance(parent, QTableView):
+            from harrix_swiss_knife.apps.common.ui_helpers import (  # noqa: PLC0415
+                close_table_editor_if_open,
+            )
+
+            close_table_editor_if_open(parent)
         self.beginResetModel()
         self._proxy_rows = []
         self._header_dates = {}

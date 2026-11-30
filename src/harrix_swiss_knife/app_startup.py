@@ -90,6 +90,9 @@ _QT_IGNORED_SUBSTRINGS = (
     "direct_composition_support.cc",
     # Popup/dialog transient parent briefly points at a native child (e.g. centralWidget).
     "must be a top level window",
+    # Residual race if an editor is destroyed mid-close during screenshot conceal.
+    "commitData called with an editor that does not belong to this view",
+    "closeEditor called with an editor that does not belong to this view",
 )
 _WEBENGINE_CHROMIUM_LOG_LEVEL_FLAG = "--log-level=3"
 

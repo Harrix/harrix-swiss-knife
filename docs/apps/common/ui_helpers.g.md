@@ -13,6 +13,7 @@ lang: en
 
 - [🔧 Function `apply_white_editor_background`](#-function-apply_white_editor_background)
 - [🔧 Function `close_table_editor_if_open`](#-function-close_table_editor_if_open)
+- [🔧 Function `end_open_item_view_editing`](#-function-end_open_item_view_editing)
 - [🔧 Function `enumerate_stripped_non_empty_lines`](#-function-enumerate_stripped_non_empty_lines)
 - [🔧 Function `iter_stripped_non_empty_lines`](#-function-iter_stripped_non_empty_lines)
 - [🔧 Function `reveal_in_file_explorer`](#-function-reveal_in_file_explorer)
@@ -74,11 +75,46 @@ Args:
 
 ```python
 def close_table_editor_if_open(view: QAbstractItemView) -> None:
+    if view.state() != QAbstractItemView.State.EditingState:
+        return
     editor = _active_table_editor(view)
     if editor is None:
         return
-
+    # SubmitModelCache commits then closes. Calling commitData separately would
+    # warn once the editor is already detached (screenshot hide / model reset).
     view.closeEditor(editor, QAbstractItemDelegate.EndEditHint.SubmitModelCache)
+```
+
+</details>
+
+## 🔧 Function `end_open_item_view_editing`
+
+```python
+def end_open_item_view_editing(root: QWidget | None = None) -> None
+```
+
+Commit and close inline editors under `root`, or under every top-level window.
+
+Call this before screenshot conceal / model reset so `processEvents` cannot
+rebuild a proxy while Qt is still closing an editor.
+
+Args:
+
+- `root` (`QWidget | None`): Widget tree to search. `None` scans all top-level
+  Windows.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def end_open_item_view_editing(root: QWidget | None = None) -> None:
+    app = QApplication.instance()
+    if app is None:
+        return
+    roots = [root] if root is not None else [widget for widget in app.topLevelWidgets() if widget.isVisible()]
+    for widget in roots:
+        for view in widget.findChildren(QAbstractItemView):
+            close_table_editor_if_open(view)
 ```
 
 </details>

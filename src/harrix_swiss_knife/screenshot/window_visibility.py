@@ -204,6 +204,12 @@ def hide_app_windows() -> list[ConcealedWindow]:
     if app is None:
         return []
 
+    # Finish table/list edits before focus moves to the overlay and before
+    # processEvents can rebuild day-header proxies mid-closeEditor.
+    from harrix_swiss_knife.apps.common.ui_helpers import end_open_item_view_editing  # noqa: PLC0415
+
+    end_open_item_view_editing()
+
     candidates = [widget for widget in app.topLevelWidgets() if widget.isVisible() and not is_screenshot_ui(widget)]
     opacity_targets = _opacity_conceal_targets(candidates)
     active = _active_top_level()
