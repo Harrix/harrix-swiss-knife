@@ -91,11 +91,11 @@ class FoodTableDialog(QDialog):
     ) -> None:
         row_idx = self._table.rowCount()
         self._table.insertRow(row_idx)
-        self._table.setItem(row_idx, self._COL_NAME, QTableWidgetItem(name))
-        self._table.setItem(row_idx, self._COL_WEIGHT, QTableWidgetItem(weight))
-        self._table.setItem(row_idx, self._COL_CALORIES, QTableWidgetItem(calories))
-        self._table.setItem(row_idx, self._COL_MODE, QTableWidgetItem(mode))
-        self._table.setItem(row_idx, self._COL_DRINK, QTableWidgetItem(drink))
+        self._table.setItem(row_idx, self._COL_NAME, _aligned_item(name, self._COL_NAME))
+        self._table.setItem(row_idx, self._COL_WEIGHT, _aligned_item(weight, self._COL_WEIGHT))
+        self._table.setItem(row_idx, self._COL_CALORIES, _aligned_item(calories, self._COL_CALORIES))
+        self._table.setItem(row_idx, self._COL_MODE, _aligned_item(mode, self._COL_MODE))
+        self._table.setItem(row_idx, self._COL_DRINK, _aligned_item(drink, self._COL_DRINK))
 
     def _add_row_and_update(self) -> None:
         self._add_row()
@@ -345,6 +345,7 @@ class FoodTableDialog(QDialog):
         install_word_wrap_header(self._table)
         self._table.setColumnCount(len(self._HEADERS))
         self._table.setHorizontalHeaderLabels(list(self._HEADERS))
+        self._table.setItemDelegate(_AlignedCellDelegate(self._table))
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._table.itemChanged.connect(self._on_item_changed)

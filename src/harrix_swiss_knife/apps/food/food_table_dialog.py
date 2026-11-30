@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, QModelIndex, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -13,10 +13,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QRadioButton,
     QStackedWidget,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -31,6 +34,11 @@ from harrix_swiss_knife.qt_lucide_icon import make_lucide_push_button, style_acc
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QTableWidget as QTableWidgetType
+
+_ALIGN_LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+_ALIGN_RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+# Match WordWrapHeaderView numeric titles (Weight / Calories → right).
+_RIGHT_ALIGNED_COLUMNS = frozenset({1, 2})
 
 
 class FoodTableDialog(QDialog):
@@ -95,11 +103,11 @@ class FoodTableDialog(QDialog):
     ) -> None:
         row_idx = self._table.rowCount()
         self._table.insertRow(row_idx)
-        self._table.setItem(row_idx, self._COL_NAME, QTableWidgetItem(name))
-        self._table.setItem(row_idx, self._COL_WEIGHT, QTableWidgetItem(weight))
-        self._table.setItem(row_idx, self._COL_CALORIES, QTableWidgetItem(calories))
-        self._table.setItem(row_idx, self._COL_MODE, QTableWidgetItem(mode))
-        self._table.setItem(row_idx, self._COL_DRINK, QTableWidgetItem(drink))
+        self._table.setItem(row_idx, self._COL_NAME, _aligned_item(name, self._COL_NAME))
+        self._table.setItem(row_idx, self._COL_WEIGHT, _aligned_item(weight, self._COL_WEIGHT))
+        self._table.setItem(row_idx, self._COL_CALORIES, _aligned_item(calories, self._COL_CALORIES))
+        self._table.setItem(row_idx, self._COL_MODE, _aligned_item(mode, self._COL_MODE))
+        self._table.setItem(row_idx, self._COL_DRINK, _aligned_item(drink, self._COL_DRINK))
 
     def _add_row_and_update(self) -> None:
         self._add_row()
@@ -349,6 +357,7 @@ class FoodTableDialog(QDialog):
         install_word_wrap_header(self._table)
         self._table.setColumnCount(len(self._HEADERS))
         self._table.setHorizontalHeaderLabels(list(self._HEADERS))
+        self._table.setItemDelegate(_AlignedCellDelegate(self._table))
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._table.itemChanged.connect(self._on_item_changed)
@@ -425,3 +434,31 @@ class FoodTableDialog(QDialog):
             self.total_label.setText(f"Total: {total_calories:,.0f} kcal · {len(items)} item(s)")
         finally:
             self._updating_total = False
+
+
+class _AlignedCellDelegate(QStyledItemDelegate):
+    """Keep inline editors aligned with the cell / header text."""
+
+    def createEditor(  # noqa: N802
+        self,
+        parent: QWidget,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> QWidget:
+        """Create the editor and mirror the item's horizontal alignment."""
+        editor = super().createEditor(parent, option, index)
+        if isinstance(editor, QLineEdit):
+            editor.setAlignment(_cell_alignment_for_column(index.column()))
+        return editor
+
+
+def _aligned_item(text: str, column: int) -> QTableWidgetItem:
+    """Create a table item whose alignment matches the column header."""
+    item = QTableWidgetItem(text)
+    item.setTextAlignment(_cell_alignment_for_column(column))
+    return item
+
+
+def _cell_alignment_for_column(column: int) -> Qt.AlignmentFlag:
+    """Return right alignment for Weight/Calories; left for text columns."""
+    return _ALIGN_RIGHT if column in _RIGHT_ALIGNED_COLUMNS else _ALIGN_LEFT
