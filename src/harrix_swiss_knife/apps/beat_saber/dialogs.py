@@ -29,7 +29,7 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     MUTED_TEXT,
     SELECTION_BORDER,
 )
-from harrix_swiss_knife.beat_saber_saves.chart_order import is_ss_rank
+from harrix_swiss_knife.beat_saber_saves.chart_order import characteristic_display_name, is_ss_rank
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons, create_lucide_icon
 
 if TYPE_CHECKING:
@@ -181,7 +181,11 @@ class SongDetailDialog(QDialog):
                 badges.addWidget(_source_badge_label(self, "Quest", BUTTON_DANGER_BG))
             badges.addStretch(1)
             meta.addLayout(badges)
-        legend = QLabel("Green = SS+FC · Amber = SS without FC · Red = not SS or missing FC · — = not cleared", self)
+        legend = QLabel(
+            "Green = SS + Full Combo · Amber = SS without Full Combo · "
+            "Red = not SS or missing Full Combo · — = not cleared",
+            self,
+        )
         legend.setWordWrap(True)
         legend.setStyleSheet(f"color: {MUTED_TEXT};")
         meta.addWidget(legend)
@@ -215,12 +219,12 @@ class SongDetailDialog(QDialog):
 def _fc_text(state: SourceClearState | None) -> str:
     if state is None:
         return "—"
-    return "FC" if state.full_combo else "—"
+    return "Full Combo" if state.full_combo else "—"
 
 
 def _history_table(parent: QWidget, rows: tuple[ClearDetail, ...]) -> QTableWidget:
     table = QTableWidget(parent)
-    headers = ["Mode", "Diff", "Rank", "FC", "Score", "Plays", "Observed", ""]
+    headers = ["Mode", "Diff", "Rank", "Full Combo", "Score", "Plays", "Observed", ""]
     table.setColumnCount(len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.setRowCount(len(rows))
@@ -230,10 +234,10 @@ def _history_table(parent: QWidget, rows: tuple[ClearDetail, ...]) -> QTableWidg
     muted = QColor(MUTED_TEXT)
     for row_index, row in enumerate(rows):
         values = (
-            row.characteristic,
+            characteristic_display_name(row.characteristic) or "Standard",
             row.difficulty_name,
             row.rank_name,
-            "FC" if row.full_combo else "—",
+            "Full Combo" if row.full_combo else "—",
             str(row.high_score),
             str(row.play_count),
             row.observed_at,
@@ -292,7 +296,7 @@ def _new_badge_text(row: ClearDetail) -> str:
 
 def _progress_table(parent: QWidget, charts: tuple[ChartProgressRow, ...]) -> QTableWidget:
     table = QTableWidget(parent)
-    headers = ["Mode", "Diff", "PC", "FC", "Quest", "FC"]
+    headers = ["Mode", "Diff", "PC", "Full Combo", "Quest", "Full Combo"]
     table.setColumnCount(len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.setRowCount(len(charts))
@@ -301,7 +305,7 @@ def _progress_table(parent: QWidget, charts: tuple[ChartProgressRow, ...]) -> QT
     table.verticalHeader().setVisible(False)
     for row_index, chart in enumerate(charts):
         values = (
-            chart.characteristic,
+            characteristic_display_name(chart.characteristic) or "Standard",
             chart.difficulty_name,
             _rank_text(chart.pc),
             _fc_text(chart.pc),

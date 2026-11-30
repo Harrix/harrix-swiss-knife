@@ -298,7 +298,7 @@ def _source_cell(parent: QWidget, state: SourceClearState | None, font: QFont) -
         return label
 
     rank = state.rank_name
-    label.setText(f"{rank} FC" if state.full_combo else f"{rank} ·")
+    label.setText(f"{rank} Full Combo" if state.full_combo else f"{rank} ·")
 
     if state.is_ss and state.full_combo:
         color = BUTTON_SUCCESS_BG

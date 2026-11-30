@@ -11,11 +11,32 @@ lang: en
 
 ## Contents
 
+- [🔧 Function `characteristic_display_name`](#-function-characteristic_display_name)
 - [🔧 Function `characteristic_sort_key`](#-function-characteristic_sort_key)
 - [🔧 Function `chart_label`](#-function-chart_label)
 - [🔧 Function `chart_sort_key`](#-function-chart_sort_key)
 - [🔧 Function `difficulty_display_name`](#-function-difficulty_display_name)
 - [🔧 Function `is_ss_rank`](#-function-is_ss_rank)
+
+</details>
+
+## 🔧 Function `characteristic_display_name`
+
+```python
+def characteristic_display_name(characteristic: str) -> str
+```
+
+Return a human-readable mode name (empty for Standard).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def characteristic_display_name(characteristic: str) -> str:
+    if characteristic in CHARACTERISTIC_DISPLAY:
+        return CHARACTERISTIC_DISPLAY[characteristic]
+    return characteristic
+```
 
 </details>
 
@@ -46,17 +67,15 @@ def characteristic_sort_key(characteristic: str) -> tuple[int, str]:
 def chart_label(characteristic: str, difficulty: int) -> str
 ```
 
-Return a compact label such as `E`, `Ex`, `1S Ex`, or `NA H`.
+Return a full label such as `Easy`, `Expert+`, or `One Saber Expert`.
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def chart_label(characteristic: str, difficulty: int) -> str:
-    diff = DIFFICULTY_SHORT[difficulty] if 0 <= difficulty < len(DIFFICULTY_SHORT) else str(difficulty)
-    mode = CHARACTERISTIC_SHORT.get(characteristic)
-    if mode is None:
-        mode = characteristic
+    diff = difficulty_display_name(difficulty)
+    mode = characteristic_display_name(characteristic)
     if not mode:
         return diff
     return f"{mode} {diff}"

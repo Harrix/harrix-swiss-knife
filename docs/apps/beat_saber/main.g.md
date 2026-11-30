@@ -624,8 +624,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         stats = self.db_manager.summary_stats()
         self.label_summary.setText(
             f"Official songs: {stats.official_songs} | "
-            f"PC clears: {stats.clears_pc} (FC {stats.fc_pc}) | "
-            f"Quest clears: {stats.clears_quest} (FC {stats.fc_quest}) | "
+            f"PC clears: {stats.clears_pc} (Full Combo {stats.fc_pc}) | "
+            f"Quest clears: {stats.clears_quest} (Full Combo {stats.fc_quest}) | "
             f"Missing Standard (best): {stats.missing_standard} | "
             f"Sync runs: {stats.sync_runs}"
         )

@@ -16,18 +16,23 @@ CHARACTERISTIC_ORDER: tuple[str, ...] = (
     "Legacy",
 )
 
-CHARACTERISTIC_SHORT: dict[str, str] = {
+CHARACTERISTIC_DISPLAY: dict[str, str] = {
     "Standard": "",
-    "OneSaber": "1S",
-    "NoArrows": "NA",
-    "90Degree": "90",
-    "360Degree": "360",
-    "Lightshow": "LS",
-    "Lawless": "LW",
-    "Legacy": "LG",
+    "OneSaber": "One Saber",
+    "NoArrows": "No Arrows",
+    "90Degree": "90 Degree",
+    "360Degree": "360 Degree",
+    "Lightshow": "Lightshow",
+    "Lawless": "Lawless",
+    "Legacy": "Legacy",
 }
 
-DIFFICULTY_SHORT: tuple[str, ...] = ("E", "N", "H", "Ex", "E+")
+
+def characteristic_display_name(characteristic: str) -> str:
+    """Return a human-readable mode name (empty for Standard)."""
+    if characteristic in CHARACTERISTIC_DISPLAY:
+        return CHARACTERISTIC_DISPLAY[characteristic]
+    return characteristic
 
 
 def characteristic_sort_key(characteristic: str) -> tuple[int, str]:
@@ -39,11 +44,9 @@ def characteristic_sort_key(characteristic: str) -> tuple[int, str]:
 
 
 def chart_label(characteristic: str, difficulty: int) -> str:
-    """Return a compact label such as `E`, `Ex`, `1S Ex`, or `NA H`."""
-    diff = DIFFICULTY_SHORT[difficulty] if 0 <= difficulty < len(DIFFICULTY_SHORT) else str(difficulty)
-    mode = CHARACTERISTIC_SHORT.get(characteristic)
-    if mode is None:
-        mode = characteristic
+    """Return a full label such as `Easy`, `Expert+`, or `One Saber Expert`."""
+    diff = difficulty_display_name(difficulty)
+    mode = characteristic_display_name(characteristic)
     if not mode:
         return diff
     return f"{mode} {diff}"

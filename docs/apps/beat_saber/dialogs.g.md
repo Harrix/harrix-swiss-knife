@@ -237,7 +237,11 @@ class SongDetailDialog(QDialog):
                 badges.addWidget(_source_badge_label(self, "Quest", BUTTON_DANGER_BG))
             badges.addStretch(1)
             meta.addLayout(badges)
-        legend = QLabel("Green = SS+FC · Amber = SS without FC · Red = not SS or missing FC · — = not cleared", self)
+        legend = QLabel(
+            "Green = SS + Full Combo · Amber = SS without Full Combo · "
+            "Red = not SS or missing Full Combo · — = not cleared",
+            self,
+        )
         legend.setWordWrap(True)
         legend.setStyleSheet(f"color: {MUTED_TEXT};")
         meta.addWidget(legend)
@@ -336,7 +340,11 @@ def __init__(
                 badges.addWidget(_source_badge_label(self, "Quest", BUTTON_DANGER_BG))
             badges.addStretch(1)
             meta.addLayout(badges)
-        legend = QLabel("Green = SS+FC · Amber = SS without FC · Red = not SS or missing FC · — = not cleared", self)
+        legend = QLabel(
+            "Green = SS + Full Combo · Amber = SS without Full Combo · "
+            "Red = not SS or missing Full Combo · — = not cleared",
+            self,
+        )
         legend.setWordWrap(True)
         legend.setStyleSheet(f"color: {MUTED_TEXT};")
         meta.addWidget(legend)

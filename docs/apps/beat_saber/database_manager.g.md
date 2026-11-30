@@ -480,7 +480,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         search: str,
         pale_catalog: bool = True,
     ) -> tuple[list[str], list[ScoreTableRow]]:
-        headers = ["Song", "Pack", "Source", "Mode", "Diff", "Rank", "FC", "Score", "Plays", "Observed"]
+        headers = ["Song", "Pack", "Source", "Mode", "Diff", "Rank", "Full Combo", "Score", "Plays", "Observed"]
         latest_by_source = self.latest_sync_run_ids_by_source()
         needle = search.strip().casefold()
         diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
@@ -560,7 +560,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                                 "Standard",
                                 DIFFICULTY_NAMES[diff],
                                 rank_name,
-                                "yes" if full_combo else "—",
+                                "Full Combo" if full_combo else "—",
                                 str(high_score),
                                 str(play_count),
                                 observed_at,
@@ -586,6 +586,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             rank_name, full_combo, high_score, play_count, observed_at, sync_id = clear
             diff_name = DIFFICULTY_NAMES[diff] if 0 <= diff < len(DIFFICULTY_NAMES) else str(diff)
             is_new_pc, is_new_quest = _new_flags_for_source(src, sync_id, latest_by_source)
+            mode_name = characteristic_display_name(characteristic) or characteristic
             rows.append(
                 ScoreTableRow(
                     level_id=level_id,
@@ -593,10 +594,10 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                         title,
                         pack,
                         src,
-                        characteristic,
+                        mode_name,
                         diff_name,
                         rank_name,
-                        "yes" if full_combo else "—",
+                        "Full Combo" if full_combo else "—",
                         str(high_score),
                         str(play_count),
                         observed_at,
@@ -682,7 +683,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         return headers, rows
 
     def _score_history(self, *, search: str, limit: int = 500) -> tuple[list[str], list[ScoreTableRow]]:
-        headers = ["Observed", "Song", "Pack", "Source", "Mode", "Diff", "Rank", "FC", "Score"]
+        headers = ["Observed", "Song", "Pack", "Source", "Mode", "Diff", "Rank", "Full Combo", "Score"]
         latest_by_source = self.latest_sync_run_ids_by_source()
         needle = search.strip().casefold()
         with sqlite3.connect(self.db_path) as conn:
@@ -737,10 +738,10 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                         str(title),
                         str(pack),
                         source,
-                        str(characteristic),
+                        characteristic_display_name(str(characteristic)) or str(characteristic),
                         diff_name,
                         str(rank_name),
-                        "yes" if int(full_combo) else "—",
+                        "Full Combo" if int(full_combo) else "—",
                         str(high_score),
                     ),
                     is_pale=False,
