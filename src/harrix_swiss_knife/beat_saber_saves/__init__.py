@@ -1,6 +1,7 @@
 """Beat Saber local save export / import (PC LocalLow and Meta Quest via adb)."""
 
 from harrix_swiss_knife.beat_saber_saves.catalog import load_official_songs
+from harrix_swiss_knife.beat_saber_saves.catalog_sync import sync_and_write_official_songs
 from harrix_swiss_knife.beat_saber_saves.ingest import (
     ingest_backup_folder,
     ingest_backup_zip,
@@ -41,4 +42,5 @@ __all__ = [
     "pc_saves_dir",
     "quest_remote_files_dir",
     "seed_official_catalog",
+    "sync_and_write_official_songs",
 ]

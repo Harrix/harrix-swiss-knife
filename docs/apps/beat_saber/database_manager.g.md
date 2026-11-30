@@ -302,7 +302,10 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
         by_pack: dict[str, list[tuple[str, str]]] = {}
         for pack, level_id, title in songs:
-            by_pack.setdefault(str(pack), []).append((str(level_id), str(title)))
+            pack_name = str(pack)
+            if is_hidden_pack(pack_name):
+                continue
+            by_pack.setdefault(pack_name, []).append((str(level_id), str(title)))
 
         rows: list[PackSummary] = []
         for pack, entries in sorted(by_pack.items(), key=lambda item: pack_sort_key(item[0])):
@@ -1165,7 +1168,10 @@ def list_packs(self) -> list[PackSummary]:
 
         by_pack: dict[str, list[tuple[str, str]]] = {}
         for pack, level_id, title in songs:
-            by_pack.setdefault(str(pack), []).append((str(level_id), str(title)))
+            pack_name = str(pack)
+            if is_hidden_pack(pack_name):
+                continue
+            by_pack.setdefault(pack_name, []).append((str(level_id), str(title)))
 
         rows: list[PackSummary] = []
         for pack, entries in sorted(by_pack.items(), key=lambda item: pack_sort_key(item[0])):

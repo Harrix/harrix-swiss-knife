@@ -6,6 +6,34 @@ lang: en
 
 # 📄 File `pack_order.py`
 
+<details>
+<summary>📖 Contents ⬇️</summary>
+
+## Contents
+
+- [🔧 Function `is_hidden_pack`](#-function-is_hidden_pack)
+- [🔧 Function `pack_sort_key`](#-function-pack_sort_key)
+
+</details>
+
+## 🔧 Function `is_hidden_pack`
+
+```python
+def is_hidden_pack(pack: str) -> bool
+```
+
+Return `True` for catch-all packs that should not appear in Albums.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def is_hidden_pack(pack: str) -> bool:
+    return pack.strip() in _HIDDEN_PACKS
+```
+
+</details>
+
 ## 🔧 Function `pack_sort_key`
 
 ```python

@@ -414,8 +414,18 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
     def _on_refresh_catalog(self) -> None:
         if self.db_manager is None:
             return
+        lines: list[str] = []
+        with contextlib.suppress(Exception):
+            sync_report = sync_and_write_official_songs()
+            lines.append(
+                f"Wikipedia sync: {sync_report['matched']}/{sync_report['catalog_songs']} songs, "
+                f"{len(sync_report['packs'])} packs"
+            )
+            if sync_report["unmatched"]:
+                lines.append(f"Unmatched: {', '.join(sync_report['unmatched'][:12])}")
         result = seed_official_catalog(self.db_manager.db_path)
-        message_box.information(self, "Refresh catalog", result.message)
+        lines.append(result.message)
+        message_box.information_scrollable(self, "Refresh catalog", "\n".join(lines))
         self._refresh_all_views()
         self._start_cover_fetch()
 

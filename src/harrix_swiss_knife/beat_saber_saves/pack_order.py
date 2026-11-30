@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-# Song-select pack ribbon: OST volumes first (as in Beat Saber), then Extras-like
-# leftovers, then paid music packs by first in-game release date.
+# Song-select pack ribbon: OST volumes first (as in Beat Saber), then Extras /
+# Shock Drops free tracks, then paid music packs by first in-game release date.
 BEAT_SABER_PACK_ORDER: tuple[str, ...] = (
     "Original Soundtrack 1",
     "Original Soundtrack 2",
@@ -14,7 +14,8 @@ BEAT_SABER_PACK_ORDER: tuple[str, ...] = (
     "Original Soundtrack 7",
     "Original Soundtrack 8",
     "Original Soundtrack 9",
-    "Official (from saves)",
+    "Extras",
+    "Shock Drops",
     "Camellia",
     "Monstercat vol. 1",
     "Imagine Dragons",
@@ -46,7 +47,15 @@ BEAT_SABER_PACK_ORDER: tuple[str, ...] = (
     "Hip Hop Mixtape 2",
 )
 
+# Legacy catch-all packs are never shown as albums once songs are remapped.
+_HIDDEN_PACKS = frozenset({"Official (from saves)", "Unassigned", ""})
+
 _PACK_INDEX = {name: index for index, name in enumerate(BEAT_SABER_PACK_ORDER)}
+
+
+def is_hidden_pack(pack: str) -> bool:
+    """Return `True` for catch-all packs that should not appear in Albums."""
+    return pack.strip() in _HIDDEN_PACKS
 
 
 def pack_sort_key(pack: str) -> tuple[int, str]:

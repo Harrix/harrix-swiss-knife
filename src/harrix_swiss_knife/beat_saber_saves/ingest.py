@@ -9,6 +9,7 @@ import zipfile
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 
 from harrix_swiss_knife.beat_saber_saves.catalog import load_official_songs
@@ -166,6 +167,7 @@ def iso_now() -> str:
 
 def seed_official_catalog(db_path: Path | str) -> IngestResult:
     """Upsert official songs and Standard Easy — Expert+ modes."""
+    _official_catalog_map.cache_clear()
     songs = load_official_songs()
     if not songs:
         return IngestResult(ok=False, message="Official catalog is empty.")
@@ -203,11 +205,12 @@ def _apply_clears(
                 is_official=0,
             )
         else:
+            catalog_title, catalog_pack = _official_catalog_entry(clear.level_id)
             _upsert_song(
                 conn,
                 level_id=clear.level_id,
-                title=clear.display_name,
-                pack="Official (from saves)",
+                title=catalog_title or clear.display_name,
+                pack=catalog_pack or "Unassigned",
                 is_official=1,
             )
             _ensure_standard_modes(conn, clear.level_id)
@@ -321,6 +324,20 @@ def _insert_sync_run(
     return int(cur.lastrowid or 0)
 
 
+def _official_catalog_entry(level_id: str) -> tuple[str, str]:
+    """Return `(title, pack)` from the bundled catalog, or empty strings."""
+    entry = _official_catalog_map().get(level_id)
+    if entry is None:
+        return "", ""
+    return entry
+
+
+@lru_cache(maxsize=1)
+def _official_catalog_map() -> dict[str, tuple[str, str]]:
+    """Return `{level_id: (title, pack)}` from the bundled catalog."""
+    return {song["level_id"]: (song["title"], song["pack"]) for song in load_official_songs()}
+
+
 def _player_data_member(names: set[str]) -> str | None:
     candidates = ("saves/PlayerData.dat", "PlayerData.dat", "./PlayerData.dat")
     for name in candidates:
@@ -349,8 +366,9 @@ def _upsert_song(
         return
     # Keep richer catalog title/pack when already official from seed.
     old_title, old_pack, old_official = existing
-    new_title = old_title if old_official and old_pack not in {"", "Official (from saves)"} else title
-    new_pack = old_pack if old_official and old_pack not in {"", "Official (from saves)"} else pack
+    weak_packs = {"", "Official (from saves)", "Unassigned"}
+    new_title = old_title if old_official and old_pack not in weak_packs else title
+    new_pack = old_pack if old_official and old_pack not in weak_packs else pack
     new_official = max(int(old_official), is_official)
     if old_title == new_title and old_pack == new_pack and int(old_official) == new_official:
         return

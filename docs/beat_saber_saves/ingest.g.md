@@ -257,6 +257,7 @@ Upsert official songs and Standard Easy — Expert+ modes.
 
 ```python
 def seed_official_catalog(db_path: Path | str) -> IngestResult:
+    _official_catalog_map.cache_clear()
     songs = load_official_songs()
     if not songs:
         return IngestResult(ok=False, message="Official catalog is empty.")
