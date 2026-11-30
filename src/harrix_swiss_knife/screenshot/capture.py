@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
-import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +14,7 @@ from PySide6.QtCore import QEventLoop, QRect, QTimer
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QApplication, QDialog
 
+from harrix_swiss_knife.screenshot.capture_daemon_client import CaptureDaemonClient
 from harrix_swiss_knife.screenshot.dpi import ScreenGrab
 from harrix_swiss_knife.screenshot.preview_dialog import show_screenshot_preview
 from harrix_swiss_knife.screenshot.region_overlay import (
@@ -25,7 +24,7 @@ from harrix_swiss_knife.screenshot.region_overlay import (
 )
 from harrix_swiss_knife.screenshot.shutter_button import ArrangeModeDialog
 from harrix_swiss_knife.screenshot.shutter_sound import play_screenshot_shutter_sound
-from harrix_swiss_knife.screenshot.window_rects import list_snappable_window_rects
+from harrix_swiss_knife.screenshot.window_rects import list_qt_top_level_rects, list_snappable_window_rects
 from harrix_swiss_knife.screenshot.window_visibility import (
     PREVIEW_FOREGROUND_DELAYS_MS,
     ConcealedWindow,
@@ -42,12 +41,17 @@ if TYPE_CHECKING:
 
     from PySide6.QtWidgets import QWidget
 
+    from harrix_swiss_knife.screenshot.capture_daemon_client import HideToggleCallback
+
 _HIDE_SETTLE_MS = 200
 _CAPTURE_CHILD_ENV = "HSK_CAPTURE_CHILD"
 _CAPTURE_INPROCESS_ENV = "HSK_CAPTURE_INPROCESS"
 
 # Optional freeze from a capture hotkey long-press (consumed by the next overlay pass).
 _pending_screen_freeze: tuple[list[ScreenGrab], QRect] | None = None
+_daemon_client: CaptureDaemonClient | None = None
+_daemon_freeze_armed = False
+_capture_in_progress = False
 
 
 @dataclass
@@ -137,40 +141,51 @@ def capture_region(
     if app is None:
         return None
 
+    global _capture_in_progress  # noqa: PLW0603
+    if _capture_in_progress:
+        return None
+
     if hide_app is None:
         hide_app = False
 
-    _prepare_freeze_for_capture(hide_app=hide_app)
-    close_active_popups()
-    session = _HideSession(
-        hide_app=hide_app,
-        show_preview=show_preview and not ocr_translate,
-        ocr_translate=ocr_translate,
-        hidden=hide_app_windows() if hide_app else [],
-    )
-    image: QImage | None = None
+    _capture_in_progress = True
     try:
-        if session.hide_app:
-            _wait_ms(_HIDE_SETTLE_MS)
-        image = _capture_loop(with_controls=show_shutter_button, session=session)
+        _prepare_freeze_for_capture(hide_app=hide_app)
+        close_active_popups()
+        session = _HideSession(
+            hide_app=hide_app,
+            show_preview=show_preview and not ocr_translate,
+            ocr_translate=ocr_translate,
+            hidden=hide_app_windows() if hide_app else [],
+        )
+        image: QImage | None = None
+        try:
+            if session.hide_app:
+                _wait_ms(_HIDE_SETTLE_MS)
+            image = _capture_loop(with_controls=show_shutter_button, session=session)
+        finally:
+            show_preview_now = session.show_preview and image is not None and not image.isNull()
+            if session.hide_app or session.hidden:
+                restore_app_windows(session.hidden, activate=not show_preview_now)
+
+        if session.ocr_translate and image is not None and not image.isNull():
+            _start_ocr_translate(image)
+        elif session.show_preview and image is not None and not image.isNull():
+            window = show_screenshot_preview(image)
+            bring_window_to_foreground(window, delays_ms=PREVIEW_FOREGROUND_DELAYS_MS)
+
+        return image
     finally:
-        show_preview_now = session.show_preview and image is not None and not image.isNull()
-        if session.hide_app:
-            restore_app_windows(session.hidden, activate=not show_preview_now)
-
-    if session.ocr_translate and image is not None and not image.isNull():
-        _start_ocr_translate(image)
-    elif session.show_preview and image is not None and not image.isNull():
-        window = show_screenshot_preview(image)
-        bring_window_to_foreground(window, delays_ms=PREVIEW_FOREGROUND_DELAYS_MS)
-
-    return image
+        _capture_in_progress = False
 
 
 def clear_pending_screen_freeze() -> None:
-    """Drop any unused long-press freeze."""
-    global _pending_screen_freeze  # noqa: PLW0603
+    """Drop any unused long-press freeze (local and in the warm capture helper)."""
+    global _daemon_freeze_armed, _pending_screen_freeze  # noqa: PLW0603
     _pending_screen_freeze = None
+    _daemon_freeze_armed = False
+    if _daemon_client is not None and _daemon_client.is_ready():
+        _daemon_client.clear_freeze()
 
 
 def grab_all_screens() -> tuple[list[ScreenGrab], QRect]:
@@ -269,6 +284,15 @@ def prepare_capture_long_press_freeze() -> bool:
     - `bool`: `True` when at least one screen was frozen.
 
     """
+    global _daemon_freeze_armed  # noqa: PLW0603
+    if (
+        not _prefer_inprocess_capture()
+        and _daemon_client is not None
+        and _daemon_client.is_ready()
+        and _daemon_client.freeze()
+    ):
+        _daemon_freeze_armed = True
+        return True
     grabs, geometry = grab_all_screens()
     if not grabs:
         clear_pending_screen_freeze()
@@ -294,26 +318,34 @@ def select_region(
     if app is None:
         return None
 
+    global _capture_in_progress  # noqa: PLW0603
+    if _capture_in_progress:
+        return None
+
     if hide_app is None:
         hide_app = False
 
-    _prepare_freeze_for_capture(hide_app=hide_app)
-    close_active_popups()
-    session = _HideSession(
-        hide_app=hide_app,
-        show_preview=False,
-        hidden=hide_app_windows() if hide_app else [],
-    )
-    rect: QRect | None = None
+    _capture_in_progress = True
     try:
-        if session.hide_app:
-            _wait_ms(_HIDE_SETTLE_MS)
-        rect = _select_loop(with_controls=show_shutter_button, session=session)
-    finally:
-        if session.hide_app:
-            restore_app_windows(session.hidden, activate=True)
+        _prepare_freeze_for_capture(hide_app=hide_app)
+        close_active_popups()
+        session = _HideSession(
+            hide_app=hide_app,
+            show_preview=False,
+            hidden=hide_app_windows() if hide_app else [],
+        )
+        rect: QRect | None = None
+        try:
+            if session.hide_app:
+                _wait_ms(_HIDE_SETTLE_MS)
+            rect = _select_loop(with_controls=show_shutter_button, session=session)
+        finally:
+            if session.hide_app or session.hidden:
+                restore_app_windows(session.hidden, activate=True)
 
-    return rect
+        return rect
+    finally:
+        _capture_in_progress = False
 
 
 def set_pending_screen_freeze(grabs: Sequence[ScreenGrab], geometry: QRect) -> None:
@@ -322,12 +354,28 @@ def set_pending_screen_freeze(grabs: Sequence[ScreenGrab], geometry: QRect) -> N
     _pending_screen_freeze = (list(grabs), QRect(geometry))
 
 
+def shutdown_capture_worker() -> None:
+    """Stop the persistent background capture helper on tray exit."""
+    global _daemon_client, _daemon_freeze_armed  # noqa: PLW0603
+    _daemon_freeze_armed = False
+    if _daemon_client is not None:
+        _daemon_client.shutdown()
+        _daemon_client = None
+
+
 def take_pending_screen_freeze() -> tuple[list[ScreenGrab], QRect] | None:
     """Return and clear the pending freeze, or `None` when empty."""
     global _pending_screen_freeze  # noqa: PLW0603
     pending = _pending_screen_freeze
     _pending_screen_freeze = None
     return pending
+
+
+def warmup_capture_worker() -> None:
+    """Start the background capture helper so the first screenshot opens instantly."""
+    if _prefer_inprocess_capture() or QApplication.instance() is None:
+        return
+    _get_daemon_client().start()
 
 
 def write_freeze_dir(grabs: Sequence[ScreenGrab], geometry: QRect, directory: Path) -> None:
@@ -434,38 +482,49 @@ def _capture_via_subprocess(
     with_controls: bool,
     session: _HideSession,
 ) -> QImage | QRect | None:
-    """Hide tray Windows, run the overlay child, then restore and return the result."""
+    """Run capture in the warm isolated helper process without touching HSK Windows.
+
+    When `session.hide_app` is `False`, live HSK Windows (including modal dialogs
+    such as Add Purchases as Text, Result, or QMessageBox) stay completely
+    untouched because the helper owns its own `QApplication` and topmost HWNDs.
+    If the user toggles Show Harrix app mid-capture, the helper asks the parent
+    to hide/restore over the JSON-line channel.
+
+    """
+    global _daemon_freeze_armed  # noqa: PLW0603
     work = Path(tempfile.mkdtemp(prefix="hsk-capture-"))
-    overlay_hidden: list[ConcealedWindow] = []
     try:
+        # Only serialize a freeze to disk when a local fallback freeze was taken
+        # before the warm daemon finished starting; normally the daemon freezes
+        # directly in its own RAM (~25 ms).
         freeze_dir: Path | None = None
         if not session.hide_app:
             pending = take_pending_screen_freeze()
-            if pending is None:
-                grabs, geometry = grab_all_screens()
-                if grabs:
-                    pending = (grabs, geometry)
             if pending is not None:
                 freeze_dir = work / "freeze"
                 write_freeze_dir(pending[0], pending[1], freeze_dir)
 
-        # Freeze already includes HSK pixels; conceal live HWNDs so they cannot
-        # sit above the child overlay (Finance text-import modal, Result, …).
-        if not session.hidden:
-            overlay_hidden = hide_app_windows()
-            if overlay_hidden:
-                _wait_ms(_HIDE_SETTLE_MS)
-
-        out_image = work / "out.png"
+        out_image = work / "out.bmp"
         payload: dict[str, Any] = {
             "mode": mode,
             "with_controls": with_controls,
+            "hide_app": session.hide_app,
             "show_preview": session.show_preview,
             "ocr_translate": session.ocr_translate,
+            "use_pending_freeze": not session.hide_app,
             "freeze_dir": str(freeze_dir) if freeze_dir is not None else None,
             "out_image": str(out_image),
+            "exclude_hwnds": session.exclude_hwnds(),
+            "extra_window_rects": [] if session.hide_app else _serialize_parent_qt_rects(session),
         }
-        result = _invoke_capture_process(payload)
+
+        def on_hide_toggle(*, hide: bool) -> tuple[list[int], list[list[int]]]:
+            session.apply_keep_windows(keep=not hide)
+            rects = [] if session.hide_app else _serialize_parent_qt_rects(session)
+            return session.exclude_hwnds(), rects
+
+        result = _invoke_capture_process(payload, on_hide_toggle=on_hide_toggle)
+        _daemon_freeze_armed = False
         session.ocr_translate = bool(result.get("ocr_translate", False))
         clipboard_only = bool(result.get("clipboard_only", False))
         session.show_preview = not clipboard_only and not session.ocr_translate
@@ -487,15 +546,13 @@ def _capture_via_subprocess(
             return None if rect.isEmpty() else rect
         if not out_image.is_file():
             return None
-        image = QImage(str(out_image))
+        image = QImage(str(out_image)).copy()
         if image.isNull():
             return None
         _copy_image_to_clipboard(image)
         return image
     finally:
-        if overlay_hidden:
-            # Parent session.hidden (hide_app=True) is restored by capture_region.
-            restore_app_windows(overlay_hidden, activate=False)
+        _daemon_freeze_armed = False
         shutil.rmtree(work, ignore_errors=True)
 
 
@@ -530,6 +587,13 @@ def _exec_overlay(overlay: RegionOverlay, *, conceal_under: bool = False) -> int
             restore_app_windows(stashed, activate=False)
 
 
+def _get_daemon_client() -> CaptureDaemonClient:
+    global _daemon_client  # noqa: PLW0603
+    if _daemon_client is None:
+        _daemon_client = CaptureDaemonClient()
+    return _daemon_client
+
+
 def _grabs_for_overlay_pass(*, use_pending: bool) -> tuple[list[ScreenGrab], QRect]:
     """Use a one-shot long-press freeze on the first pass, otherwise live-grab."""
     if use_pending:
@@ -552,34 +616,13 @@ def _hwnds_from_widgets(widgets: Iterable[QWidget]) -> list[int]:
     return handles
 
 
-def _invoke_capture_process(payload: dict[str, Any]) -> dict[str, Any]:
-    """Spawn `capture_process` and parse its JSON stdout."""
-    env = os.environ.copy()
-    env[_CAPTURE_CHILD_ENV] = "1"
-    # Child must show a GUI overlay — never CREATE_NO_WINDOW.
-    try:
-        completed = subprocess.run(
-            [sys.executable, "-m", "harrix_swiss_knife.screenshot.capture_process"],
-            input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-            check=False,
-            timeout=600,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"ok": False, "cancelled": True, "detail": str(exc)}
-    raw = (completed.stdout or "").strip()
-    if not raw:
-        detail = (completed.stderr or "").strip() or f"exit {completed.returncode}"
-        return {"ok": False, "cancelled": True, "detail": detail}
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        return {"ok": False, "cancelled": True, "detail": f"Bad capture stdout: {raw[:200]}"}
-    return data if isinstance(data, dict) else {"ok": False, "cancelled": True, "detail": "Invalid result"}
+def _invoke_capture_process(
+    payload: dict[str, Any],
+    *,
+    on_hide_toggle: HideToggleCallback | None = None,
+) -> dict[str, Any]:
+    """Run one capture command via the persistent warm capture helper."""
+    return _get_daemon_client().run_capture(payload, on_hide_toggle=on_hide_toggle)
 
 
 def _is_capture_child() -> bool:
@@ -587,8 +630,10 @@ def _is_capture_child() -> bool:
 
 
 def _prefer_inprocess_capture() -> bool:
-    """Use the in-process overlay when already the child or when forced for tests."""
+    """Use the in-process overlay when inside the child, forced, or under pytest."""
     if _is_capture_child():
+        return True
+    if "PYTEST_CURRENT_TEST" in os.environ:
         return True
     return os.environ.get(_CAPTURE_INPROCESS_ENV, "").strip().lower() in {"1", "true", "yes"}
 
@@ -604,7 +649,7 @@ def _prepare_freeze_for_capture(*, hide_app: bool) -> None:
     if hide_app:
         clear_pending_screen_freeze()
         return
-    if _pending_screen_freeze is None:
+    if _pending_screen_freeze is None and not _daemon_freeze_armed:
         prepare_capture_long_press_freeze()
 
 
@@ -664,6 +709,11 @@ def _select_loop_local(*, with_controls: bool, session: _HideSession) -> QRect |
         if arrange.exec() != int(QDialog.DialogCode.Accepted):
             return None
         _wait_ms(_HIDE_SETTLE_MS)
+
+
+def _serialize_parent_qt_rects(session: _HideSession) -> list[list[int]]:
+    rects = list_qt_top_level_rects(exclude_hwnds=session.exclude_hwnds())
+    return [[rect.x(), rect.y(), rect.width(), rect.height()] for rect in rects]
 
 
 def _start_ocr_translate(image: QImage) -> None:

@@ -36,6 +36,24 @@ def qapp() -> QApplication:
     return app
 
 
+def test_capture_daemon_client_starts_and_shuts_down(
+    qapp: QApplication,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Warm daemon starts with offscreen Qt, emits ready, and exits cleanly."""
+    from harrix_swiss_knife.screenshot.capture_daemon_client import CaptureDaemonClient  # noqa: PLC0415
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    client = CaptureDaemonClient()
+    try:
+        assert client.ensure_ready(timeout_ms=15_000) is True
+        assert client.is_ready() is True
+        client.clear_freeze()
+    finally:
+        client.shutdown()
+    assert client.is_ready() is False
+
+
 def test_capture_region_activates_restored_windows_when_preview_skipped(
     qapp: QApplication,  # noqa: ARG001
     monkeypatch: pytest.MonkeyPatch,
@@ -106,6 +124,26 @@ def test_capture_region_hides_windows_when_requested(
         dialog.close()
 
 
+def test_capture_region_ignores_reentrant_call(
+    qapp: QApplication,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second hotkey / FAB click while capture is active must not nest overlays."""
+    nested_results: list[object] = []
+
+    def fake_loop(**_kwargs: object) -> QImage:
+        nested_results.append(capture.capture_region(show_preview=False, show_shutter_button=False))
+        return _sample_image()
+
+    monkeypatch.setattr(capture, "_prepare_freeze_for_capture", lambda **_kwargs: None)
+    monkeypatch.setattr(capture, "close_active_popups", lambda: False)
+    monkeypatch.setattr(capture, "_capture_loop", fake_loop)
+
+    first = capture.capture_region(show_preview=False, show_shutter_button=False)
+    assert first is not None
+    assert nested_results == [None]
+
+
 def test_capture_region_keeps_app_windows_visible_by_default(
     qapp: QApplication,  # noqa: ARG001
     monkeypatch: pytest.MonkeyPatch,
@@ -156,15 +194,16 @@ def test_capture_region_restores_without_activate_when_preview_opens(
     assert brought == [fake_window]
 
 
-def test_capture_via_subprocess_hides_windows_during_child(
+def test_capture_via_subprocess_leaves_show_app_windows_untouched(
     qapp: QApplication,  # noqa: ARG001
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Show-app freezes pixels, then conceals live HWNDs while the child runs."""
+    """Isolated helper owns its own QApplication, so show-app never hides HSK Windows."""
     image = _sample_image()
     hide_calls: list[int] = []
     restore_calls: list[bool] = []
-    during: dict[str, object] = {}
+    copied: list[QImage] = []
+    seen_payload: dict[str, object] = {}
 
     monkeypatch.setattr(capture, "hide_app_windows", lambda: hide_calls.append(1) or ["stashed"])
     monkeypatch.setattr(
@@ -174,35 +213,73 @@ def test_capture_via_subprocess_hides_windows_during_child(
     )
     monkeypatch.setattr(capture, "_wait_ms", lambda _ms: None)
     monkeypatch.setattr(capture, "take_pending_screen_freeze", lambda: None)
-    monkeypatch.setattr(
-        capture,
-        "grab_all_screens",
-        lambda: (
-            [ScreenGrab(geometry=QRect(0, 0, 8, 8), dpr=1.0, pixmap=QPixmap(8, 8))],
-            QRect(0, 0, 8, 8),
-        ),
-    )
-    monkeypatch.setattr(capture, "write_freeze_dir", lambda *_args, **_kwargs: None)
 
-    def fake_invoke(payload: dict[str, object]) -> dict[str, object]:
-        during["hides"] = list(hide_calls)
-        during["payload_mode"] = payload.get("mode")
+    def fake_invoke(
+        payload: dict[str, object],
+        *,
+        on_hide_toggle: object = None,
+    ) -> dict[str, object]:
+        seen_payload.update(payload)
+        assert callable(on_hide_toggle)
         out = Path(str(payload["out_image"]))
         image.save(str(out))
         return {"ok": True, "cancelled": False, "ocr_translate": False, "clipboard_only": True}
 
     monkeypatch.setattr(capture, "_invoke_capture_process", fake_invoke)
-    monkeypatch.setattr(capture, "_copy_image_to_clipboard", lambda _image: None)
+    monkeypatch.setattr(capture, "_copy_image_to_clipboard", copied.append)
 
     session = capture._HideSession(hide_app=False, show_preview=False)
-    result = capture._capture_via_subprocess(mode="image", with_controls=False, session=session)
+    result = capture._capture_via_subprocess(mode="image", with_controls=True, session=session)
 
     assert result is not None
     assert not result.isNull()
-    assert during["hides"] == [1]
-    assert during["payload_mode"] == "image"
+    assert seen_payload["mode"] == "image"
+    assert seen_payload["hide_app"] is False
+    assert hide_calls == []
+    assert restore_calls == []
+    assert len(copied) == 1
+
+
+def test_capture_via_subprocess_supports_mid_session_hide_toggle(
+    qapp: QApplication,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Toggling Show Harrix app in the helper hides/restores parent Windows."""
+    image = _sample_image()
+    hide_calls: list[int] = []
+    restore_calls: list[bool] = []
+
+    monkeypatch.setattr(capture, "hide_app_windows", lambda: hide_calls.append(1) or [MagicMock(widget=MagicMock())])
+    monkeypatch.setattr(
+        capture,
+        "restore_app_windows",
+        lambda _widgets, *, activate=True: restore_calls.append(activate),
+    )
+    monkeypatch.setattr(capture, "_wait_ms", lambda _ms: None)
+    monkeypatch.setattr(capture, "take_pending_screen_freeze", lambda: None)
+    monkeypatch.setattr(capture, "_copy_image_to_clipboard", lambda _image: None)
+
+    def fake_invoke(
+        payload: dict[str, object],
+        *,
+        on_hide_toggle: object = None,
+    ) -> dict[str, object]:
+        assert callable(on_hide_toggle)
+        on_hide_toggle(hide=True)
+        on_hide_toggle(hide=False)
+        out = Path(str(payload["out_image"]))
+        image.save(str(out))
+        return {"ok": True, "cancelled": False, "ocr_translate": False, "clipboard_only": True}
+
+    monkeypatch.setattr(capture, "_invoke_capture_process", fake_invoke)
+
+    session = capture._HideSession(hide_app=False, show_preview=False)
+    result = capture._capture_via_subprocess(mode="image", with_controls=True, session=session)
+
+    assert result is not None
     assert hide_calls == [1]
     assert restore_calls == [False]
+    assert session.hide_app is False
 
 
 def test_clipboard_action_skips_preview(qapp: QApplication, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ARG001
@@ -384,6 +461,34 @@ def test_hide_session_toggles_keep_windows(
     assert session.hidden == ["hidden"]
 
 
+def test_image_picker_capture_uses_returned_image_without_clipboard(
+    qapp: QApplication,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finance compact ImagePicker must open Add with AI even if clipboard is empty."""
+    from harrix_swiss_knife.apps.common.widgets.image_picker import ImagePicker, ImagePickerMode  # noqa: PLC0415
+
+    received: list[list[str]] = []
+    picker = ImagePicker(mode=ImagePickerMode.COMPACT, on_paths=received.append)
+    monkeypatch.setattr(
+        "harrix_swiss_knife.apps.common.widgets.image_picker.capture_region",
+        lambda **_kwargs: _sample_image(),
+    )
+    # Simulate an empty / locked OS clipboard.
+    QApplication.clipboard().clear()
+
+    try:
+        picker.capture_screenshot_region()
+        assert len(received) == 1
+        assert len(received[0]) == 1
+        assert Path(received[0][0]).is_file()
+    finally:
+        for batch in received:
+            for file_path in batch:
+                Path(file_path).unlink(missing_ok=True)
+        picker.close()
+
+
 def test_screenshot_region_action_keeps_app_visible_by_default(
     qapp: QApplication,  # noqa: ARG001
     monkeypatch: pytest.MonkeyPatch,
@@ -465,6 +570,7 @@ def test_write_load_freeze_dir_roundtrip(qapp: QApplication, tmp_path: Path) -> 
 
 
 def _sample_image() -> QImage:
+
     image = QImage(8, 8, QImage.Format.Format_RGB32)
     image.fill(0)
     return image

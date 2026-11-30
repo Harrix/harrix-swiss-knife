@@ -668,8 +668,22 @@ def _schedule_foreground(
     """
 
     def _pin() -> None:
-        if isValid(widget) and widget.isVisible():
-            _bring_to_foreground(widget, keep_topmost=keep_topmost)
+        if not isValid(widget) or not widget.isVisible():
+            return
+        # Do not steal focus back to an owner (e.g. Finance) after a new modal
+        # dialog (e.g. Add Purchases with AI) opened right after capture.
+        if not keep_topmost:
+            app = QApplication.instance()
+            active_modal = app.activeModalWidget() if isinstance(app, QApplication) else None
+            if (
+                active_modal is not None
+                and isValid(active_modal)
+                and active_modal.isVisible()
+                and active_modal is not widget
+                and active_modal.window() is not widget
+            ):
+                return
+        _bring_to_foreground(widget, keep_topmost=keep_topmost)
 
     for delay_ms in delays_ms:
         QTimer.singleShot(delay_ms, _pin)

@@ -71,7 +71,17 @@ def filter_nested_control_candidates(candidates: Sequence[_SnapCandidate]) -> li
     return result
 
 
-def list_snappable_window_rects(*, exclude_hwnds: Sequence[int] = ()) -> list[QRect]:
+def list_qt_top_level_rects(*, exclude_hwnds: Sequence[int] = ()) -> list[QRect]:
+    """Return visible Qt window frames in this process so owned dialogs stay snappable."""
+    excluded = {int(handle) for handle in exclude_hwnds if handle}
+    return _list_qt_top_level_rects(exclude_hwnds=excluded)
+
+
+def list_snappable_window_rects(
+    *,
+    exclude_hwnds: Sequence[int] = (),
+    extra_preferred: Sequence[QRect] = (),
+) -> list[QRect]:
     """Return snappable regions in Qt logical global coordinates.
 
     Includes window frames, client areas, child controls, and the taskbar. Ordered so
@@ -80,6 +90,8 @@ def list_snappable_window_rects(*, exclude_hwnds: Sequence[int] = ()) -> list[QR
     Args:
 
     - `exclude_hwnds` (`Sequence[int]`): Native window handles to skip (e.g. overlay).
+    - `extra_preferred` (`Sequence[QRect]`): Extra window frames (for example owned Qt
+      dialogs from the parent tray process) to insert ahead of enclosing owners.
 
     Returns:
 
@@ -88,7 +100,8 @@ def list_snappable_window_rects(*, exclude_hwnds: Sequence[int] = ()) -> list[QR
     """
     excluded = {int(handle) for handle in exclude_hwnds if handle}
     win32_rects = _list_snappable_window_rects_win32(exclude_hwnds=excluded) if sys.platform == "win32" else []
-    return merge_preferred_rects(win32_rects, _list_qt_top_level_rects(exclude_hwnds=excluded))
+    preferred = [*_list_qt_top_level_rects(exclude_hwnds=excluded), *extra_preferred]
+    return merge_preferred_rects(win32_rects, preferred)
 
 
 def merge_preferred_rects(rects: Sequence[QRect], preferred: Sequence[QRect]) -> list[QRect]:

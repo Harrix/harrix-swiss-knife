@@ -301,6 +301,7 @@ def run_tray_application(log: logging.Logger, *, main_menu_cls: type[MainMenuBas
 
         _offer_data_for_hsk_setup_if_needed(config, log)
         _apply_uv_upgrade_resume(output_bus, log)
+        QTimer.singleShot(500, warmup_capture_worker)
 
     def _offer_data_for_hsk_setup_if_needed(cfg: dict, startup_log: logging.Logger) -> None:
         remapped = relocate_sqlite_paths(cfg)

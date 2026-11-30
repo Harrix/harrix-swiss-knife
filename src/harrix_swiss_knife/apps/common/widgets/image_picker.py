@@ -201,8 +201,9 @@ class ImagePicker(QWidget):
         image = capture_region(show_preview=False, show_shutter_button=True, hide_app=True)
         if image is None or image.isNull():
             return
-        # `capture_region` already copies the image to the clipboard.
-        self._paste_image_from_clipboard()
+        # Consume the returned image directly instead of round-tripping through
+        # the OS clipboard (another app or ClipboardSvc can briefly lock it).
+        self._ingest_qimage(image)
 
     def configure_filename_row(
         self,
@@ -707,6 +708,39 @@ class ImagePicker(QWidget):
         self._update_multi_drop_state()
         self.image_changed.emit()
 
+    def _ingest_qimage(self, qimage: QImage) -> None:
+        """Accept a `QImage` from screenshot capture or clipboard into this picker."""
+        if qimage.isNull():
+            return
+        if self._mode == ImagePickerMode.COMPACT:
+            temp_path = save_qimage_to_temp_file(qimage, max_image_side=self._max_image_side)
+            if temp_path and self._on_paths is not None:
+                self._on_paths([temp_path])
+            return
+        qimage = downscale_qimage(qimage, self._max_image_side)
+        if self._save_dir:
+            img_dir = self._save_dir / "img"
+            img_dir.mkdir(parents=True, exist_ok=True)
+            if self._mode == ImagePickerMode.SINGLE:
+                stamp = datetime.now(UTC).strftime("%Y-%m-%d_%H-%M-%S")
+                base = get_suggested_basename(self._filename_line_edit, f"pasted_{stamp}")
+            else:
+                base = get_suggested_basename(self._filename_line_edit, "pasted")
+            dest = unique_path_in_folder(img_dir, base, ".png")
+            if qimage.save(str(dest)):
+                if self._mode == ImagePickerMode.SINGLE:
+                    self._add_user_single_image(str(dest))
+                else:
+                    self._add_multi_image_path(str(dest), skip_copy_if_in_img_dir=True)
+            return
+        temp_path = save_qimage_to_temp_file(qimage, max_image_side=self._max_image_side)
+        if not temp_path:
+            return
+        if self._mode == ImagePickerMode.SINGLE:
+            self._add_user_single_image(temp_path)
+        else:
+            self._add_multi_image_path(temp_path)
+
     def _make_in_zone_paste_button(self) -> QPushButton:
         """Emoji-only Paste control placed inside the drop area (right side)."""
         button = QPushButton()
@@ -781,32 +815,7 @@ class ImagePicker(QWidget):
             self._compact_paste_from_clipboard()
             return
         clipboard = QApplication.clipboard()
-        qimage = clipboard.image()
-        if qimage.isNull():
-            return
-        qimage = downscale_qimage(qimage, self._max_image_side)
-        if self._save_dir:
-            img_dir = self._save_dir / "img"
-            img_dir.mkdir(parents=True, exist_ok=True)
-            if self._mode == ImagePickerMode.SINGLE:
-                stamp = datetime.now(UTC).strftime("%Y-%m-%d_%H-%M-%S")
-                base = get_suggested_basename(self._filename_line_edit, f"pasted_{stamp}")
-            else:
-                base = get_suggested_basename(self._filename_line_edit, "pasted")
-            dest = unique_path_in_folder(img_dir, base, ".png")
-            if qimage.save(str(dest)):
-                if self._mode == ImagePickerMode.SINGLE:
-                    self._add_user_single_image(str(dest))
-                else:
-                    self._add_multi_image_path(str(dest), skip_copy_if_in_img_dir=True)
-            return
-        temp_path = save_clipboard_image_to_temp_file(max_image_side=self._max_image_side)
-        if not temp_path:
-            return
-        if self._mode == ImagePickerMode.SINGLE:
-            self._add_user_single_image(temp_path)
-        else:
-            self._add_multi_image_path(temp_path)
+        self._ingest_qimage(clipboard.image())
 
     def _paste_smart_from_clipboard(self) -> None:
         clipboard = QApplication.clipboard()

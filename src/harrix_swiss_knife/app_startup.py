@@ -50,6 +50,8 @@ from harrix_swiss_knife.qt_widget_identity_menu import install_widget_identity_c
 from harrix_swiss_knife.screenshot.capture import (
     clear_pending_screen_freeze,
     prepare_capture_long_press_freeze,
+    shutdown_capture_worker,
+    warmup_capture_worker,
 )
 from harrix_swiss_knife.screenshot.window_visibility import defer_until_popups_close
 from harrix_swiss_knife.single_instance import acquire_tray_instance
@@ -297,6 +299,7 @@ def run_tray_application(log: logging.Logger, *, main_menu_cls: type[MainMenuBas
 
         _offer_data_for_hsk_setup_if_needed(config, log)
         _apply_uv_upgrade_resume(output_bus, log)
+        QTimer.singleShot(500, warmup_capture_worker)
 
     def _offer_data_for_hsk_setup_if_needed(cfg: dict, startup_log: logging.Logger) -> None:
         remapped = relocate_sqlite_paths(cfg)
@@ -554,6 +557,7 @@ def _on_about_to_quit() -> None:
     stop_active_git_commit_window()
     # Finance may have detached exchange-rate workers while a yfinance call is in flight.
     join_released_qthreads()
+    shutdown_capture_worker()
     release_held_instance()
     _dispose_overlay_singletons()
 

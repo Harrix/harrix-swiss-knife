@@ -18,7 +18,9 @@ lang: en
 - [🔧 Function `prepare_capture_long_press_freeze`](#-function-prepare_capture_long_press_freeze)
 - [🔧 Function `select_region`](#-function-select_region)
 - [🔧 Function `set_pending_screen_freeze`](#-function-set_pending_screen_freeze)
+- [🔧 Function `shutdown_capture_worker`](#-function-shutdown_capture_worker)
 - [🔧 Function `take_pending_screen_freeze`](#-function-take_pending_screen_freeze)
+- [🔧 Function `warmup_capture_worker`](#-function-warmup_capture_worker)
 - [🔧 Function `write_freeze_dir`](#-function-write_freeze_dir)
 
 </details>
@@ -92,34 +94,42 @@ def capture_region(
     if app is None:
         return None
 
+    global _capture_in_progress  # noqa: PLW0603
+    if _capture_in_progress:
+        return None
+
     if hide_app is None:
         hide_app = False
 
-    _prepare_freeze_for_capture(hide_app=hide_app)
-    close_active_popups()
-    session = _HideSession(
-        hide_app=hide_app,
-        show_preview=show_preview and not ocr_translate,
-        ocr_translate=ocr_translate,
-        hidden=hide_app_windows() if hide_app else [],
-    )
-    image: QImage | None = None
+    _capture_in_progress = True
     try:
-        if session.hide_app:
-            _wait_ms(_HIDE_SETTLE_MS)
-        image = _capture_loop(with_controls=show_shutter_button, session=session)
+        _prepare_freeze_for_capture(hide_app=hide_app)
+        close_active_popups()
+        session = _HideSession(
+            hide_app=hide_app,
+            show_preview=show_preview and not ocr_translate,
+            ocr_translate=ocr_translate,
+            hidden=hide_app_windows() if hide_app else [],
+        )
+        image: QImage | None = None
+        try:
+            if session.hide_app:
+                _wait_ms(_HIDE_SETTLE_MS)
+            image = _capture_loop(with_controls=show_shutter_button, session=session)
+        finally:
+            show_preview_now = session.show_preview and image is not None and not image.isNull()
+            if session.hide_app or session.hidden:
+                restore_app_windows(session.hidden, activate=not show_preview_now)
+
+        if session.ocr_translate and image is not None and not image.isNull():
+            _start_ocr_translate(image)
+        elif session.show_preview and image is not None and not image.isNull():
+            window = show_screenshot_preview(image)
+            bring_window_to_foreground(window, delays_ms=PREVIEW_FOREGROUND_DELAYS_MS)
+
+        return image
     finally:
-        show_preview_now = session.show_preview and image is not None and not image.isNull()
-        if session.hide_app:
-            restore_app_windows(session.hidden, activate=not show_preview_now)
-
-    if session.ocr_translate and image is not None and not image.isNull():
-        _start_ocr_translate(image)
-    elif session.show_preview and image is not None and not image.isNull():
-        window = show_screenshot_preview(image)
-        bring_window_to_foreground(window, delays_ms=PREVIEW_FOREGROUND_DELAYS_MS)
-
-    return image
+        _capture_in_progress = False
 ```
 
 </details>
@@ -130,15 +140,18 @@ def capture_region(
 def clear_pending_screen_freeze() -> None
 ```
 
-Drop any unused long-press freeze.
+Drop any unused long-press freeze (local and in the warm capture helper).
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def clear_pending_screen_freeze() -> None:
-    global _pending_screen_freeze  # noqa: PLW0603
+    global _daemon_freeze_armed, _pending_screen_freeze  # noqa: PLW0603
     _pending_screen_freeze = None
+    _daemon_freeze_armed = False
+    if _daemon_client is not None and _daemon_client.is_ready():
+        _daemon_client.clear_freeze()
 ```
 
 </details>
@@ -272,6 +285,15 @@ Returns:
 
 ```python
 def prepare_capture_long_press_freeze() -> bool:
+    global _daemon_freeze_armed  # noqa: PLW0603
+    if (
+        not _prefer_inprocess_capture()
+        and _daemon_client is not None
+        and _daemon_client.is_ready()
+        and _daemon_client.freeze()
+    ):
+        _daemon_freeze_armed = True
+        return True
     grabs, geometry = grab_all_screens()
     if not grabs:
         clear_pending_screen_freeze()
@@ -308,26 +330,34 @@ def select_region(
     if app is None:
         return None
 
+    global _capture_in_progress  # noqa: PLW0603
+    if _capture_in_progress:
+        return None
+
     if hide_app is None:
         hide_app = False
 
-    _prepare_freeze_for_capture(hide_app=hide_app)
-    close_active_popups()
-    session = _HideSession(
-        hide_app=hide_app,
-        show_preview=False,
-        hidden=hide_app_windows() if hide_app else [],
-    )
-    rect: QRect | None = None
+    _capture_in_progress = True
     try:
-        if session.hide_app:
-            _wait_ms(_HIDE_SETTLE_MS)
-        rect = _select_loop(with_controls=show_shutter_button, session=session)
-    finally:
-        if session.hide_app:
-            restore_app_windows(session.hidden, activate=True)
+        _prepare_freeze_for_capture(hide_app=hide_app)
+        close_active_popups()
+        session = _HideSession(
+            hide_app=hide_app,
+            show_preview=False,
+            hidden=hide_app_windows() if hide_app else [],
+        )
+        rect: QRect | None = None
+        try:
+            if session.hide_app:
+                _wait_ms(_HIDE_SETTLE_MS)
+            rect = _select_loop(with_controls=show_shutter_button, session=session)
+        finally:
+            if session.hide_app or session.hidden:
+                restore_app_windows(session.hidden, activate=True)
 
-    return rect
+        return rect
+    finally:
+        _capture_in_progress = False
 ```
 
 </details>
@@ -351,6 +381,28 @@ def set_pending_screen_freeze(grabs: Sequence[ScreenGrab], geometry: QRect) -> N
 
 </details>
 
+## 🔧 Function `shutdown_capture_worker`
+
+```python
+def shutdown_capture_worker() -> None
+```
+
+Stop the persistent background capture helper on tray exit.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def shutdown_capture_worker() -> None:
+    global _daemon_client, _daemon_freeze_armed  # noqa: PLW0603
+    _daemon_freeze_armed = False
+    if _daemon_client is not None:
+        _daemon_client.shutdown()
+        _daemon_client = None
+```
+
+</details>
+
 ## 🔧 Function `take_pending_screen_freeze`
 
 ```python
@@ -368,6 +420,26 @@ def take_pending_screen_freeze() -> tuple[list[ScreenGrab], QRect] | None:
     pending = _pending_screen_freeze
     _pending_screen_freeze = None
     return pending
+```
+
+</details>
+
+## 🔧 Function `warmup_capture_worker`
+
+```python
+def warmup_capture_worker() -> None
+```
+
+Start the background capture helper so the first screenshot opens instantly.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def warmup_capture_worker() -> None:
+    if _prefer_inprocess_capture() or QApplication.instance() is None:
+        return
+    _get_daemon_client().start()
 ```
 
 </details>
