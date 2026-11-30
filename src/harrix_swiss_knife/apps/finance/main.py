@@ -1156,12 +1156,6 @@ class MainWindow(
             self.update_filter_comboboxes()
         if dialog.default_currency_changed:
             self._mark_default_currency_changed()
-            self.update_summary_labels()
-            self._update_comboboxes()
-            self._update_accounts_balance_display()
-            self._load_transactions_table()
-            self._connect_table_auto_save_signals()
-            self._load_currency_exchanges_table()
 
     @requires_database()
     def on_delete_account(self) -> None:
@@ -1569,7 +1563,7 @@ class MainWindow(
 
     @requires_database()
     def update_summary_labels(self) -> None:
-        """Update Quick Summary / today and yesterday labels using natural per-currency amounts."""
+        """Update Quick Summary / today and yesterday labels in the default currency."""
         if self.db_manager is None:
             logger.error("❌ Database manager is not initialized")
             return
@@ -1578,83 +1572,34 @@ class MainWindow(
             db = self.db_manager
             default_currency_info = db.get_currency_by_code(db.get_default_currency())
             currency_symbol: str = default_currency_info[2] if default_currency_info else "₽"
+            default_currency_id = db.get_default_currency_id()
 
-            income_minor: dict[int, int]
-            expense_minor: dict[int, int]
-            income_minor, expense_minor = db.get_cumulative_income_expense_minor_by_currency()
-
-            def _currency_sort_key(cid: int) -> str:
-                cur = db.get_currency_by_id(cid)
-                return cur[0] if cur else f"#{cid}"
-
-            income_lines: list[str] = []
-            for cid in sorted(income_minor, key=_currency_sort_key):
-                minor = income_minor[cid]
-                if minor == 0:
-                    continue
-                cur = db.get_currency_by_id(cid)
-                code = cur[0] if cur else str(cid)
-                sym = cur[2] if cur else ""
-                major = db.convert_from_minor_units(minor, cid)
-                formatted_major = format_amount(f"{major:.2f}")
-                income_lines.append(f"{code}: {with_currency(formatted_major, sym)}")
-            income_text = (
-                "Total Income:\n" + "\n".join(income_lines)
-                if income_lines
-                else f"Total Income:\n{format_amount_with_currency('0.00', currency_symbol)}"
-            )
-            self.label_total_income.setText(income_text)
-
-            expense_lines: list[str] = []
-            for cid in sorted(expense_minor, key=_currency_sort_key):
-                minor = expense_minor[cid]
-                if minor == 0:
-                    continue
-                cur = db.get_currency_by_id(cid)
-                code = cur[0] if cur else str(cid)
-                sym = cur[2] if cur else ""
-                major = db.convert_from_minor_units(minor, cid)
-                formatted_major = format_amount(f"{major:.2f}")
-                expense_lines.append(f"{code}: {with_currency(formatted_major, sym)}")
-            expense_text = (
-                "Total Expenses:\n" + "\n".join(expense_lines)
-                if expense_lines
-                else f"Total Expenses:\n{format_amount_with_currency('0.00', currency_symbol)}"
-            )
-            self.label_total_expenses.setText(expense_text)
+            total_income, total_expenses = db.get_income_vs_expenses_in_currency(default_currency_id)
+            income_text = format_amount_with_currency(format_amount(f"{total_income:.2f}"), currency_symbol)
+            expense_text = format_amount_with_currency(format_amount(f"{total_expenses:.2f}"), currency_symbol)
+            self.label_total_income.setText(f"Total Income:\n{income_text}")
+            self.label_total_expenses.setText(f"Total Expenses:\n{expense_text}")
 
             today: date = datetime.now(UTC).astimezone().date()
             today_str: str = today.strftime("%Y-%m-%d")
             yesterday_str: str = (today - timedelta(days=1)).strftime("%Y-%m-%d")
 
-            def _expense_lines_for_date(target_date: str) -> list[str]:
-                expense_minor_by_date = db.get_expense_minor_by_currency_for_date(target_date)
+            def _expense_in_default_for_date(target_date: str) -> float:
+                _income, expenses = db.get_income_vs_expenses_in_currency(
+                    default_currency_id,
+                    target_date,
+                    target_date,
+                )
+                return expenses
 
-                lines: list[str] = []
-                for cid in sorted(expense_minor_by_date, key=_currency_sort_key):
-                    minor = expense_minor_by_date[cid]
-                    if minor == 0:
-                        continue
-                    cur = db.get_currency_by_id(cid)
-                    code = cur[0] if cur else str(cid)
-                    sym = cur[2] if cur else ""
-                    major = db.convert_from_minor_units(minor, cid)
-                    formatted_major = format_amount(f"{major:.2f}")
-                    lines.append(f"{code}: {with_currency(formatted_major, sym)}")
-                return lines
-
-            expense_today_lines: list[str] = _expense_lines_for_date(today_str)
-            zero_today = format_amount_with_currency("0.00", currency_symbol)
-            if expense_today_lines:
-                self.label_today_expense.setText("\n".join(expense_today_lines))
-            else:
-                self.label_today_expense.setText(zero_today)
-
-            expense_yesterday_lines: list[str] = _expense_lines_for_date(yesterday_str)
-            if expense_yesterday_lines:
-                self.label_yesterday_expense.setText("\n".join(expense_yesterday_lines))
-            else:
-                self.label_yesterday_expense.setText(format_amount_with_currency("0.00", currency_symbol))
+            today_expense = _expense_in_default_for_date(today_str)
+            yesterday_expense = _expense_in_default_for_date(yesterday_str)
+            self.label_today_expense.setText(
+                format_amount_with_currency(format_amount(f"{today_expense:.2f}"), currency_symbol)
+            )
+            self.label_yesterday_expense.setText(
+                format_amount_with_currency(format_amount(f"{yesterday_expense:.2f}"), currency_symbol)
+            )
 
         except Exception:
             logger.exception("Error updating summary labels")
@@ -4052,8 +3997,23 @@ class MainWindow(
         # No specific action needed for currencies as they load immediately
 
     def _mark_default_currency_changed(self) -> None:
-        """Mark that default currency has changed and needs refresh."""
-        # No specific action needed as this affects multiple areas that reload immediately
+        """Refresh summaries, balances, and tables after the default currency changes."""
+        if self.db_manager is None:
+            return
+        # Drop FX/chart caches that were keyed to the previous default currency.
+        self.db_manager.exchange_rates.clear_cache()
+        self.update_summary_labels()
+        self._update_comboboxes()
+        self.update_filter_comboboxes()
+        self._update_accounts_balance_display()
+        self._load_transactions_table()
+        self._connect_table_auto_save_signals()
+        self._load_currency_exchanges_table()
+        self._mark_summary_dirty()
+        if self._charts_initialized and self._is_current_tab("tab_charts"):
+            self._update_finance_chart()
+        if self._is_current_tab("tab_reports"):
+            self.on_generate_report(refresh_summary=True)
 
     def _mark_summary_dirty(self) -> None:
         """Mark reports summary as needing recomputation."""

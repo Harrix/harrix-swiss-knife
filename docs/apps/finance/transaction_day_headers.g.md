@@ -611,7 +611,7 @@ class TransactionDayHeaderProxy(QAbstractProxyModel):
             self.mapping_reset.emit()
             return
 
-        income_by_date = _income_totals_by_date(source)
+        income_by_date = _income_totals_by_date(source, _finance_db_manager(self))
         expense_by_month, income_by_month = _month_flow_totals(source, income_by_date)
         current_month = self._current_month_key()
         current_expense = expense_by_month.get(current_month, 0.0)

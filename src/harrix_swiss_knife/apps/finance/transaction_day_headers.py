@@ -38,10 +38,12 @@ from harrix_swiss_knife.apps.finance.number_utils import format_amount, with_cur
 from harrix_swiss_knife.apps.finance.transaction_day_totals import (
     TRANSACTION_COL_AMOUNT,
     TRANSACTION_COL_CATEGORY,
+    TRANSACTION_COL_CURRENCY,
     TRANSACTION_COL_DATE,
     TRANSACTION_COL_TOTAL_PER_DAY,
     is_income_category_display,
     parse_transaction_amount_display,
+    signed_amount_in_default_currency,
 )
 from harrix_swiss_knife.apps.finance.transactions_ui_settings import TRANSACTION_COL_TAG
 from harrix_swiss_knife.fluent.theme import FluentTheme, mix, palette_for
@@ -487,7 +489,7 @@ class TransactionDayHeaderProxy(QAbstractProxyModel):
             self.mapping_reset.emit()
             return
 
-        income_by_date = _income_totals_by_date(source)
+        income_by_date = _income_totals_by_date(source, _finance_db_manager(self))
         expense_by_month, income_by_month = _month_flow_totals(source, income_by_date)
         current_month = self._current_month_key()
         current_expense = expense_by_month.get(current_month, 0.0)
@@ -689,6 +691,22 @@ def _expense_text_from_major(expense_major: float) -> str:
     return f"-{expense_major:.2f}"
 
 
+def _finance_db_manager(start: QObject | None) -> Any | None:
+    """Walk parents / window for a Finance `db_manager` (main window)."""
+    obj: QObject | None = start
+    while obj is not None:
+        db_manager = getattr(obj, "db_manager", None)
+        if db_manager is not None:
+            return db_manager
+        parent = obj.parent()
+        if isinstance(parent, QWidget):
+            window_db = getattr(parent.window(), "db_manager", None)
+            if window_db is not None:
+                return window_db
+        obj = parent if isinstance(parent, QObject) else None
+    return None
+
+
 def _format_header_income(income_raw: str, host: QWidget | None) -> str:
     text = (income_raw or "").strip()
     if not text:
@@ -727,8 +745,8 @@ def _income_text_from_major(income_major: float) -> str:
     return f"{income_major:.2f}" if income_major > 0 else ""
 
 
-def _income_totals_by_date(source: QAbstractItemModel) -> dict[str, float]:
-    """Sum income major units per date from the current source row order."""
+def _income_totals_by_date(source: QAbstractItemModel, db_manager: Any | None) -> dict[str, float]:
+    """Sum income per date in the default currency from the current source row order."""
     totals: dict[str, float] = {}
     for row in range(source.rowCount()):
         date_value = source.index(row, TRANSACTION_COL_DATE).data(Qt.ItemDataRole.DisplayRole)
@@ -739,7 +757,15 @@ def _income_totals_by_date(source: QAbstractItemModel) -> dict[str, float]:
         if not is_income_category_display(str(category or "")):
             continue
         amount = source.index(row, TRANSACTION_COL_AMOUNT).data(Qt.ItemDataRole.DisplayRole)
-        totals[date_str] = totals.get(date_str, 0.0) + parse_transaction_amount_display(str(amount or ""))
+        currency = source.index(row, TRANSACTION_COL_CURRENCY).data(Qt.ItemDataRole.DisplayRole)
+        converted = signed_amount_in_default_currency(
+            parse_transaction_amount_display(str(amount or "")),
+            is_income=True,
+            currency_code=str(currency or ""),
+            date=date_str,
+            db_manager=db_manager,
+        )
+        totals[date_str] = totals.get(date_str, 0.0) + converted
     return totals
 
 

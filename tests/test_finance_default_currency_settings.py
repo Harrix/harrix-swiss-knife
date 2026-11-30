@@ -8,6 +8,16 @@ from harrix_swiss_knife.apps.finance.default_currency_settings import FinanceDef
 from harrix_swiss_knife.apps.finance.main import MainWindow
 
 
+def test_default_currency_change_refreshes_summaries_and_table() -> None:
+    """Changing default currency must reload summaries and the transactions table."""
+    source = inspect.getsource(MainWindow._mark_default_currency_changed)
+    assert "update_summary_labels" in source
+    assert "_load_transactions_table" in source
+    assert "_update_accounts_balance_display" in source
+    summary = inspect.getsource(MainWindow.update_summary_labels)
+    assert "get_income_vs_expenses_in_currency" in summary
+
+
 def test_finance_default_currency_settings_renders_on_general() -> None:
     """Extras only mount on the General category page."""
     source = inspect.getsource(FinanceDefaultCurrencySettings.render)
