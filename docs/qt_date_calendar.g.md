@@ -16,6 +16,7 @@ lang: en
   - [⚙️ Method `eventFilter`](#%EF%B8%8F-method-eventfilter)
   - [⚙️ Method `minimumSizeHint`](#%EF%B8%8F-method-minimumsizehint)
   - [⚙️ Method `paintCell`](#%EF%B8%8F-method-paintcell)
+  - [⚙️ Method `set_first_day_of_week`](#%EF%B8%8F-method-set_first_day_of_week)
   - [⚙️ Method `showEvent`](#%EF%B8%8F-method-showevent)
   - [⚙️ Method `sizeHint`](#%EF%B8%8F-method-sizehint)
 - [🔧 Function `apply_date_calendar_popup`](#-function-apply_date_calendar_popup)
@@ -41,8 +42,21 @@ Month grid with Ant-like chrome around Qt native day table.
 ```python
 class SoftCalendarWidget(QCalendarWidget):
 
-    def __init__(self, parent: QWidget | None = None) -> None:
-        """Build restyled navigation, native day grid, and preset footer."""
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        first_day_of_week: Qt.DayOfWeek = Qt.DayOfWeek.Monday,
+    ) -> None:
+        """Build restyled navigation, native day grid, and preset footer.
+
+        Args:
+
+        - `parent`: Optional Qt parent.
+        - `first_day_of_week`: Column-0 weekday for the grid and header labels.
+          Defaults to Monday.
+
+        """
         super().__init__(parent)
         self._hover_date: QDate | None = None
         self._grid_view: QTableView | None = None
@@ -74,7 +88,7 @@ class SoftCalendarWidget(QCalendarWidget):
         # Own weekday labels — QHeaderView collapses/overlaps after selection on Windows.
         self.setHorizontalHeaderFormat(QCalendarWidget.HorizontalHeaderFormat.NoHorizontalHeader)
         self.setGridVisible(False)
-        self.setFirstDayOfWeek(Qt.DayOfWeek.Sunday)
+        self.setFirstDayOfWeek(first_day_of_week)
         self.setLocale(_UI_LOCALE)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, on=True)
         fusion = QStyleFactory.create("Fusion")
@@ -234,6 +248,17 @@ class SoftCalendarWidget(QCalendarWidget):
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(date.day()))
         painter.restore()
 
+    def set_first_day_of_week(self, day: Qt.DayOfWeek) -> None:
+        """Set which weekday is column 0 and refresh header labels + month grid."""
+        if day == self.firstDayOfWeek():
+            return
+        self.setFirstDayOfWeek(day)
+        self._refresh_weekday_labels()
+        self._tune_grid()
+        view = self._grid_view
+        if view is not None and view.viewport() is not None:
+            view.viewport().update()
+
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
         """Re-apply equal column metrics when the popup opens."""
         super().showEvent(event)
@@ -287,14 +312,13 @@ class SoftCalendarWidget(QCalendarWidget):
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 4, 0, 2)
         layout.setSpacing(0)
-        first = Qt.DayOfWeek.Sunday.value
-        for offset in range(_WEEK_COLUMNS):
-            day = ((first - 1 + offset) % _WEEK_COLUMNS) + 1
-            label = QLabel(_UI_LOCALE.dayName(day, QLocale.FormatType.ShortFormat))
+        for _offset in range(_WEEK_COLUMNS):
+            label = QLabel("")
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             label.setStyleSheet(f"color: {MUTED_TEXT}; background: transparent; border: none;")
             self._weekday_labels.append(label)
             layout.addWidget(label, stretch=1)
+        self._refresh_weekday_labels()
         return row
 
     def _build_year_panel(self) -> QWidget:
@@ -655,6 +679,13 @@ class SoftCalendarWidget(QCalendarWidget):
         self._title_year.setToolTip("Choose year")
         self._title_year.setCursor(Qt.CursorShape.PointingHandCursor)
 
+    def _refresh_weekday_labels(self) -> None:
+        """Fill weekday header labels from the current `firstDayOfWeek()`."""
+        first = self.firstDayOfWeek().value
+        for offset, label in enumerate(self._weekday_labels):
+            day = ((first - 1 + offset) % _WEEK_COLUMNS) + 1
+            label.setText(_UI_LOCALE.dayName(day, QLocale.FormatType.ShortFormat))
+
     def _set_hover_date(self, date: QDate | None) -> None:
         if date == self._hover_date:
             return
@@ -759,16 +790,27 @@ class SoftCalendarWidget(QCalendarWidget):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, parent: QWidget | None = None) -> None
+def __init__(self, parent: QWidget | None = None, *, first_day_of_week: Qt.DayOfWeek = Qt.DayOfWeek.Monday) -> None
 ```
 
 Build restyled navigation, native day grid, and preset footer.
+
+Args:
+
+- `parent`: Optional Qt parent.
+- `first_day_of_week`: Column-0 weekday for the grid and header labels.
+  Defaults to Monday.
 
 <details>
 <summary>Code:</summary>
 
 ```python
-def __init__(self, parent: QWidget | None = None) -> None:
+def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        first_day_of_week: Qt.DayOfWeek = Qt.DayOfWeek.Monday,
+    ) -> None:
         super().__init__(parent)
         self._hover_date: QDate | None = None
         self._grid_view: QTableView | None = None
@@ -800,7 +842,7 @@ def __init__(self, parent: QWidget | None = None) -> None:
         # Own weekday labels — QHeaderView collapses/overlaps after selection on Windows.
         self.setHorizontalHeaderFormat(QCalendarWidget.HorizontalHeaderFormat.NoHorizontalHeader)
         self.setGridVisible(False)
-        self.setFirstDayOfWeek(Qt.DayOfWeek.Sunday)
+        self.setFirstDayOfWeek(first_day_of_week)
         self.setLocale(_UI_LOCALE)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, on=True)
         fusion = QStyleFactory.create("Fusion")
@@ -1005,6 +1047,31 @@ def paintCell(self, painter: QPainter, rect: QRect, date: QDate) -> None:  # noq
 
 </details>
 
+### ⚙️ Method `set_first_day_of_week`
+
+```python
+def set_first_day_of_week(self, day: Qt.DayOfWeek) -> None
+```
+
+Set which weekday is column 0 and refresh header labels + month grid.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_first_day_of_week(self, day: Qt.DayOfWeek) -> None:
+        if day == self.firstDayOfWeek():
+            return
+        self.setFirstDayOfWeek(day)
+        self._refresh_weekday_labels()
+        self._tune_grid()
+        view = self._grid_view
+        if view is not None and view.viewport() is not None:
+            view.viewport().update()
+```
+
+</details>
+
 ### ⚙️ Method `showEvent`
 
 ```python
@@ -1101,7 +1168,7 @@ def decade_panel_years(year: int) -> tuple[int, list[int]]:
 def decade_start(year: int) -> int
 ```
 
-Return the first year of the decade that contains [`year`](apps/common/chart_widgets.g.md#%EF%B8%8F-method-year).
+Return the first year of the decade that contains `year`.
 
 <details>
 <summary>Code:</summary>

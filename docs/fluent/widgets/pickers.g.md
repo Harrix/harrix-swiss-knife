@@ -46,9 +46,14 @@ SoftCalendar chrome as the Fluent gallery and calendar-picker baseline.
 ```python
 class FluentCalendar(SoftCalendarWidget):
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        first_day_of_week: Qt.DayOfWeek = Qt.DayOfWeek.Monday,
+    ) -> None:
         """Create a SoftCalendar-based Fluent calendar."""
-        super().__init__(parent)
+        super().__init__(parent, first_day_of_week=first_day_of_week)
         self.setObjectName("FluentCalendar")
 ```
 
@@ -57,7 +62,7 @@ class FluentCalendar(SoftCalendarWidget):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, parent: QWidget | None = None) -> None
+def __init__(self, parent: QWidget | None = None, *, first_day_of_week: Qt.DayOfWeek = Qt.DayOfWeek.Monday) -> None
 ```
 
 Create a SoftCalendar-based Fluent calendar.
@@ -66,8 +71,13 @@ Create a SoftCalendar-based Fluent calendar.
 <summary>Code:</summary>
 
 ```python
-def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
+def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        first_day_of_week: Qt.DayOfWeek = Qt.DayOfWeek.Monday,
+    ) -> None:
+        super().__init__(parent, first_day_of_week=first_day_of_week)
         self.setObjectName("FluentCalendar")
 ```
 

@@ -76,9 +76,14 @@ _MINUTES = 60
 class FluentCalendar(SoftCalendarWidget):
     """SoftCalendar chrome as the Fluent gallery and calendar-picker baseline."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        first_day_of_week: Qt.DayOfWeek = Qt.DayOfWeek.Monday,
+    ) -> None:
         """Create a SoftCalendar-based Fluent calendar."""
-        super().__init__(parent)
+        super().__init__(parent, first_day_of_week=first_day_of_week)
         self.setObjectName("FluentCalendar")
 
 
