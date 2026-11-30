@@ -1764,6 +1764,7 @@ class MainWindow(
         return (
             self.radioButton_expense_and_income.isChecked()
             or self.radioButton_expense_and_income_compare_last_years.isChecked()
+            or self.radioButton_type_of_chart_income_minus_expense.isChecked()
             or self.radioButton_type_of_chart_category.isChecked()
             or self.radioButton_type_of_chart_compare_last.isChecked()
             or self.radioButton_type_of_chart_compare_same_months.isChecked()
@@ -1989,9 +1990,11 @@ class MainWindow(
 
         # Chart type radios + shared toolbar (period / dates / compare).
         self._ensure_finance_heatmap_chart_radio()
+        self._ensure_income_minus_expense_chart_radio()
         self.radioButton_type_of_chart_balance.toggled.connect(self._update_finance_chart)
         self.radioButton_type_of_chart_balance_compare_last_years.toggled.connect(self._update_finance_chart)
         self.radioButton_expense_and_income.toggled.connect(self._update_finance_chart)
+        self.radioButton_type_of_chart_income_minus_expense.toggled.connect(self._update_finance_chart)
         self.radioButton_expense_and_income_compare_last_years.toggled.connect(self._update_finance_chart)
         self.radioButton_type_of_chart_category.toggled.connect(self._update_finance_chart)
         self.radioButton_type_of_chart_compare_last.toggled.connect(self._update_finance_chart)
@@ -2324,6 +2327,10 @@ class MainWindow(
         series: list[tuple[str, float]],
         period: str,
         currency_symbol: str,
+        *,
+        title: str = "Balance",
+        axis_noun: str = "Balance",
+        show_zero_line: bool = False,
     ) -> None:
         fig = themed_figure(figsize=(12, 6), dpi=100)
         ax = fig.add_subplot(111)
@@ -2340,6 +2347,8 @@ class MainWindow(
             marker="o" if sparse else None,
             markersize=CHART_MARKERSIZE,
         )
+        if show_zero_line:
+            ax.axhline(0.0, color=MUTED_TEXT, linewidth=1.0, linestyle="--", alpha=0.7)
         self._annotate_balance_chart_extrema(
             ax,
             series,
@@ -2350,9 +2359,9 @@ class MainWindow(
             point_color=color,
         )
         ax.set_xlabel("Period", fontsize=CHART_LABEL_FONTSIZE)
-        y_label = self._apply_currency_axis_scale(ax, y_values, currency_symbol, "Balance")
+        y_label = self._apply_currency_axis_scale(ax, y_values, currency_symbol, axis_noun)
         ax.set_ylabel(y_label, fontsize=CHART_LABEL_FONTSIZE)
-        ax.set_title("Balance", fontsize=CHART_TITLE_FONTSIZE, fontweight="bold")
+        ax.set_title(title, fontsize=CHART_TITLE_FONTSIZE, fontweight="bold")
         self._format_chart_x_axis(ax, x_values, period)
         self._finish_finance_axes(ax)
         stats = self._format_default_stats(y_values, currency_symbol) if len(y_values) > 1 else ""
@@ -2806,6 +2815,25 @@ class MainWindow(
         layout.addWidget(radio)
         self.radioButton_type_of_chart_heatmap = radio
 
+    def _ensure_income_minus_expense_chart_radio(self) -> None:
+        """Add Income — Expense chart radio when the generated UI does not include it."""
+        existing = getattr(self, "radioButton_type_of_chart_income_minus_expense", None)
+        if isinstance(existing, QRadioButton):
+            return
+        group = getattr(self, "groupBox_type_of_charts", None)
+        layout = getattr(self, "verticalLayout_23", None)
+        if group is None or layout is None:
+            return
+        radio = QRadioButton("Income - Expense", group)
+        radio.setObjectName("radioButton_type_of_chart_income_minus_expense")
+        after = getattr(self, "radioButton_expense_and_income", None)
+        insert_at = layout.indexOf(after) + 1 if isinstance(after, QRadioButton) else -1
+        if insert_at > 0:
+            layout.insertWidget(insert_at, radio)
+        else:
+            layout.addWidget(radio)
+        self.radioButton_type_of_chart_income_minus_expense = radio
+
     def _exchange_id_from_table_index(self, index: QModelIndex) -> int | None:
         """Return currency-exchange database ID for an exchanges table model index."""
         if not index.isValid():
@@ -3134,6 +3162,7 @@ class MainWindow(
             self.radioButton_type_of_chart_balance,
             self.radioButton_type_of_chart_balance_compare_last_years,
             self.radioButton_expense_and_income,
+            self.radioButton_type_of_chart_income_minus_expense,
             self.radioButton_expense_and_income_compare_last_years,
             self.radioButton_type_of_chart_category,
             self.radioButton_type_of_chart_compare_last,
@@ -6924,6 +6953,39 @@ class MainWindow(
                     )
                     return
                 self._draw_expense_income_chart(expense_series, income_series, period, currency_symbol)
+                return
+
+            if self.radioButton_type_of_chart_income_minus_expense.isChecked():
+                if not expense_names and not income_names:
+                    self._show_no_data_label(
+                        self.verticalLayout_charts_content,
+                        "Please select at least one category",
+                    )
+                    return
+                net_series = compute_period_net_flow_series(
+                    transaction_rows,
+                    self.db_manager,
+                    date_from,
+                    date_to,
+                    period,
+                    expense_names,
+                    income_names,
+                    ctx=chart_ctx,
+                )
+                if not net_series:
+                    self._show_no_data_label(
+                        self.verticalLayout_charts_content,
+                        "No data for the selected period",
+                    )
+                    return
+                self._draw_balance_chart(
+                    net_series,
+                    period,
+                    currency_symbol,
+                    title="Income - Expense",
+                    axis_noun="Net",
+                    show_zero_line=True,
+                )
                 return
 
             if not all_names:

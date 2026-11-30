@@ -839,6 +839,67 @@ def compute_period_flow_series(
     return result
 
 
+def compute_period_net_flow_series(
+    transaction_rows: list[list[Any]],
+    db_manager: DatabaseManager | None,
+    date_from: str,
+    date_to: str,
+    period: str,
+    expense_names: set[str],
+    income_names: set[str],
+    ctx: ChartComputeContext | None = None,
+) -> list[tuple[str, float]]:
+    """Per-period income minus expense for selected categories in default currency.
+
+    Positive values mean income exceeded expenses in that bucket; negative means
+    spending exceeded income. Empty category sets contribute zero for that side.
+
+    """
+    if db_manager is None or (not expense_names and not income_names):
+        return []
+
+    expense_series = (
+        compute_period_flow_series(
+            transaction_rows,
+            db_manager,
+            date_from,
+            date_to,
+            period,
+            expense_names,
+            category_type=0,
+            ctx=ctx,
+        )
+        if expense_names
+        else []
+    )
+    income_series = (
+        compute_period_flow_series(
+            transaction_rows,
+            db_manager,
+            date_from,
+            date_to,
+            period,
+            income_names,
+            category_type=1,
+            ctx=ctx,
+        )
+        if income_names
+        else []
+    )
+    if expense_series and income_series:
+        return [
+            (date_str, income_value - expense_value)
+            for (date_str, income_value), (_expense_date, expense_value) in zip(
+                income_series,
+                expense_series,
+                strict=True,
+            )
+        ]
+    if income_series:
+        return income_series
+    return [(date_str, -expense_value) for date_str, expense_value in expense_series]
+
+
 def convert_currency_amount(
     amount: float,
     from_currency_id: int,

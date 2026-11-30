@@ -31,6 +31,7 @@ lang: en
 - [🔧 Function `compute_period_flow_by_category`](#-function-compute_period_flow_by_category)
 - [🔧 Function `compute_period_flow_compare_last_years`](#-function-compute_period_flow_compare_last_years)
 - [🔧 Function `compute_period_flow_series`](#-function-compute_period_flow_series)
+- [🔧 Function `compute_period_net_flow_series`](#-function-compute_period_net_flow_series)
 - [🔧 Function `convert_currency_amount`](#-function-convert_currency_amount)
 - [🔧 Function `convert_currency_amount_cached`](#-function-convert_currency_amount_cached)
 - [🔧 Function `fiscal_period_month_labels_by_index`](#-function-fiscal_period_month_labels_by_index)
@@ -245,7 +246,7 @@ first, then summed — not summed then converted.
 
 Args:
 
-- [`rows`](../fitness/workout_preview_dialog.g.md#%EF%B8%8F-method-rows) (`list[list[Any]]`): Raw transaction data from database.
+- `rows` (`list[list[Any]]`): Raw transaction data from database.
 - `db_manager` (`DatabaseManager | None`): Database manager for currency conversion.
 - `target_currency_id` (`int | None`): Target currency ID. `None` = project default currency.
 
@@ -1134,6 +1135,78 @@ def compute_period_flow_series(
 
 </details>
 
+## 🔧 Function `compute_period_net_flow_series`
+
+```python
+def compute_period_net_flow_series(transaction_rows: list[list[Any]], db_manager: DatabaseManager | None, date_from: str, date_to: str, period: str, expense_names: set[str], income_names: set[str], ctx: ChartComputeContext | None = None) -> list[tuple[str, float]]
+```
+
+Per-period income minus expense for selected categories in default currency.
+
+Positive values mean income exceeded expenses in that bucket; negative means
+spending exceeded income. Empty category sets contribute zero for that side.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def compute_period_net_flow_series(
+    transaction_rows: list[list[Any]],
+    db_manager: DatabaseManager | None,
+    date_from: str,
+    date_to: str,
+    period: str,
+    expense_names: set[str],
+    income_names: set[str],
+    ctx: ChartComputeContext | None = None,
+) -> list[tuple[str, float]]:
+    if db_manager is None or (not expense_names and not income_names):
+        return []
+
+    expense_series = (
+        compute_period_flow_series(
+            transaction_rows,
+            db_manager,
+            date_from,
+            date_to,
+            period,
+            expense_names,
+            category_type=0,
+            ctx=ctx,
+        )
+        if expense_names
+        else []
+    )
+    income_series = (
+        compute_period_flow_series(
+            transaction_rows,
+            db_manager,
+            date_from,
+            date_to,
+            period,
+            income_names,
+            category_type=1,
+            ctx=ctx,
+        )
+        if income_names
+        else []
+    )
+    if expense_series and income_series:
+        return [
+            (date_str, income_value - expense_value)
+            for (date_str, income_value), (_expense_date, expense_value) in zip(
+                income_series,
+                expense_series,
+                strict=True,
+            )
+        ]
+    if income_series:
+        return income_series
+    return [(date_str, -expense_value) for date_str, expense_value in expense_series]
+```
+
+</details>
+
 ## 🔧 Function `convert_currency_amount`
 
 ```python
@@ -1605,8 +1678,8 @@ Assumes starting from zero: net journal in each currency is income minus expense
 in that currency, plus exchange legs: debit `from` by `amount_from + fee` (fee
 in from-currency minor units), credit `to` by `amount_to`.
 
-Row formats: same as [`get_all_transactions`](database_manager.g.md#%EF%B8%8F-method-get_all_transactions), [`get_all_currency_exchanges`](database_manager.g.md#%EF%B8%8F-method-get_all_currency_exchanges),
-[`get_all_accounts`](database_manager.g.md#%EF%B8%8F-method-get_all_accounts).
+Row formats: same as `get_all_transactions`, `get_all_currency_exchanges`,
+`get_all_accounts`.
 
 Args:
 
@@ -1617,10 +1690,10 @@ Args:
 
 Returns:
 
-- `list[dict[str, Any]]`: One dict per currency with keys `currency_id`, [`code`](../../fluent/widgets/inputs.g.md#%EF%B8%8F-method-code),
+- `list[dict[str, Any]]`: One dict per currency with keys `currency_id`, `code`,
 
 `symbol`, `journal_minor`, `accounts_minor`, `diff_minor`
-(`diff_minor = accounts_minor - journal_minor`). Sorted by [`code`](../../fluent/widgets/inputs.g.md#%EF%B8%8F-method-code).
+(`diff_minor = accounts_minor - journal_minor`). Sorted by `code`.
 
 <details>
 <summary>Code:</summary>
@@ -1989,7 +2062,7 @@ Transform transaction data for display with colors and daily totals.
 
 Args:
 
-- [`rows`](../fitness/workout_preview_dialog.g.md#%EF%B8%8F-method-rows) (`list[list[Any]]`): Raw transaction data.
+- `rows` (`list[list[Any]]`): Raw transaction data.
 - `daily_expenses` (`dict[str, float]`): Pre-calculated daily expense totals.
 - `date_colors` (`list[Any]`): List of color objects (e.g. QColor) for date-based coloring.
 - `db_manager` (`DatabaseManager | None`): Database manager for currency conversion.

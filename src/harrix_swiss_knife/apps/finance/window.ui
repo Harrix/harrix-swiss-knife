@@ -1677,6 +1677,13 @@
                 </widget>
                </item>
                <item>
+                <widget class="QRadioButton" name="radioButton_type_of_chart_income_minus_expense">
+                 <property name="text">
+                  <string>Income - Expense</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
                 <widget class="QRadioButton" name="radioButton_expense_and_income_compare_last_years">
                  <property name="text">
                   <string>Expense and Income (compare last years)</string>
