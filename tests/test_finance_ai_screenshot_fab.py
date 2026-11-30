@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,6 +15,7 @@ from harrix_swiss_knife.apps.finance.ai_screenshot_fab_settings import (
     default_fab_top_left,
     resolve_fab_top_left,
 )
+from harrix_swiss_knife.apps.finance.main import MainWindow
 
 
 @pytest.fixture
@@ -50,6 +52,16 @@ def test_finance_ai_screenshot_fab_hides_when_disabled(qapp: QApplication) -> No
     finally:
         fab.close()
         fab.deleteLater()
+
+
+def test_finance_ai_screenshot_fab_only_on_transactions_tab() -> None:
+    """FAB visibility sync requires the Transactions tab."""
+    should = inspect.getsource(MainWindow._ai_screenshot_fab_should_show)
+    assert 'self._is_current_tab("tab_transactions")' in should
+    sync = inspect.getsource(MainWindow._sync_ai_screenshot_fab_from_settings)
+    assert "_ai_screenshot_fab_should_show" in sync
+    tab = inspect.getsource(MainWindow.on_tab_changed)
+    assert "self._sync_ai_screenshot_fab_from_settings()" in tab
 
 
 def test_finance_ai_screenshot_fab_places_on_right_edge(qapp: QApplication) -> None:

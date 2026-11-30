@@ -1385,6 +1385,8 @@ class MainWindow(
         if self._ui_refresh_scheduler.dirty:
             self._ui_refresh_scheduler.flush()
 
+        self._sync_ai_screenshot_fab_from_settings()
+
         tab_name = self._tab_object_name(index)
         if tab_name == "tab_transactions":
             self._refresh_summary_if_needed()
@@ -1494,9 +1496,7 @@ class MainWindow(
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
         """Show the floating AI screenshot control with the Finance window."""
         super().showEvent(event)
-        fab = self._ai_screenshot_fab
-        if fab is not None and not self._is_closing and load_fab_enabled():
-            fab.show_for_finance()
+        self._sync_ai_screenshot_fab_from_settings()
 
     @requires_database(is_show_warning=False)
     def show_tables(self) -> None:
@@ -1813,6 +1813,16 @@ class MainWindow(
         if table_name != "transactions":
             return
         self._refresh_transaction_day_totals_after_edit(top_left, bottom_right)
+
+    def _ai_screenshot_fab_should_show(self) -> bool:
+        """Return whether the floating screenshot button should be visible now."""
+        if self._is_closing or self._ai_screenshot_fab is None:
+            return False
+        if not load_fab_enabled():
+            return False
+        if not self.isVisible() or self.isMinimized():
+            return False
+        return self._is_current_tab("tab_transactions")
 
     def _append_colored_rows_to_model(
         self,
@@ -4275,9 +4285,9 @@ class MainWindow(
         fab = self._ai_screenshot_fab
         if fab is None:
             return
-        if enabled and self.isVisible() and not self.isMinimized() and not self._is_closing:
+        if enabled and self._ai_screenshot_fab_should_show():
             fab.show_for_finance()
-        else:
+        elif not self.isMinimized():
             fab.hide_for_finance()
 
     def _on_autocomplete_selected(self, text: str) -> None:
@@ -6907,11 +6917,14 @@ class MainWindow(
         join_released_qthreads()
 
     def _sync_ai_screenshot_fab_from_settings(self) -> None:
-        """Show or hide the floating screenshot button after Settings changes."""
+        """Show FAB only on the Transactions tab when Finance is visible and enabled."""
         fab = self._ai_screenshot_fab
         if fab is None:
             return
-        if load_fab_enabled() and self.isVisible() and not self.isMinimized() and not self._is_closing:
+        # Minimized Finance keeps a previously shown FAB (see hideEvent); do not toggle here.
+        if self.isMinimized():
+            return
+        if self._ai_screenshot_fab_should_show():
             fab.show_for_finance()
         else:
             fab.hide_for_finance()
