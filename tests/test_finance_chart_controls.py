@@ -63,8 +63,11 @@ def test_income_minus_expense_chart_wired() -> None:
     assert "radioButton_type_of_chart_income_minus_expense.isChecked()" in update
     assert "compute_period_net_flow_series" in update
     assert 'title="Income - Expense"' in update
+    assert "color_markers_by_sign=True" in update
     draw = inspect.getsource(MainWindow._draw_balance_chart)
     assert "show_zero_line" in draw
+    assert "color_markers_by_sign" in draw
+    assert "chart_danger_color" in draw
 
 
 def test_year_start_prompt_only_when_switching_chart_type() -> None:

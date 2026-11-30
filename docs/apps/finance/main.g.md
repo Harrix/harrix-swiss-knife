@@ -2333,6 +2333,7 @@ class MainWindow(
         title: str = "Balance",
         axis_noun: str = "Balance",
         show_zero_line: bool = False,
+        color_markers_by_sign: bool = False,
     ) -> None:
         fig = themed_figure(figsize=(12, 6), dpi=100)
         ax = fig.add_subplot(111)
@@ -2340,17 +2341,49 @@ class MainWindow(
         y_values = [value for _date_str, value in series]
         x_nums = self._chart_date_nums(x_values)
         color = chart_series_color(0)
+        danger = chart_danger_color()
         sparse = len(y_values) <= _SPARSE_CHART_MARKER_LIMIT
+        if show_zero_line:
+            ax.axhline(
+                0.0,
+                color=MUTED_TEXT,
+                linewidth=1.5,
+                linestyle="-",
+                alpha=0.95,
+                zorder=2,
+            )
         ax.plot(
             x_nums,
             y_values,
             color=color,
             linewidth=CHART_LINEWIDTH,
-            marker="o" if sparse else None,
+            marker=None if color_markers_by_sign else ("o" if sparse else None),
             markersize=CHART_MARKERSIZE,
+            zorder=3,
         )
-        if show_zero_line:
-            ax.axhline(0.0, color=MUTED_TEXT, linewidth=1.0, linestyle="--", alpha=0.7)
+        if color_markers_by_sign:
+            pos_xy = [(x, y) for x, y in zip(x_nums, y_values, strict=True) if y >= 0]
+            neg_xy = [(x, y) for x, y in zip(x_nums, y_values, strict=True) if y < 0]
+            if pos_xy:
+                ax.scatter(
+                    [x for x, _y in pos_xy],
+                    [y for _x, y in pos_xy],
+                    color=color,
+                    s=CHART_MARKERSIZE**2,
+                    zorder=4,
+                    edgecolors="white",
+                    linewidths=0.6,
+                )
+            if neg_xy:
+                ax.scatter(
+                    [x for x, _y in neg_xy],
+                    [y for _x, y in neg_xy],
+                    color=danger,
+                    s=CHART_MARKERSIZE**2,
+                    zorder=4,
+                    edgecolors="white",
+                    linewidths=0.6,
+                )
         self._annotate_balance_chart_extrema(
             ax,
             series,
@@ -7007,6 +7040,7 @@ class MainWindow(
                     title="Income - Expense",
                     axis_noun="Net",
                     show_zero_line=True,
+                    color_markers_by_sign=True,
                 )
                 return
 
