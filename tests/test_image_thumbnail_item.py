@@ -40,6 +40,9 @@ def test_thumbnail_display_side_grows_but_not_below_min(qapp: QApplication, tmp_
     pixmap = thumb._thumb_label.pixmap()
     assert pixmap is not None
     assert not pixmap.isNull()
+    # Landscape: width fills the bound; height stays proportional (not a square crop).
+    assert pixmap.width() == 180 - 4
+    assert pixmap.height() < pixmap.width()
 
     thumb.set_display_side(40)
     assert thumb.display_side() == THUMB_SIZE_MIN
@@ -57,5 +60,26 @@ def test_thumbnail_remove_control_is_compact_tool_button(qapp: QApplication, tmp
     assert isinstance(thumb._remove_button, QToolButton)
     assert thumb._remove_button.width() <= 20
     assert thumb._remove_button.height() <= 20
+    thumb.close()
+    thumb.deleteLater()
+
+
+def test_thumbnail_tall_image_is_not_cropped(qapp: QApplication, tmp_path: Path) -> None:
+    """Tall screenshots must stay fully visible inside a short drop-zone cell."""
+    assert qapp is not None
+    path = tmp_path / "tall.png"
+    image = QImage(80, 400, QImage.Format.Format_RGB32)
+    image.fill(0x112233)
+    assert image.save(str(path))
+    thumb = ImageThumbnailItem(str(path), on_hard_remove=MagicMock())
+    # Cell wider than tall — old square tiles cropped top/bottom of portrait shots.
+    thumb.set_display_bounds(220, 120)
+    pixmap = thumb._thumb_label.pixmap()
+    assert pixmap is not None
+    assert not pixmap.isNull()
+    assert pixmap.height() == 120 - 4
+    assert pixmap.width() < pixmap.height()
+    assert thumb.height() == pixmap.height() + 4
+    assert thumb.width() == pixmap.width() + 4
     thumb.close()
     thumb.deleteLater()

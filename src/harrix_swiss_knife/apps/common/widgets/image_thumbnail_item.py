@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 # Floor for adaptive thumbnails in the drop zone (also the classic fixed size).
 THUMB_SIZE_MIN = 96
+_PAD = 4  # 2 px layout margins on each side
 _REMOVE_BTN_SIZE = 18
 _REMOVE_ICON_SIZE = 12
 _REMOVE_ICON = "x"
@@ -63,7 +64,12 @@ _UNDO_BUTTON_STYLE = (
 
 
 class ImageThumbnailItem(QFrame):
-    """Single image thumbnail with a compact remove (or soft-remove / undo) control."""
+    """Single image thumbnail with a compact remove (or soft-remove / undo) control.
+
+    The tile sizes itself to the scaled pixmap so tall or wide images stay fully
+    visible (aspect-fit). Bounds come from `set_display_bounds` / `set_display_side`.
+
+    """
 
     def __init__(
         self,
@@ -81,16 +87,16 @@ class ImageThumbnailItem(QFrame):
         self._soft_remove = soft_remove
         self._on_soft_removal_changed = on_soft_removal_changed
         self._marked_for_removal = False
-        self._side = THUMB_SIZE_MIN
+        self._max_w = THUMB_SIZE_MIN
+        self._max_h = THUMB_SIZE_MIN
         self._source_pixmap: QPixmap | None = None
-        self.setFixedSize(THUMB_SIZE_MIN, THUMB_SIZE_MIN)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setStyleSheet("ImageThumbnailItem { border: none; background: transparent; }")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Click to preview")
 
         grid = QGridLayout(self)
-        grid.setContentsMargins(2, 2, 2, 2)
+        grid.setContentsMargins(_PAD // 2, _PAD // 2, _PAD // 2, _PAD // 2)
         grid.setSpacing(0)
 
         self._thumb_label = QLabel()
@@ -124,8 +130,8 @@ class ImageThumbnailItem(QFrame):
         self._apply_pixmap()
 
     def display_side(self) -> int:
-        """Return the current square thumbnail side length in pixels."""
-        return self._side
+        """Return the larger bound used for aspect-fit scaling."""
+        return max(self._max_w, self._max_h)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Open lightbox on left click; ignore clicks on the remove button."""
@@ -139,14 +145,19 @@ class ImageThumbnailItem(QFrame):
             return
         super().mouseReleaseEvent(event)
 
-    def set_display_side(self, side: int) -> None:
-        """Resize the tile; `side` is clamped to at least `THUMB_SIZE_MIN`."""
-        side = max(THUMB_SIZE_MIN, int(side))
-        if side == self._side and self.width() == side and self.height() == side:
+    def set_display_bounds(self, max_width: int, max_height: int) -> None:
+        """Fit the full image inside the given width and height without cropping."""
+        max_width = max(THUMB_SIZE_MIN, int(max_width))
+        max_height = max(THUMB_SIZE_MIN, int(max_height))
+        if max_width == self._max_w and max_height == self._max_h and self.width() > 0 and self.height() > 0:
             return
-        self._side = side
-        self.setFixedSize(side, side)
+        self._max_w = max_width
+        self._max_h = max_height
         self._apply_pixmap()
+
+    def set_display_side(self, side: int) -> None:
+        """Fit the full image inside a square bound of the given side length."""
+        self.set_display_bounds(side, side)
 
     def set_marked_for_removal(self, *, marked: bool) -> None:
         """Gray out the thumbnail when marked for removal; show undo control."""
@@ -180,17 +191,21 @@ class ImageThumbnailItem(QFrame):
 
     def _apply_pixmap(self) -> None:
         pixmap = self._source_pixmap
+        content_w = max(8, self._max_w - _PAD)
+        content_h = max(8, self._max_h - _PAD)
         if pixmap is None or pixmap.isNull():
+            self.setFixedSize(self._max_w, self._max_h)
             return
-        inner = max(8, self._side - 8)
-        self._thumb_label.setPixmap(
-            pixmap.scaled(
-                inner,
-                inner,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
+        scaled = pixmap.scaled(
+            content_w,
+            content_h,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
         )
+        self._thumb_label.setPixmap(scaled)
+        self._thumb_label.setFixedSize(scaled.size())
+        # Tile matches the visible pixmap so the drop zone cannot clip top/bottom.
+        self.setFixedSize(scaled.width() + _PAD, scaled.height() + _PAD)
 
     def _handle_remove_clicked(self) -> None:
         if self._soft_remove:

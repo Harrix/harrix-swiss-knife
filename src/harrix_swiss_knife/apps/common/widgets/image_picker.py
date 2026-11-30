@@ -646,11 +646,11 @@ class ImagePicker(QWidget):
         if temp_path and self._on_paths is not None:
             self._on_paths([temp_path])
 
-    def _compute_multi_thumb_side(self) -> int:
-        """Pick a square side that fills the drop zone, never below `THUMB_SIZE_MIN`."""
+    def _compute_multi_thumb_cell(self) -> tuple[int, int]:
+        """Return per-thumbnail max width/height that fits the drop zone."""
         count = len(self._thumbnail_items)
         if count <= 0:
-            return THUMB_SIZE_MIN
+            return THUMB_SIZE_MIN, THUMB_SIZE_MIN
         scroll = getattr(self, "_thumbs_scroll", None)
         drop = getattr(self, "_drop_area", None)
         avail_w = 0
@@ -663,13 +663,12 @@ class ImagePicker(QWidget):
             avail_w = max(avail_w, drop.width() - 24)
             avail_h = max(avail_h, drop.height() - 24)
         if avail_w <= 0 or avail_h <= 0:
-            return THUMB_SIZE_MIN
+            return THUMB_SIZE_MIN, THUMB_SIZE_MIN
         layout = getattr(self, "_thumbs_layout", None)
         spacing = layout.spacing() if layout is not None else 8
         gaps = spacing * max(0, count - 1)
-        by_width = (avail_w - gaps) // count
-        side = min(by_width, avail_h)
-        return max(THUMB_SIZE_MIN, side)
+        cell_w = (avail_w - gaps) // count
+        return max(THUMB_SIZE_MIN, cell_w), max(THUMB_SIZE_MIN, avail_h)
 
     def _copy_to_save_dir_single(self, source: Path) -> Path:
         if self._save_dir is None:
@@ -920,7 +919,7 @@ class ImagePicker(QWidget):
                 button.setStyleSheet(sheet)
 
     def _relayout_multi_thumbnails(self) -> None:
-        """Grow thumbnails to fill the drop zone; keep `THUMB_SIZE_MIN` as the floor."""
+        """Fit each thumbnail fully inside the drop zone without cropping."""
         if self._relayouting_thumbs:
             return
         if self._mode != ImagePickerMode.MULTI or not self._thumbnail_items:
@@ -929,14 +928,16 @@ class ImagePicker(QWidget):
             return
         self._relayouting_thumbs = True
         try:
-            side = self._compute_multi_thumb_side()
+            cell_w, cell_h = self._compute_multi_thumb_cell()
             for thumb in self._thumbnail_items:
-                thumb.set_display_side(side)
+                thumb.set_display_bounds(cell_w, cell_h)
             margins = self._thumbs_layout.contentsMargins()
             spacing = self._thumbs_layout.spacing()
             count = len(self._thumbnail_items)
-            width = margins.left() + margins.right() + count * side + spacing * max(0, count - 1)
-            height = margins.top() + margins.bottom() + side
+            thumbs_w = sum(thumb.width() for thumb in self._thumbnail_items)
+            thumbs_h = max((thumb.height() for thumb in self._thumbnail_items), default=THUMB_SIZE_MIN)
+            width = margins.left() + margins.right() + thumbs_w + spacing * max(0, count - 1)
+            height = margins.top() + margins.bottom() + thumbs_h
             viewport = self._thumbs_scroll.viewport()
             self._thumbs_container.setMinimumSize(
                 max(width, viewport.width() if count == 1 else width),
