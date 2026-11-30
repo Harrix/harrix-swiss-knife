@@ -51,6 +51,28 @@ def test_thumbnail_display_side_grows_but_not_below_min(qapp: QApplication, tmp_
     thumb.deleteLater()
 
 
+def test_thumbnail_fits_entirely_inside_short_wide_cell(qapp: QApplication, tmp_path: Path) -> None:
+    """Portrait receipt must not overflow a short wide viewport (no side/vertical crop)."""
+    assert qapp is not None
+    path = tmp_path / "receipt.png"
+    image = QImage(470, 750, QImage.Format.Format_RGB32)
+    image.fill(0xFFEEDD)
+    assert image.save(str(path))
+    thumb = ImageThumbnailItem(str(path), on_hard_remove=MagicMock())
+    thumb.set_display_bounds(500, 200)
+    pixmap = thumb._thumb_label.pixmap()
+    assert pixmap is not None
+    assert not pixmap.isNull()
+    assert pixmap.width() <= 500 - 4
+    assert pixmap.height() <= 200 - 4
+    assert thumb.width() <= 500
+    assert thumb.height() <= 200
+    # Height-limited fit for this aspect ratio.
+    assert pixmap.height() == 200 - 4
+    thumb.close()
+    thumb.deleteLater()
+
+
 def test_thumbnail_remove_control_is_compact_tool_button(qapp: QApplication, tmp_path: Path) -> None:
     """Remove control stays a small tool button, not a 32px Fluent push button."""
     assert qapp is not None

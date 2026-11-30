@@ -114,8 +114,9 @@ class ImageThumbnailItem(QFrame):
 
     def set_display_bounds(self, max_width: int, max_height: int) -> None:
         """Fit the full image inside the given width and height without cropping."""
-        max_width = max(THUMB_SIZE_MIN, int(max_width))
-        max_height = max(THUMB_SIZE_MIN, int(max_height))
+        # Allow below THUMB_SIZE_MIN when the drop zone is short — never clip.
+        max_width = max(8, int(max_width))
+        max_height = max(8, int(max_height))
         if max_width == self._max_w and max_height == self._max_h and self.width() > 0 and self.height() > 0:
             return
         self._max_w = max_width
@@ -124,7 +125,7 @@ class ImageThumbnailItem(QFrame):
 
     def set_display_side(self, side: int) -> None:
         """Fit the full image inside a square bound of the given side length."""
-        self.set_display_bounds(side, side)
+        self.set_display_bounds(max(THUMB_SIZE_MIN, side), max(THUMB_SIZE_MIN, side))
 
     def set_marked_for_removal(self, *, marked: bool) -> None:
         """Gray out the thumbnail when marked for removal; show undo control."""
@@ -314,8 +315,9 @@ Fit the full image inside the given width and height without cropping.
 
 ```python
 def set_display_bounds(self, max_width: int, max_height: int) -> None:
-        max_width = max(THUMB_SIZE_MIN, int(max_width))
-        max_height = max(THUMB_SIZE_MIN, int(max_height))
+        # Allow below THUMB_SIZE_MIN when the drop zone is short — never clip.
+        max_width = max(8, int(max_width))
+        max_height = max(8, int(max_height))
         if max_width == self._max_w and max_height == self._max_h and self.width() > 0 and self.height() > 0:
             return
         self._max_w = max_width
@@ -338,7 +340,7 @@ Fit the full image inside a square bound of the given side length.
 
 ```python
 def set_display_side(self, side: int) -> None:
-        self.set_display_bounds(side, side)
+        self.set_display_bounds(max(THUMB_SIZE_MIN, side), max(THUMB_SIZE_MIN, side))
 ```
 
 </details>
