@@ -123,10 +123,11 @@ private fun ensureSourceAndLayer(
     if (style.getLayer(layerId) == null) {
         style.addLayer(
             CircleLayer(layerId, sourceId).withProperties(
-                circleRadius(8f),
+                // ~19 m cells: slightly smaller dots so dense neighborhoods do not look solid.
+                circleRadius(5.5f),
                 circleColor(colorFor(source)),
-                circleOpacity(0.65f),
-                circleStrokeWidth(1.2f),
+                circleOpacity(0.7f),
+                circleStrokeWidth(0.8f),
                 circleStrokeColor(Color.WHITE),
             ),
         )

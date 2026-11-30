@@ -47,7 +47,11 @@ class VisitedPlacesDatabase(
         oldVersion: Int,
         newVersion: Int,
     ) {
-        // v1 initial schema
+        // v2: geohash precision 7 → 9; drop coarse cells so imports/live re-encode cleanly.
+        if (oldVersion < 2) {
+            db.execSQL("DELETE FROM visited_cell")
+            db.execSQL("DELETE FROM import_run")
+        }
     }
 
     fun upsertVisit(
@@ -157,6 +161,14 @@ class VisitedPlacesDatabase(
             }
     }
 
+    fun clearSource(source: VisitSource) {
+        writableDatabase.delete(
+            "visited_cell",
+            "source = ?",
+            arrayOf(source.storageKey),
+        )
+    }
+
     fun beginImportRun(source: VisitSource): Long {
         val values =
             ContentValues().apply {
@@ -255,7 +267,7 @@ class VisitedPlacesDatabase(
 
     companion object {
         private const val DB_NAME = "visited_places.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
     }
 }
 

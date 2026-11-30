@@ -17,6 +17,8 @@ class PhotoVisitImporter(
     )
 
     fun scanAll(): Result {
+        // Rebuild photos layer from EXIF so precision / filter changes apply cleanly.
+        database.clearSource(VisitSource.Photos)
         val runId = database.beginImportRun(VisitSource.Photos)
         var accepted = 0
         var skipped = 0

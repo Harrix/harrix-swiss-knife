@@ -14,7 +14,9 @@ sealed class LocationFilterResult {
  */
 object LocationSampleFilter {
     const val MaxAccuracyMeters: Float = 80f
-    const val MaxSpeedMetersPerSecond: Double = 20.0 * 1000.0 / 3600.0 // 20 km/h
+
+    // Allow GPS jitter between short updates; still filters car/teleport spikes.
+    const val MaxSpeedMetersPerSecond: Double = 40.0 * 1000.0 / 3600.0 // 40 km/h
     const val MaxJumpMeters: Double = 2_000.0
     const val SoftGoogleMaxSpeedMetersPerSecond: Double = 80.0 * 1000.0 / 3600.0 // 80 km/h
     const val SoftGoogleMaxJumpMeters: Double = 50_000.0

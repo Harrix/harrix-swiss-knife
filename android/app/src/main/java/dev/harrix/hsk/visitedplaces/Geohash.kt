@@ -9,10 +9,10 @@ import kotlin.math.sqrt
 /**
  * Compact geohash encode/decode for visit aggregation.
  *
- * Precision 7 ≈ 150 m cells — suitable for street-scale “been here” coverage.
+ * Precision 9 ≈ 19 m cells — dense enough for neighborhood walks / photo coverage.
  */
 object Geohash {
-    const val DEFAULT_PRECISION: Int = 7
+    const val DEFAULT_PRECISION: Int = 9
 
     private const val Base32 = "0123456789bcdefghjkmnpqrstuvwxyz"
 

@@ -85,9 +85,10 @@ class VisitedPlacesLocationService : Service() {
         }
         val request =
             LocationRequest
-                .Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, INTERVAL_MS)
+                .Builder(Priority.PRIORITY_HIGH_ACCURACY, INTERVAL_MS)
                 .setMinUpdateIntervalMillis(MIN_INTERVAL_MS)
-                .setMinUpdateDistanceMeters(25f)
+                .setMinUpdateDistanceMeters(8f)
+                .setWaitForAccurateLocation(false)
                 .build()
         try {
             fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
@@ -151,8 +152,10 @@ class VisitedPlacesLocationService : Service() {
         const val ACTION_STOP: String = "dev.harrix.hsk.visitedplaces.STOP"
         private const val CHANNEL_ID = "visited_places_tracking"
         private const val NOTIFICATION_ID = 47201
-        private const val INTERVAL_MS = 120_000L
-        private const val MIN_INTERVAL_MS = 60_000L
+
+        // Walk-friendly cadence: enough points for a neighborhood stroll without max GPS drain.
+        private const val INTERVAL_MS = 15_000L
+        private const val MIN_INTERVAL_MS = 8_000L
 
         fun start(context: Context) {
             val intent = Intent(context, VisitedPlacesLocationService::class.java)

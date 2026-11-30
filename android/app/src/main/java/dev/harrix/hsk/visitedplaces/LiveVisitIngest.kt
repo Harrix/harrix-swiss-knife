@@ -1,10 +1,14 @@
 package dev.harrix.hsk.visitedplaces
 
-/** Applies live filters + dwell gate and upserts accepted visits. */
+/**
+ * Applies live filters and upserts accepted visits.
+ *
+ * Every accepted fix writes the cell immediately (no multi-sample dwell gate), so a short
+ * walk still paints a trail. Accuracy/speed/jump filters still reject GPS spikes.
+ */
 class LiveVisitIngest(
     private val database: VisitedPlacesDatabase,
     private val preferences: VisitedPlacesPreferences,
-    private val dwellGate: CellDwellGate = CellDwellGate(),
 ) {
     fun onLocation(
         latitude: Double,
@@ -30,23 +34,21 @@ class LiveVisitIngest(
             return false
         }
         val cellId = Geohash.encode(latitude, longitude)
-        val bump =
-            if (manual) {
-                true
+        val dwellMs =
+            if (manual || last == null) {
+                0L
             } else {
-                dwellGate.onAcceptedSample(cellId, timeMs)
+                (timeMs - last.timeMs).coerceAtLeast(0L)
             }
-        if (bump) {
-            database.upsertVisit(
-                source = VisitSource.Live,
-                latitude = latitude,
-                longitude = longitude,
-                timeMs = timeMs,
-                dwellMs = if (manual) 0L else LocationSampleFilter.DwellMinMs / 2,
-                visitIncrement = 1,
-                manual = manual,
-            )
-        }
+        database.upsertVisit(
+            source = VisitSource.Live,
+            latitude = latitude,
+            longitude = longitude,
+            timeMs = timeMs,
+            dwellMs = dwellMs,
+            visitIncrement = 1,
+            manual = manual,
+        )
         preferences.saveAcceptedFix(
             LocationSampleFilter.AcceptedFix(
                 latitude = latitude,
@@ -55,6 +57,6 @@ class LiveVisitIngest(
                 cellId = cellId,
             ),
         )
-        return bump
+        return true
     }
 }
