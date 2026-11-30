@@ -17,6 +17,7 @@ lang: en
 - [🔧 Function `colorize_html_links`](#-function-colorize_html_links)
 - [🔧 Function `critical`](#-function-critical)
 - [🔧 Function `information`](#-function-information)
+- [🔧 Function `information_scrollable`](#-function-information_scrollable)
 - [🔧 Function `prepare_box`](#-function-prepare_box)
 - [🔧 Function `question`](#-function-question)
 - [🔧 Function `warning`](#-function-warning)
@@ -189,7 +190,7 @@ Args:
 
 - `rich_text` (`bool`): When `True`, interpret `text` as HTML rich text
   (so links are clickable). Defaults to `False`.
-- [`clipboard_text`](../../actions/common/about_fluent_dialog.g.md#%EF%B8%8F-method-clipboard_text) (`str | None`): Plain text for the Copy button when
+- `clipboard_text` (`str | None`): Plain text for the Copy button when
   `text` is HTML. Defaults to `None` (copy from dialog fields).
 
 <details>
@@ -221,6 +222,69 @@ def information(
         setattr(box, _CLIPBOARD_TEXT_ATTR, clipboard_text)
     prepare_box(box)
     return _exec_box(box)
+```
+
+</details>
+
+## 🔧 Function `information_scrollable`
+
+```python
+def information_scrollable(parent: QWidget | None, title: str, text: str, *, clipboard_text: str | None = None) -> None
+```
+
+Show a long plain-text result in a screen-bounded scrollable dialog.
+
+Use this instead of [`information`](#-function-information) when the body can grow taller than the
+display (export reports, multi-line sync logs). Close and Escape always
+dismiss the dialog; Copy puts `clipboard_text` or `text` on the clipboard.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def information_scrollable(
+    parent: QWidget | None,
+    title: str,
+    text: str,
+    *,
+    clipboard_text: str | None = None,
+) -> None:
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    qt_modality.set_owner_window_modal(dialog)
+    layout = QVBoxLayout(dialog)
+    editor = QPlainTextEdit(dialog)
+    editor.setReadOnly(True)
+    editor.setPlainText(text)
+    editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+    layout.addWidget(editor, stretch=1)
+
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, dialog)
+    copy_btn = buttons.addButton("Copy", QDialogButtonBox.ButtonRole.ActionRole)
+    payload = clipboard_text if clipboard_text is not None else text
+
+    def _copy() -> None:
+        QGuiApplication.clipboard().setText(payload)
+
+    copy_btn.clicked.connect(_copy)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    apply_lucide_dialog_buttons(buttons)
+
+    screen = dialog.screen()
+    if screen is None:
+        screen = QGuiApplication.primaryScreen()
+    if screen is not None:
+        avail = screen.availableGeometry()
+        width = min(720, max(480, avail.width() * 2 // 3))
+        height = min(560, max(320, avail.height() * 2 // 3))
+        dialog.resize(width, height)
+        frame = dialog.frameGeometry()
+        frame.moveCenter(avail.center())
+        dialog.move(frame.topLeft())
+    else:
+        dialog.resize(640, 480)
+    dialog.exec()
 ```
 
 </details>

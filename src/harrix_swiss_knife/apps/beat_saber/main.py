@@ -331,15 +331,21 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return
         zip_path = default_export_zip_path(self._app_config)
         db_path = self.db_manager.db_path
+        cancel_event = threading.Event()
         if source == "pc":
 
             def _work_pc() -> Any:
-                result = export_pc_saves(zip_path)
+                result = export_pc_saves(zip_path, should_cancel=cancel_event.is_set)
                 if result.ok and result.zip_path is not None:
                     ingest_backup_zip(db_path, result.zip_path, source_override=source)
                 return result
 
-            result = self._run_with_toast("Exporting Beat Saber PC saves…", _work_pc)
+            result = self._run_with_toast(
+                "Exporting Beat Saber PC saves…",
+                _work_pc,
+                cancellable=True,
+                cancel_event=cancel_event,
+            )
         else:
             device = self._pick_quest_device()
             if device is None:
@@ -347,18 +353,24 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             adb, serial = device
 
             def _work_quest() -> Any:
-                result = export_quest_saves(adb, serial, zip_path)
+                result = export_quest_saves(adb, serial, zip_path, should_cancel=cancel_event.is_set)
                 if result.ok and result.zip_path is not None:
                     ingest_backup_zip(db_path, result.zip_path, source_override=source)
                 return result
 
-            result = self._run_with_toast("Exporting Beat Saber Quest saves…", _work_quest)
+            result = self._run_with_toast(
+                "Exporting Beat Saber Quest saves…",
+                _work_quest,
+                cancellable=True,
+                cancel_event=cancel_event,
+            )
         text = result.message
         if result.lines:
-            text += "\n\n" + "\n".join(result.lines[-40:])
-        message_box.information(self, f"Export {source.upper()}", text)
-        self._refresh_all_views()
-        self._start_cover_fetch()
+            text += "\n\n" + "\n".join(result.lines)
+        message_box.information_scrollable(self, f"Export {source.upper()}", text)
+        if result.ok:
+            self._refresh_all_views()
+            self._start_cover_fetch()
 
     def _on_import_backups(self) -> None:
         if self.db_manager is None or not self._ensure_idle():
@@ -377,7 +389,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 "Importing Beat Saber backups…",
                 lambda: ingest_backup_folder(db_path, folder),
             )
-            message_box.information(self, "Import backups", result.message + "\n\n" + "\n".join(result.lines[:20]))
+            import_text = result.message
+            if result.lines:
+                import_text += "\n\n" + "\n".join(result.lines)
+            message_box.information_scrollable(self, "Import backups", import_text)
             self._refresh_all_views()
             self._start_cover_fetch()
             return
@@ -398,7 +413,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return lines
 
         lines = self._run_with_toast("Importing Beat Saber backup ZIPs…", _work_files)
-        message_box.information(self, "Import backups", "\n".join(lines))
+        message_box.information_scrollable(self, "Import backups", "\n".join(lines))
         self._refresh_all_views()
         self._start_cover_fetch()
 
@@ -732,10 +747,23 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         make_table_columns_resizable(self.tableView_scores, stretch_last=True, force_reinit=True)
         self.tableView_scores.setColumnWidth(0, 78)
 
-    def _run_with_toast(self, message: str, work: Callable[[], _T]) -> _T:
+    def _run_with_toast(
+        self,
+        message: str,
+        work: Callable[[], _T],
+        *,
+        cancellable: bool = False,
+        cancel_event: threading.Event | None = None,
+    ) -> _T:
         """Run blocking I/O off the UI thread while a countdown toast is visible."""
         self._busy_operation = True
-        toast = ToastCountdownNotification(message, parent=self)
+        toast: ToastCountdownNotification | ToastProgressNotification
+        if cancellable:
+            toast = ToastProgressNotification(message, total=0, parent=self, cancellable=True)
+            if cancel_event is not None:
+                toast.cancel_requested.connect(cancel_event.set)
+        else:
+            toast = ToastCountdownNotification(message, parent=self)
         toast.start_countdown()
         try:
             with ThreadPoolExecutor(max_workers=1) as pool:
@@ -745,6 +773,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                     sleep(0.05)
                 return future.result()
         finally:
+            if isinstance(toast, ToastProgressNotification):
+                toast.mark_completed()
             toast.close()
             self._busy_operation = False
 

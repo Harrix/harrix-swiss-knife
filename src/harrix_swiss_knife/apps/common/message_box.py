@@ -7,12 +7,22 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
-from PySide6.QtWidgets import QAbstractButton, QLabel, QMessageBox, QWidget
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.fluent.style import accent_button_qss, push_button_qss
 from harrix_swiss_knife.fluent.theme import bind_theme, is_fluent_themed, mix, palette_for, to_qpalette
 from harrix_swiss_knife.qt_lucide_icon import (
+    apply_lucide_dialog_buttons,
     style_accept_button,
     style_cancel_button,
     style_delete_button,
@@ -161,6 +171,58 @@ def information(
         setattr(box, _CLIPBOARD_TEXT_ATTR, clipboard_text)
     prepare_box(box)
     return _exec_box(box)
+
+
+def information_scrollable(
+    parent: QWidget | None,
+    title: str,
+    text: str,
+    *,
+    clipboard_text: str | None = None,
+) -> None:
+    """Show a long plain-text result in a screen-bounded scrollable dialog.
+
+    Use this instead of `information` when the body can grow taller than the
+    display (export reports, multi-line sync logs). Close and Escape always
+    dismiss the dialog; Copy puts `clipboard_text` or `text` on the clipboard.
+
+    """
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    qt_modality.set_owner_window_modal(dialog)
+    layout = QVBoxLayout(dialog)
+    editor = QPlainTextEdit(dialog)
+    editor.setReadOnly(True)
+    editor.setPlainText(text)
+    editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+    layout.addWidget(editor, stretch=1)
+
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, dialog)
+    copy_btn = buttons.addButton("Copy", QDialogButtonBox.ButtonRole.ActionRole)
+    payload = clipboard_text if clipboard_text is not None else text
+
+    def _copy() -> None:
+        QGuiApplication.clipboard().setText(payload)
+
+    copy_btn.clicked.connect(_copy)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    apply_lucide_dialog_buttons(buttons)
+
+    screen = dialog.screen()
+    if screen is None:
+        screen = QGuiApplication.primaryScreen()
+    if screen is not None:
+        avail = screen.availableGeometry()
+        width = min(720, max(480, avail.width() * 2 // 3))
+        height = min(560, max(320, avail.height() * 2 // 3))
+        dialog.resize(width, height)
+        frame = dialog.frameGeometry()
+        frame.moveCenter(avail.center())
+        dialog.move(frame.topLeft())
+    else:
+        dialog.resize(640, 480)
+    dialog.exec()
 
 
 def prepare_box(box: QMessageBox) -> None:
