@@ -46,6 +46,7 @@ _SIDE_MIN_WIDTH = 360
 _CONTENT_MIN_WIDTH = 400
 _EXCHANGE_LABEL_WIDTH = 90
 _EXCHANGE_FIELD_MIN_WIDTH = 100
+_EXCHANGE_CALC_BUTTON_MIN_WIDTH = 140
 _SPLITTER_SAVE_DELAY_MS = 400
 _TWO_PANE_SPLITTER_LEN = 2
 # Exchange rates table: From / To / Rate / Date — Rate needs the leftover width.
@@ -482,15 +483,24 @@ def _polish_exchange(host: Any) -> None:
     host.pushButton_exchange_add.setStyleSheet(button_cta_mint_qss())
     apply_lucide_button_icon(host.pushButton_exchange_add, "plus")
 
-    host.pushButton_calculate_exchange.setText("Calculate to by rate")
+    host.pushButton_calculate_exchange.setText("Calculate to")
+    host.pushButton_calculate_exchange.setToolTip("Set To = From * Rate")
     host.pushButton_calculate_exchange.setStyleSheet(button_idle_qss())
     apply_lucide_button_icon(host.pushButton_calculate_exchange, "calculator")
+    host.pushButton_calculate_exchange.setMinimumWidth(0)
     host.pushButton_calculate_exchange.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+    host.pushButton_calculate_exchange.setMinimumWidth(
+        max(host.pushButton_calculate_exchange.sizeHint().width(), _EXCHANGE_CALC_BUTTON_MIN_WIDTH)
+    )
 
     host.pushButton_calculate_fee.setText("Calculate fee")
     host.pushButton_calculate_fee.setStyleSheet(button_idle_qss())
     apply_lucide_button_icon(host.pushButton_calculate_fee, "percent")
+    host.pushButton_calculate_fee.setMinimumWidth(0)
     host.pushButton_calculate_fee.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+    host.pushButton_calculate_fee.setMinimumWidth(
+        max(host.pushButton_calculate_fee.sizeHint().width(), _EXCHANGE_CALC_BUTTON_MIN_WIDTH)
+    )
     _compact_table(host.tableView_exchange)
 
 
