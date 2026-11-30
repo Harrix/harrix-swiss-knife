@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -23,13 +26,12 @@ from PySide6.QtWidgets import (
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.beat_saber import covers
 from harrix_swiss_knife.apps.common.ui_chrome import (
-    BRAND_INK,
     BUTTON_DANGER_BG,
     BUTTON_SUCCESS_BG,
     MUTED_TEXT,
     SELECTION_BORDER,
 )
-from harrix_swiss_knife.beat_saber_saves.chart_order import characteristic_display_name, is_ss_rank
+from harrix_swiss_knife.beat_saber_saves.chart_order import chart_label, is_ss_rank
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons, create_lucide_icon
 
 if TYPE_CHECKING:
@@ -47,8 +49,9 @@ _ROLE_LEVEL_ID = Qt.ItemDataRole.UserRole
 _COVER_EDGE = 160
 _THUMB_EDGE = 56
 _CAUTION = "#c47d1a"
-_HISTORY_RANK_COLUMN = 2
-_HISTORY_FC_COLUMN = 3
+_HISTORY_RESULT_COLUMN = 2
+_PROGRESS_PC_COLUMN = 1
+_PROGRESS_QUEST_COLUMN = 2
 
 
 class AlbumSongsDialog(QDialog):
@@ -149,38 +152,56 @@ class SongDetailDialog(QDialog):
             return
 
         self.setWindowTitle(detail.title)
-        self.resize(860, 640)
+        self.setMinimumSize(780, 560)
+        self.resize(980, 720)
         root = QVBoxLayout(self)
+        root.setSpacing(12)
 
         header = QHBoxLayout()
+        header.setSpacing(16)
         cover = QLabel(self)
         cover.setFixedSize(_COVER_EDGE, _COVER_EDGE)
         cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
         cover_path = covers.resolve_cached_song_cover(db_manager.db_path, detail.level_id)
         cover.setPixmap(_load_cover_pixmap(cover_path, _COVER_EDGE))
-        header.addWidget(cover)
+        header.addWidget(cover, alignment=Qt.AlignmentFlag.AlignTop)
 
         meta = QVBoxLayout()
+        meta.setSpacing(4)
         title = QLabel(detail.title, self)
         title.setWordWrap(True)
+        title.setToolTip(detail.level_id)
         title_font = title.font()
         title_font.setPointSize(title_font.pointSize() + 4)
         title_font.setBold(True)
         title.setFont(title_font)
         meta.addWidget(title)
-        pack_line = detail.pack or "—"
-        meta.addWidget(QLabel(f"Pack: {pack_line}", self))
-        meta.addWidget(QLabel(f"level_id: {detail.level_id}", self))
+
+        pack_label = QLabel(detail.pack or "No pack", self)
+        pack_label.setStyleSheet(f"color: {MUTED_TEXT};")
+        meta.addWidget(pack_label)
+
+        pc_charts = sum(1 for row in detail.charts if row.pc is not None)
+        quest_charts = sum(1 for row in detail.charts if row.quest is not None)
+        summary = QLabel(
+            f"{len(detail.charts)} charts · PC {pc_charts} · Quest {quest_charts}",
+            self,
+        )
+        summary.setStyleSheet(f"color: {MUTED_TEXT};")
+        meta.addWidget(summary)
+
         new_pc = any(row.pc is not None and row.pc.is_new for row in detail.charts)
         new_quest = any(row.quest is not None and row.quest.is_new for row in detail.charts)
         if new_pc or new_quest:
             badges = QHBoxLayout()
+            badges.setSpacing(6)
             if new_pc:
-                badges.addWidget(_source_badge_label(self, "PC", SELECTION_BORDER))
+                badges.addWidget(_source_badge_label(self, "New on PC", SELECTION_BORDER))
             if new_quest:
-                badges.addWidget(_source_badge_label(self, "Quest", BUTTON_DANGER_BG))
+                badges.addWidget(_source_badge_label(self, "New on Quest", BUTTON_DANGER_BG))
             badges.addStretch(1)
             meta.addLayout(badges)
+
         legend = QLabel(
             "Green = SS + Full Combo · Amber = SS without Full Combo · "
             "Red = not SS or missing Full Combo · — = not cleared",
@@ -193,21 +214,15 @@ class SongDetailDialog(QDialog):
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        root.addWidget(QLabel("Clears (PC · Quest)", self))
-        root.addWidget(_progress_table(self, detail.charts), stretch=3)
+        root.addWidget(_section_title(self, "Clears"))
+        progress = _progress_table(self, detail.charts)
+        progress.setMinimumHeight(180)
+        root.addWidget(progress, stretch=3)
 
-        history_pc = tuple(row for row in detail.history if row.source == "pc")
-        history_quest = tuple(row for row in detail.history if row.source == "quest")
-        history_row = QHBoxLayout()
-        pc_col = QVBoxLayout()
-        pc_col.addWidget(QLabel("Recent history · PC", self))
-        pc_col.addWidget(_history_table(self, history_pc), stretch=1)
-        quest_col = QVBoxLayout()
-        quest_col.addWidget(QLabel("Recent history · Quest", self))
-        quest_col.addWidget(_history_table(self, history_quest), stretch=1)
-        history_row.addLayout(pc_col, stretch=1)
-        history_row.addLayout(quest_col, stretch=1)
-        root.addLayout(history_row, stretch=2)
+        root.addWidget(_section_title(self, "Recent history"))
+        history = _history_table(self, detail.history)
+        history.setMinimumHeight(160)
+        root.addWidget(history, stretch=2)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
@@ -216,50 +231,108 @@ class SongDetailDialog(QDialog):
         apply_lucide_dialog_buttons(buttons)
 
 
-def _fc_text(state: SourceClearState | None) -> str:
+def _clear_result_text(state: SourceClearState | None, *, with_score: bool = False) -> str:
     if state is None:
         return "—"
-    return "Full Combo" if state.full_combo else "—"
+    result = f"{state.rank_name} Full Combo" if state.full_combo else f"{state.rank_name} ·"
+    if with_score and state.high_score > 0:
+        return f"{result} · {_format_score(state.high_score)}"
+    return result
+
+
+def _configure_table(table: QTableWidget, *, stretch_column: int) -> None:
+    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    table.setAlternatingRowColors(True)
+    table.setShowGrid(False)
+    table.setWordWrap(False)
+    table.verticalHeader().setVisible(False)
+    table.verticalHeader().setDefaultSectionSize(28)
+    table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+    header = table.horizontalHeader()
+    header.setHighlightSections(False)
+    header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    header.setMinimumSectionSize(72)
+    header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+    header.setSectionResizeMode(stretch_column, QHeaderView.ResizeMode.Stretch)
+    header.setStretchLastSection(False)
+
+
+def _format_observed(value: str) -> str:
+    text = value.strip()
+    if not text:
+        return "—"
+    normalized = text.replace("Z", "+00:00")
+    try:
+        when = datetime.fromisoformat(normalized)
+    except ValueError:
+        if "T" in text:
+            return text.replace("T", " ", 1)[:19]
+        return text
+    return when.strftime("%Y-%m-%d %H:%M")
+
+
+def _format_score(score: int) -> str:
+    return f"{score:,}"
 
 
 def _history_table(parent: QWidget, rows: tuple[ClearDetail, ...]) -> QTableWidget:
     table = QTableWidget(parent)
-    headers = ["Mode", "Diff", "Rank", "Full Combo", "Score", "Plays", "Observed", ""]
+    headers = ["Source", "Chart", "Result", "Score", "Plays", "Observed"]
     table.setColumnCount(len(headers))
     table.setHorizontalHeaderLabels(headers)
-    table.setRowCount(len(rows))
-    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    table.verticalHeader().setVisible(False)
+    table.setRowCount(max(len(rows), 1))
+    _configure_table(table, stretch_column=1)
+
+    if not rows:
+        empty = QTableWidgetItem("No history yet")
+        empty.setForeground(QColor(MUTED_TEXT))
+        table.setItem(0, 0, empty)
+        for column in range(1, len(headers)):
+            table.setItem(0, column, QTableWidgetItem(""))
+        return table
+
     muted = QColor(MUTED_TEXT)
     for row_index, row in enumerate(rows):
+        result = f"{row.rank_name} Full Combo" if row.full_combo else f"{row.rank_name} ·"
+        if row.source == "pc":
+            source_label = "PC"
+        elif row.source == "quest":
+            source_label = "Quest"
+        else:
+            source_label = row.source
         values = (
-            characteristic_display_name(row.characteristic) or "Standard",
-            row.difficulty_name,
-            row.rank_name,
-            "Full Combo" if row.full_combo else "—",
-            str(row.high_score),
+            source_label,
+            chart_label(row.characteristic, row.difficulty),
+            result,
+            _format_score(row.high_score),
             str(row.play_count),
-            row.observed_at,
-            _new_badge_text(row),
+            _format_observed(row.observed_at),
         )
         for column, value in enumerate(values):
             item = QTableWidgetItem(value)
-            if column == _HISTORY_RANK_COLUMN:
+            if column == _HISTORY_RESULT_COLUMN:
                 if is_ss_rank(row.rank_name) and row.full_combo:
                     item.setForeground(QColor(BUTTON_SUCCESS_BG))
+                    font = item.font()
+                    font.setWeight(QFont.Weight.DemiBold)
+                    item.setFont(font)
                 elif not is_ss_rank(row.rank_name):
                     item.setForeground(QColor(BUTTON_DANGER_BG))
+                    font = item.font()
+                    font.setWeight(QFont.Weight.DemiBold)
+                    item.setFont(font)
                 elif not row.full_combo:
                     item.setForeground(QColor(_CAUTION))
-            elif column == _HISTORY_FC_COLUMN and not row.full_combo:
+                    font = item.font()
+                    font.setWeight(QFont.Weight.DemiBold)
+                    item.setFont(font)
+            elif column in {3, 4, 5}:
                 item.setForeground(muted)
-            elif row.is_new and column == len(values) - 1:
-                item.setBackground(QColor(_new_badge_color(row)))
-                item.setForeground(QColor("#ffffff"))
-                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            if row.is_new and column == 0:
+                item.setToolTip("New on latest sync")
             table.setItem(row_index, column, item)
-    table.resizeColumnsToContents()
     return table
 
 
@@ -276,57 +349,44 @@ def _load_cover_pixmap(path: Path | None, edge: int) -> QPixmap:
     return create_lucide_icon("disc-3", edge, color=SELECTION_BORDER).pixmap(QSize(edge, edge))
 
 
-def _new_badge_color(row: ClearDetail) -> str:
-    if row.source == "pc":
-        return SELECTION_BORDER
-    if row.source == "quest":
-        return BUTTON_DANGER_BG
-    return BRAND_INK
-
-
-def _new_badge_text(row: ClearDetail) -> str:
-    if not row.is_new:
-        return ""
-    if row.source == "pc":
-        return "PC"
-    if row.source == "quest":
-        return "Quest"
-    return ""
-
-
 def _progress_table(parent: QWidget, charts: tuple[ChartProgressRow, ...]) -> QTableWidget:
     table = QTableWidget(parent)
-    headers = ["Mode", "Diff", "PC", "Full Combo", "Quest", "Full Combo"]
+    headers = ["Chart", "PC", "Quest"]
     table.setColumnCount(len(headers))
     table.setHorizontalHeaderLabels(headers)
-    table.setRowCount(len(charts))
-    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    table.verticalHeader().setVisible(False)
+    table.setRowCount(max(len(charts), 1))
+    _configure_table(table, stretch_column=0)
+
+    if not charts:
+        empty = QTableWidgetItem("No charts yet")
+        empty.setForeground(QColor(MUTED_TEXT))
+        table.setItem(0, 0, empty)
+        table.setItem(0, 1, QTableWidgetItem(""))
+        table.setItem(0, 2, QTableWidgetItem(""))
+        return table
+
     for row_index, chart in enumerate(charts):
         values = (
-            characteristic_display_name(chart.characteristic) or "Standard",
-            chart.difficulty_name,
-            _rank_text(chart.pc),
-            _fc_text(chart.pc),
-            _rank_text(chart.quest),
-            _fc_text(chart.quest),
+            chart.label,
+            _clear_result_text(chart.pc, with_score=True),
+            _clear_result_text(chart.quest, with_score=True),
         )
         for column, value in enumerate(values):
             item = QTableWidgetItem(value)
-            if column in {2, 3}:
-                _style_progress_item(item, chart.pc, column=column)
-            elif column in {4, 5}:
-                _style_progress_item(item, chart.quest, column=column)
+            if column == _PROGRESS_PC_COLUMN:
+                _style_result_item(item, chart.pc)
+            elif column == _PROGRESS_QUEST_COLUMN:
+                _style_result_item(item, chart.quest)
             table.setItem(row_index, column, item)
-    table.resizeColumnsToContents()
     return table
 
 
-def _rank_text(state: SourceClearState | None) -> str:
-    if state is None:
-        return "—"
-    return state.rank_name
+def _section_title(parent: QWidget, text: str) -> QLabel:
+    label = QLabel(text, parent)
+    font = label.font()
+    font.setBold(True)
+    label.setFont(font)
+    return label
 
 
 def _source_badge_label(parent: QWidget, text: str, color: str) -> QLabel:
@@ -346,21 +406,18 @@ def _source_badge_label(parent: QWidget, text: str, color: str) -> QLabel:
     return label
 
 
-def _style_progress_item(item: QTableWidgetItem, state: SourceClearState | None, *, column: int) -> None:
+def _style_result_item(item: QTableWidgetItem, state: SourceClearState | None) -> None:
     if state is None:
         item.setForeground(QColor(MUTED_TEXT))
         return
-    if column in {2, 4}:
-        if state.is_ss and state.full_combo:
-            item.setForeground(QColor(BUTTON_SUCCESS_BG))
-        elif not state.is_ss:
-            item.setForeground(QColor(BUTTON_DANGER_BG))
-        else:
-            item.setForeground(QColor(_CAUTION))
-    elif column in {3, 5}:
-        if state.full_combo:
-            item.setForeground(QColor(BUTTON_SUCCESS_BG))
-        else:
-            item.setForeground(QColor(BUTTON_DANGER_BG))
+    font = item.font()
+    font.setWeight(QFont.Weight.DemiBold)
+    item.setFont(font)
+    if state.is_ss and state.full_combo:
+        item.setForeground(QColor(BUTTON_SUCCESS_BG))
+    elif not state.is_ss:
+        item.setForeground(QColor(BUTTON_DANGER_BG))
+    else:
+        item.setForeground(QColor(_CAUTION))
     if state.is_new:
         item.setToolTip("New on latest sync")
