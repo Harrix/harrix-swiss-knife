@@ -105,8 +105,6 @@ def test_compute_period_net_flow_series_income_minus_expense() -> None:
         "2024-01-01",
         "2024-02-29",
         "Months",
-        expense_names={"Food"},
-        income_names={"Salary"},
     )
     assert series == [
         ("2024-01-31", 60.0),

@@ -21,8 +21,8 @@ def test_chart_categories_list_enabled_only_for_category_charts() -> None:
     assert "radioButton_type_of_chart_category.isChecked()" in uses
     assert "radioButton_type_of_chart_compare_last.isChecked()" in uses
     assert "radioButton_expense_and_income.isChecked()" in uses
-    assert "radioButton_type_of_chart_income_minus_expense.isChecked()" in uses
     assert "radioButton_type_of_chart_expense_share.isChecked()" in uses
+    assert "radioButton_type_of_chart_income_minus_expense" not in uses
     assert "radioButton_type_of_chart_balance" not in uses
     assert "radioButton_type_of_chart_average_salary" not in uses
     sync = inspect.getsource(MainWindow._sync_chart_categories_enabled)

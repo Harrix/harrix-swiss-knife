@@ -2040,7 +2040,6 @@ class MainWindow(
         return (
             self.radioButton_expense_and_income.isChecked()
             or self.radioButton_expense_and_income_compare_last_years.isChecked()
-            or self.radioButton_type_of_chart_income_minus_expense.isChecked()
             or self.radioButton_type_of_chart_expense_share.isChecked()
             or self.radioButton_type_of_chart_category.isChecked()
             or self.radioButton_type_of_chart_compare_last.isChecked()
@@ -7262,6 +7261,31 @@ class MainWindow(
                 )
                 return
 
+            if self.radioButton_type_of_chart_income_minus_expense.isChecked():
+                net_series = compute_period_net_flow_series(
+                    transaction_rows,
+                    self.db_manager,
+                    date_from,
+                    date_to,
+                    period,
+                    ctx=chart_ctx,
+                )
+                if not net_series:
+                    self._show_no_data_label(
+                        self.verticalLayout_charts_content,
+                        "No data for the selected period",
+                    )
+                    return
+                self._draw_balance_chart(
+                    net_series,
+                    period,
+                    currency_symbol,
+                    title="Income - Expense",
+                    axis_noun="Net",
+                    show_zero_line=True,
+                )
+                return
+
             if self.radioButton_type_of_chart_compare_last.isChecked():
                 self._draw_compare_chart("last", transaction_rows, chart_ctx)
                 return
@@ -7334,39 +7358,6 @@ class MainWindow(
                     )
                     return
                 self._draw_expense_income_chart(expense_series, income_series, period, currency_symbol)
-                return
-
-            if self.radioButton_type_of_chart_income_minus_expense.isChecked():
-                if not expense_names and not income_names:
-                    self._show_no_data_label(
-                        self.verticalLayout_charts_content,
-                        "Please select at least one category",
-                    )
-                    return
-                net_series = compute_period_net_flow_series(
-                    transaction_rows,
-                    self.db_manager,
-                    date_from,
-                    date_to,
-                    period,
-                    expense_names,
-                    income_names,
-                    ctx=chart_ctx,
-                )
-                if not net_series:
-                    self._show_no_data_label(
-                        self.verticalLayout_charts_content,
-                        "No data for the selected period",
-                    )
-                    return
-                self._draw_balance_chart(
-                    net_series,
-                    period,
-                    currency_symbol,
-                    title="Income - Expense",
-                    axis_noun="Net",
-                    show_zero_line=True,
-                )
                 return
 
             if self.radioButton_type_of_chart_expense_share.isChecked():

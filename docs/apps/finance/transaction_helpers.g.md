@@ -1224,13 +1224,14 @@ def compute_period_flow_series(
 ## 🔧 Function `compute_period_net_flow_series`
 
 ```python
-def compute_period_net_flow_series(transaction_rows: list[list[Any]], db_manager: DatabaseManager | None, date_from: str, date_to: str, period: str, expense_names: set[str], income_names: set[str], ctx: ChartComputeContext | None = None) -> list[tuple[str, float]]
+def compute_period_net_flow_series(transaction_rows: list[list[Any]], db_manager: DatabaseManager | None, date_from: str, date_to: str, period: str, ctx: ChartComputeContext | None = None) -> list[tuple[str, float]]
 ```
 
-Per-period income minus expense for selected categories in default currency.
+Per-period income minus expense for all categories in default currency.
 
-Positive values mean income exceeded expenses in that bucket; negative means
-spending exceeded income. Empty category sets contribute zero for that side.
+Category list filters are ignored: every income and expense transaction in the
+date range counts. Positive values mean income exceeded expenses in that
+bucket; negative means spending exceeded income.
 
 <details>
 <summary>Code:</summary>
@@ -1242,53 +1243,33 @@ def compute_period_net_flow_series(
     date_from: str,
     date_to: str,
     period: str,
-    expense_names: set[str],
-    income_names: set[str],
     ctx: ChartComputeContext | None = None,
 ) -> list[tuple[str, float]]:
-    if db_manager is None or (not expense_names and not income_names):
+    if db_manager is None:
         return []
 
-    expense_series = (
-        compute_period_flow_series(
-            transaction_rows,
-            db_manager,
-            date_from,
-            date_to,
-            period,
-            expense_names,
-            category_type=0,
-            ctx=ctx,
-        )
-        if expense_names
-        else []
-    )
-    income_series = (
-        compute_period_flow_series(
-            transaction_rows,
-            db_manager,
-            date_from,
-            date_to,
-            period,
-            income_names,
-            category_type=1,
-            ctx=ctx,
-        )
-        if income_names
-        else []
-    )
-    if expense_series and income_series:
-        return [
-            (date_str, income_value - expense_value)
-            for (date_str, income_value), (_expense_date, expense_value) in zip(
-                income_series,
-                expense_series,
-                strict=True,
-            )
-        ]
-    if income_series:
-        return income_series
-    return [(date_str, -expense_value) for date_str, expense_value in expense_series]
+    buckets = iter_period_buckets(date_from, date_to, period)
+    if not buckets:
+        return []
+
+    income_rows: list[tuple[str, float]] = []
+    expense_rows: list[tuple[str, float]] = []
+    for row in transaction_rows:
+        if len(row) < MIN_TRANSACTION_ROW_LENGTH:
+            continue
+        amount = _amount_in_default(row, db_manager, ctx)
+        date_str = str(row[5])
+        if int(row[7]) == 1:
+            income_rows.append((date_str, amount))
+        elif int(row[7]) == 0:
+            expense_rows.append((date_str, amount))
+
+    result: list[tuple[str, float]] = []
+    for bucket_start, bucket_end in buckets:
+        income_total = sum(amount for date_str, amount in income_rows if bucket_start <= date_str <= bucket_end)
+        expense_total = sum(amount for date_str, amount in expense_rows if bucket_start <= date_str <= bucket_end)
+        result.append((bucket_end, income_total - expense_total))
+    return result
 ```
 
 </details>
