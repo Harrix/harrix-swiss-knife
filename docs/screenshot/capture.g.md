@@ -18,6 +18,7 @@ lang: en
 - [🔧 Function `prepare_capture_long_press_freeze`](#-function-prepare_capture_long_press_freeze)
 - [🔧 Function `select_region`](#-function-select_region)
 - [🔧 Function `set_pending_screen_freeze`](#-function-set_pending_screen_freeze)
+- [🔧 Function `show_screenshot_preview`](#-function-show_screenshot_preview)
 - [🔧 Function `shutdown_capture_worker`](#-function-shutdown_capture_worker)
 - [🔧 Function `take_pending_screen_freeze`](#-function-take_pending_screen_freeze)
 - [🔧 Function `warmup_capture_worker`](#-function-warmup_capture_worker)
@@ -377,6 +378,28 @@ Store a desktop freeze for the next `_capture_loop` / `_select_loop` pass.
 def set_pending_screen_freeze(grabs: Sequence[ScreenGrab], geometry: QRect) -> None:
     global _pending_screen_freeze  # noqa: PLW0603
     _pending_screen_freeze = (list(grabs), QRect(geometry))
+```
+
+</details>
+
+## 🔧 Function `show_screenshot_preview`
+
+```python
+def show_screenshot_preview(image: QImage) -> QWidget
+```
+
+Open the preview dialog (lazy import keeps the capture helper free of WebEngine-adjacent UI).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def show_screenshot_preview(image: QImage) -> QWidget:
+    from harrix_swiss_knife.screenshot.preview_dialog import (  # noqa: PLC0415
+        show_screenshot_preview as _show,
+    )
+
+    return _show(image)
 ```
 
 </details>

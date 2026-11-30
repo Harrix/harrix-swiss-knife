@@ -235,9 +235,14 @@ def run_tray_application(log: logging.Logger, *, main_menu_cls: type[MainMenuBas
 
     _log_startup_phase(log, "Creating QApplication", startup_t0)
     ensure_windows_app_user_model_id()
+    # Required before QApplication when QWebEngineView is used later (AI Markdown).
+    # Without it Chromium can FATAL with CalledOnValidBrowserThread / Unknown Thread.
+    if QApplication.instance() is None:
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, on=True)
     existing = QApplication.instance()
     app = cast("QApplication", existing) if existing is not None else QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+    _prime_qt_webengine_on_main_thread(log)
     apply_window_icon(app)
     install_flexible_decimal_separators(app)
     install_spellcheck(app)

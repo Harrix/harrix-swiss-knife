@@ -114,7 +114,11 @@ def _run_daemon() -> int:
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     existing = QApplication.instance()
     if existing is None:
+        # Distinct from the tray app so OpenGL / Chromium state never collide.
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, on=True)
         app = QApplication(sys.argv[:1])
+        app.setApplicationName("HarrixSwissKnifeCapture")
+        app.setOrganizationName("Harrix")
     elif isinstance(existing, QApplication):
         app = existing
     else:
@@ -348,7 +352,10 @@ def _run_oneshot() -> int:
     existing = QApplication.instance()
     created_app = existing is None
     if created_app:
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, on=True)
         app = QApplication(sys.argv[:1])
+        app.setApplicationName("HarrixSwissKnifeCapture")
+        app.setOrganizationName("Harrix")
     elif isinstance(existing, QApplication):
         app = existing
     else:

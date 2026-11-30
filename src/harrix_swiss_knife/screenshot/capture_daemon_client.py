@@ -155,6 +155,9 @@ class CaptureDaemonClient(QObject):
         env = QProcessEnvironment.systemEnvironment()
         env.insert(_CAPTURE_CHILD_ENV, "1")
         env.insert("PYTHONUNBUFFERED", "1")
+        # Child is plain Qt Widgets; do not inherit the tray app Chromium flags.
+        env.remove("QTWEBENGINE_CHROMIUM_FLAGS")
+        env.remove("QTWEBENGINEPROCESS_PATH")
         proc.setProcessEnvironment(env)
         proc.readyReadStandardOutput.connect(self._on_ready_read_stdout)
         proc.finished.connect(self._on_process_finished)

@@ -16,7 +16,6 @@ from PySide6.QtWidgets import QApplication, QDialog
 
 from harrix_swiss_knife.screenshot.capture_daemon_client import CaptureDaemonClient
 from harrix_swiss_knife.screenshot.dpi import ScreenGrab
-from harrix_swiss_knife.screenshot.preview_dialog import show_screenshot_preview
 from harrix_swiss_knife.screenshot.region_overlay import (
     RESULT_TOGGLE_ARRANGE,
     RESULT_TOGGLE_KEEP_WINDOWS,
@@ -42,16 +41,6 @@ if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget
 
     from harrix_swiss_knife.screenshot.capture_daemon_client import HideToggleCallback
-
-_HIDE_SETTLE_MS = 200
-_CAPTURE_CHILD_ENV = "HSK_CAPTURE_CHILD"
-_CAPTURE_INPROCESS_ENV = "HSK_CAPTURE_INPROCESS"
-
-# Optional freeze from a capture hotkey long-press (consumed by the next overlay pass).
-_pending_screen_freeze: tuple[list[ScreenGrab], QRect] | None = None
-_daemon_client: CaptureDaemonClient | None = None
-_daemon_freeze_armed = False
-_capture_in_progress = False
 
 
 @dataclass
@@ -352,6 +341,15 @@ def set_pending_screen_freeze(grabs: Sequence[ScreenGrab], geometry: QRect) -> N
     """Store a desktop freeze for the next `_capture_loop` / `_select_loop` pass."""
     global _pending_screen_freeze  # noqa: PLW0603
     _pending_screen_freeze = (list(grabs), QRect(geometry))
+
+
+def show_screenshot_preview(image: QImage) -> QWidget:
+    """Open the preview dialog (lazy import keeps the capture helper free of WebEngine-adjacent UI)."""
+    from harrix_swiss_knife.screenshot.preview_dialog import (  # noqa: PLC0415
+        show_screenshot_preview as _show,
+    )
+
+    return _show(image)
 
 
 def shutdown_capture_worker() -> None:
@@ -735,3 +733,14 @@ def _wait_ms(milliseconds: int) -> None:
     loop = QEventLoop()
     QTimer.singleShot(milliseconds, loop.quit)
     loop.exec()
+
+
+_HIDE_SETTLE_MS = 200
+_CAPTURE_CHILD_ENV = "HSK_CAPTURE_CHILD"
+_CAPTURE_INPROCESS_ENV = "HSK_CAPTURE_INPROCESS"
+
+# Optional freeze from a capture hotkey long-press (consumed by the next overlay pass).
+_pending_screen_freeze: tuple[list[ScreenGrab], QRect] | None = None
+_daemon_client: CaptureDaemonClient | None = None
+_daemon_freeze_armed = False
+_capture_in_progress = False

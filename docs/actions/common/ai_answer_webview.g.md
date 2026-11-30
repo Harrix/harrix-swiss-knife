@@ -13,6 +13,7 @@ lang: en
 
 - [🔧 Function `create_ai_answer_webview`](#-function-create_ai_answer_webview)
 - [🔧 Function `load_ai_answer_html`](#-function-load_ai_answer_html)
+- [🔧 Function `shutdown_ai_answer_webview`](#-function-shutdown_ai_answer_webview)
 - [🔧 Function `webengine_available`](#-function-webengine_available)
 
 </details>
@@ -60,6 +61,38 @@ def load_ai_answer_html(view: QWidget, html: str, *, dist_dir: Path) -> None:
         raise TypeError(msg)
     base = QUrl.fromLocalFile(str(dist_dir.resolve().as_posix()) + "/")
     view.setHtml(html, base)
+```
+
+</details>
+
+## 🔧 Function `shutdown_ai_answer_webview`
+
+```python
+def shutdown_ai_answer_webview(view: QWidget | None) -> None
+```
+
+Stop Chromium work before a dialog destroys the view.
+
+Closing a WebEngine dialog while the GPU/browser threads are still busy can
+FATAL with `CalledOnValidBrowserThread` on Windows. Navigate to a blank page
+first so teardown happens on the browser UI thread.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def shutdown_ai_answer_webview(view: QWidget | None) -> None:
+    if view is None or not isValid(view):
+        return
+    from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: PLC0415
+
+    if not isinstance(view, QWebEngineView):
+        return
+    try:
+        view.page().setHtml("")
+        view.load(QUrl("about:blank"))
+    except RuntimeError:
+        return
 ```
 
 </details>

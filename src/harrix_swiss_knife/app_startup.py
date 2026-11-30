@@ -233,9 +233,14 @@ def run_tray_application(log: logging.Logger, *, main_menu_cls: type[MainMenuBas
 
     _log_startup_phase(log, "Creating QApplication", startup_t0)
     ensure_windows_app_user_model_id()
+    # Required before QApplication when QWebEngineView is used later (AI Markdown).
+    # Without it Chromium can FATAL with CalledOnValidBrowserThread / Unknown Thread.
+    if QApplication.instance() is None:
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, on=True)
     existing = QApplication.instance()
     app = cast("QApplication", existing) if existing is not None else QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+    _prime_qt_webengine_on_main_thread(log)
     apply_window_icon(app)
     install_flexible_decimal_separators(app)
     install_spellcheck(app)
@@ -560,6 +565,19 @@ def _on_about_to_quit() -> None:
     shutdown_capture_worker()
     release_held_instance()
     _dispose_overlay_singletons()
+
+
+def _prime_qt_webengine_on_main_thread(log: logging.Logger) -> None:
+    """Import WebEngine on the GUI thread so Chromium binds to the correct Qt main thread.
+
+    Lazy first use from a dialog can race worker threads (BotHub probes) and trip
+    `CalledOnValidBrowserThread` FATAL checks on Windows.
+
+    """
+    try:
+        from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: F401, PLC0415
+    except Exception:
+        log.debug("Qt WebEngine not available; AI Markdown will use Qt fallback", exc_info=True)
 
 
 def _usable_stderr() -> TextIO | None:

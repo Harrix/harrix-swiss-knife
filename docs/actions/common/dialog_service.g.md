@@ -1445,6 +1445,7 @@ class ActionDialogService:
         from harrix_swiss_knife.actions.common.ai_answer_webview import (  # noqa: PLC0415
             create_ai_answer_webview,
             load_ai_answer_html,
+            shutdown_ai_answer_webview,
         )
         from harrix_swiss_knife.actions.common.ai_markdown_html import build_ai_answer_html  # noqa: PLC0415
 
@@ -1459,6 +1460,7 @@ class ActionDialogService:
             nonlocal current_text
             view = create_ai_answer_webview(dialog)
             load_ai_answer_html(view, page_html, dist_dir=dist_dir)
+            dialog.finished.connect(lambda _code, v=view: shutdown_ai_answer_webview(v))
             layout.addWidget(view)
 
             button_layout = QHBoxLayout()
@@ -4086,6 +4088,7 @@ def show_ai_markdown(
         from harrix_swiss_knife.actions.common.ai_answer_webview import (  # noqa: PLC0415
             create_ai_answer_webview,
             load_ai_answer_html,
+            shutdown_ai_answer_webview,
         )
         from harrix_swiss_knife.actions.common.ai_markdown_html import build_ai_answer_html  # noqa: PLC0415
 
@@ -4100,6 +4103,7 @@ def show_ai_markdown(
             nonlocal current_text
             view = create_ai_answer_webview(dialog)
             load_ai_answer_html(view, page_html, dist_dir=dist_dir)
+            dialog.finished.connect(lambda _code, v=view: shutdown_ai_answer_webview(v))
             layout.addWidget(view)
 
             button_layout = QHBoxLayout()
