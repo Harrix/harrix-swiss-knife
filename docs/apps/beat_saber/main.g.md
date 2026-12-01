@@ -15,6 +15,7 @@ lang: en
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
   - [⚙️ Method `closeEvent`](#%EF%B8%8F-method-closeevent)
   - [⚙️ Method `nativeEvent`](#%EF%B8%8F-method-nativeevent)
+  - [⚙️ Method `on_settings`](#%EF%B8%8F-method-on_settings)
 - [🏛️ Class `SongMergeProxyModel`](#%EF%B8%8F-class-songmergeproxymodel)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-1)
   - [⚙️ Method `data`](#%EF%B8%8F-method-data)
@@ -80,12 +81,22 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return handled
         return cast("tuple[bool, int]", super().nativeEvent(event_type, message))
 
+    def on_settings(self) -> None:
+        """Open settings, then reload clear-goal coloring from `config.json`."""
+        super().on_settings()
+        self._app_config = h.dev.config_load(get_config_path_str())
+        self._refresh_all_views()
+
     def _cancel_cover_fetch(self) -> None:
         """Request cancellation of the active background cover fetch."""
         self._cover_cancel.set()
         future = self._cover_future
         if future is not None and not future.done():
             future.cancel()
+
+    def _clear_goal(self) -> str:
+        """Return the configured clear goal for coloring and Missing mode."""
+        return clear_goal_from_config(self._app_config)
 
     def _ensure_idle(self) -> bool:
         """Return `True` when no long sync/export/import is already running."""
@@ -167,13 +178,19 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         pack = item.data(_ROLE_PACK)
         if not isinstance(pack, str) or not pack:
             return
+        self._album_detail.set_clear_goal(self._clear_goal())
         self._album_detail.set_pack(pack, self.db_manager)
 
     def _on_album_song_activated(self, level_id: str) -> None:
         """Open the song detail dialog from an album song card."""
         if self.db_manager is None or not level_id:
             return
-        dialog = dialogs.SongDetailDialog(self, db_manager=self.db_manager, level_id=level_id)
+        dialog = dialogs.SongDetailDialog(
+            self,
+            db_manager=self.db_manager,
+            level_id=level_id,
+            clear_goal=self._clear_goal(),
+        )
         dialog.exec()
 
     def _on_albums_context_menu(self, pos: QPoint) -> None:
@@ -482,7 +499,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         level_id = self._selected_score_level_id()
         if not level_id:
             return
-        dialog = dialogs.SongDetailDialog(self, db_manager=self.db_manager, level_id=level_id)
+        dialog = dialogs.SongDetailDialog(
+            self,
+            db_manager=self.db_manager,
+            level_id=level_id,
+            clear_goal=self._clear_goal(),
+        )
         dialog.exec()
 
     def _on_refresh_catalog(self) -> None:
@@ -673,6 +695,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             selected_pack = pack_name if isinstance(pack_name, str) else ""
         if selected_row >= 0 and selected_pack:
             self.list_albums.setCurrentRow(selected_row)
+            self._album_detail.set_clear_goal(self._clear_goal())
             self._album_detail.set_pack(selected_pack, self.db_manager)
         else:
             self._album_detail.clear()
@@ -684,7 +707,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         """Reload summary and the active tab content."""
         if self.db_manager is None:
             return
-        stats = self.db_manager.summary_stats()
+        stats = self.db_manager.summary_stats(clear_goal=self._clear_goal())
         self.label_summary.setText(
             f"Official songs: {stats.official_songs} | "
             f"PC clears: {stats.clears_pc} (Full Combo {stats.fc_pc}) | "
@@ -708,6 +731,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             difficulty=self._selected_difficulty(),
             require_fc=self.check_require_fc.isChecked(),
             search=self.line_search.text(),
+            clear_goal=self._clear_goal(),
         )
         # Song is column 1 in History (after Observed), else column 0.
         song_column = 1 if mode == "history" else 0
@@ -880,6 +904,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if albums_index >= 0:
             layout.removeWidget(self.list_albums)
         self._album_detail = AlbumDetailPanel(self.tab_albums)
+        self._album_detail.set_clear_goal(self._clear_goal())
         self._album_detail.song_activated.connect(self._on_album_song_activated)
         splitter = QSplitter(Qt.Orientation.Horizontal, self.tab_albums)
         splitter.setObjectName("splitter_albums")
@@ -971,6 +996,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
         self.combo_source.currentIndexChanged.connect(self._refresh_all_views)
         self.combo_difficulty.currentIndexChanged.connect(self._refresh_all_views)
+        self.check_require_fc.setText("Strict SS Full Combo")
+        self.check_require_fc.setToolTip(
+            "Missing mode override: require SS Full Combo for every difficulty, ignoring the Clear goal from Settings."
+        )
         self.check_require_fc.stateChanged.connect(self._refresh_all_views)
         self.line_search.textChanged.connect(self._refresh_all_views)
         self.radio_history.toggled.connect(self._on_mode_changed)
@@ -1163,6 +1192,26 @@ def nativeEvent(self, event_type, message) -> tuple[bool, int]:  # noqa: ANN001,
         if handled is not None:
             return handled
         return cast("tuple[bool, int]", super().nativeEvent(event_type, message))
+```
+
+</details>
+
+### ⚙️ Method `on_settings`
+
+```python
+def on_settings(self) -> None
+```
+
+Open settings, then reload clear-goal coloring from `config.json`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def on_settings(self) -> None:
+        super().on_settings()
+        self._app_config = h.dev.config_load(get_config_path_str())
+        self._refresh_all_views()
 ```
 
 </details>

@@ -562,6 +562,8 @@ class SettingsEditorDialog(QDialog):
             widget.toggled.connect(lambda _checked=False, key=widget_key: self._mark_dirty(key))
         elif isinstance(widget, HotkeyBindingsWidget):
             widget.changed.connect(lambda key=widget_key: self._mark_dirty(key))
+        elif isinstance(widget, QComboBox):
+            widget.currentIndexChanged.connect(lambda _index=0, key=widget_key: self._mark_dirty(key))
         elif isinstance(widget, QLineEdit):
             widget.textChanged.connect(lambda _text="", key=widget_key: self._mark_dirty(key))
             if not isinstance(widget, HotkeyEdit):
@@ -862,17 +864,31 @@ class SettingsEditorDialog(QDialog):
     def _render_simple_setting(self, group: FluentGroupBox, cat_name: str, key: str, value: object) -> None:
         widget_key = f"{cat_name}::{key}"
         card = FluentSettingEditorCard(
-            key,
+            _setting_title(key),
             self.settings_container,
             description=_setting_description(key, value),
             icon=_setting_icon(key, value),
         )
         group.add_widget(card)
+        choices = _SETTING_CHOICES.get(key)
         if isinstance(value, bool):
             toggle = FluentToggleSwitch(on_text="", off_text="")
             toggle.setChecked(value)
             widget: QWidget = toggle
             card.trailing_layout.addWidget(toggle, 0, Qt.AlignmentFlag.AlignVCenter)
+            card.trailing_layout.addWidget(self._make_field_save_button(widget_key))
+        elif choices and isinstance(value, str):
+            combo = QComboBox()
+            combo.setMinimumWidth(_COMPACT_EDITOR_MIN_WIDTH)
+            for choice_id, label in choices:
+                combo.addItem(label, choice_id)
+            index = combo.findData(value)
+            if index < 0:
+                index = combo.findData(str(value).strip().casefold().replace("-", "_"))
+            if index >= 0:
+                combo.setCurrentIndex(index)
+            widget = combo
+            card.trailing_layout.addWidget(combo, 1, Qt.AlignmentFlag.AlignVCenter)
             card.trailing_layout.addWidget(self._make_field_save_button(widget_key))
         elif is_hotkey_setting(key, value):
             widget = HotkeyEdit(str(value))
@@ -914,6 +930,9 @@ class SettingsEditorDialog(QDialog):
                 self.categories[cat_name][key] = widget.isChecked()
             elif isinstance(widget, HotkeyBindingsWidget):
                 self.categories[cat_name][key] = widget.bindings_value()
+            elif isinstance(widget, QComboBox):
+                data = widget.currentData()
+                self.categories[cat_name][key] = str(data) if data is not None else widget.currentText()
             elif isinstance(widget, QLineEdit):
                 old_val = self.categories[cat_name][key]
                 text = widget.text()

@@ -26,11 +26,13 @@ from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.beat_saber import covers
 from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import square_cover_pixmap
 from harrix_swiss_knife.apps.common.ui_chrome import (
+    BRAND_INK,
     BUTTON_DANGER_BG,
     BUTTON_SUCCESS_BG,
     MUTED_TEXT,
     SELECTION_BORDER,
 )
+from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_DEFAULT, clear_status_kind
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons
 
 if TYPE_CHECKING:
@@ -60,11 +62,13 @@ class AlbumSongsDialog(QDialog):
         *,
         db_manager: DatabaseManager,
         pack: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> None:
         """Build the album songs dialog for `pack`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
+        self._clear_goal = clear_goal or CLEAR_GOAL_DEFAULT
         self.setWindowTitle(pack)
         self.resize(720, 560)
 
@@ -119,7 +123,12 @@ class AlbumSongsDialog(QDialog):
         level_id = item.data(_ROLE_LEVEL_ID)
         if not isinstance(level_id, str) or not level_id:
             return
-        dialog = SongDetailDialog(self, db_manager=self._db_manager, level_id=level_id)
+        dialog = SongDetailDialog(
+            self,
+            db_manager=self._db_manager,
+            level_id=level_id,
+            clear_goal=self._clear_goal,
+        )
         dialog.exec()
 
 
@@ -132,11 +141,13 @@ class SongDetailDialog(QDialog):
         *,
         db_manager: DatabaseManager,
         level_id: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> None:
         """Build the song detail dialog for `level_id`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         detail = db_manager.song_detail(level_id)
+        goal = clear_goal or CLEAR_GOAL_DEFAULT
         if detail is None:
             self.setWindowTitle("Song")
             layout = QVBoxLayout(self)
@@ -200,8 +211,7 @@ class SongDetailDialog(QDialog):
             meta.addLayout(badges)
 
         legend = QLabel(
-            "Green = SS + Full Combo · Amber = SS without Full Combo · "
-            "Red = not SS or missing Full Combo · — = not cleared",
+            "Green = SS Full Combo · Blue = goal met · Amber/Red = below clear goal · — = not cleared",
             self,
         )
         legend.setWordWrap(True)
@@ -211,7 +221,7 @@ class SongDetailDialog(QDialog):
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        progress = _progress_table(self, detail.charts)
+        progress = _progress_table(self, detail.charts, clear_goal=goal)
         root.addWidget(progress, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
@@ -257,7 +267,12 @@ def _load_cover_pixmap(path: Path | None, edge: int) -> QPixmap:
     return square_cover_pixmap(path, edge)
 
 
-def _progress_table(parent: QWidget, charts: tuple[ChartProgressRow, ...]) -> QTableWidget:
+def _progress_table(
+    parent: QWidget,
+    charts: tuple[ChartProgressRow, ...],
+    *,
+    clear_goal: str = CLEAR_GOAL_DEFAULT,
+) -> QTableWidget:
     table = QTableWidget(parent)
     headers = ["Chart", "PC", "Quest"]
     table.setColumnCount(len(headers))
@@ -282,9 +297,9 @@ def _progress_table(parent: QWidget, charts: tuple[ChartProgressRow, ...]) -> QT
         for column, value in enumerate(values):
             item = QTableWidgetItem(value)
             if column == _PROGRESS_PC_COLUMN:
-                _style_result_item(item, chart.pc)
+                _style_result_item(item, chart.pc, difficulty=chart.difficulty, clear_goal=clear_goal)
             elif column == _PROGRESS_QUEST_COLUMN:
-                _style_result_item(item, chart.quest)
+                _style_result_item(item, chart.quest, difficulty=chart.difficulty, clear_goal=clear_goal)
             table.setItem(row_index, column, item)
     return table
 
@@ -306,18 +321,32 @@ def _source_badge_label(parent: QWidget, text: str, color: str) -> QLabel:
     return label
 
 
-def _style_result_item(item: QTableWidgetItem, state: SourceClearState | None) -> None:
+def _style_result_item(
+    item: QTableWidgetItem,
+    state: SourceClearState | None,
+    *,
+    difficulty: int,
+    clear_goal: str,
+) -> None:
     if state is None:
         item.setForeground(QColor(MUTED_TEXT))
         return
     font = item.font()
     font.setWeight(QFont.Weight.DemiBold)
     item.setFont(font)
-    if state.is_ss and state.full_combo:
+    kind = clear_status_kind(
+        difficulty=difficulty,
+        rank_name=state.rank_name,
+        full_combo=state.full_combo,
+        goal=clear_goal,
+    )
+    if kind == "perfect":
         item.setForeground(QColor(BUTTON_SUCCESS_BG))
-    elif not state.is_ss:
-        item.setForeground(QColor(BUTTON_DANGER_BG))
+    elif kind == "done":
+        item.setForeground(QColor(BRAND_INK))
+    elif kind == "short":
+        item.setForeground(QColor(_CAUTION if state.is_ss else BUTTON_DANGER_BG))
     else:
-        item.setForeground(QColor(_CAUTION))
+        item.setForeground(QColor(MUTED_TEXT))
     if state.is_new:
         item.setToolTip("New on latest sync")

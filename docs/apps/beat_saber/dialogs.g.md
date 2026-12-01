@@ -38,11 +38,13 @@ class AlbumSongsDialog(QDialog):
         *,
         db_manager: DatabaseManager,
         pack: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> None:
         """Build the album songs dialog for `pack`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
+        self._clear_goal = clear_goal or CLEAR_GOAL_DEFAULT
         self.setWindowTitle(pack)
         self.resize(720, 560)
 
@@ -97,7 +99,12 @@ class AlbumSongsDialog(QDialog):
         level_id = item.data(_ROLE_LEVEL_ID)
         if not isinstance(level_id, str) or not level_id:
             return
-        dialog = SongDetailDialog(self, db_manager=self._db_manager, level_id=level_id)
+        dialog = SongDetailDialog(
+            self,
+            db_manager=self._db_manager,
+            level_id=level_id,
+            clear_goal=self._clear_goal,
+        )
         dialog.exec()
 ```
 
@@ -106,7 +113,7 @@ class AlbumSongsDialog(QDialog):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, pack: str) -> None
+def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, pack: str, clear_goal: str = CLEAR_GOAL_DEFAULT) -> None
 ```
 
 Build the album songs dialog for `pack`.
@@ -121,10 +128,12 @@ def __init__(
         *,
         db_manager: DatabaseManager,
         pack: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> None:
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
+        self._clear_goal = clear_goal or CLEAR_GOAL_DEFAULT
         self.setWindowTitle(pack)
         self.resize(720, 560)
 
@@ -188,11 +197,13 @@ class SongDetailDialog(QDialog):
         *,
         db_manager: DatabaseManager,
         level_id: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> None:
         """Build the song detail dialog for `level_id`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         detail = db_manager.song_detail(level_id)
+        goal = clear_goal or CLEAR_GOAL_DEFAULT
         if detail is None:
             self.setWindowTitle("Song")
             layout = QVBoxLayout(self)
@@ -256,8 +267,7 @@ class SongDetailDialog(QDialog):
             meta.addLayout(badges)
 
         legend = QLabel(
-            "Green = SS + Full Combo · Amber = SS without Full Combo · "
-            "Red = not SS or missing Full Combo · — = not cleared",
+            "Green = SS Full Combo · Blue = goal met · Amber/Red = below clear goal · — = not cleared",
             self,
         )
         legend.setWordWrap(True)
@@ -267,7 +277,7 @@ class SongDetailDialog(QDialog):
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        progress = _progress_table(self, detail.charts)
+        progress = _progress_table(self, detail.charts, clear_goal=goal)
         root.addWidget(progress, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
@@ -282,7 +292,7 @@ class SongDetailDialog(QDialog):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, level_id: str) -> None
+def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, level_id: str, clear_goal: str = CLEAR_GOAL_DEFAULT) -> None
 ```
 
 Build the song detail dialog for `level_id`.
@@ -297,10 +307,12 @@ def __init__(
         *,
         db_manager: DatabaseManager,
         level_id: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> None:
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         detail = db_manager.song_detail(level_id)
+        goal = clear_goal or CLEAR_GOAL_DEFAULT
         if detail is None:
             self.setWindowTitle("Song")
             layout = QVBoxLayout(self)
@@ -364,8 +376,7 @@ def __init__(
             meta.addLayout(badges)
 
         legend = QLabel(
-            "Green = SS + Full Combo · Amber = SS without Full Combo · "
-            "Red = not SS or missing Full Combo · — = not cleared",
+            "Green = SS Full Combo · Blue = goal met · Amber/Red = below clear goal · — = not cleared",
             self,
         )
         legend.setWordWrap(True)
@@ -375,7 +386,7 @@ def __init__(
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        progress = _progress_table(self, detail.charts)
+        progress = _progress_table(self, detail.charts, clear_goal=goal)
         root.addWidget(progress, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)

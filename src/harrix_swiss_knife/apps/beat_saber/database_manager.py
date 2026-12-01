@@ -14,6 +14,11 @@ from harrix_swiss_knife.beat_saber_saves.chart_order import (
     difficulty_display_name,
     is_ss_rank,
 )
+from harrix_swiss_knife.beat_saber_saves.clear_goal import (
+    CLEAR_GOAL_DEFAULT,
+    CLEAR_GOAL_SS_FULL_COMBO,
+    clear_meets_goal,
+)
 from harrix_swiss_knife.beat_saber_saves.ingest import STANDARD_DIFFICULTIES
 from harrix_swiss_knife.beat_saber_saves.pack_order import is_hidden_pack, pack_sort_key
 from harrix_swiss_knife.beat_saber_saves.report import DIFFICULTY_NAMES
@@ -108,6 +113,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         difficulty: int | None,
         require_fc: bool,
         search: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> list[tuple[str, str, str, str, str]]:
         """Return missing official Standard rows (legacy helper)."""
         _headers, rows = self._score_missing(
@@ -115,6 +121,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             difficulty=difficulty,
             require_fc=require_fc,
             search=search,
+            clear_goal=clear_goal,
         )
         out: list[tuple[str, str, str, str, str]] = []
         for row in rows:
@@ -270,6 +277,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         difficulty: int | None,
         require_fc: bool,
         search: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         """Return headers and rows for the unified Scores table `mode`."""
         if mode == "history":
@@ -281,6 +289,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             difficulty=difficulty,
             require_fc=require_fc,
             search=search,
+            clear_goal=clear_goal,
         )
 
     def needs_first_run_seed(self) -> bool:
@@ -354,7 +363,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             charts=charts,
         )
 
-    def summary_stats(self) -> SummaryStats:
+    def summary_stats(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> SummaryStats:
         """Return aggregate counts for the summary label."""
         with sqlite3.connect(self.db_path) as conn:
             official = conn.execute("SELECT COUNT(*) FROM songs WHERE is_official = 1").fetchone()
@@ -373,7 +382,15 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 "AND level_id NOT LIKE 'custom_level_%'"
             ).fetchone()
             sync_runs = conn.execute("SELECT COUNT(*) FROM sync_runs").fetchone()
-            missing = len(self.list_missing(source="best", difficulty=None, require_fc=False, search=""))
+            missing = len(
+                self.list_missing(
+                    source="best",
+                    difficulty=None,
+                    require_fc=False,
+                    search="",
+                    clear_goal=clear_goal,
+                )
+            )
         return SummaryStats(
             official_songs=int(official[0] if official else 0),
             clears_pc=int(clears_pc[0] if clears_pc else 0),
@@ -542,12 +559,14 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         difficulty: int | None,
         require_fc: bool,
         search: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         headers = ["Song", "Pack", "Difficulty", "Status"]
         latest_by_source = self.latest_sync_run_ids_by_source()
         diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
         needle = search.strip().casefold()
         songs = self._load_official_songs()
+        goal = CLEAR_GOAL_SS_FULL_COMBO if require_fc else clear_goal
         with sqlite3.connect(self.db_path) as conn:
             clears = conn.execute(
                 """
@@ -574,7 +593,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 continue
             for diff in diffs:
                 entries = by_key.get((level_id, int(diff)), [])
-                status = _missing_status_text(entries, source=source, require_fc=require_fc)
+                status = _missing_status_text(entries, source=source, difficulty=int(diff), clear_goal=goal)
                 is_target = status != "cleared"
                 is_new_pc = any(
                     entry[0] == "pc" and _is_new_for_source("pc", entry[3], latest_by_source) for entry in entries
@@ -786,7 +805,8 @@ def _missing_status_text(
     entries: list[tuple[str, int, str, int | None]],
     *,
     source: str,
-    require_fc: bool,
+    difficulty: int,
+    clear_goal: str,
 ) -> str:
     """Return status for Missing mode, including `cleared` when not a target."""
     if source == "pc":
@@ -799,12 +819,18 @@ def _missing_status_text(
     if not relevant:
         return "not played"
 
-    if require_fc and not any(e[1] for e in relevant):
-        ranks = ", ".join(sorted({f"{e[0]}:{e[2]}" for e in relevant}))
-        return f"no Full Combo ({ranks})"
-    if require_fc:
+    if any(
+        clear_meets_goal(
+            difficulty=difficulty,
+            rank_name=entry[2],
+            full_combo=bool(entry[1]),
+            goal=clear_goal,
+        )
+        for entry in relevant
+    ):
         return "cleared"
-    return "cleared"
+    ranks = ", ".join(sorted({f"{entry[0]}:{entry[2]}" for entry in relevant}))
+    return f"goal not met ({ranks})"
 
 
 def _new_flags_for_source(

@@ -18,11 +18,13 @@ from PySide6.QtWidgets import (
 from harrix_swiss_knife.apps.beat_saber import covers
 from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import square_cover_pixmap
 from harrix_swiss_knife.apps.common.ui_chrome import (
+    BRAND_INK,
     BUTTON_DANGER_BG,
     BUTTON_SUCCESS_BG,
     MUTED_TEXT,
     SELECTION_BORDER,
 )
+from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_DEFAULT, clear_status_kind
 from harrix_swiss_knife.fluent.theme import bind_theme, fluent_font
 from harrix_swiss_knife.fluent.tokens import (
     ICON_SIZE,
@@ -67,6 +69,7 @@ class AlbumDetailPanel(QWidget):
         super().__init__(parent)
         self._db_manager: DatabaseManager | None = None
         self._pack = ""
+        self._clear_goal = CLEAR_GOAL_DEFAULT
         self.setMinimumWidth(360)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -130,6 +133,10 @@ class AlbumDetailPanel(QWidget):
         """Return the pack currently shown, or an empty string."""
         return self._pack
 
+    def set_clear_goal(self, goal: str) -> None:
+        """Set how clears are colored on song cards (applied on the next `set_pack`)."""
+        self._clear_goal = goal or CLEAR_GOAL_DEFAULT
+
     def set_pack(self, pack: str, db_manager: DatabaseManager) -> None:
         """Load songs for `pack` into Fluent cards."""
         self._db_manager = db_manager
@@ -147,7 +154,7 @@ class AlbumDetailPanel(QWidget):
         self._pack_cover.setPixmap(_cover_pixmap(cover_path, _PACK_COVER_EDGE))
         self._clear_song_cards()
         for song in songs:
-            card = AlbumSongCard(song, db_manager.db_path, self._songs_host)
+            card = AlbumSongCard(song, db_manager.db_path, self._songs_host, clear_goal=self._clear_goal)
             card.clicked.connect(lambda level_id=song.level_id: self.song_activated.emit(level_id))
             self._songs_layout.insertWidget(self._songs_layout.count() - 1, card)
 
@@ -162,7 +169,14 @@ class AlbumDetailPanel(QWidget):
 class AlbumSongCard(FluentInteractiveCard):
     """Song card with cover and a PC / Quest chart progress grid."""
 
-    def __init__(self, song: PackSongSummary, db_path: Path, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        song: PackSongSummary,
+        db_path: Path,
+        parent: QWidget | None = None,
+        *,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
+    ) -> None:
         """Create a song card for `song`."""
         self._level_id = song.level_id
         super().__init__(parent)
@@ -198,7 +212,7 @@ class AlbumSongCard(FluentInteractiveCard):
         if song.is_new_quest:
             title_row.addWidget(_badge(self, "Quest", BUTTON_DANGER_BG), alignment=Qt.AlignmentFlag.AlignTop)
         body.addLayout(title_row)
-        body.addWidget(_ChartProgressGrid(song.charts, self))
+        body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
         root.addLayout(body, stretch=1)
 
         chevron = QLabel(self)
@@ -219,7 +233,13 @@ class _ChartProgressGrid(QWidget):
 
     """
 
-    def __init__(self, charts: tuple[ChartProgressRow, ...], parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        charts: tuple[ChartProgressRow, ...],
+        parent: QWidget | None = None,
+        *,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
+    ) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         grid = QGridLayout(self)
@@ -258,8 +278,16 @@ class _ChartProgressGrid(QWidget):
             mode.setFont(caption_font)
             mode.setStyleSheet(f"color: {MUTED_TEXT};")
             grid.addWidget(mode, row_index, 0)
-            grid.addWidget(_source_cell(self, chart.pc, caption_font), row_index, 1)
-            grid.addWidget(_source_cell(self, chart.quest, caption_font), row_index, 2)
+            grid.addWidget(
+                _source_cell(self, chart.pc, caption_font, difficulty=chart.difficulty, clear_goal=clear_goal),
+                row_index,
+                1,
+            )
+            grid.addWidget(
+                _source_cell(self, chart.quest, caption_font, difficulty=chart.difficulty, clear_goal=clear_goal),
+                row_index,
+                2,
+            )
 
 
 def _badge(parent: QWidget, text: str, color: str) -> QLabel:
@@ -299,7 +327,14 @@ def _rounded_cover(path: Path | None, edge: int) -> QPixmap:
     return result
 
 
-def _source_cell(parent: QWidget, state: SourceClearState | None, font: QFont) -> QLabel:
+def _source_cell(
+    parent: QWidget,
+    state: SourceClearState | None,
+    font: QFont,
+    *,
+    difficulty: int,
+    clear_goal: str,
+) -> QLabel:
     label = QLabel(parent)
     label.setFont(font)
     if state is None:
@@ -309,14 +344,20 @@ def _source_cell(parent: QWidget, state: SourceClearState | None, font: QFont) -
 
     rank = state.rank_name
     label.setText(f"{rank} Full Combo" if state.full_combo else f"{rank} ·")
-
-    if state.is_ss and state.full_combo:
+    kind = clear_status_kind(
+        difficulty=difficulty,
+        rank_name=state.rank_name,
+        full_combo=state.full_combo,
+        goal=clear_goal,
+    )
+    if kind == "perfect":
         color = BUTTON_SUCCESS_BG
-    elif not state.is_ss:
-        color = BUTTON_DANGER_BG
+    elif kind == "done":
+        color = BRAND_INK
+    elif kind == "short":
+        color = _CAUTION if state.is_ss else BUTTON_DANGER_BG
     else:
-        # SS without FC
-        color = _CAUTION
+        color = MUTED_TEXT
     label.setStyleSheet(f"color: {color}; font-weight: 600;")
     if state.is_new:
         label.setToolTip("New on latest sync")

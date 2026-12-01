@@ -15,6 +15,7 @@ lang: en
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
   - [⚙️ Method `clear`](#%EF%B8%8F-method-clear)
   - [⚙️ Method `current_pack`](#%EF%B8%8F-method-current_pack)
+  - [⚙️ Method `set_clear_goal`](#%EF%B8%8F-method-set_clear_goal)
   - [⚙️ Method `set_pack`](#%EF%B8%8F-method-set_pack)
 - [🏛️ Class `AlbumSongCard`](#%EF%B8%8F-class-albumsongcard)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-1)
@@ -43,6 +44,7 @@ class AlbumDetailPanel(QWidget):
         super().__init__(parent)
         self._db_manager: DatabaseManager | None = None
         self._pack = ""
+        self._clear_goal = CLEAR_GOAL_DEFAULT
         self.setMinimumWidth(360)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -106,6 +108,10 @@ class AlbumDetailPanel(QWidget):
         """Return the pack currently shown, or an empty string."""
         return self._pack
 
+    def set_clear_goal(self, goal: str) -> None:
+        """Set how clears are colored on song cards (applied on the next `set_pack`)."""
+        self._clear_goal = goal or CLEAR_GOAL_DEFAULT
+
     def set_pack(self, pack: str, db_manager: DatabaseManager) -> None:
         """Load songs for `pack` into Fluent cards."""
         self._db_manager = db_manager
@@ -123,7 +129,7 @@ class AlbumDetailPanel(QWidget):
         self._pack_cover.setPixmap(_cover_pixmap(cover_path, _PACK_COVER_EDGE))
         self._clear_song_cards()
         for song in songs:
-            card = AlbumSongCard(song, db_manager.db_path, self._songs_host)
+            card = AlbumSongCard(song, db_manager.db_path, self._songs_host, clear_goal=self._clear_goal)
             card.clicked.connect(lambda level_id=song.level_id: self.song_activated.emit(level_id))
             self._songs_layout.insertWidget(self._songs_layout.count() - 1, card)
 
@@ -153,6 +159,7 @@ def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._db_manager: DatabaseManager | None = None
         self._pack = ""
+        self._clear_goal = CLEAR_GOAL_DEFAULT
         self.setMinimumWidth(360)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -247,6 +254,24 @@ def current_pack(self) -> str:
 
 </details>
 
+### ⚙️ Method `set_clear_goal`
+
+```python
+def set_clear_goal(self, goal: str) -> None
+```
+
+Set how clears are colored on song cards (applied on the next [`set_pack`](#%EF%B8%8F-method-set_pack)).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_clear_goal(self, goal: str) -> None:
+        self._clear_goal = goal or CLEAR_GOAL_DEFAULT
+```
+
+</details>
+
 ### ⚙️ Method `set_pack`
 
 ```python
@@ -275,7 +300,7 @@ def set_pack(self, pack: str, db_manager: DatabaseManager) -> None:
         self._pack_cover.setPixmap(_cover_pixmap(cover_path, _PACK_COVER_EDGE))
         self._clear_song_cards()
         for song in songs:
-            card = AlbumSongCard(song, db_manager.db_path, self._songs_host)
+            card = AlbumSongCard(song, db_manager.db_path, self._songs_host, clear_goal=self._clear_goal)
             card.clicked.connect(lambda level_id=song.level_id: self.song_activated.emit(level_id))
             self._songs_layout.insertWidget(self._songs_layout.count() - 1, card)
 ```
@@ -296,7 +321,14 @@ Song card with cover and a PC / Quest chart progress grid.
 ```python
 class AlbumSongCard(FluentInteractiveCard):
 
-    def __init__(self, song: PackSongSummary, db_path: Path, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        song: PackSongSummary,
+        db_path: Path,
+        parent: QWidget | None = None,
+        *,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
+    ) -> None:
         """Create a song card for `song`."""
         self._level_id = song.level_id
         super().__init__(parent)
@@ -332,7 +364,7 @@ class AlbumSongCard(FluentInteractiveCard):
         if song.is_new_quest:
             title_row.addWidget(_badge(self, "Quest", BUTTON_DANGER_BG), alignment=Qt.AlignmentFlag.AlignTop)
         body.addLayout(title_row)
-        body.addWidget(_ChartProgressGrid(song.charts, self))
+        body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
         root.addLayout(body, stretch=1)
 
         chevron = QLabel(self)
@@ -350,7 +382,7 @@ class AlbumSongCard(FluentInteractiveCard):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, song: PackSongSummary, db_path: Path, parent: QWidget | None = None) -> None
+def __init__(self, song: PackSongSummary, db_path: Path, parent: QWidget | None = None, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> None
 ```
 
 Create a song card for `song`.
@@ -359,7 +391,14 @@ Create a song card for `song`.
 <summary>Code:</summary>
 
 ```python
-def __init__(self, song: PackSongSummary, db_path: Path, parent: QWidget | None = None) -> None:
+def __init__(
+        self,
+        song: PackSongSummary,
+        db_path: Path,
+        parent: QWidget | None = None,
+        *,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
+    ) -> None:
         self._level_id = song.level_id
         super().__init__(parent)
         self.setMinimumHeight(_CARD_MIN_HEIGHT)
@@ -394,7 +433,7 @@ def __init__(self, song: PackSongSummary, db_path: Path, parent: QWidget | None 
         if song.is_new_quest:
             title_row.addWidget(_badge(self, "Quest", BUTTON_DANGER_BG), alignment=Qt.AlignmentFlag.AlignTop)
         body.addLayout(title_row)
-        body.addWidget(_ChartProgressGrid(song.charts, self))
+        body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
         root.addLayout(body, stretch=1)
 
         chevron = QLabel(self)

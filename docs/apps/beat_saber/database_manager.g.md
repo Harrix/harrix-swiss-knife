@@ -166,6 +166,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         difficulty: int | None,
         require_fc: bool,
         search: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> list[tuple[str, str, str, str, str]]:
         """Return missing official Standard rows (legacy helper)."""
         _headers, rows = self._score_missing(
@@ -173,6 +174,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             difficulty=difficulty,
             require_fc=require_fc,
             search=search,
+            clear_goal=clear_goal,
         )
         out: list[tuple[str, str, str, str, str]] = []
         for row in rows:
@@ -328,6 +330,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         difficulty: int | None,
         require_fc: bool,
         search: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         """Return headers and rows for the unified Scores table `mode`."""
         if mode == "history":
@@ -339,6 +342,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             difficulty=difficulty,
             require_fc=require_fc,
             search=search,
+            clear_goal=clear_goal,
         )
 
     def needs_first_run_seed(self) -> bool:
@@ -412,7 +416,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             charts=charts,
         )
 
-    def summary_stats(self) -> SummaryStats:
+    def summary_stats(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> SummaryStats:
         """Return aggregate counts for the summary label."""
         with sqlite3.connect(self.db_path) as conn:
             official = conn.execute("SELECT COUNT(*) FROM songs WHERE is_official = 1").fetchone()
@@ -431,7 +435,15 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 "AND level_id NOT LIKE 'custom_level_%'"
             ).fetchone()
             sync_runs = conn.execute("SELECT COUNT(*) FROM sync_runs").fetchone()
-            missing = len(self.list_missing(source="best", difficulty=None, require_fc=False, search=""))
+            missing = len(
+                self.list_missing(
+                    source="best",
+                    difficulty=None,
+                    require_fc=False,
+                    search="",
+                    clear_goal=clear_goal,
+                )
+            )
         return SummaryStats(
             official_songs=int(official[0] if official else 0),
             clears_pc=int(clears_pc[0] if clears_pc else 0),
@@ -600,12 +612,14 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         difficulty: int | None,
         require_fc: bool,
         search: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         headers = ["Song", "Pack", "Difficulty", "Status"]
         latest_by_source = self.latest_sync_run_ids_by_source()
         diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
         needle = search.strip().casefold()
         songs = self._load_official_songs()
+        goal = CLEAR_GOAL_SS_FULL_COMBO if require_fc else clear_goal
         with sqlite3.connect(self.db_path) as conn:
             clears = conn.execute(
                 """
@@ -632,7 +646,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 continue
             for diff in diffs:
                 entries = by_key.get((level_id, int(diff)), [])
-                status = _missing_status_text(entries, source=source, require_fc=require_fc)
+                status = _missing_status_text(entries, source=source, difficulty=int(diff), clear_goal=goal)
                 is_target = status != "cleared"
                 is_new_pc = any(
                     entry[0] == "pc" and _is_new_for_source("pc", entry[3], latest_by_source) for entry in entries
@@ -819,7 +833,7 @@ def list_history(self, *, search: str, limit: int = 500) -> list[tuple[str, ...]
 ### ⚙️ Method `list_missing`
 
 ```python
-def list_missing(self, *, source: str, difficulty: int | None, require_fc: bool, search: str) -> list[tuple[str, str, str, str, str]]
+def list_missing(self, *, source: str, difficulty: int | None, require_fc: bool, search: str, clear_goal: str = CLEAR_GOAL_DEFAULT) -> list[tuple[str, str, str, str, str]]
 ```
 
 Return missing official Standard rows (legacy helper).
@@ -835,12 +849,14 @@ def list_missing(
         difficulty: int | None,
         require_fc: bool,
         search: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> list[tuple[str, str, str, str, str]]:
         _headers, rows = self._score_missing(
             source=source,
             difficulty=difficulty,
             require_fc=require_fc,
             search=search,
+            clear_goal=clear_goal,
         )
         out: list[tuple[str, str, str, str, str]] = []
         for row in rows:
@@ -1022,7 +1038,7 @@ def list_packs(self) -> list[PackSummary]:
 ### ⚙️ Method `list_score_rows`
 
 ```python
-def list_score_rows(self, *, mode: str, source: str, difficulty: int | None, require_fc: bool, search: str) -> tuple[list[str], list[ScoreTableRow]]
+def list_score_rows(self, *, mode: str, source: str, difficulty: int | None, require_fc: bool, search: str, clear_goal: str = CLEAR_GOAL_DEFAULT) -> tuple[list[str], list[ScoreTableRow]]
 ```
 
 Return headers and rows for the unified Scores table `mode`.
@@ -1039,6 +1055,7 @@ def list_score_rows(
         difficulty: int | None,
         require_fc: bool,
         search: str,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         if mode == "history":
             return self._score_history(search=search)
@@ -1049,6 +1066,7 @@ def list_score_rows(
             difficulty=difficulty,
             require_fc=require_fc,
             search=search,
+            clear_goal=clear_goal,
         )
 ```
 
@@ -1170,7 +1188,7 @@ def song_detail(self, level_id: str) -> SongDetail | None:
 ### ⚙️ Method `summary_stats`
 
 ```python
-def summary_stats(self) -> SummaryStats
+def summary_stats(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> SummaryStats
 ```
 
 Return aggregate counts for the summary label.
@@ -1179,7 +1197,7 @@ Return aggregate counts for the summary label.
 <summary>Code:</summary>
 
 ```python
-def summary_stats(self) -> SummaryStats:
+def summary_stats(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> SummaryStats:
         with sqlite3.connect(self.db_path) as conn:
             official = conn.execute("SELECT COUNT(*) FROM songs WHERE is_official = 1").fetchone()
             clears_pc = conn.execute(
@@ -1197,7 +1215,15 @@ def summary_stats(self) -> SummaryStats:
                 "AND level_id NOT LIKE 'custom_level_%'"
             ).fetchone()
             sync_runs = conn.execute("SELECT COUNT(*) FROM sync_runs").fetchone()
-            missing = len(self.list_missing(source="best", difficulty=None, require_fc=False, search=""))
+            missing = len(
+                self.list_missing(
+                    source="best",
+                    difficulty=None,
+                    require_fc=False,
+                    search="",
+                    clear_goal=clear_goal,
+                )
+            )
         return SummaryStats(
             official_songs=int(official[0] if official else 0),
             clears_pc=int(clears_pc[0] if clears_pc else 0),

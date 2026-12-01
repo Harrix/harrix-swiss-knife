@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import harrix_pylib as h
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -34,6 +35,7 @@ from harrix_swiss_knife.actions.common.dialog_geometry import text_content_heigh
 from harrix_swiss_knife.actions.common.open_in_editor import open_in_editor
 from harrix_swiss_knife.actions.common.text_result_dialog import OPEN_FOLDER_BUTTON_ICON
 from harrix_swiss_knife.app_restart import restart_current_application
+from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_CHOICES
 from harrix_swiss_knife.config_model import restart_required_config_keys
 from harrix_swiss_knife.fluent.app_chrome import install_fluent_app_window
 from harrix_swiss_knife.fluent.tokens import SPACE_L, SPACE_M, SPACE_S, SPACE_XS
@@ -398,6 +400,8 @@ class SettingsEditorDialog(QDialog):
             widget.toggled.connect(lambda _checked=False, key=widget_key: self._mark_dirty(key))
         elif isinstance(widget, HotkeyBindingsWidget):
             widget.changed.connect(lambda key=widget_key: self._mark_dirty(key))
+        elif isinstance(widget, QComboBox):
+            widget.currentIndexChanged.connect(lambda _index=0, key=widget_key: self._mark_dirty(key))
         elif isinstance(widget, QLineEdit):
             widget.textChanged.connect(lambda _text="", key=widget_key: self._mark_dirty(key))
             if not isinstance(widget, HotkeyEdit):
@@ -698,17 +702,31 @@ class SettingsEditorDialog(QDialog):
     def _render_simple_setting(self, group: FluentGroupBox, cat_name: str, key: str, value: object) -> None:
         widget_key = f"{cat_name}::{key}"
         card = FluentSettingEditorCard(
-            key,
+            _setting_title(key),
             self.settings_container,
             description=_setting_description(key, value),
             icon=_setting_icon(key, value),
         )
         group.add_widget(card)
+        choices = _SETTING_CHOICES.get(key)
         if isinstance(value, bool):
             toggle = FluentToggleSwitch(on_text="", off_text="")
             toggle.setChecked(value)
             widget: QWidget = toggle
             card.trailing_layout.addWidget(toggle, 0, Qt.AlignmentFlag.AlignVCenter)
+            card.trailing_layout.addWidget(self._make_field_save_button(widget_key))
+        elif choices and isinstance(value, str):
+            combo = QComboBox()
+            combo.setMinimumWidth(_COMPACT_EDITOR_MIN_WIDTH)
+            for choice_id, label in choices:
+                combo.addItem(label, choice_id)
+            index = combo.findData(value)
+            if index < 0:
+                index = combo.findData(str(value).strip().casefold().replace("-", "_"))
+            if index >= 0:
+                combo.setCurrentIndex(index)
+            widget = combo
+            card.trailing_layout.addWidget(combo, 1, Qt.AlignmentFlag.AlignVCenter)
             card.trailing_layout.addWidget(self._make_field_save_button(widget_key))
         elif is_hotkey_setting(key, value):
             widget = HotkeyEdit(str(value))
@@ -750,6 +768,9 @@ class SettingsEditorDialog(QDialog):
                 self.categories[cat_name][key] = widget.isChecked()
             elif isinstance(widget, HotkeyBindingsWidget):
                 self.categories[cat_name][key] = widget.bindings_value()
+            elif isinstance(widget, QComboBox):
+                data = widget.currentData()
+                self.categories[cat_name][key] = str(data) if data is not None else widget.currentText()
             elif isinstance(widget, QLineEdit):
                 old_val = self.categories[cat_name][key]
                 text = widget.text()
@@ -1162,13 +1183,29 @@ def _setting_icon(key: str, value: object) -> str:
     return "braces"
 
 
+def _setting_title(key: str) -> str:
+    """Return a human-readable card title for `key`."""
+    return _SETTING_TITLES.get(key, key)
+
+
 _SETTING_DESCRIPTIONS: dict[str, str] = {
+    "beat_saber_clear_goal": (
+        "When a chart counts as done for album cards, song detail colors, and Missing mode. "
+        "Relaxed Expert is the default: Easy-Hard need SS Full Combo; Expert and Expert+ need any clear."
+    ),
     "finance_ai_screenshot_fab_enabled": "Floating Add with AI screenshot button",
     "path_notepad_pp_hunspell_usr": "Notepad++ DSpellCheck Hunspell user dictionary (.usr)",
 }
 _SETTING_ICONS: dict[str, str] = {
+    "beat_saber_clear_goal": "trophy",
     "finance_ai_screenshot_fab_enabled": "camera",
     "path_notepad_pp_hunspell_usr": "notebook-pen",
+}
+_SETTING_TITLES: dict[str, str] = {
+    "beat_saber_clear_goal": "Clear goal",
+}
+_SETTING_CHOICES: dict[str, tuple[tuple[str, str], ...]] = {
+    "beat_saber_clear_goal": CLEAR_GOAL_CHOICES,
 }
 
 
