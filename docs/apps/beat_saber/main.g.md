@@ -709,13 +709,11 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             require_fc=self.check_require_fc.isChecked(),
             search=self.line_search.text(),
         )
-        # Column 0 is the New PC / New Quest sync badge.
-        display_headers = ["New", *headers]
-        # Badge is column 0; Song is 2 in History (after Observed) else 1.
-        song_column = 2 if mode == "history" else 1
+        # Song is column 1 in History (after Observed), else column 0.
+        song_column = 1 if mode == "history" else 0
 
         model = QStandardItemModel(self)
-        model.setHorizontalHeaderLabels(display_headers)
+        model.setHorizontalHeaderLabels(list(headers))
         muted = QColor(MUTED_TEXT)
         pale_bg = QColor(SELECTION_BG)
         pale_bg.setAlpha(110)
@@ -729,12 +727,17 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 band_toggle = not band_toggle
                 previous_level = row.level_id
             band = band_a if band_toggle else band_b
-            items = [self._score_new_item(row)]
+            new_bg = _score_new_row_background(row)
+            items: list[QStandardItem] = []
             for value in row.cells:
                 item = QStandardItem(str(value))
                 item.setEditable(False)
                 item.setData(row.level_id, _ROLE_LEVEL_ID)
-                if row.is_pale:
+                if new_bg is not None:
+                    item.setBackground(QBrush(new_bg))
+                    item.setForeground(QBrush(QColor(SELECTION_TEXT)))
+                    item.setToolTip("New on latest sync")
+                elif row.is_pale:
                     item.setForeground(QBrush(muted))
                     item.setBackground(QBrush(pale_bg))
                 else:
@@ -750,7 +753,6 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.tableView_scores.setModel(proxy)
         apply_stored_table_header_sort(self.tableView_scores)
         make_table_columns_resizable(self.tableView_scores, stretch_last=True, force_reinit=True)
-        self.tableView_scores.setColumnWidth(0, 108)
 
     def _run_with_toast(
         self,
@@ -782,28 +784,6 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 toast.mark_completed()
             toast.close()
             self._busy_operation = False
-
-    def _score_new_item(self, row: ScoreTableRow) -> QStandardItem:
-        if row.is_new_pc and row.is_new_quest:
-            text = "New PC+Quest"
-            background = QColor(BRAND_INK)
-        elif row.is_new_pc:
-            text = "New PC"
-            background = QColor(SELECTION_BORDER)
-        elif row.is_new_quest:
-            text = "New Quest"
-            background = QColor(BUTTON_DANGER_BG)
-        else:
-            text = ""
-            background = None
-        item = QStandardItem(text)
-        item.setEditable(False)
-        item.setData(row.level_id, _ROLE_LEVEL_ID)
-        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        if background is not None:
-            item.setBackground(QBrush(background))
-            item.setForeground(QBrush(QColor("#ffffff")))
-        return item
 
     def _selected_difficulty(self) -> int | None:
         index = self.combo_difficulty.currentIndex()
