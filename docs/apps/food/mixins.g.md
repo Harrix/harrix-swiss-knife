@@ -49,13 +49,13 @@ class AutoSaveOperations(AutoSaveMixin):
         - `row_id` (`str`): Database ID of the row.
 
         """
-        # Get data from model columns
+        # Get data from model columns (skip computed FOOD_LOG_COL_ROW_KCAL).
         name = capitalize_first_letter(model.data(model.index(row, 0)) or "")
         is_drink_str = model.data(model.index(row, 1)) or ""
-        weight_str = model.data(model.index(row, 2)) or ""
-        calories_per_100g_str = model.data(model.index(row, 3)) or ""
-        date = model.data(model.index(row, 4)) or ""
-        name_en = capitalize_first_letter(model.data(model.index(row, 5)) or "")
+        weight_str = model.data(model.index(row, FOOD_LOG_COL_WEIGHT)) or ""
+        calories_per_100g_str = model.data(model.index(row, FOOD_LOG_COL_CALORIES)) or ""
+        date = model.data(model.index(row, FOOD_LOG_COL_DATE)) or ""
+        name_en = capitalize_first_letter(model.data(model.index(row, FOOD_LOG_COL_NAME_EN)) or "")
 
         # Validate food name
         if not name.strip():

@@ -12,9 +12,11 @@ if TYPE_CHECKING:
 
 FOOD_LOG_COL_WEIGHT = 2
 FOOD_LOG_COL_CALORIES = 3
-FOOD_LOG_COL_DATE = 4
-FOOD_LOG_COL_NAME_EN = 5
-FOOD_LOG_COL_TOTAL_PER_DAY = 6
+FOOD_LOG_COL_ROW_KCAL = 4
+FOOD_LOG_COL_DATE = 5
+FOOD_LOG_COL_NAME_EN = 6
+FOOD_LOG_COL_TOTAL_PER_DAY = 7
+FOOD_LOG_DISPLAY_COLUMN_COUNT = 8
 
 _TOTAL_ALIGN_TOP = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
 _TOTAL_ALIGN_MIDDLE = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
@@ -225,7 +227,8 @@ def refresh_food_log_calorie_columns(model: QStandardItemModel) -> dict[str, flo
     """Recalculate calories and total-per-day cells in `model`.
 
     Does not emit `dataChanged` (signals are blocked) so auto-save does not run
-    again. The kcal/100g column stores density; day totals are derived from it.
+    again. The kcal/100g column stores density; per-row kcal and day totals are
+    derived from it.
 
     Args:
 
@@ -243,7 +246,7 @@ def refresh_food_log_calorie_columns(model: QStandardItemModel) -> dict[str, flo
 
     for row in range(row_count):
         date_str = _item_text(model, row, FOOD_LOG_COL_DATE)
-        # kcal/100g column for editing; day totals are derived from it.
+        # kcal/100g column for editing; row kcal and day totals are derived from it.
         calories = calculate_food_log_calories(
             parse_food_log_number(_item_text(model, row, FOOD_LOG_COL_WEIGHT)),
             parse_food_log_number(_item_text(model, row, FOOD_LOG_COL_CALORIES)),
@@ -261,6 +264,7 @@ def refresh_food_log_calorie_columns(model: QStandardItemModel) -> dict[str, flo
             is_first = bool(date_str) and date_str not in seen_dates
             if is_first:
                 seen_dates.add(date_str)
+            _set_item_text(model, row, FOOD_LOG_COL_ROW_KCAL, f"{row_calories[row]:.1f}")
             total_text = f"Total: {totals[date_str]:.1f}" if is_first else ""
             _set_item_text(model, row, FOOD_LOG_COL_TOTAL_PER_DAY, total_text)
     finally:

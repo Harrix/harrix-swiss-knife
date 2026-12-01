@@ -226,8 +226,11 @@ from harrix_swiss_knife.apps.food.food_items_dialog import FoodItemsDialog
 from harrix_swiss_knife.apps.food.food_log_calories import (
     FOOD_LOG_COL_CALORIES,
     FOOD_LOG_COL_DATE,
+    FOOD_LOG_COL_NAME_EN,
+    FOOD_LOG_COL_ROW_KCAL,
     FOOD_LOG_COL_TOTAL_PER_DAY,
     FOOD_LOG_COL_WEIGHT,
+    FOOD_LOG_DISPLAY_COLUMN_COUNT,
     apply_food_log_day_spans,
     calculate_food_log_calories,
     calories_per_100g_for_storage,
@@ -493,6 +496,7 @@ class MainWindow(
                     "Is Drink",
                     "Weight",
                     "kcal/100g",
+                    "kcal",
                     "Date",
                     "English Name",
                     "Total per day",
@@ -1494,7 +1498,11 @@ class MainWindow(
             is_drink_str = is_drink_item.data(Qt.ItemDataRole.EditRole) if is_drink_item else ""
             weight_str = source_model.item(row, 2).text() if source_model.item(row, 2) else "0"
             calories_per_100g_str = source_model.item(row, 3).text() if source_model.item(row, 3) else "0"
-            name_en = source_model.item(row, 5).text() if source_model.item(row, 5) else ""
+            name_en = (
+                source_model.item(row, FOOD_LOG_COL_NAME_EN).text()
+                if source_model.item(row, FOOD_LOG_COL_NAME_EN)
+                else ""
+            )
 
             # Validate food name
             if not name.strip():
@@ -1625,18 +1633,20 @@ class MainWindow(
         start_row_idx: int = model.rowCount()
         today = QDateTime.currentDateTime().toString("yyyy-MM-dd")
 
+        id_index = FOOD_LOG_DISPLAY_COLUMN_COUNT
+        color_index = FOOD_LOG_DISPLAY_COLUMN_COUNT + 1
         for row_offset, row in enumerate(transformed_data):
             row_idx: int = start_row_idx + row_offset
-            row_color: QColor = row[8]
-            row_id = row[7]
+            row_color: QColor = row[color_index]
+            row_id = row[id_index]
             items: list[QStandardItem] = []
 
-            for col_idx, value in enumerate(row[:7]):
+            for col_idx, value in enumerate(row[:FOOD_LOG_DISPLAY_COLUMN_COUNT]):
                 item = QStandardItem(str(value) if value is not None else "")
                 set_day_band(item, row_color)
                 _align_food_log_cell(item, col_idx)
 
-                if col_idx == FOOD_LOG_COL_TOTAL_PER_DAY:
+                if col_idx in {FOOD_LOG_COL_ROW_KCAL, FOOD_LOG_COL_TOTAL_PER_DAY}:
                     item.setEditable(False)
                 if col_idx == FOOD_LOG_COL_DATE and str(value) == today:
                     font = item.font()
@@ -2031,7 +2041,10 @@ class MainWindow(
         return None
 
     def _create_colored_food_log_table_model(
-        self, data: list[list], headers: list[str], _id_column: int = 7
+        self,
+        data: list[list],
+        headers: list[str],
+        _id_column: int = FOOD_LOG_DISPLAY_COLUMN_COUNT,
     ) -> QSortFilterProxyModel:
         """Return a proxy model filled with colored food_log data.
 
@@ -2039,7 +2052,7 @@ class MainWindow(
 
         - `data` (`list[list]`): The table data with color information.
         - `headers` (`list[str]`): Column header names.
-        - `_id_column` (`int`): Index of the ID column. Defaults to `9`.
+        - `_id_column` (`int`): Index of the ID column after display cells.
 
         Returns:
 
@@ -2048,27 +2061,24 @@ class MainWindow(
         """
         model = QStandardItemModel()
         model.setHorizontalHeaderLabels(headers)
+        id_index = FOOD_LOG_DISPLAY_COLUMN_COUNT
+        color_index = FOOD_LOG_DISPLAY_COLUMN_COUNT + 1
 
         for row_idx, row in enumerate(data):
-            # Extract color information (last element) and ID
-            row_color = row[8]  # Color is at index 8
-            row_id = row[7]  # ID is at index 7
+            row_color = row[color_index]
+            row_id = row[id_index]
 
-            # Create items for display columns only (first 9 elements)
             items = []
-            for col_idx, value in enumerate(row[:7]):
+            for col_idx, value in enumerate(row[:FOOD_LOG_DISPLAY_COLUMN_COUNT]):
                 item = QStandardItem(str(value) if value is not None else "")
                 set_day_band(item, row_color)
                 _align_food_log_cell(item, col_idx)
 
-                # Make total per day column non-editable
-                if col_idx == FOOD_LOG_COL_TOTAL_PER_DAY:
+                if col_idx in {FOOD_LOG_COL_ROW_KCAL, FOOD_LOG_COL_TOTAL_PER_DAY}:
                     item.setEditable(False)
 
-                # Check if this is today's record and make it bold
                 today = QDateTime.currentDateTime().toString("yyyy-MM-dd")
-                id_col_date = FOOD_LOG_COL_DATE
-                if col_idx == id_col_date and str(value) == today:  # Date column
+                if col_idx == FOOD_LOG_COL_DATE and str(value) == today:
                     font = item.font()
                     font.setBold(True)
                     item.setFont(font)
@@ -3340,9 +3350,21 @@ class MainWindow(
         for row in unique_rows:
             name = source_model.item(row, 0).text() if source_model.item(row, 0) else ""
             is_drink_text = source_model.item(row, 1).text() if source_model.item(row, 1) else ""
-            weight_str = source_model.item(row, 2).text() if source_model.item(row, 2) else "0"
-            kcal_100g_str = source_model.item(row, 3).text() if source_model.item(row, 3) else ""
-            name_en = source_model.item(row, 5).text() if source_model.item(row, 5) else ""
+            weight_str = (
+                source_model.item(row, FOOD_LOG_COL_WEIGHT).text()
+                if source_model.item(row, FOOD_LOG_COL_WEIGHT)
+                else "0"
+            )
+            kcal_100g_str = (
+                source_model.item(row, FOOD_LOG_COL_CALORIES).text()
+                if source_model.item(row, FOOD_LOG_COL_CALORIES)
+                else ""
+            )
+            name_en = (
+                source_model.item(row, FOOD_LOG_COL_NAME_EN).text()
+                if source_model.item(row, FOOD_LOG_COL_NAME_EN)
+                else ""
+            )
             calculated = calculate_food_log_calories(
                 parse_food_log_number(weight_str),
                 parse_food_log_number(kcal_100g_str),
@@ -5529,12 +5551,17 @@ class MainWindow(
 
             total_per_day = date_to_total_calories.get(date_str, 0.0)
             total_per_day_display = f"{total_per_day:.1f}" if is_first_of_day else ""
+            row_kcal = calculate_food_log_calories(
+                parse_food_log_number(row[2]),
+                parse_food_log_number(calories_per_100g),
+            )
 
             transformed_row = [
                 row[4],
                 "1" if row[6] == 1 else "",
                 row[2],
                 calories_display,
+                f"{row_kcal:.1f}",
                 row[1],
                 row[5],
                 total_per_day_display,
@@ -6200,7 +6227,7 @@ class MainWindow(
 
 def _align_food_log_cell(item: QStandardItem, column: int) -> None:
     """Right-align numeric food-log columns; keep text columns left."""
-    if column in {FOOD_LOG_COL_WEIGHT, FOOD_LOG_COL_CALORIES}:
+    if column in {FOOD_LOG_COL_WEIGHT, FOOD_LOG_COL_CALORIES, FOOD_LOG_COL_ROW_KCAL}:
         item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     else:
         item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)

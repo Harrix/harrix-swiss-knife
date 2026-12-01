@@ -39,6 +39,7 @@ from harrix_swiss_knife.apps.food.food_log_calories import (
     FOOD_LOG_COL_CALORIES,
     FOOD_LOG_COL_DATE,
     FOOD_LOG_COL_NAME_EN,
+    FOOD_LOG_COL_ROW_KCAL,
     FOOD_LOG_COL_WEIGHT,
 )
 from harrix_swiss_knife.apps.food.food_ui_settings import (
@@ -73,6 +74,7 @@ _FIXED_COLUMN_WIDTHS: dict[int, int] = {
     FOOD_LOG_COL_IS_DRINK: 72,
     FOOD_LOG_COL_WEIGHT: 88,
     FOOD_LOG_COL_CALORIES: 100,
+    FOOD_LOG_COL_ROW_KCAL: 72,
     FOOD_LOG_COL_DATE: 100,
 }
 _FLEX_COLUMN_WEIGHTS: dict[int, int] = {

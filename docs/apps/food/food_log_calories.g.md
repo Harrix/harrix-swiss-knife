@@ -78,7 +78,7 @@ Return row calories from weight * kcal/100g.
 Args:
 
 - `weight` (`float | None`): Mass in grams.
-- [`calories_per_100g`](portion_calories_dialog.g.md#%EF%B8%8F-method-calories_per_100g) (`float | None`): Energy per 100 g.
+- `calories_per_100g` (`float | None`): Energy per 100 g.
 
 Returns:
 
@@ -154,7 +154,7 @@ Return serving kcal from weight * kcal/100g.
 Args:
 
 - `weight` (`float`): Mass in grams (must be > 0).
-- [`calories_per_100g`](portion_calories_dialog.g.md#%EF%B8%8F-method-calories_per_100g) (`float`): Energy per 100 g.
+- `calories_per_100g` (`float`): Energy per 100 g.
 
 Returns:
 
@@ -180,12 +180,12 @@ def convert_calories_per_100g_to_portion(
 def convert_portion_to_calories_per_100g(*, weight: float, portion_calories: float) -> float
 ```
 
-Return kcal/100g implied by [`portion_calories`](portion_calories_dialog.g.md#%EF%B8%8F-method-portion_calories) for `weight` g.
+Return kcal/100g implied by `portion_calories` for `weight` g.
 
 Args:
 
 - `weight` (`float`): Mass in grams (must be > 0).
-- [`portion_calories`](portion_calories_dialog.g.md#%EF%B8%8F-method-portion_calories) (`float`): Energy of the whole serving.
+- `portion_calories` (`float`): Energy of the whole serving.
 
 Returns:
 
@@ -351,7 +351,8 @@ def refresh_food_log_calorie_columns(model: QStandardItemModel) -> dict[str, flo
 Recalculate calories and total-per-day cells in `model`.
 
 Does not emit `dataChanged` (signals are blocked) so auto-save does not run
-again. The kcal/100g column stores density; day totals are derived from it.
+again. The kcal/100g column stores density; per-row kcal and day totals are
+derived from it.
 
 Args:
 
@@ -373,7 +374,7 @@ def refresh_food_log_calorie_columns(model: QStandardItemModel) -> dict[str, flo
 
     for row in range(row_count):
         date_str = _item_text(model, row, FOOD_LOG_COL_DATE)
-        # kcal/100g column for editing; day totals are derived from it.
+        # kcal/100g column for editing; row kcal and day totals are derived from it.
         calories = calculate_food_log_calories(
             parse_food_log_number(_item_text(model, row, FOOD_LOG_COL_WEIGHT)),
             parse_food_log_number(_item_text(model, row, FOOD_LOG_COL_CALORIES)),
@@ -391,6 +392,7 @@ def refresh_food_log_calorie_columns(model: QStandardItemModel) -> dict[str, flo
             is_first = bool(date_str) and date_str not in seen_dates
             if is_first:
                 seen_dates.add(date_str)
+            _set_item_text(model, row, FOOD_LOG_COL_ROW_KCAL, f"{row_calories[row]:.1f}")
             total_text = f"Total: {totals[date_str]:.1f}" if is_first else ""
             _set_item_text(model, row, FOOD_LOG_COL_TOTAL_PER_DAY, total_text)
     finally:

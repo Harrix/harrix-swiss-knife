@@ -11,6 +11,7 @@ from harrix_swiss_knife.apps.food.food_log_calories import (
     FOOD_LOG_COL_CALORIES,
     FOOD_LOG_COL_DATE,
     FOOD_LOG_COL_NAME_EN,
+    FOOD_LOG_COL_ROW_KCAL,
     FOOD_LOG_COL_TOTAL_PER_DAY,
     FOOD_LOG_COL_WEIGHT,
 )
@@ -33,6 +34,7 @@ TOGGLEABLE_COLUMNS: tuple[tuple[str, int, str], ...] = (
     ("is_drink", FOOD_LOG_COL_IS_DRINK, "Show Is Drink"),
     ("weight", FOOD_LOG_COL_WEIGHT, "Show Weight"),
     ("calories", FOOD_LOG_COL_CALORIES, "Show kcal/100g"),
+    ("row_kcal", FOOD_LOG_COL_ROW_KCAL, "Show kcal"),
     ("name_en", FOOD_LOG_COL_NAME_EN, "Show English Name"),
 )
 # Date / Total per day are auto-hidden while day/month grouping is on; not user toggles.

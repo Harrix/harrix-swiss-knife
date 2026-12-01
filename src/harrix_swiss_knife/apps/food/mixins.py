@@ -30,7 +30,12 @@ from harrix_swiss_knife.apps.common.qt_mixins import (
 from harrix_swiss_knife.apps.common.text_case import capitalize_first_letter, edited_source_text_differs
 from harrix_swiss_knife.apps.food.day_macros import calorie_thresholds_from_config
 from harrix_swiss_knife.apps.food.delegates import parse_is_drink_cell
-from harrix_swiss_knife.apps.food.food_log_calories import FOOD_LOG_COL_NAME_EN
+from harrix_swiss_knife.apps.food.food_log_calories import (
+    FOOD_LOG_COL_CALORIES,
+    FOOD_LOG_COL_DATE,
+    FOOD_LOG_COL_NAME_EN,
+    FOOD_LOG_COL_WEIGHT,
+)
 
 _STORED_FOOD_LOG_NAME_INDEX = 4
 _DENSE_MARKER_POINT_LIMIT = 60
@@ -73,13 +78,13 @@ class AutoSaveOperations(AutoSaveMixin):
         - `row_id` (`str`): Database ID of the row.
 
         """
-        # Get data from model columns
+        # Get data from model columns (skip computed FOOD_LOG_COL_ROW_KCAL).
         name = capitalize_first_letter(model.data(model.index(row, 0)) or "")
         is_drink_str = model.data(model.index(row, 1)) or ""
-        weight_str = model.data(model.index(row, 2)) or ""
-        calories_per_100g_str = model.data(model.index(row, 3)) or ""
-        date = model.data(model.index(row, 4)) or ""
-        name_en = capitalize_first_letter(model.data(model.index(row, 5)) or "")
+        weight_str = model.data(model.index(row, FOOD_LOG_COL_WEIGHT)) or ""
+        calories_per_100g_str = model.data(model.index(row, FOOD_LOG_COL_CALORIES)) or ""
+        date = model.data(model.index(row, FOOD_LOG_COL_DATE)) or ""
+        name_en = capitalize_first_letter(model.data(model.index(row, FOOD_LOG_COL_NAME_EN)) or "")
 
         # Validate food name
         if not name.strip():
