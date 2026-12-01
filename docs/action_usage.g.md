@@ -14,7 +14,9 @@ lang: en
 - [🏛️ Class `ActionUsageEntry`](#%EF%B8%8F-class-actionusageentry)
 - [🔧 Function `list_recent_gui_action_names`](#-function-list_recent_gui_action_names)
 - [🔧 Function `load_action_usage`](#-function-load_action_usage)
+- [🔧 Function `merge_action_usage_maps`](#-function-merge_action_usage_maps)
 - [🔧 Function `record_action_usage`](#-function-record_action_usage)
+- [🔧 Function `write_action_usage`](#-function-write_action_usage)
 
 </details>
 
@@ -115,13 +117,61 @@ def load_action_usage(path: Path | None = None) -> ActionUsageMap:
 
 </details>
 
+## 🔧 Function `merge_action_usage_maps`
+
+```python
+def merge_action_usage_maps(local: ActionUsageMap, incoming: ActionUsageMap) -> ActionUsageMap
+```
+
+Merge two usage maps without double-counting on re-import.
+
+Keeps the higher counters per action and the newer timestamps.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def merge_action_usage_maps(local: ActionUsageMap, incoming: ActionUsageMap) -> ActionUsageMap:
+    merged: ActionUsageMap = {
+        name: ActionUsageEntry(
+            count=entry["count"],
+            gui=entry["gui"],
+            cli=entry["cli"],
+            last_used=entry["last_used"],
+            last_used_gui=entry["last_used_gui"],
+        )
+        for name, entry in local.items()
+    }
+    for name, other in incoming.items():
+        current = merged.get(name)
+        if current is None:
+            merged[name] = ActionUsageEntry(
+                count=other["count"],
+                gui=other["gui"],
+                cli=other["cli"],
+                last_used=other["last_used"],
+                last_used_gui=other["last_used_gui"],
+            )
+            continue
+        merged[name] = ActionUsageEntry(
+            count=max(current["count"], other["count"]),
+            gui=max(current["gui"], other["gui"]),
+            cli=max(current["cli"], other["cli"]),
+            last_used=_newer_stamp(current["last_used"], other["last_used"]),
+            last_used_gui=_newer_stamp(current["last_used_gui"], other["last_used_gui"]),
+        )
+    return merged
+```
+
+</details>
+
 ## 🔧 Function `record_action_usage`
 
 ```python
 def record_action_usage(class_name: str, *, via_cli: bool, path: Path | None = None) -> None
 ```
 
-Increment counters for [`class_name`](actions/common/maintenance_checklist_steps.g.md#%EF%B8%8F-method-class_name-property) and persist atomically.
+Increment counters for `class_name` and persist atomically.
 
 Errors are logged and swallowed so statistics never break actions.
 
@@ -156,6 +206,25 @@ def record_action_usage(class_name: str, *, via_cli: bool, path: Path | None = N
             _write_atomic(usage_path, data)
     except Exception:
         logger.exception("Failed to record action usage for %s", class_name)
+```
+
+</details>
+
+## 🔧 Function `write_action_usage`
+
+```python
+def write_action_usage(path: Path, data: ActionUsageMap) -> None
+```
+
+Persist a usage map atomically (same writer as live recording).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def write_action_usage(path: Path, data: ActionUsageMap) -> None:
+    with _lock:
+        _write_atomic(path, data)
 ```
 
 </details>

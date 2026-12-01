@@ -8,7 +8,8 @@ high-resolution copies in `fitness_img/high/`, static WebP table icons in
 `fitness_img/min/`, and static WebP dialog previews in `fitness_img/static/`.
 Optional `config.json` copies machine paths between installs. Optional
 `spellcheck_user_dict.txt` transfers the personal spellcheck word list (import
-merges with any local words).
+merges with any local words). Optional `action_usage.json` transfers action
+usage stats (import merges counters and keeps newer timestamps).
 
 """
 
@@ -28,6 +29,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from harrix_swiss_knife.action_usage import (
+    load_action_usage,
+    merge_action_usage_maps,
+    write_action_usage,
+)
 from harrix_swiss_knife.apps.finance.catalog_sync import (
     FinanceCatalogUpsertStats,
     create_empty_finance_database,
@@ -63,6 +69,7 @@ ZIP_FINANCE_CATALOG_NAME = "finance_catalog.json"
 ZIP_FOOD_CATALOG_NAME = "food_catalog.json"
 ZIP_CONFIG_NAME = "config.json"
 ZIP_SPELLCHECK_USER_DICT_NAME = "spellcheck_user_dict.txt"
+ZIP_ACTION_USAGE_NAME = "action_usage.json"
 ZIP_MANIFEST_NAME = "manifest.json"
 _STAGE_INSTALL_PREFIX = ".hsk-private-data-install-"
 _STAGE_PACK_PREFIX = ".hsk-private-data-pack-"
@@ -90,6 +97,8 @@ class InstallPrivateDataResult:
     config_imported: bool = False
     spellcheck_dict_imported: bool = False
     spellcheck_words_count: int = 0
+    action_usage_imported: bool = False
+    action_usage_actions_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -111,6 +120,8 @@ class PackPrivateDataResult:
     config_exported: bool = False
     spellcheck_dict_exported: bool = False
     spellcheck_words_count: int = 0
+    action_usage_exported: bool = False
+    action_usage_actions_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -123,11 +134,20 @@ class PrivateDataSelection:
     food: bool = False
     config: bool = False
     spellcheck_dict: bool = False
+    action_usage: bool = False
     api_key_files: tuple[str, ...] = ()
 
     def any_selected(self) -> bool:
         """Return whether at least one part is selected."""
-        return self.api_keys or self.fitness or self.finance or self.food or self.config or self.spellcheck_dict
+        return (
+            self.api_keys
+            or self.fitness
+            or self.finance
+            or self.food
+            or self.config
+            or self.spellcheck_dict
+            or self.action_usage
+        )
 
 
 def api_key_file_matches_config_token(filename: str, token: str) -> bool:
@@ -251,6 +271,7 @@ def inspect_private_data_zip(zip_path: Path) -> PrivateDataSelection:
     has_food = ZIP_FOOD_CATALOG_NAME in names
     has_config = ZIP_CONFIG_NAME in names
     has_spellcheck_dict = ZIP_SPELLCHECK_USER_DICT_NAME in names
+    has_action_usage = ZIP_ACTION_USAGE_NAME in names
     return PrivateDataSelection(
         api_keys=has_api_keys,
         fitness=has_catalog or has_images,
@@ -258,6 +279,7 @@ def inspect_private_data_zip(zip_path: Path) -> PrivateDataSelection:
         food=has_food,
         config=has_config,
         spellcheck_dict=has_spellcheck_dict,
+        action_usage=has_action_usage,
     )
 
 
@@ -297,6 +319,7 @@ def install_private_data(
     include_food = wanted.food and present.food
     include_config = wanted.config and present.config
     include_spellcheck_dict = wanted.spellcheck_dict and present.spellcheck_dict
+    include_action_usage = wanted.action_usage and present.action_usage
     if wanted.api_keys and not present.api_keys:
         msg = f"ZIP has no API keys: {zip_path}"
         raise FileNotFoundError(msg)
@@ -315,6 +338,9 @@ def install_private_data(
     if wanted.spellcheck_dict and not present.spellcheck_dict:
         msg = f"ZIP has no spellcheck dictionary: {zip_path}"
         raise FileNotFoundError(msg)
+    if wanted.action_usage and not present.action_usage:
+        msg = f"ZIP has no action usage stats: {zip_path}"
+        raise FileNotFoundError(msg)
     if not (
         include_api_keys
         or include_fitness
@@ -322,6 +348,7 @@ def install_private_data(
         or include_food
         or include_config
         or include_spellcheck_dict
+        or include_action_usage
     ):
         msg = "Nothing to import from this ZIP with the current selection."
         raise ValueError(msg)
@@ -369,6 +396,8 @@ def install_private_data(
     config_imported = False
     spellcheck_dict_imported = False
     spellcheck_words_count = 0
+    action_usage_imported = False
+    action_usage_actions_count = 0
     try:
         with zipfile.ZipFile(zip_path, "r") as archive:
             archive.extractall(stage_root)
@@ -391,6 +420,13 @@ def install_private_data(
                 _local_spellcheck_user_dict_path(project_root),
             )
             spellcheck_dict_imported = True
+
+        if include_action_usage:
+            action_usage_actions_count = _install_action_usage(
+                stage_root / ZIP_ACTION_USAGE_NAME,
+                _local_action_usage_path(project_root),
+            )
+            action_usage_imported = True
 
         if include_fitness:
             if db_path is None or fitness_img_dir is None:
@@ -443,6 +479,8 @@ def install_private_data(
         config_imported=config_imported,
         spellcheck_dict_imported=spellcheck_dict_imported,
         spellcheck_words_count=spellcheck_words_count,
+        action_usage_imported=action_usage_imported,
+        action_usage_actions_count=action_usage_actions_count,
     )
 
 
@@ -552,6 +590,15 @@ def pack_private_data(
             raise FileNotFoundError(msg)
         spellcheck_words_count = len(load_user_words(spellcheck_dict_path))
 
+    action_usage_path: Path | None = None
+    action_usage_actions_count = 0
+    if wanted.action_usage:
+        action_usage_path = _local_action_usage_path(project_root)
+        if not action_usage_path.is_file():
+            msg = f"Action usage stats not found: {action_usage_path}"
+            raise FileNotFoundError(msg)
+        action_usage_actions_count = len(load_action_usage(action_usage_path))
+
     finance_currencies_count = len(finance_catalog["currencies"]) if finance_catalog is not None else 0
     finance_categories_count = len(finance_catalog["categories"]) if finance_catalog is not None else 0
     finance_standard_items_count = len(finance_catalog["standard_items"]) if finance_catalog is not None else 0
@@ -615,6 +662,12 @@ def pack_private_data(
                 raise ValueError(msg)
             shutil.copy2(spellcheck_dict_path, stage_root / ZIP_SPELLCHECK_USER_DICT_NAME)
 
+        if wanted.action_usage:
+            if action_usage_path is None:
+                msg = "Action usage stats are not resolved."
+                raise ValueError(msg)
+            shutil.copy2(action_usage_path, stage_root / ZIP_ACTION_USAGE_NAME)
+
         manifest: dict[str, Any] = {
             "created_utc": datetime.now(UTC).isoformat(),
             "parts": {
@@ -624,6 +677,7 @@ def pack_private_data(
                 "food": wanted.food,
                 "config": wanted.config,
                 "spellcheck_dict": wanted.spellcheck_dict,
+                "action_usage": wanted.action_usage,
             },
             "api_keys_count": len(key_files),
             "fitness_img_count": len(fitness_files),
@@ -637,6 +691,8 @@ def pack_private_data(
             "config": wanted.config,
             "spellcheck_dict": wanted.spellcheck_dict,
             "spellcheck_words_count": spellcheck_words_count,
+            "action_usage": wanted.action_usage,
+            "action_usage_actions_count": action_usage_actions_count,
             "api_key_files": [path.name for path in key_files],
             "missing_exercise_images": missing_images,
         }
@@ -680,6 +736,8 @@ def pack_private_data(
         config_exported=wanted.config,
         spellcheck_dict_exported=wanted.spellcheck_dict,
         spellcheck_words_count=spellcheck_words_count,
+        action_usage_exported=wanted.action_usage,
+        action_usage_actions_count=action_usage_actions_count,
     )
 
 
@@ -735,9 +793,10 @@ def selection_from_part_flags(
     food: bool = False,
     config: bool = False,
     spellcheck_dict: bool = False,
+    action_usage: bool = False,
 ) -> PrivateDataSelection:
     """Build a selection; when every flag is false, include every part."""
-    if not api_keys and not fitness and not finance and not food and not config and not spellcheck_dict:
+    if not (api_keys or fitness or finance or food or config or spellcheck_dict or action_usage):
         return PrivateDataSelection(
             api_keys=True,
             fitness=True,
@@ -745,6 +804,7 @@ def selection_from_part_flags(
             food=True,
             config=True,
             spellcheck_dict=True,
+            action_usage=True,
         )
     return PrivateDataSelection(
         api_keys=api_keys,
@@ -753,6 +813,7 @@ def selection_from_part_flags(
         food=food,
         config=config,
         spellcheck_dict=spellcheck_dict,
+        action_usage=action_usage,
     )
 
 
@@ -797,6 +858,29 @@ def _ensure_sqlite_database(
         raise FileNotFoundError(msg)
     create(db_path, recover_sql_path)
     return True
+
+
+def _install_action_usage(stage_usage: Path, dest_usage: Path) -> int:
+    """Merge action usage stats from the ZIP into the local usage file.
+
+    Args:
+
+    - `stage_usage` (`Path`): Extracted `action_usage.json` from the ZIP.
+    - `dest_usage` (`Path`): Project `config/action_usage.json`.
+
+    Returns:
+
+    - `int`: Number of action class names after merge.
+
+    """
+    if not stage_usage.is_file():
+        msg = f"Action usage stats not found in ZIP stage: {stage_usage}"
+        raise FileNotFoundError(msg)
+    incoming = load_action_usage(stage_usage)
+    local = load_action_usage(dest_usage)
+    merged = merge_action_usage_maps(local, incoming)
+    write_action_usage(dest_usage, merged)
+    return len(merged)
 
 
 def _install_api_keys(
@@ -934,6 +1018,11 @@ def _install_spellcheck_user_dict(stage_dict: Path, dest_dict: Path) -> int:
     merged = load_user_words(stage_dict) | load_user_words(dest_dict)
     save_user_words(merged, dest_dict)
     return len(merged)
+
+
+def _local_action_usage_path(project_root: Path) -> Path:
+    """Return `config/action_usage.json` under `project_root`."""
+    return project_root / "config" / ZIP_ACTION_USAGE_NAME
 
 
 def _local_spellcheck_user_dict_path(project_root: Path) -> Path:

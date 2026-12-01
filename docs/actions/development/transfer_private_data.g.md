@@ -27,11 +27,12 @@ class OnTransferPrivateData(ActionBase)
 Export or import personal private data for another machine.
 
 Choose **Export** or **Import**, then one dialog: data types (API keys,
-`config.json`, spellcheck dictionary, exercise catalog plus `fitness_img`,
-finance catalog, food catalog) and which `api-keys/*.txt` files. History
-tables are never included. Import overlays images next to existing files,
-upserts catalogs by name, and merges spellcheck words. Pack and install
-run in a background thread with a progress toast.
+`config.json`, spellcheck dictionary, action usage stats, exercise catalog
+plus `fitness_img`, finance catalog, food catalog) and which
+`api-keys/*.txt` files. History tables are never included. Import overlays
+images next to existing files, upserts catalogs by name, merges spellcheck
+words, and merges action usage counters. Pack and install run in a
+background thread with a progress toast.
 
 <details>
 <summary>Code:</summary>
@@ -50,6 +51,7 @@ class OnTransferPrivateData(ActionBase):
     PART_API_KEYS = "API keys"
     PART_CONFIG = "config.json"
     PART_SPELLCHECK = "Spellcheck dictionary"
+    PART_ACTION_USAGE = "Action usage stats"
     PART_FITNESS = "Exercise catalog and images"
     PART_FINANCE = "Finance catalog"
     PART_FOOD = "Food catalog"
@@ -57,6 +59,7 @@ class OnTransferPrivateData(ActionBase):
         PART_API_KEYS,
         PART_CONFIG,
         PART_SPELLCHECK,
+        PART_ACTION_USAGE,
         PART_FITNESS,
         PART_FINANCE,
         PART_FOOD,
@@ -114,6 +117,7 @@ class OnTransferPrivateData(ActionBase):
                 include_food=bool(kwargs.get("include_food")),
                 include_config=bool(kwargs.get("include_config")),
                 include_spellcheck_dict=bool(kwargs.get("include_spellcheck_dict")),
+                include_action_usage=bool(kwargs.get("include_action_usage")),
                 parts_specified=bool(kwargs.get("parts_specified")),
                 api_key_files=_kwargs_api_key_files(kwargs),
             )
@@ -136,6 +140,7 @@ class OnTransferPrivateData(ActionBase):
                 include_food=bool(kwargs.get("include_food")),
                 include_config=bool(kwargs.get("include_config")),
                 include_spellcheck_dict=bool(kwargs.get("include_spellcheck_dict")),
+                include_action_usage=bool(kwargs.get("include_action_usage")),
                 parts_specified=bool(kwargs.get("parts_specified")),
                 api_key_files=_kwargs_api_key_files(kwargs),
             )
@@ -166,6 +171,8 @@ class OnTransferPrivateData(ActionBase):
             self.add_line("Exported `config/config.json`.")
         if selection.spellcheck_dict and result.spellcheck_dict_exported:
             self.add_line(f"Exported spellcheck dictionary ({result.spellcheck_words_count} word(s)).")
+        if selection.action_usage and result.action_usage_exported:
+            self.add_line(f"Exported action usage stats ({result.action_usage_actions_count} action(s)).")
         if selection.fitness:
             self.add_line(f"Exported {result.fitness_img_count} fitness image file(s).")
             self.add_line(f"Exported catalog: {result.exercises_count} exercise(s), {result.types_count} type(s).")
@@ -200,6 +207,8 @@ class OnTransferPrivateData(ActionBase):
             self.add_line("Imported `config/config.json` (restart the app to reload settings).")
         if selection.spellcheck_dict and result.spellcheck_dict_imported:
             self.add_line(f"Imported spellcheck dictionary ({result.spellcheck_words_count} word(s) after merge).")
+        if selection.action_usage and result.action_usage_imported:
+            self.add_line(f"Imported action usage stats ({result.action_usage_actions_count} action(s) after merge).")
         if selection.fitness:
             img_dir = result.fitness_img_dir
             self.add_line(f"Imported {result.fitness_img_count} fitness image file(s) -> `{img_dir}`")
@@ -355,10 +364,19 @@ class OnTransferPrivateData(ActionBase):
         want_keys = self.PART_API_KEYS in parts or bool(keys)
         want_config = self.PART_CONFIG in parts
         want_spellcheck = self.PART_SPELLCHECK in parts
+        want_action_usage = self.PART_ACTION_USAGE in parts
         want_fitness = self.PART_FITNESS in parts
         want_finance = self.PART_FINANCE in parts
         want_food = self.PART_FOOD in parts
-        if not (want_keys or want_config or want_spellcheck or want_fitness or want_finance or want_food):
+        if not (
+            want_keys
+            or want_config
+            or want_spellcheck
+            or want_action_usage
+            or want_fitness
+            or want_finance
+            or want_food
+        ):
             self.add_line("❌ Select at least one data type or API key file.")
             self.show_result()
             return None
@@ -377,6 +395,7 @@ class OnTransferPrivateData(ActionBase):
             food=want_food,
             config=want_config,
             spellcheck_dict=want_spellcheck,
+            action_usage=want_action_usage,
             api_key_files=tuple(keys),
         )
 
@@ -449,12 +468,14 @@ class OnTransferPrivateData(ActionBase):
         include_food: bool,
         include_config: bool,
         include_spellcheck_dict: bool,
+        include_action_usage: bool,
         parts_specified: bool,
         requested_names: tuple[str, ...],
     ) -> PrivateDataSelection | None:
         key_names = self._local_api_key_names(project_root)
         has_config = (project_root / "config" / "config.json").is_file()
         has_spellcheck = (project_root / "config" / "spellcheck_user_dict.txt").is_file()
+        has_action_usage = (project_root / "config" / "action_usage.json").is_file()
         if noninteractive or parts_specified:
             selection = selection_from_part_flags(
                 api_keys=include_api_keys,
@@ -463,6 +484,7 @@ class OnTransferPrivateData(ActionBase):
                 food=include_food,
                 config=include_config,
                 spellcheck_dict=include_spellcheck_dict,
+                action_usage=include_action_usage,
             )
             return self._apply_cli_api_key_files(
                 selection,
@@ -476,7 +498,11 @@ class OnTransferPrivateData(ActionBase):
             part_disabled.append(self.PART_CONFIG)
         if not has_spellcheck:
             part_disabled.append(self.PART_SPELLCHECK)
+        if not has_action_usage:
+            part_disabled.append(self.PART_ACTION_USAGE)
         part_defaults = [self.PART_FITNESS, self.PART_FINANCE, self.PART_FOOD]
+        if has_action_usage:
+            part_defaults.insert(0, self.PART_ACTION_USAGE)
         if has_spellcheck:
             part_defaults.insert(0, self.PART_SPELLCHECK)
         if has_config:
@@ -503,6 +529,7 @@ class OnTransferPrivateData(ActionBase):
         include_food: bool,
         include_config: bool,
         include_spellcheck_dict: bool,
+        include_action_usage: bool,
         parts_specified: bool,
         requested_names: tuple[str, ...],
     ) -> PrivateDataSelection | None:
@@ -515,6 +542,7 @@ class OnTransferPrivateData(ActionBase):
                 food=include_food,
                 config=include_config,
                 spellcheck_dict=include_spellcheck_dict,
+                action_usage=include_action_usage,
             )
             if not parts_specified:
                 wanted = PrivateDataSelection(
@@ -524,6 +552,7 @@ class OnTransferPrivateData(ActionBase):
                     food=wanted.food and present.food,
                     config=wanted.config and present.config,
                     spellcheck_dict=wanted.spellcheck_dict and present.spellcheck_dict,
+                    action_usage=wanted.action_usage and present.action_usage,
                 )
             return self._apply_cli_api_key_files(
                 wanted,
@@ -536,6 +565,7 @@ class OnTransferPrivateData(ActionBase):
             self.PART_API_KEYS: present.api_keys,
             self.PART_CONFIG: present.config,
             self.PART_SPELLCHECK: present.spellcheck_dict,
+            self.PART_ACTION_USAGE: present.action_usage,
             self.PART_FITNESS: present.fitness,
             self.PART_FINANCE: present.finance,
             self.PART_FOOD: present.food,
@@ -592,6 +622,7 @@ class OnTransferPrivateData(ActionBase):
         include_food: bool,
         include_config: bool,
         include_spellcheck_dict: bool,
+        include_action_usage: bool,
         parts_specified: bool,
         api_key_files: tuple[str, ...],
     ) -> None:
@@ -604,6 +635,7 @@ class OnTransferPrivateData(ActionBase):
             include_food=include_food,
             include_config=include_config,
             include_spellcheck_dict=include_spellcheck_dict,
+            include_action_usage=include_action_usage,
             parts_specified=parts_specified,
             requested_names=api_key_files,
         )
@@ -651,6 +683,7 @@ class OnTransferPrivateData(ActionBase):
         include_food: bool,
         include_config: bool,
         include_spellcheck_dict: bool,
+        include_action_usage: bool,
         parts_specified: bool,
         api_key_files: tuple[str, ...],
     ) -> None:
@@ -675,6 +708,7 @@ class OnTransferPrivateData(ActionBase):
             include_food=include_food,
             include_config=include_config,
             include_spellcheck_dict=include_spellcheck_dict,
+            include_action_usage=include_action_usage,
             parts_specified=parts_specified,
             requested_names=api_key_files,
         )
@@ -763,6 +797,7 @@ def execute(self, *args: Any, **kwargs: Any) -> None:  # noqa: ARG002
                 include_food=bool(kwargs.get("include_food")),
                 include_config=bool(kwargs.get("include_config")),
                 include_spellcheck_dict=bool(kwargs.get("include_spellcheck_dict")),
+                include_action_usage=bool(kwargs.get("include_action_usage")),
                 parts_specified=bool(kwargs.get("parts_specified")),
                 api_key_files=_kwargs_api_key_files(kwargs),
             )
@@ -785,6 +820,7 @@ def execute(self, *args: Any, **kwargs: Any) -> None:  # noqa: ARG002
                 include_food=bool(kwargs.get("include_food")),
                 include_config=bool(kwargs.get("include_config")),
                 include_spellcheck_dict=bool(kwargs.get("include_spellcheck_dict")),
+                include_action_usage=bool(kwargs.get("include_action_usage")),
                 parts_specified=bool(kwargs.get("parts_specified")),
                 api_key_files=_kwargs_api_key_files(kwargs),
             )

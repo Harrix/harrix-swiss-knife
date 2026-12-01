@@ -358,7 +358,7 @@ def dev_install_harrix_notes_explorer_hsk(editor: str, *, with_public: bool) -> 
 ## 🔧 Function `dev_install_private_data`
 
 ```python
-def dev_install_private_data(zip_path: Path | None, *, api_keys: bool, fitness: bool, finance: bool, food: bool, config: bool, spellcheck_dict: bool) -> None
+def dev_install_private_data(zip_path: Path | None, *, api_keys: bool, fitness: bool, finance: bool, food: bool, config: bool, spellcheck_dict: bool, action_usage: bool) -> None
 ```
 
 Alias for `private-data import`.
@@ -376,6 +376,7 @@ def dev_install_private_data(
     food: bool,
     config: bool,
     spellcheck_dict: bool,
+    action_usage: bool,
 ) -> None:
     _invoke_transfer_private_data(
         mode="import",
@@ -386,6 +387,7 @@ def dev_install_private_data(
         food=food,
         config=config,
         spellcheck_dict=spellcheck_dict,
+        action_usage=action_usage,
     )
 ```
 
@@ -414,7 +416,7 @@ def dev_maintenance_checklist() -> None:
 ## 🔧 Function `dev_pack_private_data`
 
 ```python
-def dev_pack_private_data(zip_path: Path | None, *, api_keys: bool, fitness: bool, finance: bool, food: bool, config: bool, spellcheck_dict: bool) -> None
+def dev_pack_private_data(zip_path: Path | None, *, api_keys: bool, fitness: bool, finance: bool, food: bool, config: bool, spellcheck_dict: bool, action_usage: bool) -> None
 ```
 
 Alias for `private-data export`.
@@ -432,6 +434,7 @@ def dev_pack_private_data(
     food: bool,
     config: bool,
     spellcheck_dict: bool,
+    action_usage: bool,
 ) -> None:
     _invoke_transfer_private_data(
         mode="export",
@@ -442,6 +445,7 @@ def dev_pack_private_data(
         food=food,
         config=config,
         spellcheck_dict=spellcheck_dict,
+        action_usage=action_usage,
     )
 ```
 
@@ -906,7 +910,7 @@ def private_data_group() -> None:
 ## 🔧 Function `private_data_export`
 
 ```python
-def private_data_export(zip_path: Path | None, *, api_keys: bool, fitness: bool, finance: bool, food: bool, config: bool, spellcheck_dict: bool, api_key_files: tuple[str, ...]) -> None
+def private_data_export(zip_path: Path | None, *, api_keys: bool, fitness: bool, finance: bool, food: bool, config: bool, spellcheck_dict: bool, action_usage: bool, api_key_files: tuple[str, ...]) -> None
 ```
 
 Pack selected private data into a personal ZIP (history not included).
@@ -924,6 +928,7 @@ def private_data_export(
     food: bool,
     config: bool,
     spellcheck_dict: bool,
+    action_usage: bool,
     api_key_files: tuple[str, ...],
 ) -> None:
     _invoke_transfer_private_data(
@@ -935,6 +940,7 @@ def private_data_export(
         food=food,
         config=config,
         spellcheck_dict=spellcheck_dict,
+        action_usage=action_usage,
         api_key_files=api_key_files,
     )
 ```
@@ -944,7 +950,7 @@ def private_data_export(
 ## 🔧 Function `private_data_import`
 
 ```python
-def private_data_import(zip_path: Path | None, *, api_keys: bool, fitness: bool, finance: bool, food: bool, config: bool, spellcheck_dict: bool, api_key_files: tuple[str, ...]) -> None
+def private_data_import(zip_path: Path | None, *, api_keys: bool, fitness: bool, finance: bool, food: bool, config: bool, spellcheck_dict: bool, action_usage: bool, api_key_files: tuple[str, ...]) -> None
 ```
 
 Install selected private data; upsert catalogs and keep history tables.
@@ -962,6 +968,7 @@ def private_data_import(
     food: bool,
     config: bool,
     spellcheck_dict: bool,
+    action_usage: bool,
     api_key_files: tuple[str, ...],
 ) -> None:
     _invoke_transfer_private_data(
@@ -973,6 +980,7 @@ def private_data_import(
         food=food,
         config=config,
         spellcheck_dict=spellcheck_dict,
+        action_usage=action_usage,
         api_key_files=api_key_files,
     )
 ```

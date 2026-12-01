@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from harrix_swiss_knife.action_usage import load_action_usage
 from harrix_swiss_knife.actions.common.private_data import (
+    ZIP_ACTION_USAGE_NAME,
     ZIP_API_KEYS_DIR,
     ZIP_CATALOG_NAME,
     ZIP_CONFIG_NAME,
@@ -293,6 +295,61 @@ def test_list_api_key_files_in_zip_skips_examples(tmp_path: Path) -> None:
         archive.writestr(f"{ZIP_API_KEYS_DIR}/openai-api-key.example.txt", "x\n")
         archive.writestr(f"{ZIP_FITNESS_IMG_DIR}/Pull-ups.avif", b"avif")
     assert list_api_key_files_in_zip(zip_path) == ["bothub-api-key.txt", "openai-api-key.txt"]
+
+
+def test_pack_and_install_action_usage(tmp_path: Path) -> None:
+    """Export and merge action usage stats as a private-data part."""
+    source_root = tmp_path / "source"
+    config_dir = source_root / "config"
+    config_dir.mkdir(parents=True)
+    (config_dir / ZIP_ACTION_USAGE_NAME).write_text(
+        (
+            "{\n"
+            '  "OnExit": {"count": 3, "gui": 3, "cli": 0, '
+            '"last_used": "2026-01-01T10:00:00+00:00", "last_used_gui": "2026-01-01T10:00:00+00:00"}\n'
+            "}\n"
+        ),
+        encoding="utf-8",
+    )
+    zip_path = tmp_path / "usage.zip"
+    packed = pack_private_data(
+        project_root=source_root,
+        sqlite_fitness="",
+        output_zip=zip_path,
+        selection=PrivateDataSelection(api_keys=False, fitness=False, action_usage=True),
+    )
+    assert packed.action_usage_exported
+    assert packed.action_usage_actions_count == 1
+    present = inspect_private_data_zip(zip_path)
+    assert present.action_usage
+
+    target_root = tmp_path / "target"
+    target_config = target_root / "config"
+    target_config.mkdir(parents=True)
+    (target_config / ZIP_ACTION_USAGE_NAME).write_text(
+        (
+            "{\n"
+            '  "OnExit": {"count": 1, "gui": 1, "cli": 0, '
+            '"last_used": "2025-12-01T10:00:00+00:00", "last_used_gui": "2025-12-01T10:00:00+00:00"},\n'
+            '  "OnAbout": {"count": 2, "gui": 2, "cli": 0, '
+            '"last_used": "2026-02-01T10:00:00+00:00", "last_used_gui": "2026-02-01T10:00:00+00:00"}\n'
+            "}\n"
+        ),
+        encoding="utf-8",
+    )
+    result = install_private_data(
+        project_root=target_root,
+        sqlite_fitness="",
+        zip_path=zip_path,
+        recover_sql_path=tmp_path / "missing-recover.sql",
+        selection=PrivateDataSelection(api_keys=False, fitness=False, action_usage=True),
+    )
+    assert result.action_usage_imported
+    assert result.action_usage_actions_count == 2
+    merged = load_action_usage(target_config / ZIP_ACTION_USAGE_NAME)
+    assert merged["OnExit"]["count"] == 3
+    assert merged["OnExit"]["last_used"].startswith("2026-01-01")
+    assert merged["OnAbout"]["count"] == 2
 
 
 def test_pack_and_install_config_json(tmp_path: Path) -> None:
@@ -618,6 +675,7 @@ def test_selection_from_part_flags_defaults_to_all() -> None:
     assert both.food
     assert both.config
     assert both.spellcheck_dict
+    assert both.action_usage
     keys_only = selection_from_part_flags(api_keys=True, fitness=False)
     assert keys_only.api_keys
     assert not keys_only.fitness
@@ -625,12 +683,16 @@ def test_selection_from_part_flags_defaults_to_all() -> None:
     assert not keys_only.food
     assert not keys_only.config
     assert not keys_only.spellcheck_dict
+    assert not keys_only.action_usage
     config_only = selection_from_part_flags(api_keys=False, fitness=False, config=True)
     assert config_only.config
     assert not config_only.api_keys
     spell_only = selection_from_part_flags(api_keys=False, fitness=False, spellcheck_dict=True)
     assert spell_only.spellcheck_dict
     assert not spell_only.config
+    usage_only = selection_from_part_flags(api_keys=False, fitness=False, action_usage=True)
+    assert usage_only.action_usage
+    assert not usage_only.spellcheck_dict
 
 
 def _create_finance_db(db_path: Path) -> Path:

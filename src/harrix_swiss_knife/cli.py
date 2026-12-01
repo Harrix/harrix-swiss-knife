@@ -268,6 +268,11 @@ def dev_install_harrix_notes_explorer_hsk(editor: str, *, with_public: bool) -> 
     is_flag=True,
     help="Import spellcheck dictionary only if this flag is set.",
 )
+@click.option(
+    "--action-usage",
+    is_flag=True,
+    help="Import action usage stats only if this flag is set.",
+)
 def dev_install_private_data(
     zip_path: Path | None,
     *,
@@ -277,6 +282,7 @@ def dev_install_private_data(
     food: bool,
     config: bool,
     spellcheck_dict: bool,
+    action_usage: bool,
 ) -> None:
     """Alias for `private-data import`."""
     _invoke_transfer_private_data(
@@ -288,6 +294,7 @@ def dev_install_private_data(
         food=food,
         config=config,
         spellcheck_dict=spellcheck_dict,
+        action_usage=action_usage,
     )
 
 
@@ -319,6 +326,11 @@ def dev_maintenance_checklist() -> None:
     is_flag=True,
     help="Include spellcheck dictionary only if this flag is set.",
 )
+@click.option(
+    "--action-usage",
+    is_flag=True,
+    help="Include action usage stats only if this flag is set.",
+)
 def dev_pack_private_data(
     zip_path: Path | None,
     *,
@@ -328,6 +340,7 @@ def dev_pack_private_data(
     food: bool,
     config: bool,
     spellcheck_dict: bool,
+    action_usage: bool,
 ) -> None:
     """Alias for `private-data export`."""
     _invoke_transfer_private_data(
@@ -339,6 +352,7 @@ def dev_pack_private_data(
         food=food,
         config=config,
         spellcheck_dict=spellcheck_dict,
+        action_usage=action_usage,
     )
 
 
@@ -822,6 +836,11 @@ def private_data_group() -> None:
     help="Include config/spellcheck_user_dict.txt. Omit all part flags to include every part.",
 )
 @click.option(
+    "--action-usage",
+    is_flag=True,
+    help="Include config/action_usage.json. Omit all part flags to include every part.",
+)
+@click.option(
     "--api-key",
     "api_key_files",
     multiple=True,
@@ -836,6 +855,7 @@ def private_data_export(
     food: bool,
     config: bool,
     spellcheck_dict: bool,
+    action_usage: bool,
     api_key_files: tuple[str, ...],
 ) -> None:
     """Pack selected private data into a personal ZIP (history not included)."""
@@ -848,6 +868,7 @@ def private_data_export(
         food=food,
         config=config,
         spellcheck_dict=spellcheck_dict,
+        action_usage=action_usage,
         api_key_files=api_key_files,
     )
 
@@ -891,6 +912,11 @@ def private_data_export(
     help="Import spellcheck dictionary. Omit all part flags to import parts present in the ZIP.",
 )
 @click.option(
+    "--action-usage",
+    is_flag=True,
+    help="Import action usage stats. Omit all part flags to import parts present in the ZIP.",
+)
+@click.option(
     "--api-key",
     "api_key_files",
     multiple=True,
@@ -905,6 +931,7 @@ def private_data_import(
     food: bool,
     config: bool,
     spellcheck_dict: bool,
+    action_usage: bool,
     api_key_files: tuple[str, ...],
 ) -> None:
     """Install selected private data; upsert catalogs and keep history tables."""
@@ -917,6 +944,7 @@ def private_data_import(
         food=food,
         config=config,
         spellcheck_dict=spellcheck_dict,
+        action_usage=action_usage,
         api_key_files=api_key_files,
     )
 
@@ -1267,6 +1295,7 @@ def _invoke_transfer_private_data(
     food: bool = False,
     config: bool = False,
     spellcheck_dict: bool = False,
+    action_usage: bool = False,
     api_key_files: tuple[str, ...] = (),
 ) -> None:
     """Run `OnTransferPrivateData` for CLI export/import (including hidden aliases)."""
@@ -1280,7 +1309,10 @@ def _invoke_transfer_private_data(
         "include_food": food,
         "include_config": config,
         "include_spellcheck_dict": spellcheck_dict,
-        "parts_specified": (api_keys or fitness or finance or food or config or spellcheck_dict or bool(api_key_files)),
+        "include_action_usage": action_usage,
+        "parts_specified": (
+            api_keys or fitness or finance or food or config or spellcheck_dict or action_usage or bool(api_key_files)
+        ),
         "api_key_files": api_key_files,
     }
     if zip_path is not None:

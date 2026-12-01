@@ -83,6 +83,43 @@ def load_action_usage(path: Path | None = None) -> ActionUsageMap:
     return result
 
 
+def merge_action_usage_maps(local: ActionUsageMap, incoming: ActionUsageMap) -> ActionUsageMap:
+    """Merge two usage maps without double-counting on re-import.
+
+    Keeps the higher counters per action and the newer timestamps.
+
+    """
+    merged: ActionUsageMap = {
+        name: ActionUsageEntry(
+            count=entry["count"],
+            gui=entry["gui"],
+            cli=entry["cli"],
+            last_used=entry["last_used"],
+            last_used_gui=entry["last_used_gui"],
+        )
+        for name, entry in local.items()
+    }
+    for name, other in incoming.items():
+        current = merged.get(name)
+        if current is None:
+            merged[name] = ActionUsageEntry(
+                count=other["count"],
+                gui=other["gui"],
+                cli=other["cli"],
+                last_used=other["last_used"],
+                last_used_gui=other["last_used_gui"],
+            )
+            continue
+        merged[name] = ActionUsageEntry(
+            count=max(current["count"], other["count"]),
+            gui=max(current["gui"], other["gui"]),
+            cli=max(current["cli"], other["cli"]),
+            last_used=_newer_stamp(current["last_used"], other["last_used"]),
+            last_used_gui=_newer_stamp(current["last_used_gui"], other["last_used_gui"]),
+        )
+    return merged
+
+
 def record_action_usage(class_name: str, *, via_cli: bool, path: Path | None = None) -> None:
     """Increment counters for `class_name` and persist atomically.
 
@@ -117,6 +154,12 @@ def record_action_usage(class_name: str, *, via_cli: bool, path: Path | None = N
         logger.exception("Failed to record action usage for %s", class_name)
 
 
+def write_action_usage(path: Path, data: ActionUsageMap) -> None:
+    """Persist a usage map atomically (same writer as live recording)."""
+    with _lock:
+        _write_atomic(path, data)
+
+
 def _effective_last_used_gui(entry: ActionUsageEntry) -> str:
     """Return the GUI recency stamp, with a fallback for older usage files."""
     if entry["last_used_gui"]:
@@ -124,6 +167,15 @@ def _effective_last_used_gui(entry: ActionUsageEntry) -> str:
     if entry["gui"] > 0 and entry["cli"] == 0:
         return entry["last_used"]
     return ""
+
+
+def _newer_stamp(left: str, right: str) -> str:
+    """Return the later non-empty ISO stamp."""
+    if not left:
+        return right
+    if not right:
+        return left
+    return left if _parse_usage_timestamp(left) >= _parse_usage_timestamp(right) else right
 
 
 def _normalize_entry(value: dict[str, Any]) -> ActionUsageEntry | None:
