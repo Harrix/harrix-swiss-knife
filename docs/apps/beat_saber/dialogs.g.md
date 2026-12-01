@@ -174,7 +174,7 @@ def __init__(
 class SongDetailDialog(QDialog)
 ```
 
-Modal dialog with cover, PC/Quest clears matrix, and recent history.
+Modal dialog with cover and PC/Quest clears matrix.
 
 <details>
 <summary>Code:</summary>
@@ -205,8 +205,8 @@ class SongDetailDialog(QDialog):
             return
 
         self.setWindowTitle(detail.title)
-        self.setMinimumSize(780, 560)
-        self.resize(980, 720)
+        self.setMinimumSize(640, 420)
+        self.resize(760, 560)
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
@@ -267,15 +267,8 @@ class SongDetailDialog(QDialog):
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        root.addWidget(_section_title(self, "Clears"))
         progress = _progress_table(self, detail.charts)
-        progress.setMinimumHeight(180)
-        root.addWidget(progress, stretch=3)
-
-        root.addWidget(_section_title(self, "Recent history"))
-        history = _history_table(self, detail.history)
-        history.setMinimumHeight(160)
-        root.addWidget(history, stretch=2)
+        root.addWidget(progress, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
@@ -320,8 +313,8 @@ def __init__(
             return
 
         self.setWindowTitle(detail.title)
-        self.setMinimumSize(780, 560)
-        self.resize(980, 720)
+        self.setMinimumSize(640, 420)
+        self.resize(760, 560)
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
@@ -382,15 +375,8 @@ def __init__(
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        root.addWidget(_section_title(self, "Clears"))
         progress = _progress_table(self, detail.charts)
-        progress.setMinimumHeight(180)
-        root.addWidget(progress, stretch=3)
-
-        root.addWidget(_section_title(self, "Recent history"))
-        history = _history_table(self, detail.history)
-        history.setMinimumHeight(160)
-        root.addWidget(history, stretch=2)
+        root.addWidget(progress, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)

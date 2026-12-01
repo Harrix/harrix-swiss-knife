@@ -356,7 +356,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         return [str(level_id) for (level_id,) in rows]
 
     def song_detail(self, level_id: str) -> SongDetail | None:
-        """Return song metadata, current clears, and recent history for `level_id`."""
+        """Return song metadata and current PC/Quest clears for `level_id`."""
         latest_by_source = self.latest_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             song = conn.execute(
@@ -379,17 +379,6 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                        high_score, play_count, observed_at, sync_run_id
                 FROM clears_current
                 WHERE level_id = ?
-                """,
-                (level_id,),
-            ).fetchall()
-            history = conn.execute(
-                """
-                SELECT characteristic, difficulty, source, rank_name, full_combo,
-                       high_score, play_count, observed_at, sync_run_id
-                FROM clears_history
-                WHERE level_id = ?
-                ORDER BY observed_at DESC, _id DESC
-                LIMIT 40
                 """,
                 (level_id,),
             ).fetchall()
@@ -420,9 +409,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             pack=str(song[2]),
             is_official=bool(int(song[3])),
             is_new=any(row.is_new for row in current),
-            clears=tuple(current),
             charts=charts,
-            history=tuple(_clear_detail_rows(list(history), latest_by_source=latest_by_source)),
         )
 
     def summary_stats(self) -> SummaryStats:
@@ -1115,7 +1102,7 @@ def official_level_ids(self) -> list[str]:
 def song_detail(self, level_id: str) -> SongDetail | None
 ```
 
-Return song metadata, current clears, and recent history for `level_id`.
+Return song metadata and current PC/Quest clears for `level_id`.
 
 <details>
 <summary>Code:</summary>
@@ -1147,17 +1134,6 @@ def song_detail(self, level_id: str) -> SongDetail | None:
                 """,
                 (level_id,),
             ).fetchall()
-            history = conn.execute(
-                """
-                SELECT characteristic, difficulty, source, rank_name, full_combo,
-                       high_score, play_count, observed_at, sync_run_id
-                FROM clears_history
-                WHERE level_id = ?
-                ORDER BY observed_at DESC, _id DESC
-                LIMIT 40
-                """,
-                (level_id,),
-            ).fetchall()
 
         current = _clear_detail_rows(list(clears), latest_by_source=latest_by_source)
         current.sort(key=lambda row: (*chart_sort_key(row.characteristic, row.difficulty), row.source))
@@ -1185,9 +1161,7 @@ def song_detail(self, level_id: str) -> SongDetail | None:
             pack=str(song[2]),
             is_official=bool(int(song[3])),
             is_new=any(row.is_new for row in current),
-            clears=tuple(current),
             charts=charts,
-            history=tuple(_clear_detail_rows(list(history), latest_by_source=latest_by_source)),
         )
 ```
 
@@ -1377,7 +1351,7 @@ def is_new(self) -> bool:
 class SongDetail
 ```
 
-Full song detail payload for the detail dialog.
+Song detail payload for the detail dialog.
 
 <details>
 <summary>Code:</summary>
@@ -1390,9 +1364,7 @@ class SongDetail:
     pack: str
     is_official: bool
     is_new: bool
-    clears: tuple[ClearDetail, ...]
     charts: tuple[ChartProgressRow, ...]
-    history: tuple[ClearDetail, ...]
 ```
 
 </details>
