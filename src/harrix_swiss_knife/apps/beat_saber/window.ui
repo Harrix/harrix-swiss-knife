@@ -197,16 +197,6 @@
               </widget>
              </item>
              <item>
-              <widget class="QRadioButton" name="radio_clears">
-               <property name="text">
-                <string>Clears</string>
-               </property>
-               <property name="toolTip">
-                <string>Official Standard charts with clear data; unplayed rows stay visible but pale.</string>
-               </property>
-              </widget>
-             </item>
-             <item>
               <widget class="QRadioButton" name="radio_missing">
                <property name="text">
                 <string>Missing</string>

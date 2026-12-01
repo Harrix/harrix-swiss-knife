@@ -98,7 +98,6 @@ _ALBUM_CARD_HEIGHT = _ALBUM_ICON + 64
 _ALBUM_GRID_GAP = 8
 _MODE_CAPTIONS = {
     "history": "History: recent clear events from sync and import.",
-    "clears": "Clears: Standard charts (pale if unplayed) plus played OneSaber/NoArrows/360/etc.",
     "missing": "Missing: charts you still need; already cleared rows stay pale.",
     "compare": "Compare: PC vs Quest; charts with no clear on either stay pale.",
 }
@@ -882,8 +881,6 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         return index - 1
 
     def _selected_mode(self) -> str:
-        if self.radio_clears.isChecked():
-            return "clears"
         if self.radio_missing.isChecked():
             return "missing"
         if self.radio_compare.isChecked():
@@ -1066,7 +1063,6 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.check_require_fc.stateChanged.connect(self._refresh_all_views)
         self.line_search.textChanged.connect(self._refresh_all_views)
         self.radio_history.toggled.connect(self._on_mode_changed)
-        self.radio_clears.toggled.connect(self._on_mode_changed)
         self.radio_missing.toggled.connect(self._on_mode_changed)
         self.radio_compare.toggled.connect(self._on_mode_changed)
         self.tabWidget.currentChanged.connect(self._on_tab_changed)
@@ -1166,7 +1162,6 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             self.combo_difficulty,
             self.check_require_fc,
             self.radio_history,
-            self.radio_clears,
             self.radio_missing,
             self.radio_compare,
             self.label_mode_caption,

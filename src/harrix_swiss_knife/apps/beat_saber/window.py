@@ -127,14 +127,6 @@ class Ui_MainWindow(object):
             QCoreApplication.translate("MainWindow", "Recent clear events from sync and import history.", None)
         )
         # endif // QT_CONFIG(tooltip)
-        self.radio_clears.setText(QCoreApplication.translate("MainWindow", "Clears", None))
-        # if QT_CONFIG(tooltip)
-        self.radio_clears.setToolTip(
-            QCoreApplication.translate(
-                "MainWindow", "Official Standard charts with clear data; unplayed rows stay visible but pale.", None
-            )
-        )
-        # endif // QT_CONFIG(tooltip)
         self.radio_missing.setText(QCoreApplication.translate("MainWindow", "Missing", None))
         # if QT_CONFIG(tooltip)
         self.radio_missing.setToolTip(
@@ -276,11 +268,6 @@ class Ui_MainWindow(object):
         self.radio_history.setChecked(True)
 
         self.horizontalLayout_modes.addWidget(self.radio_history)
-
-        self.radio_clears = QRadioButton(self.frame_header)
-        self.radio_clears.setObjectName("radio_clears")
-
-        self.horizontalLayout_modes.addWidget(self.radio_clears)
 
         self.radio_missing = QRadioButton(self.frame_header)
         self.radio_missing.setObjectName("radio_missing")

@@ -91,11 +91,6 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             rows = conn.execute("SELECT source, MAX(_id) FROM sync_runs GROUP BY source").fetchall()
         return {str(source): int(max_id) for source, max_id in rows if max_id is not None}
 
-    def list_clears(self, *, source: str, search: str) -> list[tuple[str, ...]]:
-        """Return current clears rows (legacy helper)."""
-        _headers, rows = self._score_clears(source=source, difficulty=None, search=search, pale_catalog=False)
-        return [row.cells for row in rows if not row.is_pale]
-
     def list_compare(self, *, difficulty: int | None, search: str) -> list[tuple[str, ...]]:
         """Return compare rows that have at least one clear (legacy helper)."""
         _headers, rows = self._score_compare(difficulty=difficulty, search=search)
@@ -279,8 +274,6 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         """Return headers and rows for the unified Scores table `mode`."""
         if mode == "history":
             return self._score_history(search=search)
-        if mode == "clears":
-            return self._score_clears(source=source, difficulty=difficulty, search=search)
         if mode == "compare":
             return self._score_compare(difficulty=difficulty, search=search)
         return self._score_missing(
@@ -412,143 +405,6 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                     "SELECT level_id, title, pack FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
                 ).fetchall()
             ]
-
-    def _score_clears(
-        self,
-        *,
-        source: str,
-        difficulty: int | None,
-        search: str,
-        pale_catalog: bool = True,
-    ) -> tuple[list[str], list[ScoreTableRow]]:
-        headers = ["Song", "Pack", "Source", "Mode", "Diff", "Rank", "Full Combo", "Score", "Plays", "Observed"]
-        latest_by_source = self.latest_sync_run_ids_by_source()
-        needle = search.strip().casefold()
-        diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
-        songs = self._load_official_songs()
-        with sqlite3.connect(self.db_path) as conn:
-            clears = conn.execute(
-                """
-                SELECT level_id, characteristic, difficulty, source, rank_name, full_combo,
-                       high_score, play_count, observed_at, sync_run_id
-                FROM clears_current
-                WHERE level_id NOT LIKE 'custom_level_%'
-                """
-            ).fetchall()
-
-        by_key: dict[tuple[str, str, int, str], tuple[str, int, int, int, str, int | None]] = {}
-        for (
-            level_id,
-            characteristic,
-            diff,
-            src,
-            rank_name,
-            full_combo,
-            high_score,
-            play_count,
-            observed_at,
-            sync_run_id,
-        ) in clears:
-            by_key[(str(level_id), str(characteristic), int(diff), str(src))] = (
-                str(rank_name),
-                int(full_combo),
-                int(high_score),
-                int(play_count),
-                str(observed_at),
-                int(sync_run_id) if sync_run_id is not None else None,
-            )
-
-        rows: list[ScoreTableRow] = []
-        sources = (source,) if source in {"pc", "quest"} else ("pc", "quest")
-        for level_id, title, pack in songs:
-            if needle and needle not in title.casefold() and needle not in pack.casefold():
-                continue
-            for diff in diffs:
-                for src in sources:
-                    key = (level_id, "Standard", int(diff), src)
-                    clear = by_key.get(key)
-                    if clear is None and not pale_catalog:
-                        continue
-                    if clear is None:
-                        rows.append(
-                            ScoreTableRow(
-                                level_id=level_id,
-                                cells=(
-                                    title,
-                                    pack,
-                                    src,
-                                    "Standard",
-                                    DIFFICULTY_NAMES[diff],
-                                    "—",
-                                    "—",
-                                    "—",
-                                    "—",
-                                    "—",
-                                ),
-                                is_pale=True,
-                            )
-                        )
-                        continue
-                    rank_name, full_combo, high_score, play_count, observed_at, sync_id = clear
-                    is_new_pc, is_new_quest = _new_flags_for_source(src, sync_id, latest_by_source)
-                    rows.append(
-                        ScoreTableRow(
-                            level_id=level_id,
-                            cells=(
-                                title,
-                                pack,
-                                src,
-                                "Standard",
-                                DIFFICULTY_NAMES[diff],
-                                rank_name,
-                                "Full Combo" if full_combo else "—",
-                                str(high_score),
-                                str(play_count),
-                                observed_at,
-                            ),
-                            is_pale=False,
-                            is_new_pc=is_new_pc,
-                            is_new_quest=is_new_quest,
-                        )
-                    )
-
-        # Played OneSaber / NoArrows / 360 / etc. — shown when present (no pale catalog fill).
-        title_by_id = {level_id: (title, pack) for level_id, title, pack in songs}
-        for (level_id, characteristic, diff, src), clear in by_key.items():
-            if characteristic == "Standard":
-                continue
-            if source in {"pc", "quest"} and src != source:
-                continue
-            if difficulty is not None and diff != difficulty:
-                continue
-            title, pack = title_by_id.get(level_id, (level_id, ""))
-            if needle and needle not in title.casefold() and needle not in pack.casefold():
-                continue
-            rank_name, full_combo, high_score, play_count, observed_at, sync_id = clear
-            diff_name = DIFFICULTY_NAMES[diff] if 0 <= diff < len(DIFFICULTY_NAMES) else str(diff)
-            is_new_pc, is_new_quest = _new_flags_for_source(src, sync_id, latest_by_source)
-            mode_name = characteristic_display_name(characteristic) or characteristic
-            rows.append(
-                ScoreTableRow(
-                    level_id=level_id,
-                    cells=(
-                        title,
-                        pack,
-                        src,
-                        mode_name,
-                        diff_name,
-                        rank_name,
-                        "Full Combo" if full_combo else "—",
-                        str(high_score),
-                        str(play_count),
-                        observed_at,
-                    ),
-                    is_pale=False,
-                    is_new_pc=is_new_pc,
-                    is_new_quest=is_new_quest,
-                )
-            )
-        return headers, rows
 
     def _score_compare(self, *, difficulty: int | None, search: str) -> tuple[list[str], list[ScoreTableRow]]:
         headers = [
