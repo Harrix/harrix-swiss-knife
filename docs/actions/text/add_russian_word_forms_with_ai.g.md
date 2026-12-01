@@ -72,8 +72,8 @@ class OnAddRussianWordFormsWithAI(ActionBase):
             edited = self.dialogs.get_text_textarea(
                 "Word forms",
                 "Review the forms (one per line), then click OK to add them to the "
-                "HSK spellcheck dictionary and sync Notepad++ DSpellCheck "
-                "(ru_RU.usr / en_US.usr).",
+                "HSK spellcheck dictionary and sync Notepad++ / VS Code-family "
+                "cSpell dictionaries when those apps are installed.",
                 default_text=forms_text,
                 copy_button=True,
             )
@@ -92,9 +92,10 @@ class OnAddRussianWordFormsWithAI(ActionBase):
                 f"📖 `{word}`: added {len(added)} form(s) to the HSK dictionary ({already} already present).",
             )
             npp_status = self._sync_notepad_pp(final_forms)
+            vscode_status = self._sync_vscode_cspell(final_forms)
             self.show_toast(
-                f"✅ HSK +{len(added)} ({already} present). {npp_status}.",
-                duration=6000,
+                f"✅ HSK +{len(added)} ({already} present). {npp_status}. {vscode_status}.",
+                duration=7000,
             )
             self.show_result()
 
@@ -111,6 +112,9 @@ class OnAddRussianWordFormsWithAI(ActionBase):
 
     def _sync_notepad_pp(self, forms: list[str]) -> str:
         """Push HSK dictionary (+ new forms) into Notepad++ Hunspell `.usr` files."""
+        if not is_notepad_pp_installed():
+            self.add_line("⚠️ Notepad++ not installed — Hunspell sync skipped.")
+            return "Notepad++ not installed"
         try:
             results = sync_hsk_user_dict_to_notepad_pp(self.config, extra_words=forms)
         except FileNotFoundError as exc:
@@ -140,6 +144,38 @@ class OnAddRussianWordFormsWithAI(ActionBase):
         if total_added == 0:
             return "Notepad++ already in sync"
         return f"Notepad++ {', '.join(parts)}"
+
+    def _sync_vscode_cspell(self, forms: list[str]) -> str:
+        """Push HSK dictionary (+ new forms) into shared cSpell + editor settings."""
+        try:
+            report = sync_hsk_user_dict_to_vscode_cspell(extra_words=forms)
+        except OSError as exc:
+            self.add_line(f"⚠️ Could not update VS Code cSpell dictionary: {exc}")
+            return f"VS Code cSpell failed: {exc}"
+
+        dict_result = report.get("dict")
+        editors_raw = report.get("editors")
+        editors = editors_raw if isinstance(editors_raw, dict) else {}
+        if not isinstance(dict_result, tuple):
+            self.add_line("⚠️ Unexpected cSpell sync report.")
+            return "VS Code cSpell failed"
+        try:
+            added, already, dict_path = dict_result
+        except ValueError:
+            self.add_line("⚠️ Unexpected cSpell sync report.")
+            return "VS Code cSpell failed"
+        self.add_line(
+            f"🧩 cSpell `{dict_path.name}`: added {added} word(s) ({already} already present).",
+        )
+        if not editors:
+            self.add_line("⚠️ No VS Code-family User folders found — cSpell settings not wired.")
+            return f"cSpell +{added} (no editors)"
+        for label, status in editors.items():
+            self.add_line(f"🧩 {label} settings: {status}.")
+        wired = sum(1 for status in editors.values() if status in {"already", "added", "created"})
+        if added == 0 and wired:
+            return f"cSpell already in sync ({wired} editor(s))"
+        return f"cSpell +{added} ({wired} editor(s))"
 ```
 
 </details>

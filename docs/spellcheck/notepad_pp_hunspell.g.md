@@ -14,6 +14,7 @@ lang: en
 - [🔧 Function `default_english_usr_path`](#-function-default_english_usr_path)
 - [🔧 Function `default_hunspell_dir`](#-function-default_hunspell_dir)
 - [🔧 Function `default_russian_usr_path`](#-function-default_russian_usr_path)
+- [🔧 Function `is_notepad_pp_installed`](#-function-is_notepad_pp_installed)
 - [🔧 Function `is_notepad_pp_running`](#-function-is_notepad_pp_running)
 - [🔧 Function `load_usr_words`](#-function-load_usr_words)
 - [🔧 Function `merge_words_into_usr`](#-function-merge_words_into_usr)
@@ -76,6 +77,27 @@ Return the usual DSpellCheck path for `ru_RU.usr` under `%APPDATA%`.
 def default_russian_usr_path() -> Path:
     appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
     return Path(appdata) / "Notepad++" / "plugins" / "config" / "Hunspell" / "ru_RU.usr"
+```
+
+</details>
+
+## 🔧 Function `is_notepad_pp_installed`
+
+```python
+def is_notepad_pp_installed() -> bool
+```
+
+Return whether Notepad++ looks installed (EXE or Hunspell config folder).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def is_notepad_pp_installed() -> bool:
+    for candidate in _notepad_pp_exe_candidates():
+        if candidate.is_file():
+            return True
+    return default_hunspell_dir().is_dir()
 ```
 
 </details>
@@ -291,6 +313,7 @@ Merge the HSK user dictionary (plus `extra_words`) into N++ `.usr` files.
 
 Cyrillic words go to `ru_RU.usr`; Latin-only words go to `en_US.usr`.
 Returns a map of locale key → `(added, already, path)`.
+Raises `FileNotFoundError` when Notepad++ / Hunspell is not available.
 
 <details>
 <summary>Code:</summary>
@@ -301,6 +324,9 @@ def sync_hsk_user_dict_to_notepad_pp(
     *,
     extra_words: list[str] | set[str] | tuple[str, ...] | None = None,
 ) -> dict[str, tuple[int, int, Path]]:
+    if not is_notepad_pp_installed():
+        msg = "Notepad++ is not installed"
+        raise FileNotFoundError(msg)
     words: set[str] = set(load_user_words())
     if extra_words:
         words.update(str(word).strip() for word in extra_words if str(word).strip())

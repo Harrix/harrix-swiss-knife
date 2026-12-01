@@ -29,6 +29,14 @@ def default_russian_usr_path() -> Path:
     return Path(appdata) / "Notepad++" / "plugins" / "config" / "Hunspell" / "ru_RU.usr"
 
 
+def is_notepad_pp_installed() -> bool:
+    """Return whether Notepad++ looks installed (EXE or Hunspell config folder)."""
+    for candidate in _notepad_pp_exe_candidates():
+        if candidate.is_file():
+            return True
+    return default_hunspell_dir().is_dir()
+
+
 def is_notepad_pp_running() -> bool:
     """Return whether a Notepad++ process is running (Windows only)."""
     if sys.platform != "win32":
@@ -150,8 +158,12 @@ def sync_hsk_user_dict_to_notepad_pp(
 
     Cyrillic words go to `ru_RU.usr`; Latin-only words go to `en_US.usr`.
     Returns a map of locale key → `(added, already, path)`.
+    Raises `FileNotFoundError` when Notepad++ / Hunspell is not available.
 
     """
+    if not is_notepad_pp_installed():
+        msg = "Notepad++ is not installed"
+        raise FileNotFoundError(msg)
     words: set[str] = set(load_user_words())
     if extra_words:
         words.update(str(word).strip() for word in extra_words if str(word).strip())
@@ -162,3 +174,18 @@ def sync_hsk_user_dict_to_notepad_pp(
     if latin:
         results["en"] = merge_words_into_usr(latin, resolve_english_usr_path(config))
     return results
+
+
+def _notepad_pp_exe_candidates() -> list[Path]:
+    """Return common Notepad++ executable locations (Windows)."""
+    paths: list[Path] = []
+    for env_name, fallback in (
+        ("ProgramFiles", r"C:\Program Files"),
+        ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+    ):
+        root = os.environ.get(env_name) or fallback
+        paths.append(Path(root) / "Notepad++" / "notepad++.exe")
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        paths.append(Path(local) / "Programs" / "Notepad++" / "notepad++.exe")
+    return paths
