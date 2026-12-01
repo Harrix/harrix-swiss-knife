@@ -41,6 +41,7 @@ class VisitedPlacesDatabase(
         )
         db.execSQL("CREATE INDEX idx_visited_cell_source ON visited_cell(source)")
         createPhotoHitTable(db)
+        createSuppressedCellTable(db)
     }
 
     override fun onUpgrade(
@@ -71,6 +72,10 @@ class VisitedPlacesDatabase(
             db.execSQL("DELETE FROM photo_hit")
             db.execSQL("DELETE FROM import_run")
         }
+        // v6: remember deleted photo cells so a later MediaStore rescan does not restore them.
+        if (oldVersion < 6) {
+            createSuppressedCellTable(db)
+        }
     }
 
     fun <T> withTransaction(block: () -> T): T {
@@ -95,6 +100,9 @@ class VisitedPlacesDatabase(
         manual: Boolean = false,
     ): String {
         val cellId = Geohash.encode(latitude, longitude)
+        if (isCellSuppressed(cellId, source)) {
+            return cellId
+        }
         val (centerLat, centerLng) = Geohash.decodeCenter(cellId)
         val db = writableDatabase
         db.beginTransaction()
@@ -204,10 +212,82 @@ class VisitedPlacesDatabase(
             if (source == VisitSource.Photos) {
                 db.delete("photo_hit", null, null)
             }
+            // Keep suppressed_cell so deleted photo points stay off the map after a rescan.
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    /**
+     * Removes a visit cell from the map.
+     *
+     * For [VisitSource.Photos], also records the cell in `suppressed_cell` so a later photo
+     * scan does not recreate it.
+     */
+    fun deleteCell(
+        cellId: String,
+        source: VisitSource,
+    ) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (source == VisitSource.Photos) {
+                val values =
+                    ContentValues().apply {
+                        put("cell_id", cellId)
+                        put("source", source.storageKey)
+                        put("suppressed_ms", System.currentTimeMillis())
+                    }
+                db.insertWithOnConflict(
+                    "suppressed_cell",
+                    null,
+                    values,
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+                db.delete("photo_hit", "cell_id = ?", arrayOf(cellId))
+            }
+            db.delete(
+                "visited_cell",
+                "cell_id = ? AND source = ?",
+                arrayOf(cellId, source.storageKey),
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun isCellSuppressed(
+        cellId: String,
+        source: VisitSource,
+    ): Boolean {
+        readableDatabase
+            .rawQuery(
+                "SELECT 1 FROM suppressed_cell WHERE cell_id = ? AND source = ? LIMIT 1",
+                arrayOf(cellId, source.storageKey),
+            ).use { cursor ->
+                return cursor.moveToFirst()
+            }
+    }
+
+    fun suppressedCellIds(source: VisitSource): Set<String> {
+        readableDatabase
+            .query(
+                "suppressed_cell",
+                arrayOf("cell_id"),
+                "source = ?",
+                arrayOf(source.storageKey),
+                null,
+                null,
+                null,
+            ).use { cursor ->
+                val out = mutableSetOf<String>()
+                while (cursor.moveToNext()) {
+                    out += cursor.getString(0)
+                }
+                return out
+            }
     }
 
     fun insertPhotoHit(
@@ -215,6 +295,9 @@ class VisitedPlacesDatabase(
         cellId: String,
         takenMs: Long,
     ) {
+        if (isCellSuppressed(cellId, VisitSource.Photos)) {
+            return
+        }
         val values =
             ContentValues().apply {
                 put("media_id", mediaId)
@@ -331,6 +414,22 @@ class VisitedPlacesDatabase(
         )
     }
 
+    private fun createSuppressedCellTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS suppressed_cell (
+              cell_id TEXT NOT NULL,
+              source TEXT NOT NULL,
+              suppressed_ms INTEGER NOT NULL,
+              PRIMARY KEY(cell_id, source)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_suppressed_cell_source ON suppressed_cell(source)",
+        )
+    }
+
     private fun getCell(
         db: SQLiteDatabase,
         cellId: String,
@@ -366,7 +465,7 @@ class VisitedPlacesDatabase(
 
     companion object {
         private const val DB_NAME = "visited_places.db"
-        private const val DB_VERSION = 5
+        private const val DB_VERSION = 6
     }
 }
 

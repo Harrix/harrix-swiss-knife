@@ -103,7 +103,11 @@ class VisitedPlacesViewModel(
         private set
     var photoHitsForCell by mutableStateOf<List<PhotoHit>?>(null)
         private set
+    var photoHitsCellId by mutableStateOf<String?>(null)
+        private set
     var photoOpenError by mutableStateOf<String?>(null)
+        private set
+    var cellPendingDelete by mutableStateOf<VisitedCell?>(null)
         private set
 
     init {
@@ -311,25 +315,94 @@ class VisitedPlacesViewModel(
         refreshStats()
     }
 
-    fun onPhotoCellClick(cellId: String) {
-        if (pickMode || !layerPhotos) {
+    fun onCellClick(
+        cellId: String,
+        source: VisitSource,
+    ) {
+        if (pickMode) {
             return
         }
-        viewModelScope.launch {
-            val hits =
-                withContext(Dispatchers.IO) {
-                    database.listPhotoHits(cellId)
+        when (source) {
+            VisitSource.Photos -> {
+                if (!layerPhotos) {
+                    return
                 }
-            if (hits.isNotEmpty()) {
-                photoHitsForCell = hits
-                photoOpenError = null
+                viewModelScope.launch {
+                    val hits =
+                        withContext(Dispatchers.IO) {
+                            database.listPhotoHits(cellId)
+                        }
+                    photoOpenError = null
+                    if (hits.isNotEmpty()) {
+                        photoHitsCellId = cellId
+                        photoHitsForCell = hits
+                    } else {
+                        // Orphan photos cell with no retained hits — offer delete directly.
+                        cellPendingDelete =
+                            cells.firstOrNull {
+                                it.cellId == cellId && it.source == VisitSource.Photos
+                            }
+                    }
+                }
+            }
+
+            VisitSource.Live, VisitSource.Google -> {
+                val enabled =
+                    when (source) {
+                        VisitSource.Live -> layerLive
+                        VisitSource.Google -> layerGoogle
+                        VisitSource.Photos -> false
+                    }
+                if (!enabled) {
+                    return
+                }
+                cellPendingDelete =
+                    cells.firstOrNull { it.cellId == cellId && it.source == source }
             }
         }
     }
 
     fun dismissPhotoHits() {
         photoHitsForCell = null
+        photoHitsCellId = null
         photoOpenError = null
+    }
+
+    fun dismissCellDelete() {
+        cellPendingDelete = null
+    }
+
+    fun requestDeletePhotoCell() {
+        val cellId = photoHitsCellId ?: photoHitsForCell?.firstOrNull()?.cellId ?: return
+        cellPendingDelete =
+            cells.firstOrNull { it.cellId == cellId && it.source == VisitSource.Photos }
+                ?: VisitedCell(
+                    cellId = cellId,
+                    source = VisitSource.Photos,
+                    lat = 0.0,
+                    lng = 0.0,
+                    visitCount = 0,
+                    totalDwellMs = 0L,
+                    firstSeenMs = 0L,
+                    lastSeenMs = 0L,
+                    manual = false,
+                )
+        // Close the dates sheet so only the delete confirmation remains.
+        dismissPhotoHits()
+    }
+
+    fun confirmDeleteCell() {
+        val cell = cellPendingDelete ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                database.deleteCell(cell.cellId, cell.source)
+            }
+            cellPendingDelete = null
+            dismissPhotoHits()
+            statusMessageKey = StatusMessage.PointDeleted
+            refreshCells()
+            refreshStats()
+        }
     }
 
     fun openPhotoHit(hit: PhotoHit): Boolean {
@@ -492,6 +565,7 @@ class VisitedPlacesViewModel(
         LocationFailed,
         LivePointAdded,
         PickModeOn,
+        PointDeleted,
     }
 
     fun locationLooksConsistent(): Boolean {

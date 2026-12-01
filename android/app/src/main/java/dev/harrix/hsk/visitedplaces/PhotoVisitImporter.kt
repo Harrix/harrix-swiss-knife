@@ -34,7 +34,9 @@ class PhotoVisitImporter(
         onProgress: (Progress) -> Unit = {},
     ): Result = withContext(Dispatchers.IO) {
         // Rebuild photos layer from EXIF so precision / filter changes apply cleanly.
+        // suppressed_cell rows are kept so manually deleted photo points stay off the map.
         database.clearSource(VisitSource.Photos)
+        val suppressed = database.suppressedCellIds(VisitSource.Photos)
         val runId = database.beginImportRun(VisitSource.Photos)
         val startedAt = System.currentTimeMillis()
         var accepted = 0
@@ -92,7 +94,10 @@ class PhotoVisitImporter(
                     if (coords == null) {
                         skipped++
                     } else {
-                        val cellId =
+                        val cellId = Geohash.encode(coords.first, coords.second)
+                        if (cellId in suppressed) {
+                            skipped++
+                        } else {
                             database.upsertVisit(
                                 source = VisitSource.Photos,
                                 latitude = coords.first,
@@ -100,12 +105,13 @@ class PhotoVisitImporter(
                                 timeMs = timeMs,
                                 visitIncrement = 1,
                             )
-                        database.insertPhotoHit(
-                            mediaId = id,
-                            cellId = cellId,
-                            takenMs = timeMs,
-                        )
-                        accepted++
+                            database.insertPhotoHit(
+                                mediaId = id,
+                                cellId = cellId,
+                                takenMs = timeMs,
+                            )
+                            accepted++
+                        }
                     }
                     processed++
                     if (processed == 1 || processed == total || processed % PROGRESS_EVERY == 0) {

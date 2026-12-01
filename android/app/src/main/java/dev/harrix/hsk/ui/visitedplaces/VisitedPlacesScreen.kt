@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -320,7 +321,7 @@ fun VisitedPlacesScreen(
                     cameraMoveToken = viewModel.cameraMoveToken,
                     pickMode = viewModel.pickMode,
                     onMapClick = viewModel::onMapClick,
-                    onPhotoCellClick = viewModel::onPhotoCellClick,
+                    onCellClick = viewModel::onCellClick,
                     modifier = Modifier.fillMaxSize(),
                 )
                 viewModel.photoScanProgress?.let { progress ->
@@ -427,6 +428,20 @@ fun VisitedPlacesScreen(
                 hits = hits,
                 openError = viewModel.photoOpenError == "missing",
                 onOpenHit = { hit -> viewModel.openPhotoHit(hit) },
+                onDeletePoint = viewModel::requestDeletePhotoCell,
+            )
+        }
+    }
+
+    viewModel.cellPendingDelete?.let { cell ->
+        ModalBottomSheet(
+            onDismissRequest = viewModel::dismissCellDelete,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            DeleteCellSheetContent(
+                source = cell.source,
+                onConfirm = viewModel::confirmDeleteCell,
+                onCancel = viewModel::dismissCellDelete,
             )
         }
     }
@@ -607,7 +622,64 @@ private fun statusText(viewModel: VisitedPlacesViewModel): String? {
         VisitedPlacesViewModel.StatusMessage.PickModeOn ->
             stringResource(R.string.visited_places_pick_hint)
 
+        VisitedPlacesViewModel.StatusMessage.PointDeleted ->
+            stringResource(R.string.visited_places_status_point_deleted)
+
         null -> if (viewModel.pickMode) stringResource(R.string.visited_places_pick_hint) else null
+    }
+}
+
+@Composable
+private fun DeleteCellSheetContent(
+    source: VisitSource,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val message =
+        when (source) {
+            VisitSource.Photos -> stringResource(R.string.visited_places_delete_photo_message)
+            VisitSource.Live -> stringResource(R.string.visited_places_delete_live_message)
+            VisitSource.Google -> stringResource(R.string.visited_places_delete_google_message)
+        }
+    Column(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.visited_places_delete_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Button(
+            onClick = onConfirm,
+            modifier = Modifier.fillMaxWidth(),
+            colors =
+            ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+            ),
+        ) {
+            Icon(
+                imageVector = LucideIcons.Delete,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(stringResource(R.string.visited_places_delete_confirm))
+        }
+        TextButton(
+            onClick = onCancel,
+            modifier = Modifier.align(Alignment.End),
+        ) {
+            Text(stringResource(R.string.visited_places_delete_cancel))
+        }
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 
@@ -616,6 +688,7 @@ private fun PhotoHitsSheetContent(
     hits: List<PhotoHit>,
     openError: Boolean,
     onOpenHit: (PhotoHit) -> Unit,
+    onDeletePoint: () -> Unit,
 ) {
     val dayGroups = remember(hits) { groupPhotoHitsByDay(hits) }
     val dateFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
@@ -647,7 +720,7 @@ private fun PhotoHitsSheetContent(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = 420.dp),
+                .heightIn(max = 360.dp),
         ) {
             items(dayGroups, key = { it.dayKey }) { group ->
                 Row(
@@ -685,6 +758,25 @@ private fun PhotoHitsSheetContent(
                 }
                 HorizontalDivider()
             }
+        }
+        OutlinedButton(
+            onClick = onDeletePoint,
+            modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            colors =
+            ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.error,
+            ),
+        ) {
+            Icon(
+                imageVector = LucideIcons.Delete,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(stringResource(R.string.visited_places_delete_point))
         }
         Spacer(modifier = Modifier.height(24.dp))
     }

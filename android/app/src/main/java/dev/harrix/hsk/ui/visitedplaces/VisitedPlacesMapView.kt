@@ -44,7 +44,7 @@ fun VisitedPlacesMapView(
     cameraMoveToken: Int,
     pickMode: Boolean,
     onMapClick: (lat: Double, lng: Double) -> Unit,
-    onPhotoCellClick: (cellId: String) -> Unit,
+    onCellClick: (cellId: String, source: VisitSource) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -57,7 +57,7 @@ fun VisitedPlacesMapView(
     var lastCameraToken by remember { mutableStateOf(-1) }
     val pickModeState = rememberUpdatedState(pickMode)
     val onMapClickState = rememberUpdatedState(onMapClick)
-    val onPhotoCellClickState = rememberUpdatedState(onPhotoCellClick)
+    val onCellClickState = rememberUpdatedState(onCellClick)
 
     DisposableEffect(mapView) {
         mapView.onCreate(null)
@@ -81,23 +81,30 @@ fun VisitedPlacesMapView(
                 val screen = map.projection.toScreenLocation(latLng)
                 val hitBox =
                     RectF(
-                        screen.x - PHOTO_HIT_PAD_PX,
-                        screen.y - PHOTO_HIT_PAD_PX,
-                        screen.x + PHOTO_HIT_PAD_PX,
-                        screen.y + PHOTO_HIT_PAD_PX,
+                        screen.x - CELL_HIT_PAD_PX,
+                        screen.y - CELL_HIT_PAD_PX,
+                        screen.x + CELL_HIT_PAD_PX,
+                        screen.y + CELL_HIT_PAD_PX,
                     )
-                val features =
-                    map.queryRenderedFeatures(
-                        hitBox,
-                        layerId(VisitSource.Photos),
-                    )
-                val cellId =
-                    features
+                // Prefer Photos, then Live, then Google when markers overlap.
+                val hit =
+                    CELL_HIT_PRIORITY
                         .asSequence()
-                        .mapNotNull { it.getStringProperty("cell_id") }
-                        .firstOrNull { it.isNotBlank() }
-                if (cellId != null) {
-                    onPhotoCellClickState.value(cellId)
+                        .mapNotNull { source ->
+                            val features =
+                                map.queryRenderedFeatures(
+                                    hitBox,
+                                    layerId(source),
+                                )
+                            val cellId =
+                                features
+                                    .asSequence()
+                                    .mapNotNull { it.getStringProperty("cell_id") }
+                                    .firstOrNull { it.isNotBlank() }
+                            if (cellId != null) source to cellId else null
+                        }.firstOrNull()
+                if (hit != null) {
+                    onCellClickState.value(hit.second, hit.first)
                     true
                 } else {
                     false
@@ -260,4 +267,11 @@ private fun colorFor(source: VisitSource): Int = when (source) {
     VisitSource.Google -> Color.parseColor("#CC584C")
 }
 
-private const val PHOTO_HIT_PAD_PX = 28f
+private const val CELL_HIT_PAD_PX = 28f
+
+private val CELL_HIT_PRIORITY =
+    listOf(
+        VisitSource.Photos,
+        VisitSource.Live,
+        VisitSource.Google,
+    )

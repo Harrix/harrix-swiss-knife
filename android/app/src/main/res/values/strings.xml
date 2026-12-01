@@ -172,6 +172,14 @@
     <string name="visited_places_photo_dates_hint">Newest shoot dates first. Tap a date to open a photo if it is still on this phone.</string>
     <string name="visited_places_photo_day_count">%1$d photos</string>
     <string name="visited_places_photo_missing">That photo is no longer on this phone.</string>
+    <string name="visited_places_delete_point">Delete point</string>
+    <string name="visited_places_delete_title">Delete this point?</string>
+    <string name="visited_places_delete_photo_message">Remove this Photos point from the map. A later photo scan will not add it again.</string>
+    <string name="visited_places_delete_live_message">Remove this Live point from the map.</string>
+    <string name="visited_places_delete_google_message">Remove this Google Timeline point from the map. Re-importing Timeline may add it again.</string>
+    <string name="visited_places_delete_confirm">Delete</string>
+    <string name="visited_places_delete_cancel">Cancel</string>
+    <string name="visited_places_status_point_deleted">Point deleted</string>
     <string name="health_connect_title">Health Connect</string>
     <string name="health_connect_close">Close Health Connect</string>
     <string name="health_connect_refresh">Refresh</string>

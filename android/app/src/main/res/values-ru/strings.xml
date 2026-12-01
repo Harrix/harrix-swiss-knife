@@ -171,6 +171,14 @@
     <string name="visited_places_photo_dates_hint">Сначала более свежие даты съёмки. Нажмите дату, чтобы открыть фото, если оно ещё на телефоне.</string>
     <string name="visited_places_photo_day_count">%1$d фото</string>
     <string name="visited_places_photo_missing">Этого фото уже нет на телефоне.</string>
+    <string name="visited_places_delete_point">Удалить точку</string>
+    <string name="visited_places_delete_title">Удалить эту точку?</string>
+    <string name="visited_places_delete_photo_message">Убрать эту точку слоя Photos с карты. Повторный скан фотографий не добавит её снова.</string>
+    <string name="visited_places_delete_live_message">Убрать эту точку слоя Live с карты.</string>
+    <string name="visited_places_delete_google_message">Убрать эту точку Google Timeline с карты. Повторный импорт Timeline может вернуть её.</string>
+    <string name="visited_places_delete_confirm">Удалить</string>
+    <string name="visited_places_delete_cancel">Отмена</string>
+    <string name="visited_places_status_point_deleted">Точка удалена</string>
     <string name="health_connect_title">Health Connect</string>
     <string name="health_connect_close">Закрыть Health Connect</string>
     <string name="health_connect_refresh">Обновить</string>
