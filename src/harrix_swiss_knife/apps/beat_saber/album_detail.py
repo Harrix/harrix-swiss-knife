@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -52,6 +52,9 @@ _COVER_EDGE = 72
 _PACK_COVER_EDGE = 96
 _CARD_MIN_HEIGHT = 96
 _CAUTION = "#c47d1a"
+# Shared grid mins so PC / Quest columns line up across song cards.
+_MODE_COLUMN_SAMPLE = "360 Degree Expert+"
+_SOURCE_COLUMN_SAMPLE = "SS Full Combo"
 
 
 class AlbumDetailPanel(QWidget):
@@ -209,7 +212,12 @@ class AlbumSongCard(FluentInteractiveCard):
 
 
 class _ChartProgressGrid(QWidget):
-    """Two-column PC / Quest chart progress table."""
+    """Two-column PC / Quest chart progress table.
+
+    Mode / PC / Quest use shared minimum column widths so cards in the same
+    album list keep those columns vertically aligned.
+
+    """
 
     def __init__(self, charts: tuple[ChartProgressRow, ...], parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -218,10 +226,21 @@ class _ChartProgressGrid(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(SPACE_M)
         grid.setVerticalSpacing(2)
+        grid.setColumnStretch(0, 0)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(2, 1)
 
         header_font = fluent_font(self.font(), TYPE_CAPTION, weight=QFont.Weight.DemiBold)
+        caption_font = fluent_font(self.font(), TYPE_CAPTION)
+        metrics = QFontMetrics(caption_font)
+        grid.setColumnMinimumWidth(0, metrics.horizontalAdvance(_MODE_COLUMN_SAMPLE) + 4)
+        source_min = max(
+            metrics.horizontalAdvance(_SOURCE_COLUMN_SAMPLE),
+            QFontMetrics(header_font).horizontalAdvance("Quest"),
+        )
+        grid.setColumnMinimumWidth(1, source_min + 4)
+        grid.setColumnMinimumWidth(2, source_min + 4)
+
         for column, text in enumerate(("", "PC", "Quest")):
             label = QLabel(text, self)
             label.setFont(header_font)
@@ -234,7 +253,6 @@ class _ChartProgressGrid(QWidget):
             grid.addWidget(empty, 1, 0, 1, 3)
             return
 
-        caption_font = fluent_font(self.font(), TYPE_CAPTION)
         for row_index, chart in enumerate(charts, start=1):
             mode = QLabel(chart.label, self)
             mode.setFont(caption_font)
