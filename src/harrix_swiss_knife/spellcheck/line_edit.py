@@ -193,9 +193,15 @@ def _text_origin_x(line_edit: QLineEdit, layout_line: QTextLine, clip_left: int)
     whole wave. When index 0 is scrolled out of view, fall back to the live caret
     minus the layout X for the current cursor index.
 
+    Temporarily moving the caret would clear an active selection (e.g. Ctrl+A),
+    so selection is restored after the probe.
+
     """
     text = line_edit.text()
     old = line_edit.cursorPosition()
+    has_selection = line_edit.hasSelectedText()
+    selection_start = line_edit.selectionStart() if has_selection else -1
+    selection_length = len(line_edit.selectedText()) if has_selection else 0
     updates = line_edit.updatesEnabled()
     line_edit.blockSignals(True)  # noqa: FBT003
     line_edit.setUpdatesEnabled(False)
@@ -203,7 +209,10 @@ def _text_origin_x(line_edit: QLineEdit, layout_line: QTextLine, clip_left: int)
         line_edit.setCursorPosition(0)
         origin = float(line_edit.cursorRect().x())
     finally:
-        line_edit.setCursorPosition(old)
+        if has_selection and selection_start >= 0:
+            line_edit.setSelection(selection_start, selection_length)
+        else:
+            line_edit.setCursorPosition(old)
         line_edit.setUpdatesEnabled(updates)
         line_edit.blockSignals(False)  # noqa: FBT003
 

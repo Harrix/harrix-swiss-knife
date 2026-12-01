@@ -111,6 +111,29 @@ def test_exclude_table_editor(qapp: QApplication) -> None:  # noqa: ARG001
     assert not should_attach_spellcheck(editor)
 
 
+def test_line_edit_select_all_survives_spellcheck_repaint(qapp: QApplication) -> None:
+    """Ctrl+A / selectAll must keep the selection after underline paint probes caret x."""
+    assert qapp is not None
+    host = QWidget()
+    layout = QVBoxLayout(host)
+    line = QLineEdit()
+    layout.addWidget(line)
+    install_line_edit_search_chrome(line, leading_icon="utensils")
+    line.setText("Бякаяя еда")  # ignore: HP001
+    line.resize(320, 36)
+    host.show()
+    qapp.processEvents()
+    LineEditSpellController(line, engine=_MarkAllMisspelled())
+    qapp.processEvents()
+    line.selectAll()
+    qapp.processEvents()
+    line.update()
+    qapp.processEvents()
+    assert line.hasSelectedText()
+    assert line.selectedText() == line.text()
+    host.close()
+
+
 def test_line_edit_underline_aligns_second_misspelled_word(qapp: QApplication) -> None:
     """Wave under a later misspelling must not drift left into the previous space."""
     assert qapp is not None
