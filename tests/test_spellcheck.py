@@ -112,7 +112,7 @@ def test_exclude_table_editor(qapp: QApplication) -> None:  # noqa: ARG001
 
 
 def test_line_edit_select_all_survives_spellcheck_repaint(qapp: QApplication) -> None:
-    """Ctrl+A / selectAll must keep the selection after underline paint probes caret x."""
+    """Ctrl+A / selectAll must keep the selection after underline paint."""
     assert qapp is not None
     host = QWidget()
     layout = QVBoxLayout(host)
@@ -166,10 +166,36 @@ def test_line_edit_underline_aligns_second_misspelled_word(qapp: QApplication) -
     qapp.processEvents()
     wave_left = _wave_min_x(line)
     wave_right = _wave_max_x(line)
+    # Allow a few px for zigzag AA / layout vs caret differences across DPI.
     assert wave_left >= word_left - 1
     assert wave_left <= word_left + 3
     assert wave_right >= word_right - 3
-    assert wave_right <= word_right + 1
+    assert wave_right <= word_right + 3
+    host.close()
+
+
+def test_line_edit_underline_aligns_with_cursor_at_end(qapp: QApplication) -> None:
+    """End caret `cursorRect` can sit ~1ch left; wave must still start at glyph 0."""
+    assert qapp is not None
+    host = QWidget()
+    layout = QVBoxLayout(host)
+    line = QLineEdit()
+    layout.addWidget(line)
+    install_line_edit_search_chrome(line, leading_icon="utensils")
+    line.setText("Прим в прв")  # ignore: HP001
+    line.resize(420, 36)
+    host.show()
+    qapp.processEvents()
+    LineEditSpellController(line, engine=_MarkAllMisspelled())
+    qapp.processEvents()
+    line.setCursorPosition(0)
+    qapp.processEvents()
+    text_left = line.cursorRect().x()
+    line.setCursorPosition(len(line.text()))
+    qapp.processEvents()
+    wave_left = _wave_min_x(line)
+    assert wave_left >= text_left - 1
+    assert wave_left <= text_left + 3
     host.close()
 
 

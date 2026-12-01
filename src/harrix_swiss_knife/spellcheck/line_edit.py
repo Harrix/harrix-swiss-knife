@@ -24,12 +24,14 @@ class LineEditSpellController(QObject):
         self._line_edit = line_edit
         self._engine = engine if engine is not None else get_spell_engine()
         self._misspellings: list[tuple[int, int]] = []
+        self._origin_x: float | None = None
         self._original_paint = line_edit.paintEvent
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(_DEBOUNCE_MS)
         self._timer.timeout.connect(self._recompute)
         line_edit.textChanged.connect(self._schedule)
+        line_edit.cursorPositionChanged.connect(self._on_cursor_position_changed)
         line_edit.paintEvent = self._paint_event
         self._recompute()
 
@@ -38,8 +40,11 @@ class LineEditSpellController(QObject):
         self._timer.stop()
         with contextlib.suppress(TypeError, RuntimeError):
             self._line_edit.textChanged.disconnect(self._schedule)
+        with contextlib.suppress(TypeError, RuntimeError):
+            self._line_edit.cursorPositionChanged.disconnect(self._on_cursor_position_changed)
         self._line_edit.paintEvent = self._original_paint
         self._misspellings.clear()
+        self._origin_x = None
         self._line_edit.update()
 
     def misspellings(self) -> list[tuple[int, int]]:
@@ -73,7 +78,9 @@ class LineEditSpellController(QObject):
         layout.endLayout()
         if not layout_line.isValid():
             return
-        origin = _text_origin_x(line_edit, layout_line, clip_left)
+        origin = self._origin_x
+        if origin is None:
+            origin = _text_origin_x(line_edit, layout_line, clip_left)
         painter.setClipRect(QRect(clip_left, contents.top(), max(0, clip_right - clip_left), contents.height()))
         painter.setPen(QPen(_WAVE_COLOR, 1))
         for start, end in self._misspellings:
@@ -86,6 +93,12 @@ class LineEditSpellController(QObject):
             x1 = max(x1, float(clip_left))
             x2 = min(x2, float(clip_right))
             _draw_wave(painter, x1, x2, float(underline_y))
+
+    def _on_cursor_position_changed(self, _old: int = 0, _new: int = 0) -> None:
+        """Refresh cached text origin when horizontal scroll may have changed."""
+        self._refresh_origin_cache()
+        if self._misspellings:
+            self._line_edit.update()
 
     def _paint_event(self, event: QPaintEvent) -> None:
         self._original_paint(event)
@@ -104,7 +117,60 @@ class LineEditSpellController(QObject):
         engine = self._engine
         spans = [(start, end) for start, end, word in iter_word_spans(text) if not engine.lookup(word)]
         self._misspellings = spans
+        self._refresh_origin_cache()
         self._line_edit.update()
+
+    def _refresh_origin_cache(self) -> None:
+        """Probe caret at index 0 outside paint so Ctrl+A selection stays intact."""
+        line_edit = self._line_edit
+        text = line_edit.text()
+        if not text:
+            self._origin_x = None
+            return
+
+        option = QStyleOptionFrame()
+        line_edit.initStyleOption(option)
+        contents = line_edit.style().subElementRect(QStyle.SubElement.SE_LineEditContents, option, line_edit)
+        margins = line_edit.textMargins()
+        clip_left, _clip_right = _line_edit_text_clip_x(line_edit, contents, margins.left(), margins.right())
+
+        old = line_edit.cursorPosition()
+        had_selection = line_edit.hasSelectedText()
+        selection_start = line_edit.selectionStart() if had_selection else 0
+        selection_length = len(line_edit.selectedText()) if had_selection else 0
+        updates = line_edit.updatesEnabled()
+        line_edit.blockSignals(True)  # noqa: FBT003
+        line_edit.setUpdatesEnabled(False)
+        try:
+            if had_selection:
+                line_edit.deselect()
+            line_edit.setCursorPosition(0)
+            probed = float(line_edit.cursorRect().x())
+        finally:
+            if had_selection:
+                line_edit.setSelection(selection_start, selection_length)
+            else:
+                line_edit.setCursorPosition(old)
+            line_edit.setUpdatesEnabled(updates)
+            line_edit.blockSignals(False)  # noqa: FBT003
+
+        clip = float(clip_left)
+        if probed >= clip - 1.0:
+            self._origin_x = probed
+            return
+
+        # Caret 0 is scrolled out — fall back to live caret minus layout X.
+        layout = QTextLayout(text, line_edit.font())
+        layout.beginLayout()
+        created = layout.createLine()
+        layout_line = created if isinstance(created, QTextLine) else QTextLine()
+        if layout_line.isValid():
+            layout_line.setLineWidth(10_000_000)
+        layout.endLayout()
+        if not layout_line.isValid():
+            self._origin_x = clip
+            return
+        self._origin_x = _text_origin_x(line_edit, layout_line, clip_left)
 
     def _schedule(self, _text: str = "") -> None:
         self._timer.start()
@@ -186,41 +252,30 @@ def _line_edit_underline_y(
 
 
 def _text_origin_x(line_edit: QLineEdit, layout_line: QTextLine, clip_left: int) -> float:
-    """Return widget X of text index 0, including leading icons and scroll.
+    """Return widget X of text index 0 when caret-0 cannot be probed.
 
-    Prefer the caret at index 0: some styles report a misleading `cursorRect` at
-    the end of the string (about one character too far left), which shifted the
-    whole wave. When index 0 is scrolled out of view, fall back to the live caret
-    minus the layout X for the current cursor index.
-
-    Temporarily moving the caret would clear an active selection (e.g. Ctrl+A),
-    so selection is restored after the probe.
+    Used for the scrolled fallback after `_refresh_origin_cache` sees caret 0
+    clamped left of the text clip. Prefer `clip_left` unless the live caret
+    implies a clear horizontal scroll; end-of-string `cursorRect` can sit about
+    one glyph too far left, so a mild left bias is ignored.
 
     """
+    clip = float(clip_left)
     text = line_edit.text()
-    old = line_edit.cursorPosition()
-    has_selection = line_edit.hasSelectedText()
-    selection_start = line_edit.selectionStart() if has_selection else -1
-    selection_length = len(line_edit.selectedText()) if has_selection else 0
-    updates = line_edit.updatesEnabled()
-    line_edit.blockSignals(True)  # noqa: FBT003
-    line_edit.setUpdatesEnabled(False)
-    try:
-        line_edit.setCursorPosition(0)
-        origin = float(line_edit.cursorRect().x())
-    finally:
-        if has_selection and selection_start >= 0:
-            line_edit.setSelection(selection_start, selection_length)
-        else:
-            line_edit.setCursorPosition(old)
-        line_edit.setUpdatesEnabled(updates)
-        line_edit.blockSignals(False)  # noqa: FBT003
+    cursor = min(max(line_edit.cursorPosition(), 0), len(text))
+    if line_edit.hasSelectedText():
+        selection_start = line_edit.selectionStart()
+        selection_end = selection_start + len(line_edit.selectedText())
+        cursor = selection_end if cursor >= selection_start else selection_start
+        cursor = min(max(cursor, 0), len(text))
 
-    # Scrolled: caret for index 0 is clamped / off the visible text strip.
-    if origin < float(clip_left) - 1.0:
-        cursor = min(max(old, 0), len(text))
-        cursor_rect = line_edit.cursorRect()
-        if cursor_rect.height() <= 0:
-            return float(clip_left)
-        return float(cursor_rect.x()) - _cursor_to_x(layout_line, cursor)
-    return origin
+    cursor_rect = line_edit.cursorRect()
+    if cursor_rect.height() <= 0:
+        return clip
+
+    implied = float(cursor_rect.x()) - _cursor_to_x(layout_line, cursor)
+    first_glyph = _cursor_to_x(layout_line, min(1, len(text))) if text else 0.0
+    char_w = max(4.0, float(line_edit.fontMetrics().averageCharWidth()), first_glyph)
+    if implied < clip - char_w * 1.5:
+        return implied
+    return clip
