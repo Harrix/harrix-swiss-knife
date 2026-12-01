@@ -5,9 +5,12 @@ import android.content.ContentUris
 import android.content.Intent
 import android.location.Location
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -26,9 +29,11 @@ import dev.harrix.hsk.visitedplaces.VisitedPlacesDatabase
 import dev.harrix.hsk.visitedplaces.VisitedPlacesLocationService
 import dev.harrix.hsk.visitedplaces.VisitedPlacesPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.abs
 
@@ -76,6 +81,13 @@ class VisitedPlacesViewModel(
         private set
     var busy by mutableStateOf(false)
         private set
+    var photoScanProgress by mutableStateOf<PhotoVisitImporter.Progress?>(null)
+        private set
+    var photoScanStartedAtMs by mutableLongStateOf(0L)
+        private set
+    private var photoScanJob: Job? = null
+    private val photoScanCancel = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
     var photoCount by mutableIntStateOf(0)
         private set
     var googleCount by mutableIntStateOf(0)
@@ -363,16 +375,47 @@ class VisitedPlacesViewModel(
         busy = true
         statusMessage = null
         statusMessageKey = null
-        viewModelScope.launch {
-            val result =
-                withContext(Dispatchers.IO) {
-                    photoImporter.scanAll()
+        photoScanCancel.set(false)
+        photoScanStartedAtMs = System.currentTimeMillis()
+        photoScanProgress =
+            PhotoVisitImporter.Progress(
+                processed = 0,
+                total = 0,
+                accepted = 0,
+                skipped = 0,
+                elapsedMs = 0L,
+            )
+        photoScanJob =
+            viewModelScope.launch {
+                try {
+                    val result =
+                        photoImporter.scanAll(
+                            isCancelled = { photoScanCancel.get() },
+                            onProgress = { progress ->
+                                mainHandler.post { photoScanProgress = progress }
+                            },
+                        )
+                    statusMessage =
+                        if (result.cancelled) {
+                            "Photos cancelled: +${result.accepted}, skipped ${result.skipped}" +
+                                " (${result.processed}/${result.total})"
+                        } else {
+                            "Photos: +${result.accepted}, skipped ${result.skipped}" +
+                                " (${result.processed}/${result.total})"
+                        }
+                } finally {
+                    photoScanJob = null
+                    photoScanProgress = null
+                    busy = false
+                    refreshCells()
+                    refreshStats()
                 }
-            statusMessage = "Photos: +${result.accepted}, skipped ${result.skipped}"
-            busy = false
-            refreshCells()
-            refreshStats()
-        }
+            }
+    }
+
+    fun cancelPhotoScan() {
+        // Cooperative cancel so the importer can finish the import_run row cleanly.
+        photoScanCancel.set(true)
     }
 
     fun importGoogleUri(uri: Uri) {

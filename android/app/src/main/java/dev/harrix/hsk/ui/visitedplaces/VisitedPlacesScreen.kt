@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,14 +26,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -43,7 +47,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,10 +70,13 @@ import dev.harrix.hsk.ui.theme.hskScaffoldContentWindowInsets
 import dev.harrix.hsk.ui.theme.hskTopAppBarColors
 import dev.harrix.hsk.ui.theme.hskTopAppBarWindowInsets
 import dev.harrix.hsk.visitedplaces.PhotoHit
+import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
 import dev.harrix.hsk.visitedplaces.VisitSource
+import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -298,8 +307,17 @@ fun VisitedPlacesScreen(
                     onPhotoCellClick = viewModel::onPhotoCellClick,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (viewModel.busy) {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                viewModel.photoScanProgress?.let { progress ->
+                    PhotoScanProgressCard(
+                        progress = progress,
+                        startedAtMs = viewModel.photoScanStartedAtMs,
+                        onCancel = viewModel::cancelPhotoScan,
+                        modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                    )
                 }
             }
 
@@ -456,6 +474,105 @@ fun VisitedPlacesScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PhotoScanProgressCard(
+    progress: PhotoVisitImporter.Progress,
+    startedAtMs: Long,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startedAtMs) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(500)
+        }
+    }
+    val elapsedMs =
+        if (startedAtMs > 0L) {
+            (nowMs - startedAtMs).coerceAtLeast(progress.elapsedMs)
+        } else {
+            progress.elapsedMs
+        }
+    val fraction =
+        if (progress.total > 0) {
+            (progress.processed.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+        colors =
+        CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+    ) {
+        Column(
+            modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.visited_places_scan_progress_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (progress.total > 0) {
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(8.dp),
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(8.dp),
+                )
+            }
+            Text(
+                text =
+                stringResource(
+                    R.string.visited_places_scan_progress_counts,
+                    progress.processed,
+                    progress.total.coerceAtLeast(progress.processed),
+                    progress.accepted,
+                    progress.skipped,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text =
+                stringResource(
+                    R.string.visited_places_scan_progress_elapsed,
+                    formatElapsed(elapsedMs),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.visited_places_scan_cancel))
+            }
+        }
+    }
+}
+
+private fun formatElapsed(elapsedMs: Long): String {
+    val totalSec = (elapsedMs / 1000L).coerceAtLeast(0L)
+    val minutes = totalSec / 60L
+    val seconds = totalSec % 60L
+    return String.format(Locale.US, "%d:%02d", minutes, seconds)
 }
 
 @Composable
