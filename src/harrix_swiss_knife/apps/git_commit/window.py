@@ -234,8 +234,10 @@ class DirtyReposCommitWindow(QDialog):
         left_layout.setSpacing(SPACE_S)
         left_layout.addWidget(FluentText("Repositories", left, role=TextRole.SECONDARY))
         self._repo_list = FluentListWidget(left, compact=True)
-        self._repo_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._repo_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self._repo_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._repo_list.currentItemChanged.connect(self._on_repo_changed)
+        self._repo_list.customContextMenuRequested.connect(self._on_repo_context_menu)
         left_layout.addWidget(self._repo_list, 1)
         left_layout.addWidget(self._build_commit_summary(left))
         self._splitter.addWidget(left)
@@ -940,6 +942,82 @@ class DirtyReposCommitWindow(QDialog):
 
         self._run_worker(work, done, busy=True, on_fail=failed)
 
+    def _on_discard_selected_repos(self, repos: list[Path]) -> None:
+        """Confirm and discard all uncommitted changes in the selected repositories."""
+        if self._busy or not repos:
+            return
+        dirty_repos = [repo for repo in repos if self._repo_changed_paths(repo)]
+        if not dirty_repos:
+            self._toast("No uncommitted changes in the selection")
+            return
+        preview = "\n".join(f"  • {repo.name}" for repo in dirty_repos[:_DISCARD_PREVIEW_LIMIT])
+        extra = (
+            ""
+            if len(dirty_repos) <= _DISCARD_PREVIEW_LIMIT
+            else f"\n  … and {len(dirty_repos) - _DISCARD_PREVIEW_LIMIT} more"
+        )
+        noun = "repository" if len(dirty_repos) == 1 else "repositories"
+        if not FluentMessageDialog.ask(
+            self,
+            "Discard changes",
+            f"Discard all uncommitted changes in {len(dirty_repos)} {noun}?\n\n{preview}{extra}",
+            yes="Discard",
+            no="Cancel",
+        ):
+            return
+
+        self._visibility_generation += 1
+        self._refresh_timer.stop()
+        self._close_discard_toast()
+        toast = ToastCountdownNotification(
+            f"Discarding changes in {len(dirty_repos)} {noun}…",
+            parent=self,
+        )
+        toast.start_countdown(activate=False)
+        self._discard_toast = toast
+        self.tabWidget.setCurrentIndex(0)
+
+        def work() -> list[tuple[Path, bool, str]]:
+            results: list[tuple[Path, bool, str]] = []
+            for repo in dirty_repos:
+                paths = [changed.path for changed in list_changed_files(repo)]
+                if not paths:
+                    results.append((repo, True, "No uncommitted changes"))
+                    continue
+                ok, detail = discard_changed_paths_in_subprocess(repo, paths)
+                results.append((repo, ok, detail))
+            return results
+
+        def done(results: list[tuple[Path, bool, str]]) -> None:
+            self._close_discard_toast()
+            if not self._refresh_timer.isActive():
+                self._refresh_timer.start()
+            self.tabWidget.setCurrentIndex(0)
+            ok_count = 0
+            for repo, ok, detail in results:
+                if ok:
+                    ok_count += 1
+                    self._emit_line(f"↩️ {repo.name}: discarded — {detail}")
+                else:
+                    self._emit_line(f"❌ {repo.name}: {detail}")
+            failed_count = len(results) - ok_count
+            if failed_count == 0:
+                self._toast(f"Discarded changes in {ok_count} {noun}")
+            elif ok_count == 0:
+                self._toast(f"Discard failed for {failed_count} {noun}")
+            else:
+                self._toast(f"Discarded {ok_count}; failed {failed_count}")
+            prefer = dirty_repos[0] if dirty_repos else None
+            self._refresh_known_dirty(prefer=prefer)
+
+        def failed(_message: str) -> None:
+            self._close_discard_toast()
+            if not self._refresh_timer.isActive():
+                self._refresh_timer.start()
+            self.tabWidget.setCurrentIndex(0)
+
+        self._run_worker(work, done, busy=True, on_fail=failed)
+
     def _on_file_context_menu(self, pos: QPoint) -> None:
         """Copy paths or discard changes for the list selection."""
         item = self._file_list.itemAt(pos)
@@ -1025,6 +1103,22 @@ class DirtyReposCommitWindow(QDialog):
         path = current.data(_REPO_ROLE)
         if isinstance(path, Path):
             self._load_repo_details_async(path)
+
+    def _on_repo_context_menu(self, pos: QPoint) -> None:
+        """Discard uncommitted changes for one or more selected repositories."""
+        item = self._repo_list.itemAt(pos)
+        if item is not None and not item.isSelected():
+            self._repo_list.clearSelection()
+            item.setSelected(True)
+            self._repo_list.setCurrentItem(item)
+        repos = self._selected_repos()
+        if not repos:
+            return
+        menu = FluentMenu("", self)
+        add_lucide_action(menu, "Discard changes", "undo-2").triggered.connect(
+            lambda: self._on_discard_selected_repos(repos),
+        )
+        menu.exec(self._repo_list.viewport().mapToGlobal(pos))
 
     def _on_subject_edited(self, text: str) -> None:
         self._update_commit_enabled()
@@ -1204,6 +1298,22 @@ class DirtyReposCommitWindow(QDialog):
 
         self._run_worker(work, done, busy=False)
 
+    def _repo_changed_paths(self, repo: Path) -> list[str]:
+        """Return cached changed paths for `repo`, or an empty list when unknown."""
+        try:
+            resolved = repo.resolve()
+        except OSError:
+            resolved = repo
+        for status in self._statuses:
+            if status.path == repo:
+                return [changed.path for changed in status.files]
+            try:
+                if status.path.resolve() == resolved:
+                    return [changed.path for changed in status.files]
+            except OSError:
+                continue
+        return []
+
     def _repo_icon(self, kind: str) -> QIcon:
         palette = palette_for(self)
         if kind == "local":
@@ -1368,6 +1478,18 @@ class DirtyReposCommitWindow(QDialog):
             if isinstance(path, str) and path:
                 paths.append(path)
         return paths
+
+    def _selected_repos(self) -> list[Path]:
+        """Return selected repository paths in list order."""
+        repos: list[Path] = []
+        for index in range(self._repo_list.count()):
+            item = self._repo_list.item(index)
+            if item is None or not item.isSelected():
+                continue
+            path = item.data(_REPO_ROLE)
+            if isinstance(path, Path):
+                repos.append(path)
+        return repos
 
     def _set_status_text(self) -> None:
         count = len(self._statuses)
