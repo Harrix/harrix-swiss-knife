@@ -37,8 +37,10 @@ from PySide6.QtGui import (
     QBrush,
     QCloseEvent,
     QColor,
+    QHideEvent,
     QKeyEvent,
     QResizeEvent,
+    QShowEvent,
     QStandardItem,
     QStandardItemModel,
 )
@@ -158,6 +160,11 @@ from harrix_swiss_knife.apps.common.widgets.image_picker import ImagePicker, Ima
 from harrix_swiss_knife.apps.common.widgets.shrinkable_scroll_area import install_shrinkable_tab_scroll
 from harrix_swiss_knife.apps.common.word_wrap_header import WordWrapHeaderView
 from harrix_swiss_knife.apps.food import database_manager, window
+from harrix_swiss_knife.apps.food.ai_screenshot_fab import FoodAiScreenshotFab
+from harrix_swiss_knife.apps.food.ai_screenshot_fab_settings import (
+    ensure_fab_enabled_setting,
+    load_fab_enabled,
+)
 from harrix_swiss_knife.apps.food.ai_source_dialog import AiSourceDialog
 from harrix_swiss_knife.apps.food.calorie_thresholds_config import (
     food_calorie_thresholds_are_configured,
@@ -470,6 +477,8 @@ class MainWindow(
 
         # Initialize core attributes
         self._is_closing = False
+        self._ai_screenshot_fab: FoodAiScreenshotFab | None = None
+        self._ai_image_drop_zone: ImagePicker | None = None
 
         # Food items list model
         self.food_items_list_model: QStandardItemModel | None = None
@@ -598,6 +607,7 @@ class MainWindow(
             return
 
         self._is_closing = True
+        self._dispose_ai_screenshot_fab()
         persist_food_splitter_sizes(self)
         persist_food_stats_splitter_sizes(self)
         self._stop_background_food_translate_timer()
@@ -651,6 +661,20 @@ class MainWindow(
             self.update_food_data()
         else:
             message_box.warning(self, "Error", f"Deletion failed in {table_name}")
+
+    def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802
+        """Hide the floating AI screenshot control when Food is closed or hidden.
+
+        Minimizing Food keeps the floating button visible so meals can still be
+        captured while the tracker is in the background.
+
+        """
+        super().hideEvent(event)
+        if self.isMinimized():
+            return
+        fab = self._ai_screenshot_fab
+        if fab is not None:
+            fab.hide_for_food()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         """Handle key press events for the main window.
@@ -1381,6 +1405,11 @@ class MainWindow(
         today_qdate = QDate.currentDate()
         self.dateEdit_food.setDate(today_qdate)
 
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        """Show the floating AI screenshot control with the Food window."""
+        super().showEvent(event)
+        self._sync_ai_screenshot_fab_from_settings()
+
     def show_tables(self) -> None:
         """Populate all QTableViews using database manager methods."""
         if not self._validate_database_connection():
@@ -1627,6 +1656,16 @@ class MainWindow(
         if table_name != "food_log":
             return
         self._refresh_food_log_calories_after_edit(top_left, bottom_right)
+
+    def _ai_screenshot_fab_should_show(self) -> bool:
+        """Return whether the floating screenshot button should be visible now."""
+        if self._is_closing or self._ai_screenshot_fab is None:
+            return False
+        if not load_fab_enabled():
+            return False
+        if not self.isVisible() or self.isMinimized():
+            return False
+        return self.tabWidget.currentWidget() is self.tab_food
 
     def _append_food_log_rows_to_model(self, model: QStandardItemModel, transformed_data: list[list]) -> None:
         """Append transformed food log rows to an existing source model."""
@@ -1956,6 +1995,11 @@ class MainWindow(
             max_image_side=max_image_side,
         )
         self.verticalLayout_2.insertWidget(1, self._ai_image_drop_zone)
+        ensure_fab_enabled_setting()
+        self._ai_screenshot_fab = FoodAiScreenshotFab(
+            self._on_ai_screenshot_fab_clicked,
+            on_enabled_changed=self._on_ai_screenshot_fab_enabled_changed,
+        )
         self.pushButton_kcal_with_ai.clicked.connect(self.on_kcal_with_ai)
         self.action_add_food_item.triggered.connect(self.on_add_food_item)
         self.action_show_food_items.triggered.connect(self.on_show_food_items)
@@ -2269,6 +2313,16 @@ class MainWindow(
 
         # Update UI
         self.update_food_data()
+
+    def _dispose_ai_screenshot_fab(self) -> None:
+        """Tear down the floating Add-with-AI screenshot control."""
+        fab = self._ai_screenshot_fab
+        self._ai_screenshot_fab = None
+        if fab is None:
+            return
+        fab.hide_for_food()
+        fab.close()
+        fab.deleteLater()
 
     def _dispose_models(self) -> None:
         """Detach all models from QTableView and delete them."""
@@ -3441,6 +3495,23 @@ class MainWindow(
         )
         self.on_show_recipes(select_recipe_id=recipe_id)
 
+    def _on_ai_screenshot_fab_clicked(self) -> None:
+        """Capture a region into the Add with AI drop zone from the floating button."""
+        zone = self._ai_image_drop_zone
+        if zone is None:
+            return
+        zone.capture_screenshot_region()
+
+    def _on_ai_screenshot_fab_enabled_changed(self, *, enabled: bool) -> None:
+        """Apply enable/disable from the floating button context menu."""
+        fab = self._ai_screenshot_fab
+        if fab is None:
+            return
+        if enabled and self._ai_screenshot_fab_should_show():
+            fab.show_for_food()
+        elif not self.isMinimized():
+            fab.hide_for_food()
+
     def _on_autocomplete_selected(self, text: str) -> None:
         """Handle autocomplete selection and populate form fields.
 
@@ -3628,6 +3699,7 @@ class MainWindow(
         if current_widget is None:
             return
 
+        self._sync_ai_screenshot_fab_from_settings()
         tab_name = current_widget.objectName()
         if tab_name == "tab_food":
             # Splitter/table get a real width only after the hidden tab is shown.
@@ -5452,6 +5524,19 @@ class MainWindow(
     def _stop_background_food_translate_timer(self) -> None:
         """Cancel the silent translate debounce timer."""
         self._bg_food_translate_timer.stop()
+
+    def _sync_ai_screenshot_fab_from_settings(self) -> None:
+        """Show FAB only on the Food tab when the window is visible and enabled."""
+        fab = self._ai_screenshot_fab
+        if fab is None:
+            return
+        # Minimized Food keeps a previously shown FAB (see hideEvent); do not toggle here.
+        if self.isMinimized():
+            return
+        if self._ai_screenshot_fab_should_show():
+            fab.show_for_food()
+        else:
+            fab.hide_for_food()
 
     def _sync_food_chart_toolbar_mode(self) -> None:
         """Show range vs compare toolbar slots for the active food chart type."""
