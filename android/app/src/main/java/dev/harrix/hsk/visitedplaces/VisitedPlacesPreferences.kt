@@ -102,6 +102,37 @@ class VisitedPlacesPreferences(
             prefs.edit().putLong(KEY_LAST_PHOTO_SCAN, value).apply()
         }
 
+    var lastRejectReason: String
+        get() = prefs.getString(KEY_LAST_REJECT_REASON, "").orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_LAST_REJECT_REASON, value).apply()
+        }
+
+    var lastRejectTimeMs: Long
+        get() = prefs.getLong(KEY_LAST_REJECT_TIME, 0L)
+        set(value) {
+            prefs.edit().putLong(KEY_LAST_REJECT_TIME, value).apply()
+        }
+
+    fun saveLastReject(
+        reason: String,
+        timeMs: Long,
+    ) {
+        prefs
+            .edit()
+            .putString(KEY_LAST_REJECT_REASON, reason)
+            .putLong(KEY_LAST_REJECT_TIME, timeMs)
+            .apply()
+    }
+
+    fun clearLastReject() {
+        prefs
+            .edit()
+            .remove(KEY_LAST_REJECT_REASON)
+            .remove(KEY_LAST_REJECT_TIME)
+            .apply()
+    }
+
     fun lastAcceptedFix(): LocationSampleFilter.AcceptedFix? {
         val lat = lastAcceptedLatitude ?: return null
         val lng = lastAcceptedLongitude ?: return null
@@ -138,5 +169,7 @@ class VisitedPlacesPreferences(
         private const val KEY_LAST_TIME = "last_time"
         private const val KEY_LAST_CELL = "last_cell"
         private const val KEY_LAST_PHOTO_SCAN = "last_photo_scan"
+        private const val KEY_LAST_REJECT_REASON = "last_reject_reason"
+        private const val KEY_LAST_REJECT_TIME = "last_reject_time"
     }
 }

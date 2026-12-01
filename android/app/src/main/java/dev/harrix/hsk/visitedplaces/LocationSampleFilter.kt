@@ -39,7 +39,11 @@ object LocationSampleFilter {
         if (lastAccepted == null) {
             return LocationFilterResult.Accept
         }
-        val dtMs = (timeMs - lastAccepted.timeMs).coerceAtLeast(1L)
+        // Out-of-order / cached fused fixes must not use dt=1 ms — that false-triggers "speed".
+        if (timeMs <= lastAccepted.timeMs) {
+            return LocationFilterResult.Reject("stale")
+        }
+        val dtMs = timeMs - lastAccepted.timeMs
         val distance =
             Geohash.haversineMeters(
                 lastAccepted.latitude,

@@ -1,5 +1,7 @@
 package dev.harrix.hsk.visitedplaces
 
+import android.util.Log
+
 /**
  * Applies live filters and upserts accepted visits.
  *
@@ -31,6 +33,8 @@ class LiveVisitIngest(
                 )
             }
         if (filter is LocationFilterResult.Reject) {
+            preferences.saveLastReject(filter.reason, timeMs)
+            Log.d(TAG, "reject ${filter.reason} acc=$accuracyMeters t=$timeMs")
             return false
         }
         val cellId = Geohash.encode(latitude, longitude)
@@ -57,6 +61,11 @@ class LiveVisitIngest(
                 cellId = cellId,
             ),
         )
+        preferences.clearLastReject()
         return true
+    }
+
+    companion object {
+        private const val TAG = "VisitedPlacesTrack"
     }
 }

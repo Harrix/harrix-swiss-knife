@@ -11,6 +11,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationCallback
@@ -30,13 +32,21 @@ class VisitedPlacesLocationService : Service() {
     private val callback =
         object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                val location = result.lastLocation ?: return
-                ingest.onLocation(
-                    latitude = location.latitude,
-                    longitude = location.longitude,
-                    accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
-                    timeMs = location.time.takeIf { it > 0L } ?: System.currentTimeMillis(),
-                )
+                val locations = result.locations.ifEmpty { listOfNotNull(result.lastLocation) }
+                for (location in locations) {
+                    val accepted =
+                        ingest.onLocation(
+                            latitude = location.latitude,
+                            longitude = location.longitude,
+                            accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
+                            // Wall-clock receive time: location.time is often a stale cached fix
+                            // that sorts before the last manual/"I'm here" and false-rejects speed.
+                            timeMs = receiveTimeMs(location),
+                        )
+                    if (!accepted) {
+                        Log.d(TAG, "live sample rejected: ${preferences.lastRejectReason}")
+                    }
+                }
             }
         }
 
@@ -148,10 +158,26 @@ class VisitedPlacesLocationService : Service() {
             .build()
     }
 
+    private fun receiveTimeMs(location: android.location.Location): Long {
+        val now = System.currentTimeMillis()
+        val elapsedNanos = location.elapsedRealtimeNanos
+        if (elapsedNanos > 0L) {
+            val ageMs =
+                ((SystemClock.elapsedRealtimeNanos() - elapsedNanos) / 1_000_000L).coerceAtLeast(0L)
+            // Drop absurd ages; otherwise stamp with wall clock minus age.
+            if (ageMs <= MAX_FIX_AGE_MS) {
+                return now - ageMs
+            }
+        }
+        return now
+    }
+
     companion object {
         const val ACTION_STOP: String = "dev.harrix.hsk.visitedplaces.STOP"
+        private const val TAG = "VisitedPlacesTrack"
         private const val CHANNEL_ID = "visited_places_tracking"
         private const val NOTIFICATION_ID = 47201
+        private const val MAX_FIX_AGE_MS = 60_000L
 
         // Dense enough for a neighborhood walk trail (geohash-9 ≈ 19 m cells).
         private const val INTERVAL_MS = 5_000L

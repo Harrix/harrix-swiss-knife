@@ -1,5 +1,6 @@
 package dev.harrix.hsk.visitedplaces
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,6 +16,7 @@ class LocationSampleFilterTest {
                 lastAccepted = null,
             )
         assertTrue(result is LocationFilterResult.Reject)
+        assertEquals("accuracy", (result as LocationFilterResult.Reject).reason)
     }
 
     @Test
@@ -35,6 +37,29 @@ class LocationSampleFilterTest {
                 lastAccepted = last,
             )
         assertTrue(result is LocationFilterResult.Reject)
+        assertEquals("jump", (result as LocationFilterResult.Reject).reason)
+    }
+
+    @Test
+    fun live_rejectsStaleTimestampInsteadOfFalseSpeed() {
+        val last =
+            LocationSampleFilter.AcceptedFix(
+                latitude = 55.7558,
+                longitude = 37.6173,
+                timeMs = 10_000L,
+                cellId = "ucfv0",
+            )
+        // Cached fused fix older than last manual/"I'm here" — must not look like 1000 km/h.
+        val result =
+            LocationSampleFilter.evaluateLive(
+                latitude = 55.7560,
+                longitude = 37.6175,
+                accuracyMeters = 15f,
+                timeMs = 9_000L,
+                lastAccepted = last,
+            )
+        assertTrue(result is LocationFilterResult.Reject)
+        assertEquals("stale", (result as LocationFilterResult.Reject).reason)
     }
 
     @Test
