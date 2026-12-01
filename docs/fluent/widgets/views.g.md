@@ -92,7 +92,7 @@ lang: en
 class FluentCardGrid(QWidget)
 ```
 
-Wrapping grid of command cards on a [`FlowLayout`](../../qt_flow_layout.g.md#%EF%B8%8F-class-flowlayout) (height follows width).
+Wrapping grid of command cards on a `FlowLayout` (height follows width).
 
 Command cards share one width derived from the pane width (how many columns
 fit), so every section aligns — short groups do not stretch wider than dense
@@ -2000,7 +2000,7 @@ Create a virtual list.
 Args:
 
 - `parent` (`QWidget | None`): Optional parent.
-- `count` (`int`): Number of rows.
+- [`count`](#%EF%B8%8F-method-count) (`int`): Number of rows.
 - `provider` (`Callable[[int], str] | None`): Returns the text of a row.
 
 <details>

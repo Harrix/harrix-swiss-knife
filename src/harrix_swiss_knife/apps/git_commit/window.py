@@ -124,6 +124,8 @@ _DISCARD_PREVIEW_LIMIT = 12
 _COPY_FLASH_MS = 900
 _COPY_PATH_TOOLTIP = "Copy relative path"
 _COPY_DONE_ICON = "clipboard-check"
+# GitHub Desktop-like density: QSS padding alone stays tall on Windows.
+_REPO_LIST_ROW_PAD = 2
 _REPO_ROLE = Qt.ItemDataRole.UserRole
 _REPO_KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 _REPO_SLUG_ROLE = Qt.ItemDataRole.UserRole + 2
@@ -236,6 +238,9 @@ class DirtyReposCommitWindow(QDialog):
         self._repo_list = FluentListWidget(left, compact=True)
         self._repo_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._repo_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._repo_list.setSpacing(0)
+        self._repo_list.setUniformItemSizes(True)
+        self._repo_list.setItemDelegate(_DenseRepoListDelegate(self._repo_list))
         self._repo_list.currentItemChanged.connect(self._on_repo_changed)
         self._repo_list.customContextMenuRequested.connect(self._on_repo_context_menu)
         left_layout.addWidget(self._repo_list, 1)
@@ -451,6 +456,9 @@ class DirtyReposCommitWindow(QDialog):
         item = QListWidgetItem(f"{title} ({count})")
         font = item.font()
         font.setBold(True)
+        point = font.pointSizeF()
+        if point > 0:
+            font.setPointSizeF(max(8.0, point - 1.0))
         item.setFont(font)
         item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
         item.setData(_REPO_ROLE, title)
@@ -1731,6 +1739,23 @@ class _CheckableFileList(FluentListWidget):
             self.viewport().setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         else:
             self.viewport().unsetCursor()
+
+
+class _DenseRepoListDelegate(QStyledItemDelegate):
+    """Force GitHub Desktop-like row height; QSS padding alone stays tall on Windows."""
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> QSize:  # noqa: N802
+        """Return a dense height based on font and list icon size."""
+        hint = super().sizeHint(option, index)
+        # Always reserve icon height so section headers match repo rows (uniform sizes).
+        height = max(option.fontMetrics.height(), ICON_SIZE) + 2 * _REPO_LIST_ROW_PAD
+        hint.setHeight(height)
+        widget = option.widget
+        if widget is not None:
+            width = widget.viewport().width()
+            if width > 0:
+                hint.setWidth(width)
+        return hint
 
 
 class _FileCheckDelegate(QStyledItemDelegate):

@@ -769,7 +769,8 @@ def _paint_selection_indicator(view: QAbstractItemView) -> None:
         return
     palette = palette_for(view)
     painter = antialiased_painter(view.viewport())
-    height = min(16, max(8, rect.height() - 16))
+    # Compact lists (~22-24px) need a smaller inset than comfortable Settings rows.
+    height = min(16, max(8, rect.height() - 8))
     pill = QRectF(rect.left() + 4, rect.center().y() - height / 2 + 1, 3, height)
     paint_surface(painter, pill, palette.accent, None, 1.5)
     painter.end()
