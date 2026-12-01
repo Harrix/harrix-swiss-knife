@@ -575,24 +575,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
     def _pack_cover_pixmap(self, pack: PackSummary) -> QPixmap:
         if self.db_manager is None:
-            return create_lucide_icon("disc-3", _ALBUM_ICON, color=SELECTION_BORDER).pixmap(
-                QSize(_ALBUM_ICON, _ALBUM_ICON)
-            )
+            return square_cover_pixmap(None, _ALBUM_ICON)
         path = covers.resolve_cached_pack_cover(
             self.db_manager.db_path,
             pack.pack,
             list(pack.song_level_ids),
         )
-        if path is not None and path.is_file():
-            pixmap = QPixmap(str(path))
-            if not pixmap.isNull():
-                return pixmap.scaled(
-                    _ALBUM_ICON,
-                    _ALBUM_ICON,
-                    Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-        return create_lucide_icon("disc-3", _ALBUM_ICON, color=SELECTION_BORDER).pixmap(QSize(_ALBUM_ICON, _ALBUM_ICON))
+        return square_cover_pixmap(path, _ALBUM_ICON)
 
     def _pick_quest_device(self) -> tuple[Path, str] | None:
         adb = resolve_adb()

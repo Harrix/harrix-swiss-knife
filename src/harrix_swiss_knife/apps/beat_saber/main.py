@@ -37,6 +37,7 @@ from harrix_swiss_knife.actions.common.adb import adb_pull, list_adb_device_stat
 from harrix_swiss_knife.actions.common.android_gradle import ANDROID_SDK_SETUP_HINT
 from harrix_swiss_knife.apps.beat_saber import covers, database_manager, dialogs
 from harrix_swiss_knife.apps.beat_saber.album_detail import AlbumDetailPanel
+from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import square_cover_pixmap
 from harrix_swiss_knife.apps.beat_saber.window import Ui_MainWindow
 from harrix_swiss_knife.apps.common import message_box
 from harrix_swiss_knife.apps.common.app_entry import run_app_main
@@ -76,7 +77,6 @@ from harrix_swiss_knife.beat_saber_saves.paths import default_export_zip_path, p
 from harrix_swiss_knife.fluent.app_chrome import style_fluent_table
 from harrix_swiss_knife.installer.icon_assets import apply_window_icon
 from harrix_swiss_knife.paths import get_config_path_str
-from harrix_swiss_knife.qt_lucide_icon import create_lucide_icon
 from harrix_swiss_knife.toast_countdown_notification import ToastCountdownNotification
 from harrix_swiss_knife.toast_progress_notification import ToastProgressNotification
 from harrix_swiss_knife.win11_caption import install_win11_caption, try_handle_win11_caption_native_event
@@ -644,24 +644,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
     def _pack_cover_pixmap(self, pack: PackSummary) -> QPixmap:
         if self.db_manager is None:
-            return create_lucide_icon("disc-3", _ALBUM_ICON, color=SELECTION_BORDER).pixmap(
-                QSize(_ALBUM_ICON, _ALBUM_ICON)
-            )
+            return square_cover_pixmap(None, _ALBUM_ICON)
         path = covers.resolve_cached_pack_cover(
             self.db_manager.db_path,
             pack.pack,
             list(pack.song_level_ids),
         )
-        if path is not None and path.is_file():
-            pixmap = QPixmap(str(path))
-            if not pixmap.isNull():
-                return pixmap.scaled(
-                    _ALBUM_ICON,
-                    _ALBUM_ICON,
-                    Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-        return create_lucide_icon("disc-3", _ALBUM_ICON, color=SELECTION_BORDER).pixmap(QSize(_ALBUM_ICON, _ALBUM_ICON))
+        return square_cover_pixmap(path, _ALBUM_ICON)
 
     def _pick_quest_device(self) -> tuple[Path, str] | None:
         adb = resolve_adb()

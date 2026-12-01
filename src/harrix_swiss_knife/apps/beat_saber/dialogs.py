@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.beat_saber import covers
+from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import square_cover_pixmap
 from harrix_swiss_knife.apps.common.ui_chrome import (
     BUTTON_DANGER_BG,
     BUTTON_SUCCESS_BG,
@@ -32,7 +33,7 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     SELECTION_BORDER,
 )
 from harrix_swiss_knife.beat_saber_saves.chart_order import chart_label, is_ss_rank
-from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons, create_lucide_icon
+from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -337,16 +338,7 @@ def _history_table(parent: QWidget, rows: tuple[ClearDetail, ...]) -> QTableWidg
 
 
 def _load_cover_pixmap(path: Path | None, edge: int) -> QPixmap:
-    if path is not None and path.is_file():
-        pixmap = QPixmap(str(path))
-        if not pixmap.isNull():
-            return pixmap.scaled(
-                edge,
-                edge,
-                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-    return create_lucide_icon("disc-3", edge, color=SELECTION_BORDER).pixmap(QSize(edge, edge))
+    return square_cover_pixmap(path, edge)
 
 
 def _progress_table(parent: QWidget, charts: tuple[ChartProgressRow, ...]) -> QTableWidget:

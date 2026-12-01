@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from harrix_swiss_knife.apps.beat_saber import covers
+from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import square_cover_pixmap
 from harrix_swiss_knife.apps.common.ui_chrome import (
     BUTTON_DANGER_BG,
     BUTTON_SUCCESS_BG,
@@ -263,16 +264,7 @@ def _badge(parent: QWidget, text: str, color: str) -> QLabel:
 
 
 def _cover_pixmap(path: Path | None, edge: int) -> QPixmap:
-    if path is not None and path.is_file():
-        pixmap = QPixmap(str(path))
-        if not pixmap.isNull():
-            return pixmap.scaled(
-                edge,
-                edge,
-                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-    return create_lucide_icon("disc-3", edge, color=SELECTION_BORDER).pixmap(QSize(edge, edge))
+    return square_cover_pixmap(path, edge)
 
 
 def _rounded_cover(path: Path | None, edge: int) -> QPixmap:
