@@ -339,6 +339,15 @@ object LucideIcons {
         )
     }
 
+    val Globe: ImageVector by lazy {
+        lucide(
+            "globe",
+            "M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12z",
+            "M12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0 -20",
+            "M2 12h20",
+        )
+    }
+
     val Info: ImageVector by lazy {
         lucide(
             "info",
