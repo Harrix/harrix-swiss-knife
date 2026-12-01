@@ -1,6 +1,7 @@
 ﻿package dev.harrix.hsk.ui.visitedplaces
 
 import android.graphics.Color
+import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +38,7 @@ fun VisitedPlacesMapView(
     cameraLng: Double?,
     pickMode: Boolean,
     onMapClick: (lat: Double, lng: Double) -> Unit,
+    onPhotoCellClick: (cellId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -49,6 +51,7 @@ fun VisitedPlacesMapView(
     var cameraApplied by remember { mutableStateOf(false) }
     val pickModeState = rememberUpdatedState(pickMode)
     val onMapClickState = rememberUpdatedState(onMapClick)
+    val onPhotoCellClickState = rememberUpdatedState(onPhotoCellClick)
 
     DisposableEffect(mapView) {
         mapView.onCreate(null)
@@ -64,8 +67,34 @@ fun VisitedPlacesMapView(
                 applyAllCells(style, cells)
             }
             map.addOnMapClickListener { latLng ->
-                onMapClickState.value(latLng.latitude, latLng.longitude)
-                pickModeState.value
+                if (pickModeState.value) {
+                    onMapClickState.value(latLng.latitude, latLng.longitude)
+                    return@addOnMapClickListener true
+                }
+                val screen = map.projection.toScreenLocation(latLng)
+                val hitBox =
+                    RectF(
+                        screen.x - PHOTO_HIT_PAD_PX,
+                        screen.y - PHOTO_HIT_PAD_PX,
+                        screen.x + PHOTO_HIT_PAD_PX,
+                        screen.y + PHOTO_HIT_PAD_PX,
+                    )
+                val features =
+                    map.queryRenderedFeatures(
+                        hitBox,
+                        layerId(VisitSource.Photos),
+                    )
+                val cellId =
+                    features
+                        .asSequence()
+                        .mapNotNull { it.getStringProperty("cell_id") }
+                        .firstOrNull { it.isNotBlank() }
+                if (cellId != null) {
+                    onPhotoCellClickState.value(cellId)
+                    true
+                } else {
+                    false
+                }
             }
         }
         onDispose {
@@ -144,6 +173,7 @@ private fun applyAllCells(
                 .filter { it.source == source }
                 .map { cell ->
                     Feature.fromGeometry(Point.fromLngLat(cell.lng, cell.lat)).also { feature ->
+                        feature.addStringProperty("cell_id", cell.cellId)
                         feature.addNumberProperty("count", cell.visitCount)
                     }
                 }.toTypedArray()
@@ -161,3 +191,5 @@ private fun colorFor(source: VisitSource): Int = when (source) {
     VisitSource.Photos -> Color.parseColor("#4CAF50")
     VisitSource.Google -> Color.parseColor("#CC584C")
 }
+
+private const val PHOTO_HIT_PAD_PX = 28f

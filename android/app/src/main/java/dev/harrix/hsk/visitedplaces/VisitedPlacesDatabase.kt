@@ -40,6 +40,7 @@ class VisitedPlacesDatabase(
             """.trimIndent(),
         )
         db.execSQL("CREATE INDEX idx_visited_cell_source ON visited_cell(source)")
+        createPhotoHitTable(db)
     }
 
     override fun onUpgrade(
@@ -51,6 +52,24 @@ class VisitedPlacesDatabase(
         if (oldVersion < 2) {
             db.execSQL("DELETE FROM visited_cell")
             db.execSQL("DELETE FROM import_run")
+        }
+        // v3: per-photo hits so tapping a Photos cell can list shoot dates / open images.
+        if (oldVersion < 3) {
+            createPhotoHitTable(db)
+            db.execSQL("DELETE FROM visited_cell WHERE source = 'photos'")
+            db.execSQL("DELETE FROM import_run WHERE source = 'photos'")
+        }
+    }
+
+    fun <T> withTransaction(block: () -> T): T {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val result = block()
+            db.setTransactionSuccessful()
+            return result
+        } finally {
+            db.endTransaction()
         }
     }
 
@@ -162,11 +181,64 @@ class VisitedPlacesDatabase(
     }
 
     fun clearSource(source: VisitSource) {
-        writableDatabase.delete(
-            "visited_cell",
-            "source = ?",
-            arrayOf(source.storageKey),
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(
+                "visited_cell",
+                "source = ?",
+                arrayOf(source.storageKey),
+            )
+            if (source == VisitSource.Photos) {
+                db.delete("photo_hit", null, null)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun insertPhotoHit(
+        mediaId: Long,
+        cellId: String,
+        takenMs: Long,
+    ) {
+        val values =
+            ContentValues().apply {
+                put("media_id", mediaId)
+                put("cell_id", cellId)
+                put("taken_ms", takenMs)
+            }
+        writableDatabase.insertWithOnConflict(
+            "photo_hit",
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_REPLACE,
         )
+    }
+
+    fun listPhotoHits(cellId: String): List<PhotoHit> {
+        readableDatabase
+            .query(
+                "photo_hit",
+                arrayOf("media_id", "cell_id", "taken_ms"),
+                "cell_id = ?",
+                arrayOf(cellId),
+                null,
+                null,
+                "taken_ms DESC",
+            ).use { cursor ->
+                val out = mutableListOf<PhotoHit>()
+                while (cursor.moveToNext()) {
+                    out +=
+                        PhotoHit(
+                            mediaId = cursor.getLong(cursor.getColumnIndexOrThrow("media_id")),
+                            cellId = cursor.getString(cursor.getColumnIndexOrThrow("cell_id")),
+                            takenMs = cursor.getLong(cursor.getColumnIndexOrThrow("taken_ms")),
+                        )
+                }
+                return out
+            }
     }
 
     fun beginImportRun(source: VisitSource): Long {
@@ -232,6 +304,21 @@ class VisitedPlacesDatabase(
             }
     }
 
+    private fun createPhotoHitTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS photo_hit (
+              media_id INTEGER PRIMARY KEY NOT NULL,
+              cell_id TEXT NOT NULL,
+              taken_ms INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_photo_hit_cell ON photo_hit(cell_id, taken_ms DESC)",
+        )
+    }
+
     private fun getCell(
         db: SQLiteDatabase,
         cellId: String,
@@ -267,7 +354,7 @@ class VisitedPlacesDatabase(
 
     companion object {
         private const val DB_NAME = "visited_places.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
     }
 }
 

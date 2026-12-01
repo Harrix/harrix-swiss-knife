@@ -1,8 +1,11 @@
 package dev.harrix.hsk.ui.visitedplaces
 
 import android.app.Application
+import android.content.ContentUris
+import android.content.Intent
 import android.location.Location
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +18,7 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import dev.harrix.hsk.visitedplaces.GoogleTimelineImporter
 import dev.harrix.hsk.visitedplaces.ImportRun
 import dev.harrix.hsk.visitedplaces.LiveVisitIngest
+import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
 import dev.harrix.hsk.visitedplaces.VisitSource
 import dev.harrix.hsk.visitedplaces.VisitedCell
@@ -75,6 +79,10 @@ class VisitedPlacesViewModel(
     var lastPhotoImport by mutableStateOf<ImportRun?>(null)
         private set
     var lastGoogleImport by mutableStateOf<ImportRun?>(null)
+        private set
+    var photoHitsForCell by mutableStateOf<List<PhotoHit>?>(null)
+        private set
+    var photoOpenError by mutableStateOf<String?>(null)
         private set
 
     init {
@@ -238,6 +246,58 @@ class VisitedPlacesViewModel(
         pickMode = false
         refreshCells()
         refreshStats()
+    }
+
+    fun onPhotoCellClick(cellId: String) {
+        if (pickMode || !layerPhotos) {
+            return
+        }
+        viewModelScope.launch {
+            val hits =
+                withContext(Dispatchers.IO) {
+                    database.listPhotoHits(cellId)
+                }
+            if (hits.isNotEmpty()) {
+                photoHitsForCell = hits
+                photoOpenError = null
+            }
+        }
+    }
+
+    fun dismissPhotoHits() {
+        photoHitsForCell = null
+        photoOpenError = null
+    }
+
+    fun openPhotoHit(hit: PhotoHit): Boolean {
+        val app = getApplication<Application>()
+        val uri =
+            ContentUris.withAppendedId(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                hit.mediaId,
+            )
+        return try {
+            app.contentResolver.openInputStream(uri)?.use { /* exists */ }
+                ?: run {
+                    photoOpenError = "missing"
+                    return false
+                }
+            val intent =
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "image/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            app.startActivity(intent)
+            photoOpenError = null
+            true
+        } catch (_: SecurityException) {
+            photoOpenError = "missing"
+            false
+        } catch (_: Exception) {
+            photoOpenError = "missing"
+            false
+        }
     }
 
     fun markImHere() {

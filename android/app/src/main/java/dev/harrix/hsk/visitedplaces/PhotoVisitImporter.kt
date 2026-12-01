@@ -20,58 +20,68 @@ class PhotoVisitImporter(
         // Rebuild photos layer from EXIF so precision / filter changes apply cleanly.
         database.clearSource(VisitSource.Photos)
         val runId = database.beginImportRun(VisitSource.Photos)
-        var accepted = 0
-        var skipped = 0
-        val projection =
-            arrayOf(
-                MediaStore.Images.Media._ID,
-                MediaStore.Images.Media.DATE_TAKEN,
-                MediaStore.Images.Media.DATE_ADDED,
-            )
-        context.contentResolver
-            .query(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                null,
-                null,
-                "${MediaStore.Images.Media.DATE_TAKEN} DESC",
-            )?.use { cursor ->
-                val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-                val takenIdx = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
-                val addedIdx = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idIdx)
-                    val uri =
-                        android.content.ContentUris.withAppendedId(
-                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                            id,
-                        )
-                    val taken = cursor.getLong(takenIdx)
-                    val addedSec = cursor.getLong(addedIdx)
-                    val timeMs =
-                        when {
-                            taken > 0L -> taken
-                            addedSec > 0L -> addedSec * 1000L
-                            else -> System.currentTimeMillis()
+        val result =
+            database.withTransaction {
+                var accepted = 0
+                var skipped = 0
+                val projection =
+                    arrayOf(
+                        MediaStore.Images.Media._ID,
+                        MediaStore.Images.Media.DATE_TAKEN,
+                        MediaStore.Images.Media.DATE_ADDED,
+                    )
+                context.contentResolver
+                    .query(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        projection,
+                        null,
+                        null,
+                        "${MediaStore.Images.Media.DATE_TAKEN} DESC",
+                    )?.use { cursor ->
+                        val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                        val takenIdx = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
+                        val addedIdx = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+                        while (cursor.moveToNext()) {
+                            val id = cursor.getLong(idIdx)
+                            val uri =
+                                android.content.ContentUris.withAppendedId(
+                                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                    id,
+                                )
+                            val taken = cursor.getLong(takenIdx)
+                            val addedSec = cursor.getLong(addedIdx)
+                            val timeMs =
+                                when {
+                                    taken > 0L -> taken
+                                    addedSec > 0L -> addedSec * 1000L
+                                    else -> System.currentTimeMillis()
+                                }
+                            val coords = readExifLatLng(uri)
+                            if (coords == null) {
+                                skipped++
+                            } else {
+                                val cellId =
+                                    database.upsertVisit(
+                                        source = VisitSource.Photos,
+                                        latitude = coords.first,
+                                        longitude = coords.second,
+                                        timeMs = timeMs,
+                                        visitIncrement = 1,
+                                    )
+                                database.insertPhotoHit(
+                                    mediaId = id,
+                                    cellId = cellId,
+                                    takenMs = timeMs,
+                                )
+                                accepted++
+                            }
                         }
-                    val coords = readExifLatLng(uri)
-                    if (coords == null) {
-                        skipped++
-                    } else {
-                        database.upsertVisit(
-                            source = VisitSource.Photos,
-                            latitude = coords.first,
-                            longitude = coords.second,
-                            timeMs = timeMs,
-                            visitIncrement = 1,
-                        )
-                        accepted++
                     }
-                }
+                Result(accepted = accepted, skipped = skipped)
             }
         preferences.lastPhotoScanMs = System.currentTimeMillis()
-        database.finishImportRun(runId, accepted, skipped, "mediastore")
-        return Result(accepted = accepted, skipped = skipped)
+        database.finishImportRun(runId, result.accepted, result.skipped, "mediastore")
+        return result
     }
 
     private fun readExifLatLng(uri: android.net.Uri): Pair<Double, Double>? {

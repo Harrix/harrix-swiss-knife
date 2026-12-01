@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,15 +18,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,7 +63,11 @@ import dev.harrix.hsk.ui.theme.hskScaffoldContainerColor
 import dev.harrix.hsk.ui.theme.hskScaffoldContentWindowInsets
 import dev.harrix.hsk.ui.theme.hskTopAppBarColors
 import dev.harrix.hsk.ui.theme.hskTopAppBarWindowInsets
+import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.VisitSource
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -288,6 +297,7 @@ fun VisitedPlacesScreen(
                     cameraLng = viewModel.cameraLng,
                     pickMode = viewModel.pickMode,
                     onMapClick = viewModel::onMapClick,
+                    onPhotoCellClick = viewModel::onPhotoCellClick,
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (viewModel.busy) {
@@ -367,6 +377,19 @@ fun VisitedPlacesScreen(
         }
     }
 
+    viewModel.photoHitsForCell?.let { hits ->
+        ModalBottomSheet(
+            onDismissRequest = viewModel::dismissPhotoHits,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            PhotoHitsSheetContent(
+                hits = hits,
+                openError = viewModel.photoOpenError == "missing",
+                onOpenHit = { hit -> viewModel.openPhotoHit(hit) },
+            )
+        }
+    }
+
     if (showImports) {
         ModalBottomSheet(
             onDismissRequest = { showImports = false },
@@ -425,5 +448,111 @@ fun VisitedPlacesScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun PhotoHitsSheetContent(
+    hits: List<PhotoHit>,
+    openError: Boolean,
+    onOpenHit: (PhotoHit) -> Unit,
+) {
+    val dayGroups = remember(hits) { groupPhotoHitsByDay(hits) }
+    val dateFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    Column(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.visited_places_photo_dates_title, hits.size),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = stringResource(R.string.visited_places_photo_dates_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+        )
+        if (openError) {
+            Text(
+                text = stringResource(R.string.visited_places_photo_missing),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+        LazyColumn(
+            modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp),
+        ) {
+            items(dayGroups, key = { it.dayKey }) { group ->
+                Row(
+                    modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenHit(group.newestHit) }
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = LucideIcons.PhotoLibrary,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = dateFormat.format(Date(group.newestHit.takenMs)),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        if (group.count > 1) {
+                            Text(
+                                text =
+                                stringResource(
+                                    R.string.visited_places_photo_day_count,
+                                    group.count,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider()
+            }
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+private data class PhotoDayGroup(
+    val dayKey: Long,
+    val newestHit: PhotoHit,
+    val count: Int,
+)
+
+private fun groupPhotoHitsByDay(hits: List<PhotoHit>): List<PhotoDayGroup> {
+    val calendar = Calendar.getInstance()
+    val grouped = linkedMapOf<Long, MutableList<PhotoHit>>()
+    for (hit in hits) {
+        calendar.timeInMillis = hit.takenMs
+        calendar.set(Calendar.HOUR_OF_DAY, 0)
+        calendar.set(Calendar.MINUTE, 0)
+        calendar.set(Calendar.SECOND, 0)
+        calendar.set(Calendar.MILLISECOND, 0)
+        val key = calendar.timeInMillis
+        grouped.getOrPut(key) { mutableListOf() }.add(hit)
+    }
+    return grouped.entries.map { (dayKey, dayHits) ->
+        PhotoDayGroup(
+            dayKey = dayKey,
+            newestHit = dayHits.first(),
+            count = dayHits.size,
+        )
     }
 }
