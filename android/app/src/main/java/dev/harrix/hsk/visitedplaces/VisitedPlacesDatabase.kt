@@ -42,6 +42,7 @@ class VisitedPlacesDatabase(
         db.execSQL("CREATE INDEX idx_visited_cell_source ON visited_cell(source)")
         createPhotoHitTable(db)
         createSuppressedCellTable(db)
+        createMetaFlagTable(db)
     }
 
     override fun onUpgrade(
@@ -75,6 +76,18 @@ class VisitedPlacesDatabase(
         // v6: remember deleted photo cells so a later MediaStore rescan does not restore them.
         if (oldVersion < 6) {
             createSuppressedCellTable(db)
+        }
+        // v7: drop GPS-jitter Live clouds; keep a spaced walking trail.
+        if (oldVersion < 7) {
+            // Table shape unchanged; thinning runs after open via ensureLiveTrailThinned().
+        }
+    }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        // One-shot cleanup for installs that already wrote dense Live jitter before MinMoveMeters.
+        if (db.version >= 7) {
+            ensureLiveTrailThinned(db)
         }
     }
 
@@ -198,6 +211,17 @@ class VisitedPlacesDatabase(
             ).use { cursor ->
                 return if (cursor.moveToFirst()) cursor.getInt(0) else 0
             }
+    }
+
+    /**
+     * Keeps Live cells that form a spaced trail (≈ [LocationSampleFilter.MinMoveMeters]) and
+     * deletes courtyard GPS-jitter neighbors. Manual points are always kept.
+     */
+    fun thinLiveTrail(
+        minMoveMeters: Double = LocationSampleFilter.MinMoveMeters,
+    ): Int {
+        val db = writableDatabase
+        return thinLiveTrail(db, minMoveMeters)
     }
 
     fun clearSource(source: VisitSource) {
@@ -399,6 +423,99 @@ class VisitedPlacesDatabase(
             }
     }
 
+    private fun ensureLiveTrailThinned(db: SQLiteDatabase) {
+        // One-shot flag so we do not re-thin after the user adds dense manual picks.
+        createMetaFlagTable(db)
+        db
+            .rawQuery(
+                "SELECT value FROM meta_flag WHERE key = ? LIMIT 1",
+                arrayOf(META_LIVE_TRAIL_THINNED),
+            ).use { cursor ->
+                if (cursor.moveToFirst() && cursor.getInt(0) == 1) {
+                    return
+                }
+            }
+        thinLiveTrail(db, LocationSampleFilter.MinMoveMeters)
+        val values =
+            ContentValues().apply {
+                put("key", META_LIVE_TRAIL_THINNED)
+                put("value", 1)
+            }
+        db.insertWithOnConflict("meta_flag", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun thinLiveTrail(
+        db: SQLiteDatabase,
+        minMoveMeters: Double,
+    ): Int {
+        val cells = mutableListOf<VisitedCell>()
+        db
+            .query(
+                "visited_cell",
+                null,
+                "source = ?",
+                arrayOf(VisitSource.Live.storageKey),
+                null,
+                null,
+                "first_seen_ms ASC",
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    cells +=
+                        VisitedCell(
+                            cellId = cursor.getString(cursor.getColumnIndexOrThrow("cell_id")),
+                            source = VisitSource.Live,
+                            lat = cursor.getDouble(cursor.getColumnIndexOrThrow("lat")),
+                            lng = cursor.getDouble(cursor.getColumnIndexOrThrow("lng")),
+                            visitCount = cursor.getInt(cursor.getColumnIndexOrThrow("visit_count")),
+                            totalDwellMs =
+                            cursor.getLong(cursor.getColumnIndexOrThrow("total_dwell_ms")),
+                            firstSeenMs =
+                            cursor.getLong(cursor.getColumnIndexOrThrow("first_seen_ms")),
+                            lastSeenMs = cursor.getLong(cursor.getColumnIndexOrThrow("last_seen_ms")),
+                            manual = cursor.getInt(cursor.getColumnIndexOrThrow("manual")) != 0,
+                        )
+                }
+            }
+        if (cells.isEmpty()) {
+            return 0
+        }
+        val keepIds = linkedSetOf<String>()
+        var lastKept: VisitedCell? = null
+        for (cell in cells) {
+            val previous = lastKept
+            val farEnough =
+                previous == null ||
+                    Geohash.haversineMeters(
+                        previous.lat,
+                        previous.lng,
+                        cell.lat,
+                        cell.lng,
+                    ) >= minMoveMeters
+            if (cell.manual || farEnough) {
+                keepIds += cell.cellId
+                lastKept = cell
+            }
+        }
+        val deleteIds = cells.map { it.cellId }.filterNot { it in keepIds }
+        if (deleteIds.isEmpty()) {
+            return 0
+        }
+        db.beginTransaction()
+        try {
+            for (cellId in deleteIds) {
+                db.delete(
+                    "visited_cell",
+                    "cell_id = ? AND source = ?",
+                    arrayOf(cellId, VisitSource.Live.storageKey),
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return deleteIds.size
+    }
+
     private fun createPhotoHitTable(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -427,6 +544,17 @@ class VisitedPlacesDatabase(
         )
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_suppressed_cell_source ON suppressed_cell(source)",
+        )
+    }
+
+    private fun createMetaFlagTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS meta_flag (
+              key TEXT PRIMARY KEY NOT NULL,
+              value INTEGER NOT NULL
+            )
+            """.trimIndent(),
         )
     }
 
@@ -465,7 +593,8 @@ class VisitedPlacesDatabase(
 
     companion object {
         private const val DB_NAME = "visited_places.db"
-        private const val DB_VERSION = 6
+        private const val DB_VERSION = 7
+        private const val META_LIVE_TRAIL_THINNED = "live_trail_thinned_v7"
     }
 }
 

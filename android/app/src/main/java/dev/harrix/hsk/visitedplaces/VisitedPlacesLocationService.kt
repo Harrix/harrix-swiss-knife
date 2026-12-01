@@ -182,7 +182,9 @@ class VisitedPlacesLocationService : Service() {
         // Dense enough for a neighborhood walk trail (geohash-9 ≈ 19 m cells).
         private const val INTERVAL_MS = 5_000L
         private const val MIN_INTERVAL_MS = 2_000L
-        private const val MIN_DISTANCE_METERS = 3f
+
+        // Match LocationSampleFilter.MinMoveMeters so the OS does not spam near-duplicates.
+        private const val MIN_DISTANCE_METERS = 25f
 
         fun start(context: Context) {
             val intent = Intent(context, VisitedPlacesLocationService::class.java)

@@ -63,6 +63,28 @@ class LocationSampleFilterTest {
     }
 
     @Test
+    fun live_rejectsGpsJitterTooClose() {
+        val last =
+            LocationSampleFilter.AcceptedFix(
+                latitude = 55.7558,
+                longitude = 37.6173,
+                timeMs = 1_000L,
+                cellId = "ucfv0",
+            )
+        // ~5–8 m courtyard wander must not become another trail point.
+        val result =
+            LocationSampleFilter.evaluateLive(
+                latitude = 55.75585,
+                longitude = 37.61735,
+                accuracyMeters = 15f,
+                timeMs = 1_000L + 5_000L,
+                lastAccepted = last,
+            )
+        assertTrue(result is LocationFilterResult.Reject)
+        assertEquals("too_close", (result as LocationFilterResult.Reject).reason)
+    }
+
+    @Test
     fun live_acceptsWalkingStep() {
         val last =
             LocationSampleFilter.AcceptedFix(
@@ -71,10 +93,11 @@ class LocationSampleFilterTest {
                 timeMs = 1_000L,
                 cellId = "ucfv0",
             )
+        // ~40 m along a street over 30 s — real walk, keep the trail point.
         val result =
             LocationSampleFilter.evaluateLive(
-                latitude = 55.7560,
-                longitude = 37.6175,
+                latitude = 55.75615,
+                longitude = 37.6173,
                 accuracyMeters = 15f,
                 timeMs = 1_000L + 30_000L,
                 lastAccepted = last,

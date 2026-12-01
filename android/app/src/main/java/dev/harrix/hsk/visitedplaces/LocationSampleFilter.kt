@@ -10,10 +10,16 @@ sealed class LocationFilterResult {
 }
 
 /**
- * Live-tracking reliability gates: accuracy, implied speed, and hard jump distance.
+ * Live-tracking reliability gates: accuracy, min move, implied speed, and hard jump distance.
+ *
+ * A small min-move threshold is required so GPS jitter while standing (courtyard / indoors)
+ * does not paint a cloud of adjacent geohash-9 cells instead of a walking trail.
  */
 object LocationSampleFilter {
     const val MaxAccuracyMeters: Float = 80f
+
+    // ~one geohash-9 step; below this, fused GPS wander fills the map without real movement.
+    const val MinMoveMeters: Double = 25.0
 
     // Allow GPS jitter between short updates; still filters car/teleport spikes.
     const val MaxSpeedMetersPerSecond: Double = 40.0 * 1000.0 / 3600.0 // 40 km/h
@@ -51,6 +57,9 @@ object LocationSampleFilter {
                 latitude,
                 longitude,
             )
+        if (distance < MinMoveMeters) {
+            return LocationFilterResult.Reject("too_close")
+        }
         if (distance > MaxJumpMeters) {
             return LocationFilterResult.Reject("jump")
         }
