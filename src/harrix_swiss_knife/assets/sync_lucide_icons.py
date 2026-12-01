@@ -17,15 +17,18 @@ import json
 import shutil
 import tarfile
 import tempfile
+import time
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import harrix_pylib as h
 
 _NPM_LATEST = "https://registry.npmjs.org/lucide-static/latest"
 _LICENSE_URL = "https://raw.githubusercontent.com/lucide-icons/lucide/main/LICENSE"
+_WRITE_RETRY_DELAYS_S: tuple[float, ...] = (0.05, 0.1, 0.2, 0.4, 0.8)
 
 ProgressCallback = Callable[[str], None]
 
@@ -55,6 +58,10 @@ def read_lucide_version(dest: Path | None = None) -> str:
 
 def sync_lucide_icons(*, progress: ProgressCallback | None = None) -> LucideSyncResult:
     """Replace `assets/lucide/*.svg` with the latest lucide-static icons.
+
+    Optimizes SVGs in a staging folder first, then swaps them into `assets/lucide`
+    so a failed optimize mid-pass does not leave a half-updated live tree, and
+    Windows file locks from a running app are less likely during optimization.
 
     Args:
 
@@ -103,23 +110,38 @@ def sync_lucide_icons(*, progress: ProgressCallback | None = None) -> LucideSync
         if not svgs:
             msg = f"No SVG icons in {icons_src}"
             raise FileNotFoundError(msg)
-        _log(f"Replacing {len(list(dest.glob('*.svg')))} local SVGs with {len(svgs)} from npm…")
-        for old in dest.glob("*.svg"):
-            old.unlink()
+
+        stage = tmp / "stage"
+        stage.mkdir()
         for svg in svgs:
-            shutil.copy2(svg, dest / svg.name)
-        _log("Optimizing SVGs…")
+            shutil.copy2(svg, stage / svg.name)
+
+        _log(f"Optimizing {len(svgs)} SVGs…")
         optimizer = h.svg_opt.SvgOptimizer()
-        for svg in dest.glob("*.svg"):
-            optimizer.optimize_file(svg)
-        license_path = dest / "LICENSE.txt"
+        for index, svg in enumerate(sorted(stage.glob("*.svg")), start=1):
+            if index == 1 or index % 250 == 0 or index == len(svgs):
+                _log(f"Optimizing SVGs… {index}/{len(svgs)}")
+            _optimize_file_with_retry(optimizer, svg)
+
+        license_path = stage / "LICENSE.txt"
         try:
             urllib.request.urlretrieve(_LICENSE_URL, license_path)
         except OSError:
             package_license = extract / "package" / "LICENSE"
             if package_license.is_file():
                 shutil.copy2(package_license, license_path)
-        (dest / "VERSION.txt").write_text(f"{version}\n", encoding="utf-8")
+        (stage / "VERSION.txt").write_text(f"{version}\n", encoding="utf-8")
+
+        _log(f"Replacing {len(list(dest.glob('*.svg')))} local SVGs with {len(svgs)} from npm…")
+        for old in dest.glob("*.svg"):
+            _unlink_with_retry(old)
+        for svg in sorted(stage.glob("*.svg")):
+            _copy_with_retry(svg, dest / svg.name)
+        for name in ("LICENSE.txt", "VERSION.txt"):
+            staged = stage / name
+            if staged.is_file():
+                _copy_with_retry(staged, dest / name)
+
     svg_count = len(svgs)
     _log(f"Wrote and optimized {svg_count} SVGs to {dest} (lucide-static {version})")
     return LucideSyncResult(
@@ -128,6 +150,53 @@ def sync_lucide_icons(*, progress: ProgressCallback | None = None) -> LucideSync
         new_version=version,
         svg_count=svg_count,
     )
+
+
+def _copy_with_retry(source: Path, target: Path) -> None:
+    """Copy `source` to `target`, retrying transient Windows lock errors."""
+    last_error: OSError | None = None
+    for delay in (0.0, *_WRITE_RETRY_DELAYS_S):
+        if delay:
+            time.sleep(delay)
+        try:
+            shutil.copy2(source, target)
+        except OSError as exc:
+            last_error = exc
+        else:
+            return
+    raise last_error or OSError(f"Failed to copy {source} to {target}")
+
+
+def _optimize_file_with_retry(optimizer: Any, path: Path) -> None:
+    """Optimize one SVG, retrying transient Windows write errors."""
+    last_error: OSError | None = None
+    for delay in (0.0, *_WRITE_RETRY_DELAYS_S):
+        if delay:
+            time.sleep(delay)
+        try:
+            optimizer.optimize_file(path)
+        except OSError as exc:
+            last_error = exc
+        else:
+            return
+    raise last_error or OSError(f"Failed to optimize {path}")
+
+
+def _unlink_with_retry(path: Path) -> None:
+    """Delete `path`, retrying transient Windows lock errors."""
+    last_error: OSError | None = None
+    for delay in (0.0, *_WRITE_RETRY_DELAYS_S):
+        if delay:
+            time.sleep(delay)
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            last_error = exc
+        else:
+            return
+    raise last_error or OSError(f"Failed to delete {path}")
 
 
 def main() -> None:
