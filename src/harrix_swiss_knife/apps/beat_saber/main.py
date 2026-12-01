@@ -737,7 +737,6 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if self.db_manager is None:
             return
         selected_pack = self._album_detail.current_pack()
-        search = self.line_search.text().strip().casefold()
         packs = self.db_manager.list_packs()
         scroll_value = self.list_albums.verticalScrollBar().value()
         self.list_albums.setUpdatesEnabled(False)
@@ -745,8 +744,6 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         selected_row = -1
         try:
             for pack in packs:
-                if search and search not in pack.pack.casefold():
-                    continue
                 item = QListWidgetItem()
                 item.setData(_ROLE_PACK, pack.pack)
                 progress = f"{pack.clears_count}/{pack.total_charts} charts"
@@ -1164,13 +1161,14 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             bar.showMessage(f"Downloading song covers… {cached}/{total}")
 
     def _update_filter_visibility(self) -> None:
-        """Show mode radios on Scores; keep search available on Albums too."""
+        """Show Scores filters and search; hide them on Albums."""
         on_scores = self.tabWidget.currentWidget() is self.tab_scores
         for widget in (
             self.label_source,
             self.combo_source,
             self.label_difficulty,
             self.combo_difficulty,
+            self.line_search,
             self.check_require_fc,
             self.radio_history,
             self.radio_missing,
@@ -1178,9 +1176,11 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             self.label_mode_caption,
         ):
             widget.setVisible(on_scores)
-        # Hide whole mode row on Albums — spacers alone still reserve vertical space.
+        # Hide whole filter/mode rows on Albums — spacers alone still reserve vertical space.
+        self._set_layout_row_visible(self.horizontalLayout_filters, visible=on_scores)
         self._set_layout_row_visible(self.horizontalLayout_modes, visible=on_scores)
-        self.line_search.setPlaceholderText("Search pack…" if not on_scores else "Search song or pack…")
+        if on_scores:
+            self.line_search.setPlaceholderText("Search song or pack…")
         self._tighten_albums_header_layout()
 
 
