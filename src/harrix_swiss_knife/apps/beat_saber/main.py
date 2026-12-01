@@ -779,8 +779,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             require_fc=self.check_require_fc.isChecked(),
             search=self.line_search.text(),
         )
-        # Column 0 is the PC/Quest sync badge (no "New" label on the chip).
-        display_headers = ["", *headers]
+        # Column 0 is the New PC / New Quest sync badge.
+        display_headers = ["New", *headers]
         # Badge is column 0; Song is 2 in History (after Observed) else 1.
         song_column = 2 if mode == "history" else 1
 
@@ -820,7 +820,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.tableView_scores.setModel(proxy)
         apply_stored_table_header_sort(self.tableView_scores)
         make_table_columns_resizable(self.tableView_scores, stretch_last=True, force_reinit=True)
-        self.tableView_scores.setColumnWidth(0, 78)
+        self.tableView_scores.setColumnWidth(0, 108)
 
     def _run_with_toast(
         self,
@@ -855,13 +855,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
     def _score_new_item(self, row: ScoreTableRow) -> QStandardItem:
         if row.is_new_pc and row.is_new_quest:
-            text = "PC+Quest"
+            text = "New PC+Quest"
             background = QColor(BRAND_INK)
         elif row.is_new_pc:
-            text = "PC"
+            text = "New PC"
             background = QColor(SELECTION_BORDER)
         elif row.is_new_quest:
-            text = "Quest"
+            text = "New Quest"
             background = QColor(BUTTON_DANGER_BG)
         else:
             text = ""
