@@ -31,18 +31,20 @@ Build an Android APK (`assembleDebug` or `assembleRelease`).
 Tray dialog lists folders from `paths_android_projects` (or browse), a
 checkbox to build all listed projects sequentially, a **Release** checkbox
 (initial value from `android_build_variant` in `config/config.json`, default
-`release`), and a single install target on the right: connected `adb`
-devices plus installed AVDs (**Refresh devices** reloads the list without
-closing the dialog). Selecting a stopped AVD starts the emulator before
-`adb install -r`. Builds produce per-ABI APKs (`armeabi-v7a`, `arm64-v8a`,
-`x86`, `x86_64`) plus a universal APK; install picks the device ABI.
-CLI may pass a project folder and optional `debug`/`release` to override
-the variant, or `--all` to build every configured project; CLI installs on
-the first authorized adb device. Requires Windows, JDK 17, and Android SDK
-(`ANDROID_HOME` / `local.properties`). Use **Android** → **Install JDK and
-Android SDK** (or `hsk android setup`) once to install the toolchain. After
-a successful build, the result dialog can open the APK folder. If the phone
-is still waiting for USB debugging authorization, waits for confirmation.
+`release`), and a single install target on the right: **APKs only** (no
+install; opens the outputs folder), connected `adb` devices, and installed
+AVDs (**Refresh devices** reloads the list without closing the dialog).
+Selecting a stopped AVD starts the emulator before `adb install -r`. Builds
+produce per-ABI APKs (`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`) plus a
+universal APK; install picks the device ABI. CLI may pass a project folder
+and optional `debug`/`release` to override the variant, or `--all` to build
+every configured project; CLI installs on the first authorized adb device.
+Requires Windows, JDK 17, and Android SDK (`ANDROID_HOME` /
+`local.properties`). Use **Android** → **Install JDK and Android SDK** (or
+`hsk android setup`) once to install the toolchain. After a successful
+build, the result dialog can open the APK folder; **APKs only** opens it
+automatically. If the phone is still waiting for USB debugging
+authorization, waits for confirmation.
 
 <details>
 <summary>Code:</summary>
@@ -60,6 +62,8 @@ class OnAndroidBuild(ActionBase):
     DEFAULT_VARIANT: ClassVar[str] = "release"
     CONFIG_KEY: ClassVar[str] = "android_build_variant"
     ALL_PROJECTS_CHECKBOX_LABEL: ClassVar[str] = "Build and install all projects sequentially"
+    APK_FOLDER_TARGET_KEY: ClassVar[str] = "outputs"
+    APK_FOLDER_TARGET_LABEL: ClassVar[str] = "APKs only — no install (open folder)"
 
     _ADB_AUTH_POLL_INTERVAL_SEC: ClassVar[float] = 2.0
     _ADB_AUTH_TIMEOUT_SEC: ClassVar[float] = 120.0
@@ -121,7 +125,12 @@ class OnAndroidBuild(ActionBase):
                 loading_toast.close()
                 if app is not None:
                     app.processEvents()
-            default_device_id = targets[0].device_id if targets else None
+            # Prefer a real device/AVD when present; fall back to APKs-only export.
+            default_target = next(
+                (target for target in targets if target.kind != "apk_folder"),
+                targets[0] if targets else None,
+            )
+            default_device_id = default_target.device_id if default_target is not None else None
             release_default = self._config_variant_is_release()
 
             def _refresh_devices() -> list[tuple[str, str]]:
@@ -212,20 +221,32 @@ class OnAndroidBuild(ActionBase):
         """Show toast and result dialog after a tray build."""
         failed = any(isinstance(line, str) and line.strip().startswith("❌") for line in self.result_lines)
         self.show_toast(f"{self.title} {'failed' if failed else 'completed'}")
+        if not failed:
+            self._open_apk_folder_if_export()
         self.show_result()
 
     def _adb_shell_getprop(self, adb: Path, serial: str, prop: str) -> str | None:
         """Return a trimmed `getprop` value from a device, or `None`."""
         return adb_shell_getprop(adb, serial, prop)
 
-    def _collect_install_targets(self) -> list[InstallTarget]:
-        """Return connected adb devices and installed AVDs for the tray list.
+    @classmethod
+    def _apk_folder_target(cls) -> InstallTarget:
+        """Synthetic target: build per-ABI APKs and open the outputs folder."""
+        return OnAndroidBuild.InstallTarget(
+            kind="apk_folder",
+            key=cls.APK_FOLDER_TARGET_KEY,
+            label=cls.APK_FOLDER_TARGET_LABEL,
+        )
 
-        Authorized devices appear first. Unauthorized USB phones are still listed
-        with a clear status so the user can authorize USB debugging on the device.
+    def _collect_install_targets(self) -> list[InstallTarget]:
+        """Return APKs-only export, connected adb devices, and installed AVDs.
+
+        The APKs-only row is always first. Authorized devices follow.
+        Unauthorized USB phones are still listed with a clear status so the user
+        can authorize USB debugging on the device.
 
         """
-        targets: list[OnAndroidBuild.InstallTarget] = []
+        targets: list[OnAndroidBuild.InstallTarget] = [self._apk_folder_target()]
         seen_avds: set[str] = set()
         adb = self._resolve_adb()
         if adb is not None:
@@ -351,6 +372,9 @@ class OnAndroidBuild(ActionBase):
                 self.add_line(f"🔵 Multiple adb devices ({len(devices)}); installing on first: {serial}")
             return serial
 
+        if target.kind == "apk_folder":
+            return None
+
         if target.kind == "adb":
             serial = target.serial or target.key
             authorized, unauthorized = self._list_adb_device_states(adb)
@@ -389,9 +413,14 @@ class OnAndroidBuild(ActionBase):
         """Install the APK on the selected (or first) adb device.
 
         When ABI-split APKs exist, picks the split matching the device ABI (or
-        universal) after the install serial is known.
+        universal) after the install serial is known. Skips install for the
+        APKs-only export target.
 
         """
+        if target is not None and target.kind == "apk_folder":
+            self.add_line("🔵 APKs only — skipped device install.")
+            return
+
         adb = self._resolve_adb()
         if adb is None:
             self.add_line("🔵 adb not found - APK not installed (install platform-tools / Android SDK setup).")
@@ -455,6 +484,19 @@ class OnAndroidBuild(ActionBase):
         if process.returncode != 0:
             return []
         return [line.strip() for line in (process.stdout or "").splitlines() if line.strip()]
+
+    def _open_apk_folder_if_export(self) -> None:
+        """Open the APK outputs folder after an APKs-only build."""
+        if not getattr(self, "_open_apk_folder_after", False):
+            return
+        folder = self.result_folder
+        if folder is None or not folder.is_dir():
+            return
+        try:
+            h.file.open_file_or_folder(folder)
+            self.add_line(f"📂 Opened APK folder: {folder}")
+        except OSError as exc:
+            self.add_line(f"⚠️ Could not open APK folder: {exc}")
 
     def _resolve_adb(self) -> Path | None:
         """Resolve ``adb.exe`` from Android SDK or PATH."""
@@ -550,6 +592,11 @@ class OnAndroidBuild(ActionBase):
         # With ABI splits, each APK lives in its own subfolder; open the variant root.
         variant_root = android_dir / "app" / "build" / "outputs" / "apk" / variant_key
         self.result_folder = variant_root if variant_root.is_dir() else apks[0].parent
+        if target is not None and target.kind == "apk_folder":
+            self.add_line(f"🔵 APKs only — skipped device install. Outputs: {self.result_folder}")
+            self._open_apk_folder_after = True
+            return True
+
         self._install_apk_via_adb(
             apks[0],
             target,
@@ -567,6 +614,7 @@ class OnAndroidBuild(ActionBase):
         target: InstallTarget | None,
     ) -> None:
         """Build and install one or more Android projects sequentially."""
+        self._open_apk_folder_after = False
         total = len(projects)
         if total > 1:
             self.add_line(f"🔵 Building {total} Android project(s) sequentially…")
@@ -705,16 +753,16 @@ class OnAndroidBuild(ActionBase):
 
     @dataclass(frozen=True)
     class InstallTarget:
-        """One install destination: connected adb device or installed AVD."""
+        """One install destination: APKs-only export, adb device, or AVD."""
 
-        kind: Literal["adb", "avd"]
+        kind: Literal["apk_folder", "adb", "avd"]
         key: str
         label: str
         serial: str | None = None
 
         @property
         def device_id(self) -> str:
-            """Opaque ID stored in the tray device list (`adb:` / `avd:`)."""
+            """Opaque ID stored in the tray device list (`apk_folder:` / `adb:` / `avd:`)."""
             return f"{self.kind}:{self.key}"
 ```
 
@@ -780,7 +828,12 @@ def execute(
                 loading_toast.close()
                 if app is not None:
                     app.processEvents()
-            default_device_id = targets[0].device_id if targets else None
+            # Prefer a real device/AVD when present; fall back to APKs-only export.
+            default_target = next(
+                (target for target in targets if target.kind != "apk_folder"),
+                targets[0] if targets else None,
+            )
+            default_device_id = default_target.device_id if default_target is not None else None
             release_default = self._config_variant_is_release()
 
             def _refresh_devices() -> list[tuple[str, str]]:
@@ -897,6 +950,8 @@ Show toast and result dialog after a tray build.
 def thread_after(self, result: Any) -> None:  # noqa: ARG002
         failed = any(isinstance(line, str) and line.strip().startswith("❌") for line in self.result_lines)
         self.show_toast(f"{self.title} {'failed' if failed else 'completed'}")
+        if not failed:
+            self._open_apk_folder_if_export()
         self.show_result()
 ```
 
@@ -908,7 +963,7 @@ def thread_after(self, result: Any) -> None:  # noqa: ARG002
 class InstallTarget
 ```
 
-One install destination: connected adb device or installed AVD.
+One install destination: APKs-only export, adb device, or AVD.
 
 <details>
 <summary>Code:</summary>
@@ -916,14 +971,14 @@ One install destination: connected adb device or installed AVD.
 ```python
 class InstallTarget:
 
-        kind: Literal["adb", "avd"]
+        kind: Literal["apk_folder", "adb", "avd"]
         key: str
         label: str
         serial: str | None = None
 
         @property
         def device_id(self) -> str:
-            """Opaque ID stored in the tray device list (`adb:` / `avd:`)."""
+            """Opaque ID stored in the tray device list (`apk_folder:` / `adb:` / `avd:`)."""
             return f"{self.kind}:{self.key}"
 ```
 
@@ -935,7 +990,7 @@ class InstallTarget:
 def device_id(self) -> str
 ```
 
-Opaque ID stored in the tray device list (`adb:` / `avd:`).
+Opaque ID stored in the tray device list (`apk_folder:` / `adb:` / `avd:`).
 
 <details>
 <summary>Code:</summary>
