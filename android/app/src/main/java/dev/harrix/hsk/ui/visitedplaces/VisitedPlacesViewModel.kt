@@ -30,6 +30,8 @@ import dev.harrix.hsk.visitedplaces.VisitedPlacesLocationService
 import dev.harrix.hsk.visitedplaces.VisitedPlacesPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -86,6 +88,7 @@ class VisitedPlacesViewModel(
     var photoScanStartedAtMs by mutableLongStateOf(0L)
         private set
     private var photoScanJob: Job? = null
+    private var liveRefreshJob: Job? = null
     private val photoScanCancel = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
     var photoCount by mutableIntStateOf(0)
@@ -104,9 +107,17 @@ class VisitedPlacesViewModel(
         private set
 
     init {
+        refreshFromUi()
+        if (trackingEnabled) {
+            startLiveRefreshLoop()
+        }
+        requestCurrentLocation(promptIfMismatch = true)
+    }
+
+    /** Reload map cells and layer counts (also used on resume / while tracking). */
+    fun refreshFromUi() {
         refreshCells()
         refreshStats()
-        requestCurrentLocation(promptIfMismatch = true)
     }
 
     fun refreshCells() {
@@ -133,9 +144,36 @@ class VisitedPlacesViewModel(
         val app = getApplication<Application>()
         if (enabled) {
             VisitedPlacesLocationService.start(app)
+            startLiveRefreshLoop()
+            refreshFromUi()
         } else {
+            stopLiveRefreshLoop()
             VisitedPlacesLocationService.stop(app)
+            refreshFromUi()
         }
+    }
+
+    private fun startLiveRefreshLoop() {
+        if (liveRefreshJob?.isActive == true) {
+            return
+        }
+        liveRefreshJob =
+            viewModelScope.launch {
+                while (isActive) {
+                    delay(LIVE_REFRESH_MS)
+                    refreshFromUi()
+                }
+            }
+    }
+
+    private fun stopLiveRefreshLoop() {
+        liveRefreshJob?.cancel()
+        liveRefreshJob = null
+    }
+
+    override fun onCleared() {
+        stopLiveRefreshLoop()
+        super.onCleared()
     }
 
     fun setLayer(
@@ -461,5 +499,9 @@ class VisitedPlacesViewModel(
         val lat = currentLat ?: return false
         val lng = currentLng ?: return false
         return abs(last.latitude - lat) < 0.005 && abs(last.longitude - lng) < 0.005
+    }
+
+    companion object {
+        private const val LIVE_REFRESH_MS = 2_000L
     }
 }

@@ -87,7 +87,7 @@ class VisitedPlacesLocationService : Service() {
             LocationRequest
                 .Builder(Priority.PRIORITY_HIGH_ACCURACY, INTERVAL_MS)
                 .setMinUpdateIntervalMillis(MIN_INTERVAL_MS)
-                .setMinUpdateDistanceMeters(8f)
+                .setMinUpdateDistanceMeters(MIN_DISTANCE_METERS)
                 .setWaitForAccurateLocation(false)
                 .build()
         try {
@@ -153,9 +153,10 @@ class VisitedPlacesLocationService : Service() {
         private const val CHANNEL_ID = "visited_places_tracking"
         private const val NOTIFICATION_ID = 47201
 
-        // Walk-friendly cadence: enough points for a neighborhood stroll without max GPS drain.
-        private const val INTERVAL_MS = 15_000L
-        private const val MIN_INTERVAL_MS = 8_000L
+        // Dense enough for a neighborhood walk trail (geohash-9 ≈ 19 m cells).
+        private const val INTERVAL_MS = 5_000L
+        private const val MIN_INTERVAL_MS = 2_000L
+        private const val MIN_DISTANCE_METERS = 3f
 
         fun start(context: Context) {
             val intent = Intent(context, VisitedPlacesLocationService::class.java)

@@ -21,14 +21,19 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 @Composable
@@ -64,6 +69,7 @@ fun VisitedPlacesMapView(
                 VisitSource.entries.forEach { source ->
                     ensureSourceAndLayer(style, source)
                 }
+                ensureLivePathLayer(style)
                 styleReady = true
                 applyAllCells(style, cells)
             }
@@ -160,6 +166,27 @@ private fun ensureSourceAndLayer(
     }
 }
 
+private fun ensureLivePathLayer(style: Style) {
+    if (style.getSource(LIVE_PATH_SOURCE_ID) == null) {
+        style.addSource(GeoJsonSource(LIVE_PATH_SOURCE_ID, FeatureCollection.fromFeatures(emptyArray())))
+    }
+    if (style.getLayer(LIVE_PATH_LAYER_ID) == null) {
+        // Under Live circles so the trail reads as a walk, not on top of markers.
+        val beforeId = layerId(VisitSource.Live)
+        val lineLayer =
+            LineLayer(LIVE_PATH_LAYER_ID, LIVE_PATH_SOURCE_ID).withProperties(
+                lineColor(colorFor(VisitSource.Live)),
+                lineWidth(3.0f),
+                lineOpacity(0.55f),
+            )
+        if (style.getLayer(beforeId) != null) {
+            style.addLayerBelow(lineLayer, beforeId)
+        } else {
+            style.addLayer(lineLayer)
+        }
+    }
+}
+
 private fun applyAllCells(
     style: Style,
     cells: List<VisitedCell>,
@@ -177,11 +204,55 @@ private fun applyAllCells(
         val geoSource = style.getSourceAs<GeoJsonSource>(sourceId(source))
         geoSource?.setGeoJson(FeatureCollection.fromFeatures(features))
     }
+    applyLivePath(style, cells)
+}
+
+private fun applyLivePath(
+    style: Style,
+    cells: List<VisitedCell>,
+) {
+    style.getSourceAs<GeoJsonSource>(LIVE_PATH_SOURCE_ID)?.setGeoJson(
+        FeatureCollection.fromFeatures(livePathFeatures(cells)),
+    )
+}
+
+/** Connect consecutive Live cells when the gap is still a continuous walk. */
+private fun livePathFeatures(cells: List<VisitedCell>): Array<Feature> {
+    val ordered =
+        cells
+            .filter { it.source == VisitSource.Live }
+            .sortedBy { it.firstSeenMs }
+    if (ordered.size < 2) {
+        return emptyArray()
+    }
+    val features = mutableListOf<Feature>()
+    var segment = mutableListOf(Point.fromLngLat(ordered[0].lng, ordered[0].lat))
+    for (index in 1 until ordered.size) {
+        val previous = ordered[index - 1]
+        val current = ordered[index]
+        val gapMs = current.firstSeenMs - previous.firstSeenMs
+        if (gapMs > LIVE_PATH_GAP_MS) {
+            if (segment.size >= 2) {
+                features += Feature.fromGeometry(LineString.fromLngLats(segment))
+            }
+            segment = mutableListOf(Point.fromLngLat(current.lng, current.lat))
+        } else {
+            segment += Point.fromLngLat(current.lng, current.lat)
+        }
+    }
+    if (segment.size >= 2) {
+        features += Feature.fromGeometry(LineString.fromLngLats(segment))
+    }
+    return features.toTypedArray()
 }
 
 private fun sourceId(source: VisitSource): String = "visited-${source.storageKey}"
 
 private fun layerId(source: VisitSource): String = "visited-${source.storageKey}-circles"
+
+private const val LIVE_PATH_SOURCE_ID = "visited-live-path"
+private const val LIVE_PATH_LAYER_ID = "visited-live-path-line"
+private const val LIVE_PATH_GAP_MS = 10 * 60_000L
 
 private fun colorFor(source: VisitSource): Int = when (source) {
     VisitSource.Live -> Color.parseColor("#3A78BC")
