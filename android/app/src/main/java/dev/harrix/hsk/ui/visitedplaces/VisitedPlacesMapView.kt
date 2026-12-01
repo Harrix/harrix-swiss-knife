@@ -36,6 +36,7 @@ fun VisitedPlacesMapView(
     cells: List<VisitedCell>,
     cameraLat: Double?,
     cameraLng: Double?,
+    cameraMoveToken: Int,
     pickMode: Boolean,
     onMapClick: (lat: Double, lng: Double) -> Unit,
     onPhotoCellClick: (cellId: String) -> Unit,
@@ -48,7 +49,7 @@ fun VisitedPlacesMapView(
     }
     val mapView = remember { MapView(context) }
     var styleReady by remember { mutableStateOf(false) }
-    var cameraApplied by remember { mutableStateOf(false) }
+    var lastCameraToken by remember { mutableStateOf(-1) }
     val pickModeState = rememberUpdatedState(pickMode)
     val onMapClickState = rememberUpdatedState(onMapClick)
     val onPhotoCellClickState = rememberUpdatedState(onPhotoCellClick)
@@ -113,15 +114,18 @@ fun VisitedPlacesMapView(
         }
     }
 
-    LaunchedEffect(cameraLat, cameraLng, styleReady) {
-        if (!shouldMoveCamera(styleReady, cameraLat, cameraLng, cameraApplied)) {
+    LaunchedEffect(cameraLat, cameraLng, styleReady, cameraMoveToken) {
+        if (!styleReady || cameraLat == null || cameraLng == null) {
             return@LaunchedEffect
         }
+        if (cameraMoveToken == lastCameraToken) {
+            return@LaunchedEffect
+        }
+        lastCameraToken = cameraMoveToken
         mapView.getMapAsync { map ->
-            map.moveCamera(
-                CameraUpdateFactory.newLatLngZoom(LatLng(cameraLat!!, cameraLng!!), 13.0),
+            map.animateCamera(
+                CameraUpdateFactory.newLatLngZoom(LatLng(cameraLat, cameraLng), 15.0),
             )
-            cameraApplied = true
         }
     }
 
@@ -130,13 +134,6 @@ fun VisitedPlacesMapView(
         modifier = modifier,
     )
 }
-
-private fun shouldMoveCamera(
-    styleReady: Boolean,
-    cameraLat: Double?,
-    cameraLng: Double?,
-    cameraApplied: Boolean,
-): Boolean = styleReady && cameraLat != null && cameraLng != null && !cameraApplied
 
 private fun ensureSourceAndLayer(
     style: Style,

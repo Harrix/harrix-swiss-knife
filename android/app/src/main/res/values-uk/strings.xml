@@ -509,7 +509,11 @@
     <string name="visited_places_layer_google">Google (%1$d)</string>
     <string name="visited_places_im_here">I\'m here</string>
     <string name="visited_places_pick_on_map">Pick on map</string>
-    <string name="visited_places_pick_hint">Tap the map to mark where you are</string>
+    <string name="visited_places_pick_on_map_active">Tap map…</string>
+    <string name="visited_places_pick_hint">Tap the map to add a Live point. Tap the button again to cancel.</string>
+    <string name="visited_places_status_getting_location">Getting current location…</string>
+    <string name="visited_places_status_location_failed">Could not get location. Check GPS permission.</string>
+    <string name="visited_places_status_live_added">Live point added</string>
     <string name="visited_places_confirm_title">You seem to be here</string>
     <string name="visited_places_confirm_message">Confirm this location for your visit map, or pick the correct place on the map.</string>
     <string name="visited_places_confirm_ok">Looks right</string>

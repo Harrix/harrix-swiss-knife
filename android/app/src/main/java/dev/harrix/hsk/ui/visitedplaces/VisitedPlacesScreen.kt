@@ -267,20 +267,17 @@ fun VisitedPlacesScreen(
                 )
             }
 
-            if (viewModel.pickMode) {
-                Text(
-                    text = stringResource(R.string.visited_places_pick_hint),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-
-            viewModel.statusMessage?.let { message ->
+            statusText(viewModel)?.let { message ->
                 Text(
                     text = message,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.bodySmall,
+                    color =
+                    if (viewModel.pickMode || viewModel.statusMessageKey == VisitedPlacesViewModel.StatusMessage.PickModeOn) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
 
@@ -295,6 +292,7 @@ fun VisitedPlacesScreen(
                     cells = viewModel.cells,
                     cameraLat = viewModel.cameraLat,
                     cameraLng = viewModel.cameraLng,
+                    cameraMoveToken = viewModel.cameraMoveToken,
                     pickMode = viewModel.pickMode,
                     onMapClick = viewModel::onMapClick,
                     onPhotoCellClick = viewModel::onPhotoCellClick,
@@ -324,11 +322,20 @@ fun VisitedPlacesScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(stringResource(R.string.visited_places_im_here))
                 }
-                OutlinedButton(
-                    onClick = { viewModel.enablePickMode() },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.visited_places_pick_on_map))
+                if (viewModel.pickMode) {
+                    Button(
+                        onClick = { viewModel.enablePickMode() },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.visited_places_pick_on_map_active))
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { viewModel.enablePickMode() },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.visited_places_pick_on_map))
+                    }
                 }
             }
         }
@@ -448,6 +455,26 @@ fun VisitedPlacesScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun statusText(viewModel: VisitedPlacesViewModel): String? {
+    viewModel.statusMessage?.let { return it }
+    return when (viewModel.statusMessageKey) {
+        VisitedPlacesViewModel.StatusMessage.GettingLocation ->
+            stringResource(R.string.visited_places_status_getting_location)
+
+        VisitedPlacesViewModel.StatusMessage.LocationFailed ->
+            stringResource(R.string.visited_places_status_location_failed)
+
+        VisitedPlacesViewModel.StatusMessage.LivePointAdded ->
+            stringResource(R.string.visited_places_status_live_added)
+
+        VisitedPlacesViewModel.StatusMessage.PickModeOn ->
+            stringResource(R.string.visited_places_pick_hint)
+
+        null -> if (viewModel.pickMode) stringResource(R.string.visited_places_pick_hint) else null
     }
 }
 

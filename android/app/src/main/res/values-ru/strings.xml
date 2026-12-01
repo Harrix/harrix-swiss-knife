@@ -145,7 +145,11 @@
     <string name="visited_places_layer_google">Google (%1$d)</string>
     <string name="visited_places_im_here">Я здесь</string>
     <string name="visited_places_pick_on_map">Указать на карте</string>
-    <string name="visited_places_pick_hint">Нажмите на карту, чтобы отметить место</string>
+    <string name="visited_places_pick_on_map_active">Жду тап…</string>
+    <string name="visited_places_pick_hint">Нажмите на карту, чтобы добавить Live-точку. Ещё раз по кнопке — отмена.</string>
+    <string name="visited_places_status_getting_location">Определяю текущее место…</string>
+    <string name="visited_places_status_location_failed">Не удалось получить место. Проверьте разрешение GPS.</string>
+    <string name="visited_places_status_live_added">Live-точка добавлена</string>
     <string name="visited_places_confirm_title">Похоже, вы здесь</string>
     <string name="visited_places_confirm_message">Подтвердите это место для карты визитов или укажите верное на карте.</string>
     <string name="visited_places_confirm_ok">Всё верно</string>

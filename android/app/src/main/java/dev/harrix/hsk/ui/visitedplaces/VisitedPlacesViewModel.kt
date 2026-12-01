@@ -56,6 +56,10 @@ class VisitedPlacesViewModel(
         private set
     var cameraLng by mutableStateOf<Double?>(preferences.lastAcceptedLongitude)
         private set
+
+    /** Bumped whenever the map should recenter (I'm here / pick / first fix). */
+    var cameraMoveToken by mutableIntStateOf(0)
+        private set
     var currentLat by mutableStateOf<Double?>(null)
         private set
     var currentLng by mutableStateOf<Double?>(null)
@@ -67,6 +71,8 @@ class VisitedPlacesViewModel(
     var pickMode by mutableStateOf(false)
         private set
     var statusMessage by mutableStateOf<String?>(null)
+        private set
+    var statusMessageKey by mutableStateOf<StatusMessage?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -140,8 +146,7 @@ class VisitedPlacesViewModel(
             currentLng = location.longitude
             currentAccuracy = if (location.hasAccuracy()) location.accuracy else null
             if (cameraLat == null || cameraLng == null) {
-                cameraLat = location.latitude
-                cameraLng = location.longitude
+                recenterCamera(location.latitude, location.longitude)
             }
             if (promptIfMismatch) {
                 maybeShowConfirm(location)
@@ -205,6 +210,7 @@ class VisitedPlacesViewModel(
     fun confirmCurrentLocation() {
         val lat = currentLat ?: return
         val lng = currentLng ?: return
+        ensureLiveLayerVisible()
         ingest.onLocation(
             latitude = lat,
             longitude = lng,
@@ -212,17 +218,23 @@ class VisitedPlacesViewModel(
             timeMs = System.currentTimeMillis(),
             manual = true,
         )
-        cameraLat = lat
-        cameraLng = lng
+        recenterCamera(lat, lng)
         showConfirmSheet = false
         pickMode = false
+        statusMessageKey = StatusMessage.LivePointAdded
         refreshCells()
         refreshStats()
     }
 
     fun enablePickMode() {
-        pickMode = true
+        pickMode = !pickMode
         showConfirmSheet = false
+        statusMessageKey =
+            if (pickMode) {
+                StatusMessage.PickModeOn
+            } else {
+                null
+            }
     }
 
     fun onMapClick(
@@ -232,6 +244,7 @@ class VisitedPlacesViewModel(
         if (!pickMode) {
             return
         }
+        ensureLiveLayerVisible()
         ingest.onLocation(
             latitude = lat,
             longitude = lng,
@@ -241,9 +254,9 @@ class VisitedPlacesViewModel(
         )
         currentLat = lat
         currentLng = lng
-        cameraLat = lat
-        cameraLng = lng
+        recenterCamera(lat, lng)
         pickMode = false
+        statusMessageKey = StatusMessage.LivePointAdded
         refreshCells()
         refreshStats()
     }
@@ -301,12 +314,19 @@ class VisitedPlacesViewModel(
     }
 
     fun markImHere() {
-        requestCurrentLocation(promptIfMismatch = false)
+        pickMode = false
+        statusMessage = null
+        statusMessageKey = StatusMessage.GettingLocation
         viewModelScope.launch {
-            val location = fetchCurrentLocation() ?: return@launch
+            val location = fetchCurrentLocation()
+            if (location == null) {
+                statusMessageKey = StatusMessage.LocationFailed
+                return@launch
+            }
             currentLat = location.latitude
             currentLng = location.longitude
             currentAccuracy = if (location.hasAccuracy()) location.accuracy else null
+            ensureLiveLayerVisible()
             ingest.onLocation(
                 latitude = location.latitude,
                 longitude = location.longitude,
@@ -314,11 +334,26 @@ class VisitedPlacesViewModel(
                 timeMs = System.currentTimeMillis(),
                 manual = true,
             )
-            cameraLat = location.latitude
-            cameraLng = location.longitude
+            recenterCamera(location.latitude, location.longitude)
+            statusMessageKey = StatusMessage.LivePointAdded
             refreshCells()
             refreshStats()
         }
+    }
+
+    private fun ensureLiveLayerVisible() {
+        if (!layerLive) {
+            setLayer(VisitSource.Live, true)
+        }
+    }
+
+    private fun recenterCamera(
+        lat: Double,
+        lng: Double,
+    ) {
+        cameraLat = lat
+        cameraLng = lng
+        cameraMoveToken += 1
     }
 
     fun scanPhotos() {
@@ -327,6 +362,7 @@ class VisitedPlacesViewModel(
         }
         busy = true
         statusMessage = null
+        statusMessageKey = null
         viewModelScope.launch {
             val result =
                 withContext(Dispatchers.IO) {
@@ -345,6 +381,7 @@ class VisitedPlacesViewModel(
         }
         busy = true
         statusMessage = null
+        statusMessageKey = null
         viewModelScope.launch {
             val result =
                 withContext(Dispatchers.IO) {
@@ -366,6 +403,14 @@ class VisitedPlacesViewModel(
 
     fun clearStatus() {
         statusMessage = null
+        statusMessageKey = null
+    }
+
+    enum class StatusMessage {
+        GettingLocation,
+        LocationFailed,
+        LivePointAdded,
+        PickModeOn,
     }
 
     fun locationLooksConsistent(): Boolean {
