@@ -24,10 +24,11 @@ lang: en
 class OnBeautifyMdAndRegenerateGMd(ActionBase)
 ```
 
-Beautify all Markdown notes and regenerate `.g.md` summaries and combined files.
+Beautify Markdown notes and regenerate `.g.md` summaries and combined files.
 
-This action performs multiple enhancement operations on Markdown files across
-configured note directories (`paths_notes`), including:
+Uses configured note directories from `paths_notes`, excluding folders listed in
+`paths_notes_beautify_md_only` (those get Beautify MD without regenerating
+`.g.md`). Operations include:
 
 - Adding image captions
 - Generating tables of contents
@@ -36,9 +37,10 @@ configured note directories (`paths_notes`), including:
 - Formatting YAML frontmatter
 - Formatting Markdown with the harrix-pylib formatter
 
-In the GUI it opens a checkbox list of `paths_notes` (all checked by default)
-so several folders can be processed in one run. Missing paths and Python
-projects (use `hsk py ruff-sort-docs`) are omitted from that list.
+In the GUI it opens a checkbox list (all checked by default) so several
+folders can be processed in one run. Missing paths, Python projects (use
+`hsk py ruff-sort-docs`), and beautify-only folders are omitted from that
+list.
 
 <details>
 <summary>Code:</summary>
@@ -131,16 +133,32 @@ class OnBeautifyMdAndRegenerateGMd(ActionBase):
         self.show_toast(f"{self.title} completed")
         self.show_result()
 
-    def _configured_note_folders(self) -> list[Path]:
-        """Return existing note directories from `paths_notes` (resolved, unique).
+    def _beautify_md_only_resolved(self) -> set[Path]:
+        """Return resolved paths from `paths_notes_beautify_md_only`."""
+        raw = self.config.get("paths_notes_beautify_md_only")
+        if not isinstance(raw, list):
+            return set()
+        found: set[Path] = set()
+        for entry in raw:
+            path = Path(str(entry)).expanduser()
+            try:
+                found.add(path.resolve())
+            except OSError:
+                continue
+        return found
 
-        Omits missing paths and Python projects. Warnings are logged only when
-        nothing usable remains, so a normal maintenance run is not noisy.
+    def _configured_note_folders(self) -> list[Path]:
+        """Return existing note directories from `paths_notes` for regenerate.
+
+        Omits missing paths, Python projects, and folders listed in
+        `paths_notes_beautify_md_only`. Warnings are logged only when nothing
+        usable remains, so a normal maintenance run is not noisy.
 
         """
         raw = self.config.get("paths_notes")
         if not isinstance(raw, list):
             return []
+        exclude = self._beautify_md_only_resolved()
         folders: list[Path] = []
         missing: list[Path] = []
         python_projects: list[Path] = []
@@ -151,6 +169,8 @@ class OnBeautifyMdAndRegenerateGMd(ActionBase):
                 resolved = path.resolve()
             except OSError:
                 self.add_line(f"⚠️ Could not resolve path: {entry}")
+                continue
+            if resolved in exclude:
                 continue
             if not resolved.is_dir():
                 missing.append(resolved)
@@ -173,7 +193,7 @@ class OnBeautifyMdAndRegenerateGMd(ActionBase):
         return []
 
     def _prompt_note_folders(self) -> list[Path] | None:
-        """Show a checkbox list of `paths_notes` with every folder checked by default."""
+        """Show a checkbox list of regenerate folders with every folder checked by default."""
         folders = self._configured_note_folders()
         if not folders:
             default = str(self.config.get("path_notes") or ".")
@@ -183,7 +203,7 @@ class OnBeautifyMdAndRegenerateGMd(ActionBase):
         labels = [str(path) for path in folders]
         selected = self.dialogs.get_checkbox_selection(
             self.title,
-            "Select note folders to beautify. All folders are checked by default.",
+            "Select note folders to beautify and regenerate `.g.md`. All folders are checked by default.",
             labels,
             default_selected=list(labels),
         )
@@ -208,7 +228,7 @@ class OnBeautifyMdAndRegenerateGMd(ActionBase):
             if not folders:
                 self.add_line(
                     "❌ folder_path is required when noninteractive is True and `paths_notes` "
-                    "has no usable note folders.",
+                    "has no usable note folders for regenerate.",
                 )
             return folders
         return self._prompt_note_folders()

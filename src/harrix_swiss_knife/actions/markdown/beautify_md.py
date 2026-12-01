@@ -8,22 +8,26 @@ from typing import Any
 import harrix_pylib as h
 
 from harrix_swiss_knife.actions.common.base import ActionBase
-from harrix_swiss_knife.actions.common.python_project import reject_python_project_for_md_beautify
+from harrix_swiss_knife.actions.common.python_project import (
+    is_python_project,
+    reject_python_project_for_md_beautify,
+)
 
 
 class OnBeautifyMd(ActionBase):
-    """Apply comprehensive beautification to all Markdown notes.
+    """Apply comprehensive beautification to Markdown notes.
 
-    This action performs multiple enhancement operations on Markdown files across
-    all configured note directories, including:
+    When `paths_notes_beautify_md_only` is set, the GUI opens a checkbox list of
+    those folders (all checked by default). When that list is empty, falls back
+    to a single-folder picker from `paths_notes`. Does not regenerate combined
+    `.g.md` dumps (see Beautify MD and regenerate `.g.md`).
+
+    Operations include:
 
     - Adding image captions
     - Generating tables of contents
     - Formatting YAML frontmatter
     - Formatting Markdown with the harrix-pylib formatter
-
-    It provides a one-click solution for maintaining a high-quality, consistently
-    formatted collection of Markdown documents.
 
     """
 
@@ -192,6 +196,7 @@ class OnBeautifyMd(ActionBase):
         self,
         *_args: Any,
         folder_path: Path | None = None,
+        folder_paths: list[Path] | None = None,
         noninteractive: bool = False,
         prose_wrap: str = "preserve",
         print_width: int = 80,
@@ -199,33 +204,47 @@ class OnBeautifyMd(ActionBase):
         format_code_blocks: bool = True,
         **_kwargs: Any,
     ) -> None:
-        """Apply comprehensive beautification to all Markdown notes."""
+        """Apply beautification to selected Markdown folders (no `.g.md` regenerate)."""
         self.prose_wrap = prose_wrap
         self.print_width = print_width
         self.apply_prose_fixes = apply_prose_fixes
         self.format_code_blocks = format_code_blocks
-        if noninteractive:
-            if folder_path is None:
-                self.handle_error(
-                    ValueError("folder_path is required when noninteractive is True"),
-                    "beautifying markdown folder",
-                )
-                return
-            self.folder_path = Path(folder_path).resolve()
-            if reject_python_project_for_md_beautify(self, self.folder_path, noninteractive=True):
-                self.mark_run_cancelled()
-                return
-            self.in_thread()
+
+        selected = self._resolve_folder_paths(
+            folder_path=folder_path,
+            folder_paths=folder_paths,
+            noninteractive=noninteractive,
+        )
+        if selected is None:
+            self.mark_run_cancelled()
+            return
+        if not selected:
+            self.add_line("❌ No note folders selected.")
+            self.mark_run_cancelled()
+            if not noninteractive:
+                self.show_result()
             return
 
-        self.folder_path = self.dialogs.get_folder_with_choice_option(
-            self.config["paths_notes"], self.config["path_notes"]
-        )
-        if not self.folder_path:
+        kept: list[Path] = []
+        for path in selected:
+            if reject_python_project_for_md_beautify(self, path, noninteractive=True):
+                continue
+            if not path.is_dir():
+                self.add_line(f"⚠️ Skip (not a directory): {path}")
+                continue
+            kept.append(path)
+        if not kept:
+            self.add_line("❌ No note folders to beautify.")
             self.mark_run_cancelled()
+            if not noninteractive:
+                self.show_result()
             return
-        if reject_python_project_for_md_beautify(self, self.folder_path, noninteractive=False):
-            self.mark_run_cancelled()
+
+        self.folder_paths = kept
+        self.folder_path = kept[0]
+
+        if noninteractive:
+            self.in_thread()
             return
 
         self.start_thread(self.in_thread, self.thread_after, self.title)
@@ -233,20 +252,61 @@ class OnBeautifyMd(ActionBase):
     @ActionBase.handle_exceptions("beautifying markdown thread")
     def in_thread(self) -> str | None:
         """Execute code in a separate thread. For performing long-running operations."""
-        self.add_line(f"🔵 Starting processing for path: {self.folder_path}")
-        if self.folder_path is None:
-            return
-        self.beautify_markdown_common(
-            str(self.folder_path),
-            is_include_summaries_and_combine=False,
-            delete_generated_g_md=True,
-        )
+        folders = getattr(self, "folder_paths", None) or []
+        if not folders and getattr(self, "folder_path", None) is not None:
+            folders = [self.folder_path]
+        total = len(folders)
+        for index, folder in enumerate(folders, start=1):
+            self.add_line(f"🔵 Starting processing for path ({index}/{total}): {folder}")
+            self.beautify_markdown_common(
+                str(folder),
+                is_include_summaries_and_combine=False,
+                delete_generated_g_md=True,
+            )
+        if total > 1:
+            self.add_line(f"✅ Finished {total} note folder(s).")
 
     @ActionBase.handle_exceptions("beautifying markdown thread completion")
     def thread_after(self, result: Any) -> None:  # noqa: ARG002
         """Execute code in the main thread after in_thread(). For handling the results of thread execution."""
         self.show_toast(f"{self.title} completed")
         self.show_result()
+
+    def _configured_beautify_only_folders(self) -> list[Path]:
+        """Return existing directories from `paths_notes_beautify_md_only`."""
+        raw = self.config.get("paths_notes_beautify_md_only")
+        if not isinstance(raw, list):
+            return []
+        folders: list[Path] = []
+        missing: list[Path] = []
+        python_projects: list[Path] = []
+        seen: set[Path] = set()
+        for entry in raw:
+            path = Path(str(entry)).expanduser()
+            try:
+                resolved = path.resolve()
+            except OSError:
+                self.add_line(f"⚠️ Could not resolve path: {entry}")
+                continue
+            if not resolved.is_dir():
+                missing.append(resolved)
+                continue
+            if is_python_project(resolved):
+                python_projects.append(resolved)
+                continue
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            folders.append(resolved)
+        if folders:
+            return folders
+        for resolved in missing:
+            self.add_line(f"⚠️ Skip (not a directory): {resolved}")
+        for resolved in python_projects:
+            self.add_line(
+                f"⚠️ Skip (Python project): {resolved}. Use `hsk py ruff-sort-docs` instead.",
+            )
+        return []
 
     @staticmethod
     def _delete_generated_g_md_files(folder_path: str | Path) -> str:
@@ -269,3 +329,46 @@ class OnBeautifyMd(ActionBase):
             if file.is_file():
                 file.unlink()
         return "✅ Files `*.g.md` deleted (kept `*.include.g.md`)"
+
+    def _prompt_note_folders(self) -> list[Path] | None:
+        """Prompt for folders: beautify-only checkbox list, or single `paths_notes` pick."""
+        folders = self._configured_beautify_only_folders()
+        if folders:
+            labels = [str(path) for path in folders]
+            selected = self.dialogs.get_checkbox_selection(
+                self.title,
+                "Select note folders to beautify (no `.g.md` regenerate). All folders are checked by default.",
+                labels,
+                default_selected=list(labels),
+            )
+            if selected is None:
+                return None
+            return [Path(label).resolve() for label in selected]
+
+        picked = self.dialogs.get_folder_with_choice_option(
+            self.config["paths_notes"],
+            self.config["path_notes"],
+        )
+        return [picked] if picked is not None else None
+
+    def _resolve_folder_paths(
+        self,
+        *,
+        folder_path: Path | None,
+        folder_paths: list[Path] | None,
+        noninteractive: bool,
+    ) -> list[Path] | None:
+        """Return folders to process, or `None` when the user cancelled."""
+        if folder_paths is not None:
+            return [Path(path).resolve() for path in folder_paths]
+        if folder_path is not None:
+            return [Path(folder_path).resolve()]
+        if noninteractive:
+            folders = self._configured_beautify_only_folders()
+            if not folders:
+                self.add_line(
+                    "❌ folder_path is required when noninteractive is True and "
+                    "`paths_notes_beautify_md_only` has no usable folders.",
+                )
+            return folders
+        return self._prompt_note_folders()

@@ -75,6 +75,8 @@ def build_config_updates(data_root: Path, notes_folders: tuple[str, ...] | list[
 
     all_note_paths = [folder_paths[name].as_posix() for name in notes_folders if name in folder_paths]
     updates["paths_notes"] = all_note_paths
+    # Site content trees are not part of data-for-hsk; keep the key present empty.
+    updates["paths_notes_beautify_md_only"] = []
     updates["paths_git"] = [*all_note_paths, databases_dir.as_posix()]
     summary_names = [name for name in ("Notes", "Notes-Diaries") if name in folder_paths]
     updates["paths_notes_for_summaries"] = [folder_paths[name].as_posix() for name in summary_names]

@@ -38,6 +38,81 @@ def test_beautify_common_default_does_not_delete_g_md(tmp_path: Path) -> None:
     assert dump.exists()
 
 
+def test_beautify_md_noninteractive_uses_beautify_md_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CLI without folder_path processes `paths_notes_beautify_md_only`."""
+    content_a = tmp_path / "a"
+    content_b = tmp_path / "b"
+    content_a.mkdir()
+    content_b.mkdir()
+    action = OnBeautifyMd()
+    cast("Any", action)._cached_config = {
+        "paths_notes": [str(tmp_path / "notes")],
+        "paths_notes_beautify_md_only": [str(content_a), str(content_b)],
+        "paths_notes_for_summaries": [],
+    }
+    calls: list[str] = []
+
+    def fake_beautify(
+        owner: object,
+        folder: str,
+        *,
+        is_include_summaries_and_combine: bool = False,
+        delete_generated_g_md: bool = False,
+    ) -> None:
+        del owner, is_include_summaries_and_combine, delete_generated_g_md
+        calls.append(folder)
+
+    monkeypatch.setattr(OnBeautifyMd, "beautify_markdown_common", fake_beautify)
+    action.execute(noninteractive=True)
+    assert [Path(path).resolve() for path in calls] == [content_a.resolve(), content_b.resolve()]
+
+
+def test_beautify_md_prompts_beautify_only_checkbox(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Interactive Beautify MD uses a checkbox list of beautify-only folders."""
+    content_a = tmp_path / "a"
+    content_b = tmp_path / "b"
+    content_a.mkdir()
+    content_b.mkdir()
+    labels = [str(content_a.resolve()), str(content_b.resolve())]
+    action = OnBeautifyMd()
+    cast("Any", action)._cached_config = {
+        "paths_notes": [str(tmp_path / "notes")],
+        "paths_notes_beautify_md_only": [str(content_a), str(content_b)],
+        "path_notes": str(tmp_path / "notes"),
+        "paths_notes_for_summaries": [],
+    }
+    action.dialogs = MagicMock()
+    action.dialogs.get_checkbox_selection.return_value = list(labels)
+    calls: list[str] = []
+
+    def fake_beautify(
+        owner: object,
+        folder: str,
+        *,
+        is_include_summaries_and_combine: bool = False,
+        delete_generated_g_md: bool = False,
+    ) -> None:
+        del owner, is_include_summaries_and_combine, delete_generated_g_md
+        calls.append(folder)
+
+    monkeypatch.setattr(OnBeautifyMd, "beautify_markdown_common", fake_beautify)
+    monkeypatch.setattr(action, "start_thread", lambda work, _after, _title: work())
+
+    action.execute()
+
+    action.dialogs.get_checkbox_selection.assert_called_once()
+    call = action.dialogs.get_checkbox_selection.call_args
+    assert call.args[2] == labels
+    assert call.kwargs.get("default_selected") == labels
+    assert [Path(path).resolve() for path in calls] == [content_a.resolve(), content_b.resolve()]
+
+
 def test_beautify_regenerate_cancels_when_only_python_projects(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -67,11 +142,43 @@ def test_beautify_regenerate_cancels_when_only_python_projects(
     assert any("No note folders to beautify" in line for line in action.result_lines)
 
 
+def test_beautify_regenerate_excludes_beautify_md_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Folders in `paths_notes_beautify_md_only` are omitted from regenerate."""
+    notes = tmp_path / "notes"
+    content = tmp_path / "content"
+    notes.mkdir()
+    content.mkdir()
+    action = OnBeautifyMdAndRegenerateGMd()
+    cast("Any", action)._cached_config = {
+        "paths_notes": [str(notes), str(content)],
+        "paths_notes_beautify_md_only": [str(content)],
+        "paths_notes_for_summaries": [],
+    }
+    calls: list[str] = []
+
+    def fake_beautify(
+        owner: object,
+        folder: str,
+        *,
+        is_include_summaries_and_combine: bool = False,
+        delete_generated_g_md: bool = False,
+    ) -> None:
+        del owner, is_include_summaries_and_combine, delete_generated_g_md
+        calls.append(folder)
+
+    monkeypatch.setattr(OnBeautifyMd, "beautify_markdown_common", staticmethod(fake_beautify))
+    action.execute(noninteractive=True)
+    assert [Path(path).resolve() for path in calls] == [notes.resolve()]
+
+
 def test_beautify_regenerate_noninteractive_uses_all_paths_notes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CLI without folder_path processes every existing `paths_notes` directory."""
+    """CLI without folder_path processes every existing regenerate-eligible directory."""
     folder_a = tmp_path / "notes-a"
     folder_b = tmp_path / "notes-b"
     folder_a.mkdir()
@@ -79,6 +186,7 @@ def test_beautify_regenerate_noninteractive_uses_all_paths_notes(
     action = OnBeautifyMdAndRegenerateGMd()
     cast("Any", action)._cached_config = {
         "paths_notes": [str(folder_a), str(folder_b)],
+        "paths_notes_beautify_md_only": [],
         "paths_notes_for_summaries": [],
     }
     calls: list[str] = []
@@ -106,6 +214,7 @@ def test_beautify_regenerate_omits_python_and_missing_from_checkbox(
     action = OnBeautifyMdAndRegenerateGMd()
     cast("Any", action)._cached_config = {
         "paths_notes": [str(notes), str(py_project), str(missing)],
+        "paths_notes_beautify_md_only": [],
         "paths_notes_for_summaries": [],
         "path_notes": str(notes),
     }
@@ -126,7 +235,7 @@ def test_beautify_regenerate_prompts_paths_notes_all_checked_by_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Interactive run opens a checkbox list of `paths_notes` with every folder selected."""
+    """Interactive run opens a checkbox list of regenerate folders with every folder selected."""
     folder_a = tmp_path / "a"
     folder_b = tmp_path / "b"
     folder_a.mkdir()
@@ -135,6 +244,7 @@ def test_beautify_regenerate_prompts_paths_notes_all_checked_by_default(
     action = OnBeautifyMdAndRegenerateGMd()
     cast("Any", action)._cached_config = {
         "paths_notes": [str(folder_a), str(folder_b)],
+        "paths_notes_beautify_md_only": [],
         "paths_notes_for_summaries": [],
         "path_notes": str(folder_a),
     }

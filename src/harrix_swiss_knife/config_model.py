@@ -101,6 +101,7 @@ class AppConfig(TypedDict, total=False):
     paths_python_projects: list[str]
     paths_python_libraries: list[str]
     paths_notes: list[str]
+    paths_notes_beautify_md_only: NotRequired[list[str]]
     paths_git: list[str]
     paths_git_roots: NotRequired[list[str]]
     vscode_workspace_notes: str
@@ -417,6 +418,7 @@ def validate_app_config(config: dict[str, Any]) -> list[str]:
         "paths_python_projects",
         "paths_python_libraries",
         "paths_notes",
+        "paths_notes_beautify_md_only",
         "paths_git",
         "paths_git_roots",
         "block_drives",

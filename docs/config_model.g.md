@@ -149,6 +149,7 @@ class AppConfig(TypedDict, total=False):
     paths_python_projects: list[str]
     paths_python_libraries: list[str]
     paths_notes: list[str]
+    paths_notes_beautify_md_only: NotRequired[list[str]]
     paths_git: list[str]
     paths_git_roots: NotRequired[list[str]]
     vscode_workspace_notes: str
@@ -449,7 +450,7 @@ def clamp_ui_font_size_pt(value: float) -> float:
 def get_main_window_sort_mode(temp_config: dict[str, Any] | None = None) -> str
 ```
 
-Return commands-window sort mode ([`menu`](qt_split_menu_button.g.md#%EF%B8%8F-method-menu) or `newest`) from `config-temp.json`.
+Return commands-window sort mode (`menu` or `newest`) from `config-temp.json`.
 
 <details>
 <summary>Code:</summary>
@@ -760,6 +761,7 @@ def validate_app_config(config: dict[str, Any]) -> list[str]:
         "paths_python_projects",
         "paths_python_libraries",
         "paths_notes",
+        "paths_notes_beautify_md_only",
         "paths_git",
         "paths_git_roots",
         "block_drives",

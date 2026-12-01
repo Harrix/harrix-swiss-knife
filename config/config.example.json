@@ -345,7 +345,11 @@
     "<YOUR_GITHUB_FOLDER>/data-for-hsk/Notes/Notes-Habits",
     "<YOUR_GITHUB_FOLDER>/data-for-hsk/Notes/Notes-Lists",
     "<YOUR_GITHUB_FOLDER>/data-for-hsk/Notes/Notes-Places",
-    "<YOUR_GITHUB_FOLDER>/data-for-hsk/Notes/Notes-Temp"
+    "<YOUR_GITHUB_FOLDER>/data-for-hsk/Notes/Notes-Temp",
+    "<YOUR_GITHUB_FOLDER>/_content__harrix-dev"
+  ],
+  "paths_notes_beautify_md_only": [
+    "<YOUR_GITHUB_FOLDER>/_content__harrix-dev"
   ],
   "paths_notes_for_summaries": [
     "<YOUR_GITHUB_FOLDER>/data-for-hsk/Notes/Notes",
