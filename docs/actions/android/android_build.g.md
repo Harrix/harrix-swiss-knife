@@ -248,25 +248,29 @@ class OnAndroidBuild(ActionBase):
         """
         targets: list[OnAndroidBuild.InstallTarget] = [self._apk_folder_target()]
         seen_avds: set[str] = set()
+        extra_names = self._config_android_device_model_names()
         adb = self._resolve_adb()
         if adb is not None:
             authorized, unauthorized = self._list_adb_device_states(adb)
             for serial in authorized:
                 avd_name = self._emulator_avd_name(adb, serial)
-                model = self._adb_shell_getprop(adb, serial, "ro.product.model")
+                display_name, model = read_adb_device_display_name(
+                    adb,
+                    serial,
+                    extra_model_names=extra_names,
+                )
                 if avd_name:
                     seen_avds.add(avd_name)
-                    label = f"{avd_name} ({serial}) — running"
-                    if model:
-                        label = f"{avd_name} / {model} ({serial}) — running"
-                    targets.append(
-                        OnAndroidBuild.InstallTarget(kind="adb", key=serial, label=label, serial=serial),
-                    )
-                else:
-                    label = f"{model} ({serial}) — connected" if model else f"{serial} — connected"
-                    targets.append(
-                        OnAndroidBuild.InstallTarget(kind="adb", key=serial, label=label, serial=serial),
-                    )
+                label = format_adb_device_label(
+                    serial=serial,
+                    status="running" if avd_name else "connected",
+                    display_name=display_name,
+                    model=model,
+                    avd_name=avd_name,
+                )
+                targets.append(
+                    OnAndroidBuild.InstallTarget(kind="adb", key=serial, label=label, serial=serial),
+                )
             targets.extend(
                 OnAndroidBuild.InstallTarget(
                     kind="adb",
@@ -290,6 +294,18 @@ class OnAndroidBuild(ActionBase):
                     ),
                 )
         return targets
+
+    def _config_android_device_model_names(self) -> dict[str, str] | None:
+        """Return optional `android_device_model_names` map from config (`SM-S928B` → label)."""
+        raw = self.config.get("android_device_model_names")
+        if not isinstance(raw, dict):
+            return None
+        out: dict[str, str] = {}
+        for key, value in raw.items():
+            text = str(value).strip()
+            if text:
+                out[str(key)] = text
+        return out or None
 
     def _config_variant_is_release(self) -> bool:
         """Return whether config `android_build_variant` resolves to release."""
