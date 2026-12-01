@@ -8112,39 +8112,17 @@ class MainWindow(
             return
 
         count = len(record_ids)
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Change date" if count == 1 else "Change date for selected process records")
-        dialog_layout = QVBoxLayout(dialog)
-        dialog_layout.addWidget(
-            QLabel(
-                "New date for this process record:" if count == 1 else f"New date for {count} process records:",
-                dialog,
-            ),
-        )
-        date_edit = QDateEdit(dialog)
-        date_edit.setDisplayFormat("yyyy-MM-dd")
-        default_date = self.dateEdit.date()
-        if initial_date:
-            parsed = QDate.fromString(str(initial_date).strip()[:10], "yyyy-MM-dd")
-            if parsed.isValid():
-                default_date = parsed
-        date_edit.setDate(default_date)
-        attach_date_edit_quick_controls(date_edit)
-        dialog_layout.addWidget(date_edit)
+        from harrix_swiss_knife.apps.common.change_date_dialog import prompt_change_date  # noqa: PLC0415
 
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
-            parent=dialog,
+        new_date = prompt_change_date(
+            self,
+            title="Change date" if count == 1 else "Change date for selected process records",
+            prompt=("New date for this process record:" if count == 1 else f"New date for {count} process records:"),
+            initial_date=initial_date,
+            fallback_date=self.dateEdit.date(),
         )
-        apply_lucide_dialog_buttons(buttons)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        dialog_layout.addWidget(buttons)
-
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        if new_date is None:
             return
-
-        new_date: str = date_edit.date().toString("yyyy-MM-dd")
         if self.db_manager.update_process_records_date(record_ids, new_date):
             QTimer.singleShot(0, self.load_process_table)
             self.update_sets_count_today()
