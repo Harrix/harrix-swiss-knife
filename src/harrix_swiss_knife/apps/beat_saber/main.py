@@ -93,8 +93,9 @@ _T = TypeVar("_T")
 _ROLE_LEVEL_ID = Qt.ItemDataRole.UserRole + 1
 _ROLE_PACK = Qt.ItemDataRole.UserRole + 2
 _ALBUM_ICON = 128
-_ALBUM_CARD_WIDTH = _ALBUM_ICON + 40
-_ALBUM_CARD_HEIGHT = _ALBUM_ICON + 108
+_ALBUM_CARD_WIDTH = _ALBUM_ICON + 24
+_ALBUM_CARD_HEIGHT = _ALBUM_ICON + 64
+_ALBUM_GRID_GAP = 8
 _MODE_CAPTIONS = {
     "history": "History: recent clear events from sync and import.",
     "clears": "Clears: Standard charts (pale if unplayed) plus played OneSaber/NoArrows/360/etc.",
@@ -991,12 +992,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.list_albums.setViewMode(QListWidget.ViewMode.IconMode)
         self.list_albums.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.list_albums.setMovement(QListWidget.Movement.Static)
-        self.list_albums.setSpacing(16)
+        self.list_albums.setSpacing(_ALBUM_GRID_GAP)
         self.list_albums.setUniformItemSizes(True)
         self.list_albums.setWordWrap(True)
         self.list_albums.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.list_albums.setIconSize(QSize(_ALBUM_ICON, _ALBUM_ICON))
-        self.list_albums.setGridSize(QSize(_ALBUM_CARD_WIDTH + 16, _ALBUM_CARD_HEIGHT + 16))
+        self.list_albums.setGridSize(QSize(_ALBUM_CARD_WIDTH + _ALBUM_GRID_GAP, _ALBUM_CARD_HEIGHT + _ALBUM_GRID_GAP))
         self.list_albums.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list_albums.itemClicked.connect(self._on_album_activated)
         self.list_albums.itemActivated.connect(self._on_album_activated)
@@ -1011,7 +1012,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             QListWidget::item {{
                 border: 1px solid transparent;
                 border-radius: 6px;
-                padding: 8px;
+                padding: 4px 4px 2px 4px;
                 color: {SELECTION_TEXT};
             }}
             QListWidget::item:hover {{
