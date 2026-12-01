@@ -2,52 +2,121 @@ package dev.harrix.hsk.visitedplaces
 
 import kotlin.math.asin
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Visit aggregation into a fixed local-meter grid.
+ * Compact geohash encode/decode for visit aggregation.
  *
- * Default cell size is 10 m — between geohash-8 (~19–38 m) and geohash-9 (~5 m).
- * Cell ids look like `m10:<northIndex>:<eastIndex>` so upgrades never collide with old geohashes.
+ * Precision 9 ≈ 19 m cells — dense enough for neighborhood walks / photo coverage.
  */
 object Geohash {
-    const val CELL_SIZE_METERS: Double = 10.0
+    const val DEFAULT_PRECISION: Int = 9
 
-    /** Kept for call-site compatibility; grid size is [CELL_SIZE_METERS], not geohash length. */
-    const val DEFAULT_PRECISION: Int = 10
-
-    private const val METERS_PER_DEG_LAT = 111_320.0
-    private const val ID_PREFIX = "m10:"
+    private const val Base32 = "0123456789bcdefghjkmnpqrstuvwxyz"
 
     fun encode(
         latitude: Double,
         longitude: Double,
-        @Suppress("UNUSED_PARAMETER") precision: Int = DEFAULT_PRECISION,
+        precision: Int = DEFAULT_PRECISION,
     ): String {
-        val northIndex = floor(latitude * METERS_PER_DEG_LAT / CELL_SIZE_METERS).toLong()
-        val latForLonScale = (northIndex + 0.5) * CELL_SIZE_METERS / METERS_PER_DEG_LAT
-        val metersPerDegLon =
-            (METERS_PER_DEG_LAT * cos(Math.toRadians(latForLonScale))).coerceAtLeast(1e-6)
-        val eastIndex = floor(longitude * metersPerDegLon / CELL_SIZE_METERS).toLong()
-        return "$ID_PREFIX$northIndex:$eastIndex"
+        require(precision in 1..12) { "precision out of range" }
+        var latMin = -90.0
+        var latMax = 90.0
+        var lonMin = -180.0
+        var lonMax = 180.0
+        var bit = 0
+        var ch = 0
+        var even = true
+        val geohash = StringBuilder(precision)
+        while (geohash.length < precision) {
+            if (even) {
+                val mid = (lonMin + lonMax) / 2.0
+                if (longitude >= mid) {
+                    ch = ch or (1 shl (4 - bit))
+                    lonMin = mid
+                } else {
+                    lonMax = mid
+                }
+            } else {
+                val mid = (latMin + latMax) / 2.0
+                if (latitude >= mid) {
+                    ch = ch or (1 shl (4 - bit))
+                    latMin = mid
+                } else {
+                    latMax = mid
+                }
+            }
+            even = !even
+            if (bit < 4) {
+                bit++
+            } else {
+                geohash.append(Base32[ch])
+                bit = 0
+                ch = 0
+            }
+        }
+        return geohash.toString()
     }
 
     fun decodeCenter(cellId: String): Pair<Double, Double> {
-        val body = cellId.removePrefix(ID_PREFIX)
-        val parts = body.split(':')
-        require(parts.size == 2) { "invalid visit cell id: $cellId" }
-        val northIndex = parts[0].toLong()
-        val eastIndex = parts[1].toLong()
-        val northMeters = (northIndex + 0.5) * CELL_SIZE_METERS
-        val latitude = northMeters / METERS_PER_DEG_LAT
-        val metersPerDegLon =
-            (METERS_PER_DEG_LAT * cos(Math.toRadians(latitude))).coerceAtLeast(1e-6)
-        val eastMeters = (eastIndex + 0.5) * CELL_SIZE_METERS
-        val longitude = eastMeters / metersPerDegLon
-        return latitude to longitude
+        val (latMin, latMax, lonRange) = boundingBox(cellId)
+        val (lonMin, lonMax) = lonRange
+        return (latMin + latMax) / 2.0 to (lonMin + lonMax) / 2.0
+    }
+
+    fun boundingBox(cellId: String): Triple<Double, Double, Pair<Double, Double>> {
+        var latMin = -90.0
+        var latMax = 90.0
+        var lonMin = -180.0
+        var lonMax = 180.0
+        var even = true
+        for (c in cellId) {
+            val cd = Base32.indexOf(c)
+            require(cd >= 0) { "invalid geohash char: $c" }
+            val refined = refineBounds(cd, even, latMin, latMax, lonMin, lonMax)
+            latMin = refined.latMin
+            latMax = refined.latMax
+            lonMin = refined.lonMin
+            lonMax = refined.lonMax
+            even = refined.nextEven
+        }
+        return Triple(latMin, latMax, lonMin to lonMax)
+    }
+
+    private data class Bounds(
+        val latMin: Double,
+        val latMax: Double,
+        val lonMin: Double,
+        val lonMax: Double,
+        val nextEven: Boolean,
+    )
+
+    private fun refineBounds(
+        cd: Int,
+        startEven: Boolean,
+        latMinIn: Double,
+        latMaxIn: Double,
+        lonMinIn: Double,
+        lonMaxIn: Double,
+    ): Bounds {
+        var latMin = latMinIn
+        var latMax = latMaxIn
+        var lonMin = lonMinIn
+        var lonMax = lonMaxIn
+        var even = startEven
+        for (mask in intArrayOf(16, 8, 4, 2, 1)) {
+            if (even) {
+                val mid = (lonMin + lonMax) / 2.0
+                if ((cd and mask) != 0) lonMin = mid else lonMax = mid
+            } else {
+                val mid = (latMin + latMax) / 2.0
+                if ((cd and mask) != 0) latMin = mid else latMax = mid
+            }
+            even = !even
+        }
+        return Bounds(latMin, latMax, lonMin, lonMax, even)
     }
 
     fun haversineMeters(

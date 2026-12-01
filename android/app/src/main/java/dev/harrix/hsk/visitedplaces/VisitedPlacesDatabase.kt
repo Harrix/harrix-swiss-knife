@@ -65,6 +65,12 @@ class VisitedPlacesDatabase(
             db.execSQL("DELETE FROM photo_hit")
             db.execSQL("DELETE FROM import_run")
         }
+        // v5: restore geohash-9 cells (undo fixed 10 m meter grid).
+        if (oldVersion < 5) {
+            db.execSQL("DELETE FROM visited_cell")
+            db.execSQL("DELETE FROM photo_hit")
+            db.execSQL("DELETE FROM import_run")
+        }
     }
 
     fun <T> withTransaction(block: () -> T): T {
@@ -360,7 +366,7 @@ class VisitedPlacesDatabase(
 
     companion object {
         private const val DB_NAME = "visited_places.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
     }
 }
 

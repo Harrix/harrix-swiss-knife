@@ -1,46 +1,18 @@
 package dev.harrix.hsk.visitedplaces
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
 
 class GeohashTest {
     @Test
-    fun encode_moscow_roundTripsNearCenter() {
+    fun encode_moscow_defaultPrecision_isStable() {
         val cell = Geohash.encode(55.7558, 37.6173)
-        assertTrue(cell.startsWith("m10:"))
+        assertEquals(Geohash.DEFAULT_PRECISION, cell.length)
         val (lat, lng) = Geohash.decodeCenter(cell)
-        assertTrue(abs(lat - 55.7558) < 0.0002)
-        assertTrue(abs(lng - 37.6173) < 0.0002)
+        assertTrue(kotlin.math.abs(lat - 55.7558) < 0.001)
+        assertTrue(kotlin.math.abs(lng - 37.6173) < 0.001)
         assertEquals(cell, Geohash.encode(lat, lng))
-    }
-
-    @Test
-    fun encode_pointsTenMetersApart_useDifferentCells() {
-        val lat = 55.7558
-        val lng = 37.6173
-        val base = Geohash.encode(lat, lng)
-        val north =
-            Geohash.encode(
-                lat + (Geohash.CELL_SIZE_METERS + 1.0) / 111_320.0,
-                lng,
-            )
-        assertNotEquals(base, north)
-    }
-
-    @Test
-    fun encode_pointsInsideSameTenMeterCell_shareId() {
-        val lat = 55.7558
-        val lng = 37.6173
-        val base = Geohash.encode(lat, lng)
-        val nearby =
-            Geohash.encode(
-                lat + 2.0 / 111_320.0,
-                lng,
-            )
-        assertEquals(base, nearby)
     }
 
     @Test
