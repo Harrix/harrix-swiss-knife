@@ -29,7 +29,6 @@ from harrix_swiss_knife.beat_saber_saves.report import DIFFICULTY_NAMES
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_SOURCE_COLUMNS: tuple[str, ...] = ("pc", "quest", "either")
 _ISO_DATE_PREFIX_LEN = 10
 
 
@@ -63,7 +62,7 @@ class ClearDetail:
 
 @dataclass(frozen=True, slots=True)
 class ClearGoalReport:
-    """Charts-tab clear-goal report with PC / Quest / either columns."""
+    """Charts-tab clear-goal report with PC / Quest / PC+Quest columns."""
 
     goal: str
     songs: dict[str, SourceStat]
@@ -110,7 +109,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         return counts
 
     def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoalReport:
-        """Build Clear-goal progress for Charts (PC / Quest / either)."""
+        """Build Clear-goal progress for Charts (PC / Quest / PC+Quest sum)."""
         goal = clear_goal
         songs = self._load_official_songs()
         level_ids = [level_id for level_id, _title, _pack in songs]
@@ -837,7 +836,7 @@ class SourceClearState:
 
 @dataclass(frozen=True, slots=True)
 class SourceStat:
-    """Done / total for one platform column (PC, Quest, or either)."""
+    """Done / total for one platform column (PC, Quest, or PC+Quest sum)."""
 
     done: int
     total: int
@@ -872,22 +871,6 @@ def _chart_meets(
     source: str,
     goal: str,
 ) -> bool:
-    if source == "either":
-        return _chart_meets(
-            clear_lookup,
-            level_id=level_id,
-            characteristic=characteristic,
-            difficulty=difficulty,
-            source="pc",
-            goal=goal,
-        ) or _chart_meets(
-            clear_lookup,
-            level_id=level_id,
-            characteristic=characteristic,
-            difficulty=difficulty,
-            source="quest",
-            goal=goal,
-        )
     raw = clear_lookup.get((level_id, characteristic, difficulty, source))
     if raw is None:
         return False
@@ -958,6 +941,11 @@ def _clear_detail_rows(
             )
         )
     return out
+
+
+def _combined_stat(pc: SourceStat, quest: SourceStat) -> SourceStat:
+    """Sum PC and Quest slots so one full platform alone is 50%."""
+    return SourceStat(pc.done + quest.done, pc.total + quest.total)
 
 
 def _compare_verdict(
@@ -1092,7 +1080,7 @@ def _source_stats_for_charts(
 ) -> dict[str, SourceStat]:
     total = len(charts)
     out: dict[str, SourceStat] = {}
-    for source in _SOURCE_COLUMNS:
+    for source in ("pc", "quest"):
         done = sum(
             1
             for level_id, difficulty in charts
@@ -1106,6 +1094,7 @@ def _source_stats_for_charts(
             )
         )
         out[source] = SourceStat(done, total)
+    out["combined"] = _combined_stat(out["pc"], out["quest"])
     return out
 
 
@@ -1118,23 +1107,14 @@ def _source_stats_for_flags(
 ) -> dict[str, SourceStat]:
     total = len(charts)
     out: dict[str, SourceStat] = {}
-    for source in _SOURCE_COLUMNS:
+    for source in ("pc", "quest"):
         done = 0
         for level_id, difficulty in charts:
-            if source == "either":
-                hit = False
-                for platform in ("pc", "quest"):
-                    raw = clear_lookup.get((level_id, characteristic, difficulty, platform))
-                    if raw is not None and predicate(raw[0], raw[1]):
-                        hit = True
-                        break
-                if hit:
-                    done += 1
-                continue
             raw = clear_lookup.get((level_id, characteristic, difficulty, source))
             if raw is not None and predicate(raw[0], raw[1]):
                 done += 1
         out[source] = SourceStat(done, total)
+    out["combined"] = _combined_stat(out["pc"], out["quest"])
     return out
 
 
@@ -1146,7 +1126,7 @@ def _source_stats_for_songs(
 ) -> dict[str, SourceStat]:
     total = len(level_ids)
     out: dict[str, SourceStat] = {}
-    for source in _SOURCE_COLUMNS:
+    for source in ("pc", "quest"):
         done = 0
         for level_id in level_ids:
             if all(
@@ -1162,4 +1142,5 @@ def _source_stats_for_songs(
             ):
                 done += 1
         out[source] = SourceStat(done, total)
+    out["combined"] = _combined_stat(out["pc"], out["quest"])
     return out

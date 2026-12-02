@@ -63,16 +63,16 @@ _CHART_OPTIONS: tuple[tuple[str, str], ...] = (
     ("clear_goal", "Clear goal"),
     ("heatmap", "Heatmap"),
 )
-_COLUMN_KEYS: tuple[str, ...] = ("pc", "quest", "either")
+_COLUMN_KEYS: tuple[str, ...] = ("pc", "quest", "combined")
 _COLUMN_LABELS: dict[str, str] = {
     "pc": "PC",
     "quest": "Quest",
-    "either": "Either",
+    "combined": "PC + Quest",
 }
 _COLUMN_ICONS: dict[str, str] = {
     "pc": "monitor",
     "quest": "smartphone",
-    "either": "layers",
+    "combined": "layers",
 }
 _PCT_HIGH = 80.0
 _PCT_MID = 50.0
@@ -157,7 +157,7 @@ class BeatSaberChartsPanel(QWidget):
             self._platform_cards[key] = card
         self._report_layout.addWidget(self._platform_row)
         self._platform_note = CaptionLabel(
-            "Either = cleared on PC or Quest (union), not PC+Quest as a sum.",
+            "PC + Quest counts both platforms: full Quest alone is 50%.",
             self._report_body,
         )
         self._platform_note.setWordWrap(True)
@@ -260,64 +260,47 @@ class BeatSaberChartsPanel(QWidget):
         self._render_heatmap()
 
     def _populate_dashboard(self, report: ClearGoalReport) -> None:
-        either_songs = report.songs["either"]
-        either_charts = report.standard_charts["either"]
-        either_fc = report.full_combo["either"]
-        either_ss = report.ss_full_combo["either"]
+        combined_songs = report.songs["combined"]
+        combined_charts = report.standard_charts["combined"]
+        combined_fc = report.full_combo["combined"]
+        combined_ss = report.ss_full_combo["combined"]
         self._kpi_row.set_metrics(
             [
                 KpiSpec(
                     "Songs cleared",
-                    _format_percent(either_songs),
-                    detail=_format_fraction(either_songs),
-                    trend=_percent_trend(either_songs.percent),
+                    _format_percent(combined_songs),
+                    detail=_format_fraction(combined_songs),
+                    trend=_percent_trend(combined_songs.percent),
                     icon="music",
                 ),
                 KpiSpec(
                     "Standard charts",
-                    _format_percent(either_charts),
-                    detail=_format_fraction(either_charts),
-                    trend=_percent_trend(either_charts.percent),
+                    _format_percent(combined_charts),
+                    detail=_format_fraction(combined_charts),
+                    trend=_percent_trend(combined_charts.percent),
                     icon="layout-grid",
                 ),
                 KpiSpec(
                     "Full Combo",
-                    _format_percent(either_fc),
-                    detail=_format_fraction(either_fc),
-                    trend=_percent_trend(either_fc.percent),
+                    _format_percent(combined_fc),
+                    detail=_format_fraction(combined_fc),
+                    trend=_percent_trend(combined_fc.percent),
                     icon="circle-check",
                 ),
                 KpiSpec(
                     "SS Full Combo",
-                    _format_percent(either_ss),
-                    detail=_format_fraction(either_ss),
-                    trend=_percent_trend(either_ss.percent),
+                    _format_percent(combined_ss),
+                    detail=_format_fraction(combined_ss),
+                    trend=_percent_trend(combined_ss.percent),
                     icon="trophy",
                 ),
             ]
         )
-        songs_pc = report.songs["pc"]
-        songs_quest = report.songs["quest"]
-        songs_either = report.songs["either"]
-        charts_pc = report.standard_charts["pc"]
-        charts_quest = report.standard_charts["quest"]
-        charts_either = report.standard_charts["either"]
-        song_overlap = _union_breakdown(songs_pc, songs_quest, songs_either)
-        chart_overlap = _union_breakdown(charts_pc, charts_quest, charts_either)
         for key, card in self._platform_cards.items():
-            note = ""
-            if key == "either":
-                note = (
-                    f"Songs: PC-only {song_overlap[0]} · shared {song_overlap[1]} · "
-                    f"Quest-only {song_overlap[2]}\n"
-                    f"Charts: PC-only {chart_overlap[0]} · shared {chart_overlap[1]} · "
-                    f"Quest-only {chart_overlap[2]}"
-                )
             card.set_platform(
                 key=key,
                 songs=report.songs[key],
                 charts=report.standard_charts[key],
-                note=note,
             )
         self._difficulty_section.set_rows(list(report.by_difficulty))
         mode_rows = [(name, stats) for name, stats in report.by_characteristic if name != "Standard"]
@@ -478,13 +461,8 @@ class _PlatformCard(FluentCard):
         root.addWidget(self._percent)
         self._songs = CaptionLabel("", self)
         self._charts = CaptionLabel("", self)
-        self._note = CaptionLabel("", self)
-        self._note.setWordWrap(True)
-        self._note.setStyleSheet(muted_caption_qss())
-        self._note.setVisible(False)
         root.addWidget(self._songs)
         root.addWidget(self._charts)
-        root.addWidget(self._note)
         self._bar = QProgressBar(self)
         self._bar.setRange(0, 100)
         self._bar.setTextVisible(False)
@@ -497,9 +475,8 @@ class _PlatformCard(FluentCard):
         key: str,
         songs: SourceStat,
         charts: SourceStat,
-        note: str = "",
     ) -> None:
-        """Fill the card for one of PC / Quest / either."""
+        """Fill the card for one of PC / Quest / PC+Quest."""
         label = _COLUMN_LABELS[key]
         icon_name = _COLUMN_ICONS[key]
         color = _percent_color(songs.percent)
@@ -510,8 +487,6 @@ class _PlatformCard(FluentCard):
         self._percent.setStyleSheet(f"color: {color}; background: transparent;")
         self._songs.setText(f"Songs {_format_fraction(songs)}")
         self._charts.setText(f"Charts {_format_fraction(charts)}")
-        self._note.setText(note)
-        self._note.setVisible(bool(note))
         self._bar.setValue(round(songs.percent))
         self._bar.setStyleSheet(
             f"""
@@ -594,15 +569,3 @@ def _percent_trend(percent: float) -> str:
     if percent <= 0:
         return "down"
     return "flat"
-
-
-def _union_breakdown(
-    pc: SourceStat,
-    quest: SourceStat,
-    either: SourceStat,
-) -> tuple[int, int, int]:
-    """Return (pc_only, shared, quest_only) counts for a union column."""
-    shared = pc.done + quest.done - either.done
-    pc_only = either.done - quest.done
-    quest_only = either.done - pc.done
-    return max(0, pc_only), max(0, shared), max(0, quest_only)

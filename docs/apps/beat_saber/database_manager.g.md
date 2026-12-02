@@ -105,7 +105,7 @@ class ClearDetail:
 class ClearGoalReport
 ```
 
-Charts-tab clear-goal report with PC / Quest / either columns.
+Charts-tab clear-goal report with PC / Quest / PC+Quest columns.
 
 <details>
 <summary>Code:</summary>
@@ -171,7 +171,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         return counts
 
     def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoalReport:
-        """Build Clear-goal progress for Charts (PC / Quest / either)."""
+        """Build Clear-goal progress for Charts (PC / Quest / PC+Quest sum)."""
         goal = clear_goal
         songs = self._load_official_songs()
         level_ids = [level_id for level_id, _title, _pack in songs]
@@ -883,7 +883,7 @@ def clear_activity_by_day(self, *, source: str | None = None) -> dict[date, int]
 def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoalReport
 ```
 
-Build Clear-goal progress for Charts (PC / Quest / either).
+Build Clear-goal progress for Charts (PC / Quest / PC+Quest sum).
 
 <details>
 <summary>Code:</summary>
@@ -1742,7 +1742,7 @@ def is_ss(self) -> bool:
 class SourceStat
 ```
 
-Done / total for one platform column (PC, Quest, or either).
+Done / total for one platform column (PC, Quest, or PC+Quest sum).
 
 <details>
 <summary>Code:</summary>
