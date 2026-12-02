@@ -267,7 +267,11 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if not missing:
             message_box.information(self, "Song covers", "Every official song already has a cached cover.")
             return
-        dialogs.MissingSongCoversDialog(self, songs=missing).exec()
+        dialogs.MissingSongCoversDialog(
+            self,
+            songs=missing,
+            on_download=self._on_download_covers,
+        ).exec()
 
     def _on_download_album_covers(self) -> None:
         """Download dedicated pack covers from curated Spotify playlists."""

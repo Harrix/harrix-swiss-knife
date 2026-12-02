@@ -33,6 +33,7 @@ lang: en
 - [🔧 Function `fetch_song_cover_url`](#-function-fetch_song_cover_url)
 - [🔧 Function `fetch_spotify_playlist_cover_url`](#-function-fetch_spotify_playlist_cover_url)
 - [🔧 Function `has_dedicated_pack_cover`](#-function-has_dedicated_pack_cover)
+- [🔧 Function `invalidate_song_cover`](#-function-invalidate_song_cover)
 - [🔧 Function `list_songs_without_covers`](#-function-list_songs_without_covers)
 - [🔧 Function `load_spotify_pack_playlist_ids`](#-function-load_spotify_pack_playlist_ids)
 - [🔧 Function `pack_cover_path`](#-function-pack_cover_path)
@@ -386,7 +387,7 @@ def fetch_beatleader_cover_url(level_id: str, *, timeout_s: float = _API_TIMEOUT
 ## 🔧 Function `fetch_beatleader_title_cover_url`
 
 ```python
-def fetch_beatleader_title_cover_url(title: str, pack: str, *, timeout_s: float = _API_TIMEOUT_S) -> _CoverUrlLookup
+def fetch_beatleader_title_cover_url(title: str, pack: str, *, level_id: str = '', timeout_s: float = _API_TIMEOUT_S) -> _CoverUrlLookup
 ```
 
 Fall back to a BeatLeader leaderboard cover matched by song title.
@@ -399,11 +400,16 @@ def fetch_beatleader_title_cover_url(
     title: str,
     pack: str,
     *,
+    level_id: str = "",
     timeout_s: float = _API_TIMEOUT_S,
 ) -> _CoverUrlLookup:
     cleaned = clean_song_title(title)
     if not cleaned:
         return _CoverUrlLookup(url=None, permanent_miss=False, error="empty title", source="beatleader-search")
+    artists = _artist_candidates(pack, level_id=level_id)
+    if not artists:
+        # Anthology packs (Shock Drops / OST) match custom maps too easily by title alone.
+        return _CoverUrlLookup(url=None, permanent_miss=True, error="ambiguous pack", source="beatleader-search")
     query = urllib.parse.quote(cleaned)
     url = f"https://api.beatleader.com/leaderboards?search={query}&type=all&count=20"
     try:
@@ -431,7 +437,7 @@ def fetch_beatleader_title_cover_url(
     if not isinstance(rows, list) or not rows:
         return _CoverUrlLookup(url=None, permanent_miss=True, error="no results", source="beatleader-search")
     want = _norm_text(cleaned)
-    artists = [_norm_text(artist) for artist in _artist_candidates(pack)]
+    artist_tokens = [_norm_text(artist) for artist in artists]
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -442,33 +448,13 @@ def fetch_beatleader_title_cover_url(
         if want and want not in name and name not in want:
             continue
         author = _norm_text(str(song.get("author") or ""))
-        if (
-            artists
-            and author
-            and not any(
-                token
-                and (
-                    token in author
-                    or author in token
-                    or any(part in author for part in re.findall(r"[a-z0-9]{3,}", token))
-                )
-                for token in artists
+        if author and not any(
+            token
+            and (
+                token in author or author in token or any(part in author for part in re.findall(r"[a-z0-9]{3,}", token))
             )
+            for token in artist_tokens
         ):
-            # Title matched but artist did not; keep scanning for a better row.
-            continue
-        cover = song.get("coverImage") or song.get("fullCoverImage")
-        if isinstance(cover, str) and cover.startswith("http"):
-            return _CoverUrlLookup(url=cover, permanent_miss=False, source="beatleader-search")
-    # Second pass: title-only match when artist filter emptied the list.
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        song = row.get("song")
-        if not isinstance(song, dict):
-            continue
-        name = _norm_text(str(song.get("name") or ""))
-        if want and want not in name and name not in want:
             continue
         cover = song.get("coverImage") or song.get("fullCoverImage")
         if isinstance(cover, str) and cover.startswith("http"):
@@ -541,7 +527,7 @@ def fetch_beatsaver_cover_url(title: str, *, timeout_s: float = _FALLBACK_TIMEOU
 ## 🔧 Function `fetch_deezer_cover_url`
 
 ```python
-def fetch_deezer_cover_url(title: str, pack: str, *, timeout_s: float = _FALLBACK_TIMEOUT_S) -> _CoverUrlLookup
+def fetch_deezer_cover_url(title: str, pack: str, *, level_id: str = '', timeout_s: float = _FALLBACK_TIMEOUT_S) -> _CoverUrlLookup
 ```
 
 Look up album art on Deezer using song title and pack/artist name.
@@ -550,11 +536,17 @@ Look up album art on Deezer using song title and pack/artist name.
 <summary>Code:</summary>
 
 ```python
-def fetch_deezer_cover_url(title: str, pack: str, *, timeout_s: float = _FALLBACK_TIMEOUT_S) -> _CoverUrlLookup:
+def fetch_deezer_cover_url(
+    title: str,
+    pack: str,
+    *,
+    level_id: str = "",
+    timeout_s: float = _FALLBACK_TIMEOUT_S,
+) -> _CoverUrlLookup:
     cleaned = clean_song_title(title)
     if not cleaned:
         return _CoverUrlLookup(url=None, permanent_miss=False, error="empty title", source="deezer")
-    artists = _artist_candidates(pack)
+    artists = _artist_candidates(pack, level_id=level_id)
     queries: list[str] = []
     if artists:
         for artist in artists[:2]:
@@ -588,7 +580,7 @@ def fetch_deezer_cover_url(title: str, pack: str, *, timeout_s: float = _FALLBAC
 ## 🔧 Function `fetch_itunes_cover_url`
 
 ```python
-def fetch_itunes_cover_url(title: str, pack: str, *, timeout_s: float = _MUSIC_TIMEOUT_S) -> _CoverUrlLookup
+def fetch_itunes_cover_url(title: str, pack: str, *, level_id: str = '', timeout_s: float = _MUSIC_TIMEOUT_S) -> _CoverUrlLookup
 ```
 
 Look up album art on the iTunes Search API.
@@ -597,16 +589,23 @@ Look up album art on the iTunes Search API.
 <summary>Code:</summary>
 
 ```python
-def fetch_itunes_cover_url(title: str, pack: str, *, timeout_s: float = _MUSIC_TIMEOUT_S) -> _CoverUrlLookup:
+def fetch_itunes_cover_url(
+    title: str,
+    pack: str,
+    *,
+    level_id: str = "",
+    timeout_s: float = _MUSIC_TIMEOUT_S,
+) -> _CoverUrlLookup:
     cleaned = clean_song_title(title)
     if not cleaned:
         return _CoverUrlLookup(url=None, permanent_miss=False, error="empty title", source="itunes")
-    artists = _artist_candidates(pack)
+    artists = _artist_candidates(pack, level_id=level_id)
     queries: list[str] = []
     if artists:
         queries.extend(f"{artist} {cleaned}" for artist in artists[:2])
     else:
-        queries.extend((f"Beat Saber {cleaned}", cleaned))
+        # Prefer bare title for anthology packs — "Beat Saber …" rarely helps.
+        queries.extend((cleaned, f"Beat Saber {cleaned}"))
     want = _norm_text(cleaned)
     last_error = "no results"
     saw_empty = False
@@ -755,6 +754,7 @@ def fetch_missing_song_covers(
     ensure_cover_dirs(db_path)
     _maybe_reset_stale_cover_misses(db_path)
     _maybe_reset_song_copied_pack_covers(db_path)
+    _maybe_refresh_artist_override_covers(db_path)
     if retry_misses:
         clear_cover_misses(db_path)
     songs, packs = _load_cover_work(db_path)
@@ -957,22 +957,25 @@ def fetch_song_cover_url(level_id: str, title: str, pack: str) -> _CoverUrlLooku
     lookups.append(beatleader)
     if beatleader.url:
         return beatleader
-    itunes = fetch_itunes_cover_url(title, pack)
+    itunes = fetch_itunes_cover_url(title, pack, level_id=level_id)
     lookups.append(itunes)
     if itunes.url:
         return itunes
-    title_search = fetch_beatleader_title_cover_url(title, pack)
-    lookups.append(title_search)
-    if title_search.url:
-        return title_search
-    deezer = fetch_deezer_cover_url(title, pack)
+    deezer = fetch_deezer_cover_url(title, pack, level_id=level_id)
     lookups.append(deezer)
     if deezer.url:
         return deezer
-    beatsaver = fetch_beatsaver_cover_url(title)
-    lookups.append(beatsaver)
-    if beatsaver.url:
-        return beatsaver
+    artists = _artist_candidates(pack, level_id=level_id)
+    # Community map search is a last resort and needs an artist to avoid wrong covers.
+    if artists:
+        title_search = fetch_beatleader_title_cover_url(title, pack, level_id=level_id)
+        lookups.append(title_search)
+        if title_search.url:
+            return title_search
+        beatsaver = fetch_beatsaver_cover_url(title)
+        lookups.append(beatsaver)
+        if beatsaver.url:
+            return beatsaver
     if any(not item.permanent_miss for item in lookups if not item.url):
         err = next((item.error for item in reversed(lookups) if item.error), "lookup failed")
         source = next((item.source for item in reversed(lookups) if item.error), "all")
@@ -1036,6 +1039,27 @@ Return `True` when a dedicated album cover file exists for `pack`.
 ```python
 def has_dedicated_pack_cover(db_path: Path, pack: str) -> bool:
     return pack_cover_path(db_path, pack).is_file()
+```
+
+</details>
+
+## 🔧 Function `invalidate_song_cover`
+
+```python
+def invalidate_song_cover(db_path: Path, level_id: str) -> None
+```
+
+Delete the cached cover file and clear the stored cover URL for `level_id`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def invalidate_song_cover(db_path: Path, level_id: str) -> None:
+    path = song_cover_path(db_path, level_id)
+    if path.is_file():
+        path.unlink(missing_ok=True)
+    store_cover_url(db_path, level_id, "")
 ```
 
 </details>

@@ -193,12 +193,19 @@ Modal list of official songs that still have no cached cover.
 ```python
 class MissingSongCoversDialog(QDialog):
 
-    def __init__(self, parent: QWidget | None, *, songs: tuple[MissingSongCover, ...]) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None,
+        *,
+        songs: tuple[MissingSongCover, ...],
+        on_download: Callable[[], None] | None = None,
+    ) -> None:
         """Build a table of songs without covers."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self.setWindowTitle("Songs without covers")
         self.resize(720, 480)
+        self._on_download = on_download
 
         root = QVBoxLayout(self)
         root.addWidget(QLabel(f"{len(songs)} song(s) without a cached cover.", self))
@@ -229,10 +236,20 @@ class MissingSongCoversDialog(QDialog):
         root.addWidget(table, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        if on_download is not None:
+            download = buttons.addButton("Download missing…", QDialogButtonBox.ButtonRole.ActionRole)
+            download.clicked.connect(self._download_missing)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         root.addWidget(buttons)
         apply_lucide_dialog_buttons(buttons)
+
+    def _download_missing(self) -> None:
+        """Close this dialog, then run the cover download callback."""
+        callback = self._on_download
+        self.accept()
+        if callback is not None:
+            callback()
 ```
 
 </details>
@@ -240,7 +257,7 @@ class MissingSongCoversDialog(QDialog):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, parent: QWidget | None, *, songs: tuple[MissingSongCover, ...]) -> None
+def __init__(self, parent: QWidget | None, *, songs: tuple[MissingSongCover, ...], on_download: Callable[[], None] | None = None) -> None
 ```
 
 Build a table of songs without covers.
@@ -249,11 +266,18 @@ Build a table of songs without covers.
 <summary>Code:</summary>
 
 ```python
-def __init__(self, parent: QWidget | None, *, songs: tuple[MissingSongCover, ...]) -> None:
+def __init__(
+        self,
+        parent: QWidget | None,
+        *,
+        songs: tuple[MissingSongCover, ...],
+        on_download: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self.setWindowTitle("Songs without covers")
         self.resize(720, 480)
+        self._on_download = on_download
 
         root = QVBoxLayout(self)
         root.addWidget(QLabel(f"{len(songs)} song(s) without a cached cover.", self))
@@ -284,6 +308,9 @@ def __init__(self, parent: QWidget | None, *, songs: tuple[MissingSongCover, ...
         root.addWidget(table, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        if on_download is not None:
+            download = buttons.addButton("Download missing…", QDialogButtonBox.ButtonRole.ActionRole)
+            download.clicked.connect(self._download_missing)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         root.addWidget(buttons)
