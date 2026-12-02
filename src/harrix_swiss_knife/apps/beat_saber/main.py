@@ -693,11 +693,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.verticalLayout_header.addWidget(host)
         self._header_scores_controls = host
 
+        # wordWrap sizeHint can be 2+ lines while the stats stay on one — that pads the albums.
+        self.label_summary.setWordWrap(False)
         self.label_summary.setContentsMargins(0, 0, 0, 0)
         self.label_summary.setMargin(0)
         for layout in (self.verticalLayout_albums, self.verticalLayout_scores):
-            layout.setSpacing(2)
-            layout.setContentsMargins(9, 2, 9, 9)
+            layout.setSpacing(0)
+            layout.setContentsMargins(9, 0, 9, 9)
 
     def _pick_quest_device(self) -> tuple[Path, str] | None:
         adb = resolve_adb()
@@ -808,7 +810,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             f"Missing Standard (best): {stats.missing_standard} | "
             f"Sync runs: {stats.sync_runs}"
         )
-        self.label_summary.setFixedHeight(self.label_summary.sizeHint().height())
+        self._sync_summary_label_height()
         if self.tabWidget.currentWidget() is self.tab_albums:
             self._refresh_albums()
         else:
@@ -1008,6 +1010,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.list_albums.setIconSize(QSize(_ALBUM_ICON, _ALBUM_ICON))
         self.list_albums.setGridSize(QSize(_ALBUM_CARD_WIDTH + _ALBUM_GRID_GAP, _ALBUM_CARD_HEIGHT + _ALBUM_GRID_GAP))
         self.list_albums.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.list_albums.setViewportMargins(0, 0, 0, 0)
         self.list_albums.itemClicked.connect(self._on_album_activated)
         self.list_albums.itemActivated.connect(self._on_album_activated)
         self.list_albums.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1017,6 +1020,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             QListWidget {{
                 outline: none;
                 background: transparent;
+                padding: 0px;
+                margin: 0px;
+                border: none;
             }}
             QListWidget::item {{
                 border: 1px solid transparent;
@@ -1127,14 +1133,25 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._update_cover_status(done=False)
         QTimer.singleShot(500, self._poll_cover_fetch)
 
+    def _sync_summary_label_height(self) -> None:
+        """Keep summary to one text line so wordWrap sizeHint cannot pad the albums."""
+        line = max(1, self.label_summary.fontMetrics().height())
+        self.label_summary.setFixedHeight(line)
+
     def _tighten_albums_header_layout(self) -> None:
         """Keep the shared header compact so tab content fills the rest."""
         self.frame_header.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         self.label_summary.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.label_summary.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        self.label_summary.setFixedHeight(self.label_summary.sizeHint().height())
+        self.label_summary.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self._sync_summary_label_height()
         self.verticalLayout_header.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.verticalLayout_header.setSpacing(2)
+        on_scores = self.tabWidget.currentWidget() is self.tab_scores
+        if on_scores:
+            self.frame_header.setMinimumHeight(0)
+            self.frame_header.setMaximumHeight(16777215)
+        else:
+            self.frame_header.setFixedHeight(self.label_summary.height())
         for layout in (self.verticalLayout_albums, self.verticalLayout_scores):
             header_index = layout.indexOf(self.frame_header)
             if header_index >= 0:
@@ -1188,11 +1205,19 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         """Show Scores filters under the summary; collapse that block on Albums."""
         on_scores = self.tabWidget.currentWidget() is self.tab_scores
         host = self._header_scores_controls
-        host.setVisible(on_scores)
-        # Hidden widgets can still inflate the header height hint — clamp when collapsed.
-        host.setMaximumHeight(16777215 if on_scores else 0)
+        header = self.verticalLayout_header
         if on_scores:
+            host.setMaximumHeight(16777215)
+            if header.indexOf(host) < 0:
+                header.addWidget(host)
+            host.setVisible(True)
             self.line_search.setPlaceholderText("Search song or pack…")
+        else:
+            host.setVisible(False)
+            if header.indexOf(host) >= 0:
+                header.removeWidget(host)
+            host.setParent(self.frame_header)
+            host.setMaximumHeight(0)
         self._tighten_albums_header_layout()
         self.frame_header.updateGeometry()
 
