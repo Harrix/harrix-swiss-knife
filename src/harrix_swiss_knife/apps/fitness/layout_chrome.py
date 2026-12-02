@@ -173,10 +173,12 @@ def _polish_all(host: Any) -> None:
             getattr(host, "splitter_2", None),
         ),
     )
-    for name in ("groupBox", "groupBox_9", "groupBox_type_of_charts", "groupBox_4", "groupBox_6", "groupBox_10"):
+    for name in ("groupBox", "groupBox_type_of_charts", "groupBox_4", "groupBox_6", "groupBox_10"):
         box = getattr(host, name, None)
         if box is not None:
             quiet_group_box(box)
+    if hasattr(host, "groupBox_9"):
+        quiet_group_box(host.groupBox_9, untitled=True)
 
     _polish_charts(host)
     _polish_exercises(host)

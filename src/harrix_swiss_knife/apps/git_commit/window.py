@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -65,10 +64,8 @@ from harrix_swiss_knife.actions.common.git_dirty_ops import (
     unpushed_commit_count,
 )
 from harrix_swiss_knife.actions.common.maintenance_checklist_steps import save_git_repos_all_clean
-from harrix_swiss_knife.apps.common.day_summary_chrome import (
-    apply_commit_day_summary_label,
-    apply_day_summary_caption,
-)
+from harrix_swiss_knife.apps.common.day_summary_card import mount_day_summary_stack
+from harrix_swiss_knife.apps.common.day_summary_chrome import apply_commit_day_summary_card
 from harrix_swiss_knife.apps.common.qt_main_window import apply_app_window_size_and_position
 from harrix_swiss_knife.apps.common.tracker_layout_chrome import quiet_group_box, show_splitter_hairlines
 from harrix_swiss_knife.apps.common.tracker_splitter_settings import load_splitter_sizes, save_splitter_sizes
@@ -539,31 +536,14 @@ class DirtyReposCommitWindow(QDialog):
         """Build the Today / Yesterday commit totals for the repository column."""
         group = QGroupBox(parent)
         group.setObjectName("groupBox_commits")
-        group.setTitle("Commits")
+        group.setTitle("")
         group.setToolTip(
             "Commits created today and yesterday on local branches. Public and private are GitHub repositories.",
         )
-        grid = QGridLayout(group)
-        grid.setContentsMargins(0, SPACE_XS, 0, 0)
-        grid.setHorizontalSpacing(SPACE_M)
-        grid.setVerticalSpacing(SPACE_S)
-        grid.setColumnStretch(1, 1)
-
-        self.label_commit_today_caption = QLabel("Today", group)
-        self.label_commit_today_caption.setObjectName("label_commit_today_caption")
-        self.label_today_commits = QLabel(group)
-        self.label_today_commits.setObjectName("label_today_commits")
-        self.label_commit_yesterday_caption = QLabel("Yesterday", group)
-        self.label_commit_yesterday_caption.setObjectName("label_commit_yesterday_caption")
-        self.label_yesterday_commits = QLabel(group)
-        self.label_yesterday_commits.setObjectName("label_yesterday_commits")
-
-        top = Qt.AlignmentFlag.AlignTop
-        grid.addWidget(self.label_commit_today_caption, 0, 0, alignment=top)
-        grid.addWidget(self.label_today_commits, 0, 1, alignment=top)
-        grid.addWidget(self.label_commit_yesterday_caption, 1, 0, alignment=top)
-        grid.addWidget(self.label_yesterday_commits, 1, 1, alignment=top)
         self.groupBox_commits = group
+        today_card, yesterday_card = mount_day_summary_stack(group, count=2)
+        self.commit_today_card = today_card
+        self.commit_yesterday_card = yesterday_card
         bind_theme(group, self._polish_commit_summary)
         return group
 
@@ -1152,10 +1132,10 @@ class DirtyReposCommitWindow(QDialog):
         self._accept_suggestion(item.text())
 
     def _paint_commit_summary(self) -> None:
-        """Fill the Today and Yesterday labels from the latest counts."""
+        """Fill the Today and Yesterday cards from the latest counts."""
         summary = self._commit_summary
-        apply_commit_day_summary_label(
-            self.label_today_commits,
+        apply_commit_day_summary_card(
+            self.commit_today_card,
             summary.today.total,
             summary.today.public,
             summary.today.private,
@@ -1163,8 +1143,8 @@ class DirtyReposCommitWindow(QDialog):
             local=summary.today.local,
             other=summary.today.other,
         )
-        apply_commit_day_summary_label(
-            self.label_yesterday_commits,
+        apply_commit_day_summary_card(
+            self.commit_yesterday_card,
             summary.yesterday.total,
             summary.yesterday.public,
             summary.yesterday.private,
@@ -1175,13 +1155,7 @@ class DirtyReposCommitWindow(QDialog):
 
     def _polish_commit_summary(self) -> None:
         """Restyle the commit summary when the theme changes."""
-        quiet_group_box(self.groupBox_commits)
-        for name in ("label_commit_today_caption", "label_commit_yesterday_caption"):
-            label = getattr(self, name)
-            if isinstance(label, QLabel):
-                apply_day_summary_caption(label)
-                label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-                label.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Preferred)
+        quiet_group_box(self.groupBox_commits, untitled=True)
         self._paint_commit_summary()
 
     def _populate_files(self, files: list[ChangedFile] | tuple[ChangedFile, ...]) -> None:

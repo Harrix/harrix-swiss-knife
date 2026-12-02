@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from harrix_swiss_knife.apps.common.day_summary_chrome import apply_day_summary_value
+from harrix_swiss_knife.apps.common.day_summary_card import mount_day_summary_card
+from harrix_swiss_knife.apps.common.day_summary_chrome import apply_sets_day_summary_card
 from harrix_swiss_knife.apps.common.table_models import (
     bind_column_fill_on_resize,
     columns_fill_viewport,
@@ -378,8 +379,11 @@ def _polish_form_column(host: Any) -> None:
     host.groupBox.setTitle("New set")
     quiet_group_box(host.groupBox)
     if hasattr(host, "groupBox_9"):
-        host.groupBox_9.setTitle("Sets today")
-        quiet_group_box(host.groupBox_9)
+        if getattr(host, "card_sets_today", None) is None:
+            host.card_sets_today = mount_day_summary_card(host.groupBox_9)
+            apply_sets_day_summary_card(host.card_sets_today, 0)
+        else:
+            quiet_group_box(host.groupBox_9, untitled=True)
 
     form_layout = host.verticalLayout_3
     form_layout.setSpacing(SPACE_S)
@@ -435,15 +439,6 @@ def _polish_form_column(host: Any) -> None:
     avif = getattr(host, "label_exercise_avif", None)
     if isinstance(avif, QLabel):
         avif.setStyleSheet(media_preview_plate_qss(selector="QLabel#label_exercise_avif"))
-
-    count_label = getattr(host, "label_count_sets_today", None)
-    if isinstance(count_label, QLabel):
-        apply_day_summary_value(count_label, today=True)
-        count_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        # Keep cached fonts in sync if the host still uses small-window metrics.
-        default_font = getattr(host, "_default_count_sets_font", None)
-        if default_font is not None:
-            host._default_count_sets_font = QFont(count_label.font())  # noqa: SLF001
 
     empty = getattr(host, "label_process_empty", None)
     if isinstance(empty, QLabel):

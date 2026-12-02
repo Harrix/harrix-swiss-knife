@@ -1144,30 +1144,22 @@ class MainWindow(
             return
 
         if not self._validate_database_connection():
-            apply_food_day_summary_label(self.label_food_today, 0.0, 0, today=True)
-            apply_food_day_summary_label(self.label_food_yesterday, 0.0, 0, today=False)
+            self._set_food_day_summaries(0.0, 0, 0.0, 0)
             self._update_macros_status_label()
             return
 
         try:
             yesterday = QDate.currentDate().addDays(-1).toString("yyyy-MM-dd")
-            apply_food_day_summary_label(
-                self.label_food_today,
+            self._set_food_day_summaries(
                 self.db_manager.get_food_calories_today(),
                 self.db_manager.get_drinks_weight_today(),
-                today=True,
-            )
-            apply_food_day_summary_label(
-                self.label_food_yesterday,
                 self.db_manager.get_food_calories_on_date(yesterday),
                 self.db_manager.get_drinks_weight_on_date(yesterday),
-                today=False,
             )
             self._update_macros_status_label()
         except Exception:
             logger.exception("Error getting food calories for today and yesterday")
-            apply_food_day_summary_label(self.label_food_today, 0.0, 0, today=True)
-            apply_food_day_summary_label(self.label_food_yesterday, 0.0, 0, today=False)
+            self._set_food_day_summaries(0.0, 0, 0.0, 0)
             self._update_macros_status_label()
 
     def update_food_data(self) -> None:
@@ -4551,6 +4543,41 @@ class MainWindow(
         self._sync_food_chart_toolbar_mode()
         self._refresh_food_stats_chart(backfill_macros=backfill)
 
+    def _set_food_day_summaries(
+        self,
+        today_calories: float,
+        today_drinks: int,
+        yesterday_calories: float,
+        yesterday_drinks: int,
+    ) -> None:
+        """Paint today/yesterday food totals on cards or legacy labels."""
+        thresholds = calorie_thresholds_from_config(self._app_config)
+        today_card = getattr(self, "card_food_today", None)
+        yesterday_card = getattr(self, "card_food_yesterday", None)
+        if today_card is not None and yesterday_card is not None:
+            apply_food_day_summary_card(
+                today_card,
+                today_calories,
+                today_drinks,
+                today=True,
+                thresholds=thresholds,
+            )
+            apply_food_day_summary_card(
+                yesterday_card,
+                yesterday_calories,
+                yesterday_drinks,
+                today=False,
+                thresholds=thresholds,
+            )
+            return
+        apply_food_day_summary_label(self.label_food_today, today_calories, today_drinks, today=True)
+        apply_food_day_summary_label(
+            self.label_food_yesterday,
+            yesterday_calories,
+            yesterday_drinks,
+            today=False,
+        )
+
     def _set_food_stats_date_range(self, date_from: QDate, date_to: QDate) -> None:
         """Set From/To without firing mid-edit redraws, then refresh once."""
         date_edits = (self.dateEdit_food_stats_from, self.dateEdit_food_stats_to)
@@ -4606,16 +4633,26 @@ class MainWindow(
         self.label_macros_status = QLabel("")
         self.label_macros_status.setObjectName("label_macros_status")
         self.label_macros_status.setWordWrap(True)
-        self.label_macros_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        today_layout = self.groupBox_food_today.layout()
-        if today_layout is not None:
-            self.horizontalLayout_5.removeWidget(self.label_food_today)
-            today_stack = QVBoxLayout()
-            today_stack.setContentsMargins(0, 0, 0, 0)
-            today_stack.setSpacing(2)
-            today_stack.addWidget(self.label_food_today)
-            today_stack.addWidget(self.label_macros_status)
-            today_layout.addLayout(today_stack)
+        self.label_macros_status.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.label_macros_status.setStyleSheet(muted_caption_qss(bold=False))
+        today_card = getattr(self, "card_food_today", None)
+        if today_card is not None:
+            parent = today_card.parentWidget()
+            stack = parent.layout() if parent is not None else None
+            if stack is not None:
+                stack.addWidget(self.label_macros_status)
+            else:
+                self.groupBox_food_today.layout().addWidget(self.label_macros_status)
+        else:
+            today_layout = self.groupBox_food_today.layout()
+            if today_layout is not None:
+                self.horizontalLayout_5.removeWidget(self.label_food_today)
+                today_stack = QVBoxLayout()
+                today_stack.setContentsMargins(0, 0, 0, 0)
+                today_stack.setSpacing(2)
+                today_stack.addWidget(self.label_food_today)
+                today_stack.addWidget(self.label_macros_status)
+                today_layout.addLayout(today_stack)
 
         self.tableView_kcal_per_day.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.tableView_kcal_per_day.setSelectionMode(QTableView.SelectionMode.SingleSelection)
@@ -7763,30 +7800,22 @@ def update_food_calories_today(self) -> None:
             return
 
         if not self._validate_database_connection():
-            apply_food_day_summary_label(self.label_food_today, 0.0, 0, today=True)
-            apply_food_day_summary_label(self.label_food_yesterday, 0.0, 0, today=False)
+            self._set_food_day_summaries(0.0, 0, 0.0, 0)
             self._update_macros_status_label()
             return
 
         try:
             yesterday = QDate.currentDate().addDays(-1).toString("yyyy-MM-dd")
-            apply_food_day_summary_label(
-                self.label_food_today,
+            self._set_food_day_summaries(
                 self.db_manager.get_food_calories_today(),
                 self.db_manager.get_drinks_weight_today(),
-                today=True,
-            )
-            apply_food_day_summary_label(
-                self.label_food_yesterday,
                 self.db_manager.get_food_calories_on_date(yesterday),
                 self.db_manager.get_drinks_weight_on_date(yesterday),
-                today=False,
             )
             self._update_macros_status_label()
         except Exception:
             logger.exception("Error getting food calories for today and yesterday")
-            apply_food_day_summary_label(self.label_food_today, 0.0, 0, today=True)
-            apply_food_day_summary_label(self.label_food_yesterday, 0.0, 0, today=False)
+            self._set_food_day_summaries(0.0, 0, 0.0, 0)
             self._update_macros_status_label()
 ```
 

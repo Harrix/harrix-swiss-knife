@@ -20,7 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from harrix_swiss_knife.apps.common.day_summary_chrome import apply_food_day_summary_label
+from harrix_swiss_knife.apps.common.day_summary_card import mount_day_summary_card
+from harrix_swiss_knife.apps.common.day_summary_chrome import apply_food_day_summary_card
 from harrix_swiss_knife.apps.common.table_models import (
     bind_column_fill_on_resize,
     columns_fill_viewport,
@@ -35,6 +36,7 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     button_idle_qss,
     muted_caption_qss,
 )
+from harrix_swiss_knife.apps.food.day_macros import calorie_thresholds_from_config
 from harrix_swiss_knife.apps.food.food_log_calories import (
     FOOD_LOG_COL_CALORIES,
     FOOD_LOG_COL_DATE,
@@ -414,12 +416,8 @@ def _polish_form_column(host: Any) -> None:
     host.groupBox_food_add.setTitle("New food entry")
     host.groupBox_food_commands.setTitle("")
     host.groupBox_food_commands.setFlat(True)
-    host.groupBox_food_today.setTitle("Today")
-    host.groupBox_food_yesterday.setTitle("Yesterday")
     quiet_group_box(host.groupBox_food_add)
     quiet_group_box(host.groupBox_food_commands, untitled=True)
-    quiet_group_box(host.groupBox_food_today)
-    quiet_group_box(host.groupBox_food_yesterday)
 
     form_layout = host.verticalLayout_food_controls
     form_layout.setSpacing(SPACE_S)
@@ -478,12 +476,23 @@ def _polish_form_column(host: Any) -> None:
     host.pushButton_food_analyze_macros.setStyleSheet(button_idle_qss())
     apply_lucide_button_icon(host.pushButton_food_analyze_macros, "chart-pie")
 
-    today_label = getattr(host, "label_food_today", None)
-    if isinstance(today_label, QLabel):
-        apply_food_day_summary_label(today_label, 0.0, 0, today=True)
-    yesterday_label = getattr(host, "label_food_yesterday", None)
-    if isinstance(yesterday_label, QLabel):
-        apply_food_day_summary_label(yesterday_label, 0.0, 0, today=False)
+    thresholds = calorie_thresholds_from_config(getattr(host, "_app_config", None))
+    if getattr(host, "card_food_today", None) is None:
+        host.card_food_today = mount_day_summary_card(host.groupBox_food_today)
+        apply_food_day_summary_card(host.card_food_today, 0.0, 0, today=True, thresholds=thresholds)
+    else:
+        quiet_group_box(host.groupBox_food_today, untitled=True)
+    if getattr(host, "card_food_yesterday", None) is None:
+        host.card_food_yesterday = mount_day_summary_card(host.groupBox_food_yesterday)
+        apply_food_day_summary_card(
+            host.card_food_yesterday,
+            0.0,
+            0,
+            today=False,
+            thresholds=thresholds,
+        )
+    else:
+        quiet_group_box(host.groupBox_food_yesterday, untitled=True)
 
     apply_soft_form_spin_fills(host, ("spinBox_food_weight", "doubleSpinBox_food_calories"))
     _expand_food_form_value_fields(host)

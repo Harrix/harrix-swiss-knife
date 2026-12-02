@@ -1,21 +1,24 @@
-"""Shared type roles for Finance / Fitness / Food / Git day summaries in column 1.
+"""Shared day-summary helpers for Finance / Fitness / Food / Git column 1.
 
-Uses the Fluent type ramp (`TYPE_*` relative to the app body font) so sizes
-track DPI and the user scale. Values stay plain labels or rich text; chrome
-does not add cards, frames, or decorative fills.
-
-Logical-px targets at the default 14px body: caption ~14, today ~28,
-yesterday ~20, unit/secondary ~16-18.
+Label HTML helpers remain for legacy call sites. Prefer `DaySummaryCard` via
+`apply_*_day_summary_card` for Beat Saber-style infographic chrome.
 
 """
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QWidget
 
-from harrix_swiss_knife.apps.common.ui_chrome import muted_caption_qss
+from harrix_swiss_knife.apps.common.ui_chrome import (
+    BUTTON_DANGER_BG,
+    BUTTON_SUCCESS_BG,
+    SELECTION_BORDER,
+    muted_caption_qss,
+)
 from harrix_swiss_knife.fluent.theme import css, fluent_font, mix, palette_for
 from harrix_swiss_knife.fluent.tokens import (
     SPACE_XS,
@@ -25,12 +28,44 @@ from harrix_swiss_knife.fluent.tokens import (
     TYPE_TITLE,
 )
 
+if TYPE_CHECKING:
+    from harrix_swiss_knife.apps.common.day_summary_card import DaySummaryCard
+    from harrix_swiss_knife.apps.food.day_macros import CalorieThresholds
+
+
 # Caption / today primary / yesterday / drink-or-unit line (scales of body).
 _CAPTION_SCALE = TYPE_BODY
 _TODAY_VALUE_SCALE = TYPE_TITLE
 _YESTERDAY_VALUE_SCALE = TYPE_SUBTITLE
 _TODAY_SECONDARY_SCALE = TYPE_BODY_LARGE
 _YESTERDAY_SECONDARY_SCALE = TYPE_BODY
+
+
+def apply_commit_day_summary_card(
+    card: DaySummaryCard,
+    total: int,
+    public: int,
+    private: int,
+    *,
+    today: bool,
+    local: int = 0,
+    other: int = 0,
+) -> None:
+    """Fill a commit day-summary card with total and visibility breakdown."""
+    caption = "Today" if today else "Yesterday"
+    detail_parts: list[str] = []
+    if total > 0:
+        detail_parts.extend([f"{public} public", f"{private} private"])
+        if local:
+            detail_parts.append(f"{local} local")
+        if other:
+            detail_parts.append(f"{other} other")
+    card.set_summary(
+        caption,
+        str(total),
+        detail=" · ".join(detail_parts),
+        icon="git-commit-horizontal",
+    )
 
 
 def apply_commit_day_summary_label(
@@ -82,6 +117,45 @@ def apply_day_summary_value(label: QLabel, *, today: bool = True) -> None:
     label.setMinimumHeight(max(label.minimumHeight(), metrics.height() + SPACE_XS))
 
 
+def apply_expense_day_summary_card(
+    card: DaySummaryCard,
+    amount_text: str,
+    *,
+    today: bool,
+) -> None:
+    """Fill an expense day-summary card."""
+    card.set_summary(
+        "Today" if today else "Yesterday",
+        amount_text,
+        icon="wallet" if today else "calendar-days",
+    )
+
+
+def apply_food_day_summary_card(
+    card: DaySummaryCard,
+    calories: float,
+    drinks_weight: int,
+    *,
+    today: bool,
+    thresholds: CalorieThresholds | None = None,
+) -> None:
+    """Fill a food day-summary card; optional kcal thresholds drive bar/accent."""
+    drinks_liters = drinks_weight / 1000 if drinks_weight else 0.0
+    progress: float | None = None
+    accent = ""
+    if thresholds is not None and thresholds.medium_high > 0:
+        progress = min(100.0, max(0.0, (calories / thresholds.medium_high) * 100.0))
+        accent = food_calorie_accent(calories, thresholds)
+    card.set_summary(
+        "Today" if today else "Yesterday",
+        f"{calories:.1f} kcal",
+        detail=f"{drinks_liters:.1f} L drinks",
+        icon="flame" if today else "moon",
+        progress=progress,
+        accent=accent,
+    )
+
+
 def apply_food_day_summary_label(
     label: QLabel,
     calories: float,
@@ -97,6 +171,22 @@ def apply_food_day_summary_label(
     # Font/min-height from the value role; HTML colors and sizes carry the hierarchy.
     apply_day_summary_value(label, today=today)
     label.setText(format_food_day_summary_html(label, calories, drinks_weight, today=today))
+
+
+def apply_sets_day_summary_card(card: DaySummaryCard, count: int) -> None:
+    """Fill the fitness sets-today card."""
+    card.set_summary("Sets today", str(count), icon="dumbbell")
+
+
+def food_calorie_accent(calories: float, thresholds: CalorieThresholds) -> str:
+    """Return a solid accent for kcal vs configured bands (readable on white)."""
+    if calories <= 0:
+        return ""
+    if calories <= thresholds.low:
+        return BUTTON_SUCCESS_BG
+    if calories <= thresholds.medium_high:
+        return SELECTION_BORDER
+    return BUTTON_DANGER_BG
 
 
 def format_commit_day_summary_html(

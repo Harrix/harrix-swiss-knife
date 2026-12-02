@@ -13,6 +13,7 @@ from harrix_swiss_knife.apps.common.chart_widgets import CHARTS_FILTER_MIN_WIDTH
 from harrix_swiss_knife.apps.common.tracker_layout_chrome import (
     apply_tracker_column_surfaces,
     install_tracker_column_chrome,
+    quiet_group_box,
     show_splitter_hairlines,
 )
 from harrix_swiss_knife.apps.common.tracker_splitter_settings import load_splitter_sizes, save_splitter_sizes
@@ -44,8 +45,6 @@ def install_food_layout_chrome(host: Any) -> None:
     boxes = [
         host.groupBox_food_add,
         host.groupBox_food_commands,
-        host.groupBox_food_today,
-        host.groupBox_food_yesterday,
     ]
     splitters = []
     if hasattr(host, "splitter_food"):
@@ -60,6 +59,8 @@ def install_food_layout_chrome(host: Any) -> None:
         splitters=splitters,
         theme_flag="_food_layout_chrome_theme_bound",
     )
+    quiet_group_box(host.groupBox_food_today, untitled=True)
+    quiet_group_box(host.groupBox_food_yesterday, untitled=True)
     _polish_stats_tab(host)
     _configure_stats_splitter(host)
     if not getattr(host, "_food_stats_theme_bound", False):

@@ -127,6 +127,7 @@ from harrix_swiss_knife.apps.common.day_bands import (
     set_day_band,
     set_readable_cell_fill,
 )
+from harrix_swiss_knife.apps.common.day_summary_chrome import apply_sets_day_summary_card
 from harrix_swiss_knife.apps.common.db_init import init_tracker_database
 from harrix_swiss_knife.apps.common.delegates import CheckboxDisplayDelegate, DateDelegate
 from harrix_swiss_knife.apps.common.delegates.name_local_list_delegate import (
@@ -3565,18 +3566,18 @@ class MainWindow(
 
         if not self._validate_database_connection():
             self._sets_today_count = 0
-            self.label_count_sets_today.setText("0")
+            self._set_sets_today_summary(0)
             self._update_fitness_status_bar()
             return
 
         try:
             count = self.db_manager.get_sets_count_today()
             self._sets_today_count = int(count)
-            self.label_count_sets_today.setText(str(count))
+            self._set_sets_today_summary(int(count))
         except Exception:
             logger.exception("Error getting sets count for today")
             self._sets_today_count = 0
-            self.label_count_sets_today.setText("0")
+            self._set_sets_today_summary(0)
         self._update_fitness_status_bar()
 
     @requires_database(is_show_warning=False)
@@ -8416,6 +8417,14 @@ class MainWindow(
 
         self.label_chart_info.setText(text)
         self.label_chart_info.setStyleSheet(chart_info_panel_qss())
+
+    def _set_sets_today_summary(self, count: int) -> None:
+        """Paint sets-today on the summary card or legacy label."""
+        card = getattr(self, "card_sets_today", None)
+        if card is not None:
+            apply_sets_day_summary_card(card, count)
+            return
+        self.label_count_sets_today.setText(str(count))
 
     def _setup_exercise_media_widgets(self) -> None:
         """Install drop handlers so media can be assigned from the exercise tables."""

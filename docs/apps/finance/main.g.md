@@ -1319,20 +1319,22 @@ class MainWindow(
 
             today_expense = _expense_in_default_for_date(today_str)
             yesterday_expense = _expense_in_default_for_date(yesterday_str)
-            self.label_today_expense.setText(
-                format_amount_with_currency(format_amount(f"{today_expense:.2f}"), currency_symbol)
+            today_text = format_amount_with_currency(format_amount(f"{today_expense:.2f}"), currency_symbol)
+            yesterday_text = format_amount_with_currency(
+                format_amount(f"{yesterday_expense:.2f}"),
+                currency_symbol,
             )
-            self.label_yesterday_expense.setText(
-                format_amount_with_currency(format_amount(f"{yesterday_expense:.2f}"), currency_symbol)
-            )
+            self._set_expense_day_summaries(today_text, yesterday_text)
 
         except Exception:
             logger.exception("Error updating summary labels")
             # Set default values on error
             self.label_total_income.setText(f"Total Income: {format_amount_with_currency('0.00', '₽')}")
             self.label_total_expenses.setText(f"Total Expenses: {format_amount_with_currency('0.00', '₽')}")
-            self.label_today_expense.setText(format_amount_with_currency("0.00", "₽"))
-            self.label_yesterday_expense.setText(format_amount_with_currency("0.00", "₽"))
+            self._set_expense_day_summaries(
+                format_amount_with_currency("0.00", "₽"),
+                format_amount_with_currency("0.00", "₽"),
+            )
 
     def _account_id_from_table_index(self, index: QModelIndex) -> int | None:
         """Return account database ID for an accounts table model index."""
@@ -5706,6 +5708,17 @@ class MainWindow(
         for button in buttons:
             button.setEnabled(enabled)
 
+    def _set_expense_day_summaries(self, today_text: str, yesterday_text: str) -> None:
+        """Paint today/yesterday expense totals on cards or legacy labels."""
+        today_card = getattr(self, "expense_today_card", None)
+        yesterday_card = getattr(self, "expense_yesterday_card", None)
+        if today_card is not None and yesterday_card is not None:
+            apply_expense_day_summary_card(today_card, today_text, today=True)
+            apply_expense_day_summary_card(yesterday_card, yesterday_text, today=False)
+            return
+        self.label_today_expense.setText(today_text)
+        self.label_yesterday_expense.setText(yesterday_text)
+
     def _set_table_model_and_stretch_columns(
         self,
         table_view: QTableView,
@@ -9051,20 +9064,22 @@ def update_summary_labels(self) -> None:
 
             today_expense = _expense_in_default_for_date(today_str)
             yesterday_expense = _expense_in_default_for_date(yesterday_str)
-            self.label_today_expense.setText(
-                format_amount_with_currency(format_amount(f"{today_expense:.2f}"), currency_symbol)
+            today_text = format_amount_with_currency(format_amount(f"{today_expense:.2f}"), currency_symbol)
+            yesterday_text = format_amount_with_currency(
+                format_amount(f"{yesterday_expense:.2f}"),
+                currency_symbol,
             )
-            self.label_yesterday_expense.setText(
-                format_amount_with_currency(format_amount(f"{yesterday_expense:.2f}"), currency_symbol)
-            )
+            self._set_expense_day_summaries(today_text, yesterday_text)
 
         except Exception:
             logger.exception("Error updating summary labels")
             # Set default values on error
             self.label_total_income.setText(f"Total Income: {format_amount_with_currency('0.00', '₽')}")
             self.label_total_expenses.setText(f"Total Expenses: {format_amount_with_currency('0.00', '₽')}")
-            self.label_today_expense.setText(format_amount_with_currency("0.00", "₽"))
-            self.label_yesterday_expense.setText(format_amount_with_currency("0.00", "₽"))
+            self._set_expense_day_summaries(
+                format_amount_with_currency("0.00", "₽"),
+                format_amount_with_currency("0.00", "₽"),
+            )
 ```
 
 </details>

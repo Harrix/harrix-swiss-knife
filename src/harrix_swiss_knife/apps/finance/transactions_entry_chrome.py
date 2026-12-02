@@ -9,16 +9,13 @@ from PySide6.QtGui import QAction, QFont, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
-    QLabel,
     QListView,
     QMenu,
     QTableView,
 )
 
-from harrix_swiss_knife.apps.common.day_summary_chrome import (
-    apply_day_summary_caption,
-    apply_day_summary_value,
-)
+from harrix_swiss_knife.apps.common.day_summary_card import mount_day_summary_stack
+from harrix_swiss_knife.apps.common.day_summary_chrome import apply_expense_day_summary_card
 from harrix_swiss_knife.apps.common.table_models import (
     bind_column_fill_on_resize,
     columns_fill_viewport,
@@ -57,7 +54,7 @@ from harrix_swiss_knife.apps.finance.transactions_ui_settings import (
 )
 from harrix_swiss_knife.fluent.app_chrome import style_fluent_item_view
 from harrix_swiss_knife.fluent.theme import bind_theme, css, mix, palette_for
-from harrix_swiss_knife.fluent.tokens import CONTROL_HEIGHT, ICON_SIZE, SPACE_M, SPACE_S, SPACE_XS
+from harrix_swiss_knife.fluent.tokens import CONTROL_HEIGHT, ICON_SIZE, SPACE_S, SPACE_XS
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_button_icon
 
 TRANSACTIONS_ROW_HEIGHT = 30
@@ -415,9 +412,6 @@ def _polish_entry_surfaces(host: Any) -> None:
 
     # Flat panes on the shared window surface — columns separate by a thin
     # splitter hairline, not by card fills, radius, or nested frames.
-    quiet_boxes = [host.groupBox_transaction]
-    if hasattr(host, "groupBox_expenses"):
-        quiet_boxes.append(host.groupBox_expenses)
     apply_tracker_column_surfaces(
         host,
         soft_panes=(),
@@ -426,8 +420,10 @@ def _polish_entry_surfaces(host: Any) -> None:
             (host.widget_middle, "financeEntryCategories"),
             (host.widget_transactions, "financeTransactionsPane"),
         ),
-        quiet_boxes=quiet_boxes,
+        quiet_boxes=(host.groupBox_transaction,),
     )
+    if hasattr(host, "groupBox_expenses"):
+        quiet_group_box(host.groupBox_expenses, untitled=True)
     quiet_group_box(host.groupBox_commands, untitled=True)
     # Keep a light idle splitter hairline; handle width stays SPACE_S for grip.
     host.splitter.setProperty("_hskQuietSplitter", False)  # noqa: FBT003
@@ -477,8 +473,6 @@ def _polish_form_column(host: Any) -> None:
     host.groupBox_transaction.setTitle("New transaction")
     host.groupBox_commands.setTitle("")
     host.groupBox_commands.setFlat(True)
-    if hasattr(host, "groupBox_expenses"):
-        host.groupBox_expenses.setTitle("Expenses")
 
     form_layout = host.verticalLayout_5
     form_layout.setSpacing(SPACE_S)
@@ -487,18 +481,14 @@ def _polish_form_column(host: Any) -> None:
     host.verticalLayout_2.setContentsMargins(0, SPACE_XS, 0, 0)
     host.verticalLayout_2.setSpacing(SPACE_XS)
 
-    expenses_grid = getattr(host, "gridLayout_expenses", None)
-    if expenses_grid is not None:
-        expenses_grid.setVerticalSpacing(SPACE_S)
-        expenses_grid.setHorizontalSpacing(SPACE_M)
-
-    for name in (
-        "label_expense_today_caption",
-        "label_expense_yesterday_caption",
-    ):
-        label = getattr(host, name, None)
-        if isinstance(label, QLabel):
-            apply_day_summary_caption(label)
+    if hasattr(host, "groupBox_expenses") and getattr(host, "expense_today_card", None) is None:
+        today_card, yesterday_card = mount_day_summary_stack(host.groupBox_expenses, count=2)
+        host.expense_today_card = today_card
+        host.expense_yesterday_card = yesterday_card
+        apply_expense_day_summary_card(today_card, "0.00 ₽", today=True)
+        apply_expense_day_summary_card(yesterday_card, "0.00 ₽", today=False)
+    elif hasattr(host, "groupBox_expenses"):
+        quiet_group_box(host.groupBox_expenses, untitled=True)
 
     polish_left_field_labels(
         host,
@@ -534,17 +524,6 @@ def _polish_form_column(host: Any) -> None:
     host.pushButton_add_as_text_with_ai.setStyleSheet(button_idle_qss())
     apply_lucide_button_icon(host.pushButton_add_as_text_with_ai, "sparkles")
     _polish_ai_attach_block(host)
-
-    today_value = getattr(host, "label_today_expense", None)
-    if isinstance(today_value, QLabel):
-        apply_day_summary_value(today_value, today=True)
-        today_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        today_value.setWordWrap(True)
-    yesterday_value = getattr(host, "label_yesterday_expense", None)
-    if isinstance(yesterday_value, QLabel):
-        apply_day_summary_value(yesterday_value, today=False)
-        yesterday_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        yesterday_value.setWordWrap(True)
 
     refresh_category_state_label(host, None)
 
