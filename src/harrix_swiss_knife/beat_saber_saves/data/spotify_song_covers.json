@@ -1,0 +1,3796 @@
+{
+  "_source": "https://open.spotify.com/user/fltay7z7nzgsjyaptf3m7el65/playlists",
+  "_note": "Per-track album art scraped from Beat Saber official Spotify pack playlists.",
+  "packs": {
+    "BTS": [
+      {
+        "title": "Blood Sweat & Tears",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273aabacdacfb6eceeb819c6ed6",
+        "track_id": "5RGf8qn1TBWVplLyyKUsuV"
+      },
+      {
+        "title": "Boy With Luv (feat. Halsey)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27329d00196831bec20ebbff5c7",
+        "track_id": "5KawlOMHjWeUjQtnuRs22c"
+      },
+      {
+        "title": "Burning Up (Fire)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273ad7586bf7c4cccada24a36ce",
+        "track_id": "4z9gBZQjGS4QLb4LOvmeuA"
+      },
+      {
+        "title": "Dionysus",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27329d00196831bec20ebbff5c7",
+        "track_id": "6JdS5rJvJaRA7B1tcm7kxZ"
+      },
+      {
+        "title": "DNA",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273f9a16d4b6cd94eca041f00b8",
+        "track_id": "5SE57ljOIUJ1ybL9U6CuBH"
+      },
+      {
+        "title": "Dope",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273ad7586bf7c4cccada24a36ce",
+        "track_id": "4TiKZrN7gtc62SUiufpFCM"
+      },
+      {
+        "title": "Dynamite",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2733deb4b0115410a85afe31c29",
+        "track_id": "4saklk6nie3yiGePpBwUoc"
+      },
+      {
+        "title": "FAKE LOVE",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27321108e396b83d171cc5c2692",
+        "track_id": "3aW0ds4A4tSQDIp75FqWTo"
+      },
+      {
+        "title": "IDOL",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2736feb6d9ed7891f40e9a524dd",
+        "track_id": "2AIWoHr9DF6y4KALCBKWQS"
+      },
+      {
+        "title": "MIC Drop (Steve Aoki Remix) [Full Length Edition]",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2736feb6d9ed7891f40e9a524dd",
+        "track_id": "75scDPqGs75FotglJSoOI2"
+      },
+      {
+        "title": "Not Today",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273bd375b430c3abeceb8b5d8da",
+        "track_id": "4hrpoqJMVE7FxBu1YWx0eQ"
+      },
+      {
+        "title": "UGH!",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2738afcb7dd182cffe8d53b781e",
+        "track_id": "1aKuG1GG76xPLUkjBbQo3W"
+      },
+      {
+        "title": "Anpanman",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a274bd961be8afb88d0d5c54",
+        "track_id": "34OSqW5ULWxmCEMjJ1ZgVW"
+      },
+      {
+        "title": "Go Go",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27340f078d0a28bffb93e2e2c11",
+        "track_id": "5vOT8VO87TAnUjh0oADwb1"
+      },
+      {
+        "title": "Boy in Luv",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273ab9433cc4b9cda9431be879a",
+        "track_id": "3FnDv33WrrMtuEr7hNR3ev"
+      },
+      {
+        "title": "Save Me",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273cf5fcabbbae09fa45aa5116f",
+        "track_id": "7bxGcILuAjkZzaveU28ZJS"
+      },
+      {
+        "title": "Danger",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273abe7090bc3ae94d741dfaf6b",
+        "track_id": "0zzRxtfO5FGxKdqq4OKmlw"
+      },
+      {
+        "title": "I Need U",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273019385816d2b6c1760e0d7db",
+        "track_id": "3wQnyXNFXNUEOBt1pb4urq"
+      },
+      {
+        "title": "Run",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d5d5e874bde16f6ef86c99dc",
+        "track_id": "3G1aAxWS2Nd17FQs4PWV6X"
+      },
+      {
+        "title": "Airplane pt.2",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a274bd961be8afb88d0d5c54",
+        "track_id": "4lAE47gj539h8R1yxPhhGG"
+      },
+      {
+        "title": "Silver Spoon",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d5d5e874bde16f6ef86c99dc",
+        "track_id": "6O734u9qnz6B4gWMyszWhi"
+      },
+      {
+        "title": "No More Dream",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732666df197eac73ae823e1e67",
+        "track_id": "089PFeXotzDLNQz9NCk6pF"
+      }
+    ],
+    "Billie Eilish": [
+      {
+        "title": "all the good girls go to hell",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27350a3147b4edd7701a876c6ce",
+        "track_id": "6IRdLKIyS4p7XNiP8r6rsx"
+      },
+      {
+        "title": "bad guy",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27350a3147b4edd7701a876c6ce",
+        "track_id": "2Fxmhks0bxGSBdJ92vM42m"
+      },
+      {
+        "title": "bellyache",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734adbeb26299adca766cec2c5",
+        "track_id": "51NFxnQvaosfDDutk0tams"
+      },
+      {
+        "title": "bury a friend",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2735f96764171edb5e5d22a452d",
+        "track_id": "2s5i0yMPHj6bQ5cW3Qn58O"
+      },
+      {
+        "title": "Happier Than Ever - Edit",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2735f831fc87adfeab20ce97c7b",
+        "track_id": "6acCFTsXAYNtcs3fwfn5CK"
+      },
+      {
+        "title": "I Didn't Change My Number",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e1317227c6c759e01beae66e",
+        "track_id": "1YWktsdm9IPZPyqVv1T8XS"
+      },
+      {
+        "title": "NDA",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e1317227c6c759e01beae66e",
+        "track_id": "0JdOW3PNgjpMAMNL4qOhe6"
+      },
+      {
+        "title": "Oxytocin",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2732a038d3bf875d23e4aeaa84e",
+        "track_id": "4t2OeILB07eMGTXSUbMPEu"
+      },
+      {
+        "title": "Therefore I Am",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2737a152619a7b55bc621d07901",
+        "track_id": "54bFM56PmE4YLRnqpW6Tha"
+      },
+      {
+        "title": "you should see me in a crown",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2732214ffac9de3aab1fd02caf1",
+        "track_id": "0jmDkdzc69asLCa9VYRWiG"
+      },
+      {
+        "title": "my strange addiction",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27350a3147b4edd7701a876c6ce",
+        "track_id": "3Tc57t9l2O8FwQZtQOvPXK"
+      },
+      {
+        "title": "ilomilo",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27350a3147b4edd7701a876c6ce",
+        "track_id": "7qEKqBCD2vE5vIBsrUitpD"
+      },
+      {
+        "title": "Happier Than Ever",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732a038d3bf875d23e4aeaa84e",
+        "track_id": "4RVwu0g32PAqgUiJoXsdF8"
+      },
+      {
+        "title": "xanny",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27350a3147b4edd7701a876c6ce",
+        "track_id": "4QIo4oxwzzafcBWkKjDpXY"
+      },
+      {
+        "title": "All For Us",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27343bc512b34c0dba811c70e12",
+        "track_id": "76YSWx6L6FNsuaP6GWBb8P"
+      },
+      {
+        "title": "Doin' Time",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273879e9318cb9f4e05ee552ac9",
+        "track_id": "0Oqc0kKFsQ6MhFOLBNZIGX"
+      },
+      {
+        "title": "wish you were gay",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27350a3147b4edd7701a876c6ce",
+        "track_id": "3Fj47GNK2kUF0uaEDgXLaD"
+      },
+      {
+        "title": "Lost Cause",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732a038d3bf875d23e4aeaa84e",
+        "track_id": "4191RXFPa7Ge9XkA4cWlna"
+      },
+      {
+        "title": "when the party's over",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27350a3147b4edd7701a876c6ce",
+        "track_id": "43zdsphuZLzwA9k4DJhU0I"
+      },
+      {
+        "title": "everything i wanted",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f2248cf6dad1d6c062587249",
+        "track_id": "3ZCTVFBt2Brf31RLEnCkWJ"
+      }
+    ],
+    "Britney Spears": [
+      {
+        "title": "...Baby One More Time",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27336cf58e3e7cf36a145b1da18",
+        "track_id": "3MjUtNVVq3C8Fn0MP3zhXa"
+      },
+      {
+        "title": "Circus",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731abb421ac1fbbe52c127015e",
+        "track_id": "7jk7gqyEonmVVYahZN5zhW"
+      },
+      {
+        "title": "Gimme More",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273d0a8bfe18f25429d76886b1e",
+        "track_id": "6ic8OlLUNEATToEFU3xmaH"
+      },
+      {
+        "title": "I'm A Slave 4 U",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273801ce9753a4f30a71fedb0fd",
+        "track_id": "6ldwfK0yWgTAlmIfuQkTYN"
+      },
+      {
+        "title": "Me Against the Music (feat. Madonna) - LP Version / Video Mix",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273efc6988972cb04105f002cd4",
+        "track_id": "7mS8RbJji2UZAaguRGsOCH"
+      },
+      {
+        "title": "Oops!...I Did It Again",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273c50b7d96737041f4bfd844d6",
+        "track_id": "6naxalmIoLFWR0siv8dnQQ"
+      },
+      {
+        "title": "Overprotected - Radio Edit",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273801ce9753a4f30a71fedb0fd",
+        "track_id": "5p0KCAuu5nrHpTuAIhHdLw"
+      },
+      {
+        "title": "Scream & Shout",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e6082141bd7c86ae9f11ea26",
+        "track_id": "2iJuuzV8P9Yz0VSurttIV5"
+      },
+      {
+        "title": "Till the World Ends",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2733613a80185a11b15987d2885",
+        "track_id": "38iU2jg98IZZEIJPrP7aWD"
+      },
+      {
+        "title": "Toxic",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273efc6988972cb04105f002cd4",
+        "track_id": "6I9VzXrHxO9rA9A5euc8Ak"
+      },
+      {
+        "title": "Womanizer",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731abb421ac1fbbe52c127015e",
+        "track_id": "4fixebDZAVToLbUCuEloa2"
+      },
+      {
+        "title": "LoveGame",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e691217483df8798445c82e2",
+        "track_id": "0eH2eHURaXUP15D8gQlfjx"
+      },
+      {
+        "title": "Rich Girl",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f049fc9322f0c93646cdcc77",
+        "track_id": "2oxtQ84p1j5GmyzmD50Lq0"
+      },
+      {
+        "title": "4 Minutes (feat. Justin Timberlake & Timbaland)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e99de100cbe9873b7837dba3",
+        "track_id": "3BLQrC76YB29r1Z5hNJbti"
+      },
+      {
+        "title": "Hollaback Girl",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f049fc9322f0c93646cdcc77",
+        "track_id": "0eqH0ALoDQevq59YcQ53KE"
+      },
+      {
+        "title": "Maneater",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a6f439c8957170652f9410e2",
+        "track_id": "4wH4dJgrsxONID6KS2tDQM"
+      },
+      {
+        "title": "Don't Cha - More Booty Mix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273882c588bbdd1ea6517829344",
+        "track_id": "4KzUJy2RIadOJAg7Ji3lA0"
+      },
+      {
+        "title": "Buttons",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2735d9edaa7b844f929a5b2973e",
+        "track_id": "314QzMOrpNUqWBUozYshf6"
+      },
+      {
+        "title": "Applause",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737da123c944790bfab54b2522",
+        "track_id": "5ka2ajep9OAvU5Sgduhiex"
+      },
+      {
+        "title": "Paparazzi",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e691217483df8798445c82e2",
+        "track_id": "02XnQdf7sipaKBBHixz3Zp"
+      },
+      {
+        "title": "S&M",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27331548865f7c729290b96c794",
+        "track_id": "7ySUcLPVX7KudhnmNcgY2D"
+      }
+    ],
+    "Camellia": [
+      {
+        "title": "Exit This Earth's Atomosphere",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27389533615ce070371ce517403",
+        "track_id": "0Ww4xWSspmcAO6N8zzaR3d"
+      },
+      {
+        "title": "GHOST",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27386e5002e1303006721417092",
+        "track_id": "4HntG3WOZFqZ26jJXYrod3"
+      },
+      {
+        "title": "Light it up",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27383f4893147ab774a61d6149c",
+        "track_id": "3MA7N8ALJzg4I696jxdk8d"
+      },
+      {
+        "title": "crystallized",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27383f4893147ab774a61d6149c",
+        "track_id": "6HBznW6Doe0w8WBazMavO5"
+      },
+      {
+        "title": "CYCLE HIT",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e90f94e856ff321c41b80616",
+        "track_id": "6HrRFCbSJbwJ1b63UJe0rR"
+      },
+      {
+        "title": "WHAT THE CAT!?",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273375656f3b668e5086f544ca3",
+        "track_id": "6QvRMmzmNooeoJzigWH0jL"
+      },
+      {
+        "title": "Spin Eternally",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b8dc44b34808cb114200bd19",
+        "track_id": "1eXjWnz7I5y7Cek7bro07s"
+      },
+      {
+        "title": "GHOUL",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731d3890de53ed676047ca3629",
+        "track_id": "0ycAPiJ2of5da8WL4kENIz"
+      },
+      {
+        "title": "Nacreous Snowmelt",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273592bf7a6d8e6cf8ab9e039f4",
+        "track_id": "5qFqS2zrlkc3ojTdHnJm7m"
+      },
+      {
+        "title": "NUCLEAR-STAR",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27383f4893147ab774a61d6149c",
+        "track_id": "3lQlRUeljgJac0Isebb5Ug"
+      },
+      {
+        "title": "M1LLI0N PP",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f9cfbf4187cef596c5f8df9c",
+        "track_id": "3AtQwAbQ9c9KfSFBRah5i8"
+      },
+      {
+        "title": "Final-Boss-Chan",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731d657a787bebc2197b3fff07",
+        "track_id": "3gFExqKMgK02cgBKxrB4SM"
+      },
+      {
+        "title": "Night Raid with a Dragon",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273fdb948e7d4590313b9221eee",
+        "track_id": "0SSBFh1Xmzu4IvSIJNEYmV"
+      },
+      {
+        "title": "Blue Zenith",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273032cda0f605f2bd6f0e85f5e",
+        "track_id": "2lXiRhhafki86YraonFc3k"
+      },
+      {
+        "title": "ΩΩPARTS",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739d92e75a6380215168504506",
+        "track_id": "6O0LiYwebmvYUL2Mnqu08h"
+      },
+      {
+        "title": "PLANET / /SHAPER",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27389533615ce070371ce517403",
+        "track_id": "0EcCIi0bIJ5VkIlya8ob6W"
+      }
+    ],
+    "Coldplay": [
+      {
+        "title": "A Sky Full of Stars",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e5a95573f1b91234630fd2cf",
+        "track_id": "0FDzzruyVECATHXKHFs9eJ"
+      },
+      {
+        "title": "Adventure of a Lifetime",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738ff7c3580d429c8212b9a3b6",
+        "track_id": "69uxyAqqPIsUyTO8txoP2M"
+      },
+      {
+        "title": "Clocks",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273de09e02aa7febf30b7c02d82",
+        "track_id": "0BCPKOYdS2jbQ8iyB56Zns"
+      },
+      {
+        "title": "feelslikeimfallinyinlove",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273f40306925074cfdcd8bee61f",
+        "track_id": "49S3znqBAQyPyMpEuKeyJ6"
+      },
+      {
+        "title": "GOOD FEELiNGS",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273f40306925074cfdcd8bee61f",
+        "track_id": "65wzicJctsW9GwnTnLWxQO"
+      },
+      {
+        "title": "Something Just Like This",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273f79b7f08426e2899a832d3e6",
+        "track_id": "1dNIEtp7AY3oDAKCGg2XkH"
+      },
+      {
+        "title": "Speed of Sound",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734e0362c225863f6ae2432651",
+        "track_id": "7clUVcSOtkNWa58Gw5RfD4"
+      },
+      {
+        "title": "Talk",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734e0362c225863f6ae2432651",
+        "track_id": "4wzt5Rrk3W98pHXAqutuJw"
+      },
+      {
+        "title": "Trouble",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2739164bafe9aaa168d93f4816a",
+        "track_id": "0R8P9KfGJCDULmlEoBagcO"
+      },
+      {
+        "title": "Viva La Vida",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e21cc1db05580b6f2d2a3b6e",
+        "track_id": "1mea3bSkSGXuIRvnydlB5b"
+      },
+      {
+        "title": "WE PRAY",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273f40306925074cfdcd8bee61f",
+        "track_id": "7xrEnNo99wrmIs8ZK3RZMK"
+      },
+      {
+        "title": "Yellow",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2739164bafe9aaa168d93f4816a",
+        "track_id": "3AJwUDP919kvQ9QcozQPxg"
+      },
+      {
+        "title": "Bitter Sweet Symphony - Remastered 2016",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273707d13d3f87652e737e94d45",
+        "track_id": "57iDDD9N9tTWe75x6qhStw"
+      },
+      {
+        "title": "Safe and Sound",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b03e92f4e7dcd9db3a06c869",
+        "track_id": "5JVbvCHX10U2pLa5DEqGav"
+      },
+      {
+        "title": "Riptide",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27305d081cbdc2f67d37a364d63",
+        "track_id": "2uXlHCUbq9OMUwx3hrk06o"
+      },
+      {
+        "title": "Demons",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273407bd04707c463bbb3410737",
+        "track_id": "5qaEfEh1AtSdrdrByCP7qR"
+      },
+      {
+        "title": "We Are Young (feat. Janelle Monáe)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a036e1724bc7f2bab15cfda8",
+        "track_id": "5rgy6ghBq1eRApCkeUdJXf"
+      },
+      {
+        "title": "Pompeii",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b89cf022db28fa31376e0ed8",
+        "track_id": "6fNhZRFEkBfgW39W3wKARJ"
+      },
+      {
+        "title": "Chasing Cars",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2735da2756220da9b6f17924f8f",
+        "track_id": "5hnyJvgoWiQUYZttV4wXy6"
+      },
+      {
+        "title": "Hey, Soul Sister",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2736ff8bc258e3ebc835ffe14ca",
+        "track_id": "4HlFJV71xXKIGcU3kRyttv"
+      },
+      {
+        "title": "She Will Be Loved - Radio Mix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27392f2d790c6a97b195f66d51e",
+        "track_id": "4llK75pXNWZz6KAho2Gp16"
+      },
+      {
+        "title": "Counting Stars",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739e2f95ae77cf436017ada9cb",
+        "track_id": "2tpWsVSb9UEmDRxAl1zhX1"
+      }
+    ],
+    "Daft Punk": [
+      {
+        "title": "Around the World",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2738ac778cc7d88779f74d33311",
+        "track_id": "1pKYYY0dkg23sQQXi0Q5zN"
+      },
+      {
+        "title": "Around the World / Harder, Better, Faster, Stronger",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273673288fb985e5c194536ae27",
+        "track_id": "5RByQFt9Mlo8hDYJ921tCv"
+      },
+      {
+        "title": "Da Funk / Daftendirekt",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273673288fb985e5c194536ae27",
+        "track_id": "5OWhFeNXZ2RGbsGpl3rIc3"
+      },
+      {
+        "title": "Get Lucky (feat. Pharrell Williams and Nile Rodgers)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2739b9b36b0e22870b9f542d937",
+        "track_id": "69kOkLUCkxIZYexIgSG8rq"
+      },
+      {
+        "title": "Harder, Better, Faster, Stronger",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731e81bff9807a9e629fce5ade",
+        "track_id": "5W3cjX2J3tjhG8zb6u0qHn"
+      },
+      {
+        "title": "Lose Yourself to Dance (feat. Pharrell Williams)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2739b9b36b0e22870b9f542d937",
+        "track_id": "5CMjjywI0eZMixPeqNd75R"
+      },
+      {
+        "title": "One More Time",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731e81bff9807a9e629fce5ade",
+        "track_id": "0DiWol3AO6WpXZgp0goxAV"
+      },
+      {
+        "title": "Technologic",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2732ed719bad67261c7bf090c70",
+        "track_id": "1iNeZGJsoC0D7ZyJTdIbDS"
+      },
+      {
+        "title": "Prime Time of Your Life / Brainwasher / Rollin' & Scratchin' / Alive",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273673288fb985e5c194536ae27",
+        "track_id": "3qVD67mL0JxgU0VQVKR52G"
+      },
+      {
+        "title": "Veridis Quo",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731e81bff9807a9e629fce5ade",
+        "track_id": "2LD2gT7gwAurzdQDQtILds"
+      },
+      {
+        "title": "Da Funk",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738ac778cc7d88779f74d33311",
+        "track_id": "0MyY4WcN7DIfbSmp5yej5z"
+      },
+      {
+        "title": "Digital Love",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731e81bff9807a9e629fce5ade",
+        "track_id": "2VEZx7NWsZ1D0eJ4uv5Fym"
+      },
+      {
+        "title": "Robot Rock",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732ed719bad67261c7bf090c70",
+        "track_id": "7LL40F6YdZgeiQ6en1c7Lk"
+      },
+      {
+        "title": "Give Life Back to Music",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734d22198f946d9b32f25fc263",
+        "track_id": "3lp60LumpfdSDvfRlc9KoQ"
+      },
+      {
+        "title": "Face to Face",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731e81bff9807a9e629fce5ade",
+        "track_id": "7v9Q0dAb9t7h8gJOkcJHay"
+      },
+      {
+        "title": "Giorgio by Moroder",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734d22198f946d9b32f25fc263",
+        "track_id": "0WRzfvdBYpSF16VZiy2LDU"
+      },
+      {
+        "title": "Voyager",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731e81bff9807a9e629fce5ade",
+        "track_id": "7cMFjxhbXBpOlais7KMF3j"
+      },
+      {
+        "title": "D.A.N.C.E.",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731c0bcf8b536295438d26c70d",
+        "track_id": "33yAEqzKXexYM3WlOYtTfQ"
+      },
+      {
+        "title": "Human After All",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732ed719bad67261c7bf090c70",
+        "track_id": "3aCKAkMx3yfaj3AO5Gz47e"
+      },
+      {
+        "title": "Doin' it Right (feat. Panda Bear)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734d22198f946d9b32f25fc263",
+        "track_id": "1xR2HmV7qovmslYoX4lYJv"
+      }
+    ],
+    "Electronic Mixtape": [
+      {
+        "title": "Alone",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273956043cfb058f0be93022267",
+        "track_id": "3MEYFivt6bilQ9q9mFWZ4g"
+      },
+      {
+        "title": "Animals",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273eb6f61d93514dfe530616a68",
+        "track_id": "1TWfkGrhF7ob0nwB2M6knb"
+      },
+      {
+        "title": "Freestyler",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738d4c27eb9cd0fbd022b153f0",
+        "track_id": "47xLbuUdmD03ATrke934S1"
+      },
+      {
+        "title": "Ghosts 'n' Stuff",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273d49d976721f4dc6b3c6225ad",
+        "track_id": "4ua0IepBEISCWwF8dTJvcU"
+      },
+      {
+        "title": "Icarus",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273dddadc1011a4a1391b855e60",
+        "track_id": "15ccEhr9NN3Blmdr0hQwj9"
+      },
+      {
+        "title": "Sandstorm",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273a38d78cbd27d7749e3e5c97d",
+        "track_id": "3dxDj8pDPlIHCIrUPXuCeG"
+      },
+      {
+        "title": "Stay The Night - Featuring Hayley Williams Of Paramore",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27339667b8510033317b3553ca4",
+        "track_id": "4bT2zLVv2T4GiK9q9KtI0v"
+      },
+      {
+        "title": "The Rockafeller Skank",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27319221e0175aa89b40402c28f",
+        "track_id": "48JrHJdke53Te8dQ9aWzvV"
+      },
+      {
+        "title": "Waiting All Night (feat. Ella Eyre)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273b4922d448fd23bfe948b746e",
+        "track_id": "1uWTlK72KKpzsCHhu62OV5"
+      },
+      {
+        "title": "Witchcraft",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27330f8e0f777376780c4077507",
+        "track_id": "4Y2glvLjQGOb4dXnwm1hQf"
+      },
+      {
+        "title": "Call on Me - Radio Mix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731cd65e046a28cef435feff21",
+        "track_id": "1xNcBAoUw8Hz6LqK2jt4Ff"
+      },
+      {
+        "title": "Levels - Original Version",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273ffb343926530168be4724dd4",
+        "track_id": "6Xe9wT5xeZETPwtaP2ynUz"
+      },
+      {
+        "title": "One More Time",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731e81bff9807a9e629fce5ade",
+        "track_id": "0DiWol3AO6WpXZgp0goxAV"
+      },
+      {
+        "title": "One (Your Name) (feat. Pharrell Williams) - Radio Edit",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a79d98e61b1751c5bd2f70c9",
+        "track_id": "1ULtmkZQia2op5KeeNHCCs"
+      },
+      {
+        "title": "Five Hours",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273318badd111f8e1f8ee812c64",
+        "track_id": "6r7FXNO57mlZCBY6PXcZZT"
+      },
+      {
+        "title": "Summertime Sadness (Lana Del Rey Vs. Cedric Gervais) - Cedric Gervais Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f8cdf8e85bc179a475d581ba",
+        "track_id": "6PUIzlqotEmPuBfjbwYWOB"
+      },
+      {
+        "title": "Day 'N' Nite - Crookers Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273713f297a7bdc1d48971062b2",
+        "track_id": "34sGnIHB3ZthMvHpNX1i7e"
+      },
+      {
+        "title": "Promises",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27386628b6bf19b2bcb52ed2ed0",
+        "track_id": "4UZifG6wVTl3dFIeHKLi8y"
+      },
+      {
+        "title": "Galvanize",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738e8f975a2b364769040c8169",
+        "track_id": "4bz7uB4edifWKJXSDxwHcs"
+      },
+      {
+        "title": "Call on Me",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273553b1caf0c9d58183bacccef",
+        "track_id": "1As4KC3YYpu89aBt7EqL2m"
+      }
+    ],
+    "Extras": [
+      {
+        "title": "ANGEL VOICES",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738a137b6b8f14a962ed277635",
+        "track_id": "69urju2iS7zKGTxNVLYt5D"
+      },
+      {
+        "title": "One Hope (ft. David Binney)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273da8d1a5141214c2933eb8157",
+        "track_id": "09gRqhj5Jj4HQG8BKc4CkG"
+      },
+      {
+        "title": "POP/STARS",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273d1241debb8543af8322a7d6a",
+        "track_id": "5sbooPcNgIE22DwO0VNGUJ"
+      },
+      {
+        "title": "Crab Rave",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273428b65f827217fe824aaa2bd",
+        "track_id": "4qDHt2ClApBBzDAvhNGWFd"
+      },
+      {
+        "title": "FitBeat",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273dc81e5a5f65a8ffd665d1a2d",
+        "track_id": "0u1v8aRDxsxBCsrlv6dVPf"
+      },
+      {
+        "title": "Spooky Beat",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273bda8b1a5574f6f92dfd18146",
+        "track_id": "4xsOoVq6UeF74co7CJqzv4"
+      },
+      {
+        "title": "$100 Bills \"215$-Step\" - Remix",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273b344c91a073358142c2c0df7",
+        "track_id": "18m0uC1IMDlPfSWHbYU8c6"
+      },
+      {
+        "title": "Escape Remix",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2731a78dcc6fdf38b53a10b976f",
+        "track_id": "06GvhwoBGASxsFW1YMRMeE"
+      },
+      {
+        "title": "Danger",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27330e62a6e563f1c7ea951a201",
+        "track_id": "28zkjm9ztlJbWvJpoHuc9n"
+      },
+      {
+        "title": "Gone For Good",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273b3cf3dbc7191df85020aa096",
+        "track_id": "6rCNJM0D2zPHy1j1MNIgxf"
+      },
+      {
+        "title": "Burning Sands",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732c809983f07d5128427c0b7a",
+        "track_id": "27HzWyhS60yKqF4LC7dboA"
+      },
+      {
+        "title": "LUDICROUS+",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273420f618b7e8eff18d54a19df",
+        "track_id": "0BLm7lcj3oNyKhvaQia62F"
+      },
+      {
+        "title": "PLAY",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f77e40e50bac5f0c0a428185",
+        "track_id": "1fRadkuwHEqwMuiY5ns15C"
+      },
+      {
+        "title": "EPIC",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737cc95494da2f906dc0c8fbb7",
+        "track_id": "5O7KOryUNhEK5ev7OLWUGe"
+      },
+      {
+        "title": "Space Invaders",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e89af82d1131cf3f7acd68fa",
+        "track_id": "6wegDxG3lFbZdDjvy3Zgyx"
+      },
+      {
+        "title": "Spin Eternally",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b8dc44b34808cb114200bd19",
+        "track_id": "1eXjWnz7I5y7Cek7bro07s"
+      },
+      {
+        "title": "Rum n' Bass",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "6rcX2cAezpErEs8iOmAd3p"
+      },
+      {
+        "title": "Light it up",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27383f4893147ab774a61d6149c",
+        "track_id": "3MA7N8ALJzg4I696jxdk8d"
+      },
+      {
+        "title": "Breezer",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "2tHEEIoJp9UVCpxczYKzjU"
+      },
+      {
+        "title": "Give A Little Love",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732c265b2aa1422296caebe61d",
+        "track_id": "0vwxQOCiFsreHMx1UzuNv5"
+      }
+    ],
+    "Fall Out Boy": [
+      {
+        "title": "Centuries",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2733cf1c1dbcfa3f1ab7282719b",
+        "track_id": "04aAxqtGp5pv12UXAg4pkq"
+      },
+      {
+        "title": "Thnks fr th Mmrs",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273da071ae7564949fbbfc6904d",
+        "track_id": "3Zwu2K0Qa5sT6teCCHPShP"
+      },
+      {
+        "title": "This Ain't A Scene, It's An Arms Race",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273da071ae7564949fbbfc6904d",
+        "track_id": "1oagRT7LfpVlNJN6FSZDGp"
+      },
+      {
+        "title": "Immortals",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2733cf1c1dbcfa3f1ab7282719b",
+        "track_id": "3Te8uLyit6X3ncNW8Fp3K2"
+      },
+      {
+        "title": "I Don't Care",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2739d0807e52789a2715a0419bc",
+        "track_id": "26VG1uCazw9xtVnq8A1vtd"
+      },
+      {
+        "title": "My Songs Know What You Did In The Dark (Light Em Up)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273483a98632e23f6d2623ab75c",
+        "track_id": "2E43WFS4rRc09za2r2GmZl"
+      },
+      {
+        "title": "Dance, Dance",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27371565eda831124be86c603d5",
+        "track_id": "0a7BloCiNzLDD9qSQHh5m7"
+      },
+      {
+        "title": "Irresistible",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2733cf1c1dbcfa3f1ab7282719b",
+        "track_id": "3znPiywA0q1VK2jgAZFDoI"
+      },
+      {
+        "title": "The Phoenix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273483a98632e23f6d2623ab75c",
+        "track_id": "7jwDuO7UZvWs77KNj9HbvF"
+      },
+      {
+        "title": "Uma Thurman",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733cf1c1dbcfa3f1ab7282719b",
+        "track_id": "5PUawWFG1oIS2NwEcyHaCr"
+      },
+      {
+        "title": "Sugar, We're Goin Down",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273221e68c325cfc3821a2a6939",
+        "track_id": "29g8TANm3twLJM2oFw90uI"
+      },
+      {
+        "title": "You're Gonna Go Far, Kid",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273890ce61533a89e00ce593fcb",
+        "track_id": "6TfBA04WJ3X1d1wXhaCFVT"
+      },
+      {
+        "title": "The Ballad of Mona Lisa",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d8f40ad88ed77a939b716d19",
+        "track_id": "5rLi8B8qgk6qThwRnKHW2P"
+      },
+      {
+        "title": "I Write Sins Not Tragedies - 2025 Remaster",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273705c7b1aca82841e10b2eed0",
+        "track_id": "1EGXtlhiC3yxe8cuaUtUdC"
+      },
+      {
+        "title": "Holiday / Boulevard of Broken Dreams",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27308a1b1e0674086d3f1995e1b",
+        "track_id": "0MsrWnxQZxPAcov7c74sSo"
+      },
+      {
+        "title": "Teenagers",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273663b6ce496144fa5c3670ac0",
+        "track_id": "7j31rVgGX9Q2blT92VBEA0"
+      },
+      {
+        "title": "Novocaine",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733cf1c1dbcfa3f1ab7282719b",
+        "track_id": "5F0bmCjKUufNz1bHXfgRwe"
+      },
+      {
+        "title": "This Is War",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273dc71afe98ba69bee55dddf4e",
+        "track_id": "01v7kv0RTVaX4Vs8GcOGOP"
+      }
+    ],
+    "Green Day": [
+      {
+        "title": "American Idiot",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27308a1b1e0674086d3f1995e1b",
+        "track_id": "6nTiIhLmQ3FWhvrGafw2zj"
+      },
+      {
+        "title": "Father of All...",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2733671aa6ee0dcc5930b16852a",
+        "track_id": "17C1AVZVh5jhJU4eAcovpl"
+      },
+      {
+        "title": "Boulevard of Broken Dreams",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27397e3ca5aecb464f021c601d5",
+        "track_id": "1hwJKpe0BPUsq6UUrwBWTw"
+      },
+      {
+        "title": "Holiday",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731bb1db39abc18755d7ab2114",
+        "track_id": "5vfjUAhefN7IjHbTvVCT4Z"
+      },
+      {
+        "title": "Fire, Ready, Aim",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734d5de7ecdeeb8aa38e60d620",
+        "track_id": "3I8Ri6tLa4QA11MMdZywtM"
+      },
+      {
+        "title": "Minority",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736869f1cd33bf72e00313520d",
+        "track_id": "4qjfQnccStTR8zNsb6Mizo"
+      },
+      {
+        "title": "Holiday / Boulevard of Broken Dreams",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27308a1b1e0674086d3f1995e1b",
+        "track_id": "0MsrWnxQZxPAcov7c74sSo"
+      },
+      {
+        "title": "You're Gonna Go Far, Kid",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273890ce61533a89e00ce593fcb",
+        "track_id": "6TfBA04WJ3X1d1wXhaCFVT"
+      },
+      {
+        "title": "What's My Age Again?",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2736da502e35a7a3e48de2b0f74",
+        "track_id": "4LJhJ6DQS7NwE7UKtvcM52"
+      },
+      {
+        "title": "First Date",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d9d27e5b56e2b983e54dba64",
+        "track_id": "1fJFuvU2ldmeAm5nFIHcPP"
+      },
+      {
+        "title": "All The Small Things",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2736da502e35a7a3e48de2b0f74",
+        "track_id": "2m1hi0nfMR9vdGC8UcrnwU"
+      },
+      {
+        "title": "Fat Lip - Remastered 2026",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732223329db1bb9e92f80c4183",
+        "track_id": "2SSgh1eaw4n2p4erkxCJOu"
+      },
+      {
+        "title": "Still Waiting",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d6176a711e031d6522840c52",
+        "track_id": "0jqK7sGTLsHPkQrrcrGuKD"
+      },
+      {
+        "title": "The Pretender",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739d957247c6c610cb7c4da1c5",
+        "track_id": "7x8dCjCr0x6x2lXKujYD34"
+      },
+      {
+        "title": "Teenagers",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273663b6ce496144fa5c3670ac0",
+        "track_id": "7j31rVgGX9Q2blT92VBEA0"
+      },
+      {
+        "title": "Welcome to the Black Parade",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273663b6ce496144fa5c3670ac0",
+        "track_id": "5wQnmLuC1W7ATsArWACrgW"
+      }
+    ],
+    "Hip Hop Mixtape": [
+      {
+        "title": "All Eyez On Me (ft. Big Syke)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273073aebff28f79959d2543596",
+        "track_id": "4VQNCzfZ3MdHEwwErNXpBo"
+      },
+      {
+        "title": "Anaconda",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27305d647d0e976e7fb2460492e",
+        "track_id": "5eqiMMbaeUZ32Q7sS00H35"
+      },
+      {
+        "title": "Gin and Juice",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273733af86f8dea9692a3f59d29",
+        "track_id": "39QBkWKnap8wRSW4WB9OK0"
+      },
+      {
+        "title": "Godzilla (feat. Juice WRLD)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2732f44aec83b20e40f3baef73c",
+        "track_id": "7FIWs0pqAYbP91WWM0vlTQ"
+      },
+      {
+        "title": "Hey Ya!",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736e88eb6508fd94cd1b745ce2",
+        "track_id": "2PpruBYCo4H7WOBJ7Q2EwM"
+      },
+      {
+        "title": "Hypnotize - 2007 Remaster",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273639fea4197e676cfe9512e04",
+        "track_id": "6Tsu3OsuMz4KEGKbOYd6A0"
+      },
+      {
+        "title": "Nuthin' But A \"G\" Thang",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2739710731c9d7baec635f1bab1",
+        "track_id": "5Tbpp3OLLClPJF8t1DmrFD"
+      },
+      {
+        "title": "The Message - 7\" Version",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2735a4d08a81ac6bfbc1fb44ea8",
+        "track_id": "1vePC77pxGSUXLErDHuGtH"
+      },
+      {
+        "title": "The Woo (feat. 50 Cent & Roddy Ricch)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27377ada0863603903f57b34369",
+        "track_id": "1H7KnK26kc1YyellpbINEn"
+      },
+      {
+        "title": "Ms. Jackson",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273153b3d6495031cb813a7451c",
+        "track_id": "0I3q5fE6wg7LIfHGngUTnV"
+      },
+      {
+        "title": "Drop It Like It's Hot",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e803716268c173c3f9a0c057",
+        "track_id": "2NBQmPrOEEjA8VbeWOQGxO"
+      },
+      {
+        "title": "Ni**as In Paris",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27352e61456aa4995ba48d94e30",
+        "track_id": "1auxYwYrFRqZP7t3s7w4um"
+      },
+      {
+        "title": "Big Poppa - 2005 Remaster",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730f51e29700232d57fe8a0830",
+        "track_id": "2g8HN35AnVGIk7B8yMucww"
+      },
+      {
+        "title": "In Da Club",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d843fabb75fef14010e30cae",
+        "track_id": "7iL6o9tox1zgHpKUfh9vuC"
+      },
+      {
+        "title": "So Fresh, So Clean",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273153b3d6495031cb813a7451c",
+        "track_id": "6glsMWIMIxQ4BedzLqGVi4"
+      },
+      {
+        "title": "Juicy - 2005 Remaster",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730f51e29700232d57fe8a0830",
+        "track_id": "5ByAIlEEnxYdvpnezg7HTX"
+      },
+      {
+        "title": "It Was A Good Day",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273994c319841a923465d62e271",
+        "track_id": "2qOm7ukLyHUXWyR4ZWLwxA"
+      },
+      {
+        "title": "Still D.R.E.",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739b19c107109de740bad72df5",
+        "track_id": "503OTo2dSqe7qk76rgsbep"
+      },
+      {
+        "title": "What's The Difference",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739b19c107109de740bad72df5",
+        "track_id": "1SWVDBtw6h3tm9OehOkDhv"
+      }
+    ],
+    "Hip Hop Mixtape 2": [
+      {
+        "title": "tv off (feat. lefty gunplay)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273e2a0a166493a2bde5480a420",
+        "track_id": "0aB0v4027ukVziUGwVGYpG"
+      },
+      {
+        "title": "INDUSTRY BABY (feat. Jack Harlow)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738a09f10b028a8bb55bfed9b8",
+        "track_id": "27NovPIUIRrOZoCHxABJwK"
+      },
+      {
+        "title": "Kiss Me More (feat. SZA)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27314b7b2a920a41166d53ddd49",
+        "track_id": "3DarAbFujv6eYNliUTyqtz"
+      },
+      {
+        "title": "Surround Sound (feat. 21 Savage & Baby Tate)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273cae6e44dcc84e2035c3ad092",
+        "track_id": "1udwFobQ1JoOdWPQrp2b6u"
+      },
+      {
+        "title": "6 Foot 7 Foot (feat. Cory Gunz)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273038c6347f907a6fedc8e2f2a",
+        "track_id": "0WNVjpEIhUMEhnKRgnLZfk"
+      },
+      {
+        "title": "I Like It",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273a0caffda54afd0a65995bbab",
+        "track_id": "58q2HKrzhC3ozto2nDdN4z"
+      },
+      {
+        "title": "NISSAN ALTIMA",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273b245099fe26319344ddf6054",
+        "track_id": "2dKkVF2m160z0RNDN2dddc"
+      },
+      {
+        "title": "MILLION DOLLAR BABY",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27301c0cd5da820e6128655854f",
+        "track_id": "5AJ9hqTS2wcFQCELCFRO7A"
+      },
+      {
+        "title": "Hypnotize - 2014 Remaster",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273fde79b88e2a659c394c5ae30",
+        "track_id": "7KwZNVEaqikRSBSpyhXK2j"
+      },
+      {
+        "title": "California Love - Original Version",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d81a092eb373ded457d94eec",
+        "track_id": "3ia3dJETSOllPsv3LJkE35"
+      },
+      {
+        "title": "Flashing Lights",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27326f7f19c7f0381e56156c94a",
+        "track_id": "5TRPicyLGbAF2LGBFbHGvO"
+      },
+      {
+        "title": "Ni**as In Paris",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27352e61456aa4995ba48d94e30",
+        "track_id": "1auxYwYrFRqZP7t3s7w4um"
+      },
+      {
+        "title": "Alright",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273cdb645498cd3d8a2db4d05e1",
+        "track_id": "3iVcZ5G6tvkXZkZKlMpIUs"
+      },
+      {
+        "title": "Big Poppa - 2005 Remaster",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730f51e29700232d57fe8a0830",
+        "track_id": "2g8HN35AnVGIk7B8yMucww"
+      },
+      {
+        "title": "Praise The Lord (Da Shine) (feat. Skepta)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273bfcb8d00cee4f8257a6b7fe1",
+        "track_id": "7ycWLEP1GsNjVvcjawXz3z"
+      },
+      {
+        "title": "Hit 'Em Up - Single Version",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d81a092eb373ded457d94eec",
+        "track_id": "0Z2J91b2iTGLVTZC4fKgxf"
+      },
+      {
+        "title": "Stronger",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27326f7f19c7f0381e56156c94a",
+        "track_id": "0j2T0R9dR9qdJYsB7ciXhf"
+      },
+      {
+        "title": "Heartless",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273346d77e155d854735410ed18",
+        "track_id": "4EWCNWgDS8707fNSZ1oaA5"
+      }
+    ],
+    "Imagine Dragons": [
+      {
+        "title": "Bad Liar",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273da6f73a25f4c79d0e6b4a8bd",
+        "track_id": "2RSHsoi04658QL5xgQVov3"
+      },
+      {
+        "title": "Believer",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2735675e83f707f1d7271e5cf8a",
+        "track_id": "0pqnGHJpmpxLKifKRmU6WP"
+      },
+      {
+        "title": "Digital",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273da6f73a25f4c79d0e6b4a8bd",
+        "track_id": "4qhDA6s0MkD5XpDqGLHIEY"
+      },
+      {
+        "title": "It's Time",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273407bd04707c463bbb3410737",
+        "track_id": "7MXlTgQeo3IVlMpLnZuhxc"
+      },
+      {
+        "title": "Machine",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273da6f73a25f4c79d0e6b4a8bd",
+        "track_id": "4uGY9CqDtGtaTTLg1cgsWD"
+      },
+      {
+        "title": "Natural",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273da6f73a25f4c79d0e6b4a8bd",
+        "track_id": "2FY7b99s15jUprqC0M5NCT"
+      },
+      {
+        "title": "Radioactive",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273407bd04707c463bbb3410737",
+        "track_id": "62yJjFtgkhUrXktIoSjgP2"
+      },
+      {
+        "title": "Thunder",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2735675e83f707f1d7271e5cf8a",
+        "track_id": "1zB4vmk8tFRmM9UULNzbLB"
+      },
+      {
+        "title": "Warriors",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273fc4fd5caca9f1dc4a3b0460a",
+        "track_id": "1sWeSMifj6Z6kZyI6z3bRc"
+      },
+      {
+        "title": "Whatever It Takes",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2735675e83f707f1d7271e5cf8a",
+        "track_id": "6Qn5zhYkTa37e91HC1D7lb"
+      },
+      {
+        "title": "Enemy (with JID) - from the series Arcane League of Legends",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273fc915b69600dce2991a61f13",
+        "track_id": "3CIyK1V4JEJkg02E4EJnDl"
+      },
+      {
+        "title": "Bones",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273fc915b69600dce2991a61f13",
+        "track_id": "54ipXppHLA8U4yqpOFTUhr"
+      },
+      {
+        "title": "Demons",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273407bd04707c463bbb3410737",
+        "track_id": "5qaEfEh1AtSdrdrByCP7qR"
+      },
+      {
+        "title": "Centuries",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733cf1c1dbcfa3f1ab7282719b",
+        "track_id": "04aAxqtGp5pv12UXAg4pkq"
+      },
+      {
+        "title": "Counting Stars",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739e2f95ae77cf436017ada9cb",
+        "track_id": "2tpWsVSb9UEmDRxAl1zhX1"
+      },
+      {
+        "title": "Something Just Like This",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730c13d3d5a503c84fcc60ae94",
+        "track_id": "6RUKPb4LETWmmr3iAEQktW"
+      },
+      {
+        "title": "Human",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f5c397bd6cdac2a6c287b5bd",
+        "track_id": "58zsLZPvfflaiIbNWoA22O"
+      },
+      {
+        "title": "Heathens",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732ca3ba8f334ca5a5f0312efb",
+        "track_id": "6i0V12jOa3mr6uu4WYhUBr"
+      },
+      {
+        "title": "On Top Of The World",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273407bd04707c463bbb3410737",
+        "track_id": "213x4gsFDm04hSqIUkg88w"
+      },
+      {
+        "title": "Stressed Out",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732df0d98a423025032d0db1f7",
+        "track_id": "3CRDbSIZ4r5MsZ0YwxuEkn"
+      },
+      {
+        "title": "Seven Nation Army",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737028981d09d2e5833c9c78ad",
+        "track_id": "3dPQuX8Gs42Y7b454ybpMR"
+      },
+      {
+        "title": "Hall of Fame (feat. will.i.am)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732e3049fef96abebf336b7366",
+        "track_id": "7wMq5n8mYSKlQIGECKUgTX"
+      }
+    ],
+    "Interscope Mixtape": [
+      {
+        "title": "Counting Stars",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2739e2f95ae77cf436017ada9cb",
+        "track_id": "2tpWsVSb9UEmDRxAl1zhX1"
+      },
+      {
+        "title": "DNA.",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2738b52c6b9bc4e43d873869699",
+        "track_id": "6HZILIRieu8S0iqY8kIKhj"
+      },
+      {
+        "title": "Don't Cha",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2735d9edaa7b844f929a5b2973e",
+        "track_id": "0BxfFnk0YzONqvmrkO0QrB"
+      },
+      {
+        "title": "Party Rock Anthem",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731db908d5f66645cb158837ca",
+        "track_id": "7mitXLIMCflkhZiD34uEQI"
+      },
+      {
+        "title": "Rollin' (Air Raid Vehicle)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734a31b146c7cf07705d912efe",
+        "track_id": "3IV4swNduIRunHREK80owz"
+      },
+      {
+        "title": "Sugar",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2735565f909f898e3e0bc0693f0",
+        "track_id": "5apZZshMRqKuMpyJvbsZa8"
+      },
+      {
+        "title": "The Sweet Escape",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273ed29b3ed6596d0bb0df132e1",
+        "track_id": "07K4GcCDSTiXUF5ssyTRUM"
+      },
+      {
+        "title": "SexyBack (feat. Timbaland)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c6ba98fd3f3b396a6c6f7091",
+        "track_id": "0O45fw2L5vsWpdsOdXwNAR"
+      },
+      {
+        "title": "Poker Face",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e691217483df8798445c82e2",
+        "track_id": "1QV6tiMFM6fSOKOGLMHYYg"
+      },
+      {
+        "title": "Moves Like Jagger - Studio Recording From \"The Voice\" Performance",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739585ff55fff75c5c07a619cb",
+        "track_id": "7pYfyrMNPn3wtoCyqcTVoI"
+      },
+      {
+        "title": "Let's Get It Started - Spike Mix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2735db09bde92cc685403d7068f",
+        "track_id": "4hfIVhq0F0zFUcrbecsYmo"
+      },
+      {
+        "title": "Yeah! (feat. Lil Jon & Ludacris)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273365b3fb800c19f7ff72602da",
+        "track_id": "5rb9QrpfcKFHM1EUbSIurX"
+      },
+      {
+        "title": "Promiscuous",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a6f439c8957170652f9410e2",
+        "track_id": "2gam98EZKrF9XuOkU13ApN"
+      },
+      {
+        "title": "Just Dance",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e691217483df8798445c82e2",
+        "track_id": "1dzQoRqT5ucxXVaAhTcT0J"
+      },
+      {
+        "title": "I Gotta Feeling",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730bd44f5ff9ecc99f7770acc5",
+        "track_id": "4kLLWz7srcuLKA7Et40PQR"
+      },
+      {
+        "title": "Right Round",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737eb51e495a5d31e24e0847cf",
+        "track_id": "3GpbwCm3YxiWDvy29Uo3vP"
+      },
+      {
+        "title": "Crazy In Love (feat. JAŸ-Z)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a9fd4a0405945cd51e8de130",
+        "track_id": "0TwBtDAWpkpM3srywFVOV5"
+      }
+    ],
+    "Lady Gaga": [
+      {
+        "title": "Alejandro",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2735c9890c0456a3719eeecd8aa",
+        "track_id": "1HHeOs6zRdF8Ck58easiAY"
+      },
+      {
+        "title": "Bad Romance",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2735c9890c0456a3719eeecd8aa",
+        "track_id": "0SiywuOBRcynK0uKGWdCnn"
+      },
+      {
+        "title": "Born This Way",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273a5d31644260279be8d0c46c0",
+        "track_id": "30XU4suKzCeoCK9YFzdufg"
+      },
+      {
+        "title": "The Edge Of Glory",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273a5d31644260279be8d0c46c0",
+        "track_id": "57F80059mWaWFvWG3tBTbO"
+      },
+      {
+        "title": "Just Dance",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273e691217483df8798445c82e2",
+        "track_id": "1dzQoRqT5ucxXVaAhTcT0J"
+      },
+      {
+        "title": "Paparazzi",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273e691217483df8798445c82e2",
+        "track_id": "02XnQdf7sipaKBBHixz3Zp"
+      },
+      {
+        "title": "Poker Face",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273e691217483df8798445c82e2",
+        "track_id": "1QV6tiMFM6fSOKOGLMHYYg"
+      },
+      {
+        "title": "Rain On Me (with Ariana Grande)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273c8583f0bd97d3042d4971acf",
+        "track_id": "24ySl2hOPGCDcxBxFIqWBu"
+      },
+      {
+        "title": "Stupid Love",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736040effba89b9b00a6f6743a",
+        "track_id": "7yBbV2k2S2uhaQc24NF2xt"
+      },
+      {
+        "title": "Telephone",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2735c9890c0456a3719eeecd8aa",
+        "track_id": "4TCL0qqKyqsMZml0G3M9IM"
+      },
+      {
+        "title": "Toxic",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273efc6988972cb04105f002cd4",
+        "track_id": "6I9VzXrHxO9rA9A5euc8Ak"
+      },
+      {
+        "title": "Applause",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737da123c944790bfab54b2522",
+        "track_id": "5ka2ajep9OAvU5Sgduhiex"
+      },
+      {
+        "title": "TiK ToK",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27397c7b770b28ffeed164f4d0e",
+        "track_id": "0HPD5WQqrq7wPWR7P7Dw1i"
+      },
+      {
+        "title": "Oops!...I Did It Again",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c50b7d96737041f4bfd844d6",
+        "track_id": "6naxalmIoLFWR0siv8dnQQ"
+      },
+      {
+        "title": "Womanizer",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731abb421ac1fbbe52c127015e",
+        "track_id": "4fixebDZAVToLbUCuEloa2"
+      },
+      {
+        "title": "Only Girl (In The World)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27331548865f7c729290b96c794",
+        "track_id": "2ENexcMEMsYk0rVJigVD3i"
+      },
+      {
+        "title": "S&M",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27331548865f7c729290b96c794",
+        "track_id": "7ySUcLPVX7KudhnmNcgY2D"
+      },
+      {
+        "title": "Hung Up",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273aaa9d84415623c1e790cd07b",
+        "track_id": "3850dYVgOFIXJh5U4BFEWH"
+      },
+      {
+        "title": "...Baby One More Time",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27336cf58e3e7cf36a145b1da18",
+        "track_id": "3MjUtNVVq3C8Fn0MP3zhXa"
+      },
+      {
+        "title": "Gimme More",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d0a8bfe18f25429d76886b1e",
+        "track_id": "6ic8OlLUNEATToEFU3xmaH"
+      }
+    ],
+    "Linkin Park": [
+      {
+        "title": "Bleed It Out",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2736e996745f2c7b8036abef213",
+        "track_id": "0UFDKFqW2oGspYeYqo9wjA"
+      },
+      {
+        "title": "Breaking the Habit",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738b5b6fa1326d996181e71dd7",
+        "track_id": "3dxiWIBVJRlqh9xk144rf4"
+      },
+      {
+        "title": "Faint",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738b5b6fa1326d996181e71dd7",
+        "track_id": "7AB0cUXnzuSlAnyHOqmrZr"
+      },
+      {
+        "title": "Given Up",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2736e996745f2c7b8036abef213",
+        "track_id": "1fLlRApgzxWweF1JTf8yM5"
+      },
+      {
+        "title": "In the End",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e2f039481babe23658fc719a",
+        "track_id": "60a0Rd6pjrkxjPbaKzXjfq"
+      },
+      {
+        "title": "New Divide",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273148cd93cd936ee29cb4db587",
+        "track_id": "6Wx88Mv6b9ofjKMKkdwOJd"
+      },
+      {
+        "title": "Numb",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2735f1f51d14e8bea89484ecd1b",
+        "track_id": "2nLtzopw4rPReszdYBJU6h"
+      },
+      {
+        "title": "One Step Closer",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e2f039481babe23658fc719a",
+        "track_id": "3K4HG9evC7dg3N0R9cYqk4"
+      },
+      {
+        "title": "Papercut",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e2f039481babe23658fc719a",
+        "track_id": "1Vej0qeQ3ioKwpI6FUbRv1"
+      },
+      {
+        "title": "Somewhere I Belong",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738b5b6fa1326d996181e71dd7",
+        "track_id": "3fjmSxt0PskST13CSdBUFx"
+      },
+      {
+        "title": "What I've Done",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2736e996745f2c7b8036abef213",
+        "track_id": "18lR4BzEs7e3qzc0KVkTpU"
+      },
+      {
+        "title": "Last Resort",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273985bf5ede2fe4a048ee85f28",
+        "track_id": "5W8YXBz9MTIDyrpYaCg2Ky"
+      },
+      {
+        "title": "Rollin' (Air Raid Vehicle)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734a31b146c7cf07705d912efe",
+        "track_id": "3IV4swNduIRunHREK80owz"
+      },
+      {
+        "title": "I Hate Everything About You",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2735d4bd2c345c95e847b586403",
+        "track_id": "0M955bMOoilikPXwKLYpoi"
+      },
+      {
+        "title": "Chop Suey!",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27307bc7d2a745636c356b4d0aa",
+        "track_id": "2DlHlPMa4M17kufBvI2lEN"
+      },
+      {
+        "title": "Take A Look Around",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734a31b146c7cf07705d912efe",
+        "track_id": "2avKuMN2QXkaG9vvHa2JLt"
+      },
+      {
+        "title": "BURN IT DOWN",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273987fb4c5ec8790e9f637a4a4",
+        "track_id": "7oVEtyuv9NBmnytsCIsY5I"
+      },
+      {
+        "title": "Bring Me To Life",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27325f49ab23f0ec6332efef432",
+        "track_id": "0COqiPhxzoWICwFCS4eZcp"
+      },
+      {
+        "title": "Animal I Have Become",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273fa4c18fdbd1bf1a39b7b794f",
+        "track_id": "5eFxwmqKrHpSQDOEIFYlgY"
+      },
+      {
+        "title": "Break Stuff",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733783782de74f61e36795bf9c",
+        "track_id": "5cZqsjVs6MevCnAkasbEOX"
+      },
+      {
+        "title": "Toxicity",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27307bc7d2a745636c356b4d0aa",
+        "track_id": "0snQkGI5qnAmohLE7jTsTn"
+      }
+    ],
+    "Linkin Park x Mike Shinoda": [
+      {
+        "title": "Already Over",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273399f393cfc2a3473db081bf2",
+        "track_id": "4Akq61SpQYUE8IuE7hHNH8"
+      },
+      {
+        "title": "Crawling",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e2f039481babe23658fc719a",
+        "track_id": "57BrRMwf9LrcmuOsyGilwr"
+      },
+      {
+        "title": "Fighting Myself",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273fb25458af0290a7f31ee73b5",
+        "track_id": "2ipYQ6pcabz1NovVrr9LKH"
+      },
+      {
+        "title": "In My Head",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27305fb780ea3fc38e4c93e9935",
+        "track_id": "3ryXl6OFAr9fzUpIjAnHIY"
+      },
+      {
+        "title": "Lost",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273f785391ef6dafe95684e8451",
+        "track_id": "373gDROnujxNTFa1FojYIl"
+      },
+      {
+        "title": "More the Victim",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273fb25458af0290a7f31ee73b5",
+        "track_id": "50jyxHSIHAz7N5jIzODvs4"
+      },
+      {
+        "title": "Numb / Encore",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273d3acd0f2186daa8e4cb0f65b",
+        "track_id": "7dyluIqv7QYVTXXZiMWPHW"
+      },
+      {
+        "title": "Remember the Name (feat. Styles of Beyond)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273617b7d3433ff3a447faa7c08",
+        "track_id": "6ndmKwWqMozN2tcZqzCX4K"
+      },
+      {
+        "title": "Last Resort",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273985bf5ede2fe4a048ee85f28",
+        "track_id": "5W8YXBz9MTIDyrpYaCg2Ky"
+      },
+      {
+        "title": "Throne",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27390b88187a9831d91f2438927",
+        "track_id": "0M3adYbGtyRHACP86dey1H"
+      },
+      {
+        "title": "IN MY REMAINS",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273987fb4c5ec8790e9f637a4a4",
+        "track_id": "00KfIFi2TpAaQGPbRbFbKJ"
+      },
+      {
+        "title": "Take A Look Around",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734a31b146c7cf07705d912efe",
+        "track_id": "2avKuMN2QXkaG9vvHa2JLt"
+      },
+      {
+        "title": "Time of Dying",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273fa4c18fdbd1bf1a39b7b794f",
+        "track_id": "6gPd6brcBXlbGdy1obe234"
+      },
+      {
+        "title": "The Diary of Jane - Single Version",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2735aa75a47afe2804e280bd149",
+        "track_id": "0faXHILILebCGnJBPU6KJJ"
+      }
+    ],
+    "Lizzo": [
+      {
+        "title": "2 Be Loved (Am I Ready)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273719683dadb742c14a81be63d",
+        "track_id": "2rmwqU7yzTvzkiaRV53DpT"
+      },
+      {
+        "title": "About Damn Time",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273719683dadb742c14a81be63d",
+        "track_id": "6HMtHNpW6YPi1hrw9tgF8P"
+      },
+      {
+        "title": "Cuz I Love You",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2733ce06002a6d68d6f9683d75b",
+        "track_id": "6YdQgWSpsxhVeX6Xmv3IFJ"
+      },
+      {
+        "title": "Everybody’s Gay",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273719683dadb742c14a81be63d",
+        "track_id": "5uhaFPXTIG06S9Hb2c5tsT"
+      },
+      {
+        "title": "Good as Hell",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273c73afc08102af649ce32d6b4",
+        "track_id": "6KgBpzTuTRPebChN0VTyzV"
+      },
+      {
+        "title": "Juice",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2733ce06002a6d68d6f9683d75b",
+        "track_id": "0k664IuFwVP557Gnx7RhIl"
+      },
+      {
+        "title": "Tempo (feat. Missy Elliott)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2733ce06002a6d68d6f9683d75b",
+        "track_id": "6nBQFAIVFmAx2oZ8p6lUg6"
+      },
+      {
+        "title": "Truth Hurts",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273cf6e41c933cfc7694da6e6d4",
+        "track_id": "3HWzoMvoF3TQfYg4UPszDq"
+      },
+      {
+        "title": "Worship",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731615fc265af74859ad4ed843",
+        "track_id": "5D9Nw6HyFH0k40X8RxHfD6"
+      },
+      {
+        "title": "Water Me",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c73afc08102af649ce32d6b4",
+        "track_id": "4WbO3H3wFGUdrngpMMs4sF"
+      },
+      {
+        "title": "Better in Color",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c73afc08102af649ce32d6b4",
+        "track_id": "0bt3YJTupDqdTKpnFFgs7f"
+      },
+      {
+        "title": "Like a Girl",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733ce06002a6d68d6f9683d75b",
+        "track_id": "5I7sGubUsKo4mVJpBoSVUr"
+      },
+      {
+        "title": "Boys",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c73afc08102af649ce32d6b4",
+        "track_id": "1du4tPkvJfCIuVL6WMtqSs"
+      },
+      {
+        "title": "Make Me Feel",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730a60fb0deda858270cca82ee",
+        "track_id": "5gW5dSy3vXJxgzma4rQuzH"
+      },
+      {
+        "title": "Nails, Hair, Hips, Heels",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273078725b82c9c3d886f16c6fa",
+        "track_id": "6sHd29Tl9Z335EVknKMCRn"
+      },
+      {
+        "title": "Soulmate",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733ce06002a6d68d6f9683d75b",
+        "track_id": "6h2wpo2pshM8QnAvRySEO0"
+      },
+      {
+        "title": "Heaven Help Me",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733ce06002a6d68d6f9683d75b",
+        "track_id": "1xJAmebcsIOntzmfYtXrfc"
+      },
+      {
+        "title": "Good as Hell (feat. Ariana Grande)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c73afc08102af649ce32d6b4",
+        "track_id": "2rjjNUYONZqC7wSd1i6OFq"
+      },
+      {
+        "title": "Hold Up",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738db37bc9a58543471bee78c5",
+        "track_id": "0rzNMzZsubFcXSEh7dnem7"
+      }
+    ],
+    "Metallica": [
+      {
+        "title": "Atlas, Rise!",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2737b10c20f959932a6c790c074",
+        "track_id": "6fjer7Ed6ZUna1EMbwbDrN"
+      },
+      {
+        "title": "Battery",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273668e3aca3167e6e569a9aa20",
+        "track_id": "6UB9mShVLbMm0W4e6vud4C"
+      },
+      {
+        "title": "Blackened",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273fe896727e3db1027ed72d885",
+        "track_id": "1odk70HBNbdk4wU0Ja9JR7"
+      },
+      {
+        "title": "Creeping Death - Remastered",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2739ad3e9959f48d513886b8933",
+        "track_id": "4CLRLdxUDPNeO1xCW0U2zC"
+      },
+      {
+        "title": "Enter Sandman - Remastered 2021",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273c1a13209dfe146aef3296e34",
+        "track_id": "3DwQ7AH3xGD9h65ezslm6q"
+      },
+      {
+        "title": "Fade To Black - Remastered",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27396a926d07aea417327ea024a",
+        "track_id": "5nekfiTN45vlxG0eNJQQye"
+      },
+      {
+        "title": "For Whom The Bell Tolls - Remastered",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2739ad3e9959f48d513886b8933",
+        "track_id": "2dXsILW8gzkosqleHAvl0v"
+      },
+      {
+        "title": "Fuel",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27306cb74d39d123ebe1b3c6631",
+        "track_id": "6FUwPb4mGlUDbx42uspXaZ"
+      },
+      {
+        "title": "Hit The Lights - Remastered",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2732875b8b37127cc23f6915c77",
+        "track_id": "2620eph8P9p5FQ1oQWcWuk"
+      },
+      {
+        "title": "King Nothing - Remastered",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731dd2ec96697cc099ab080acc",
+        "track_id": "4ETrKdcNwMpUhEkxouzbOG"
+      },
+      {
+        "title": "Lux Æterna",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e79f40ea18f4738b8e910b27",
+        "track_id": "0QfZ8OHFnFzLe66iFBww2U"
+      },
+      {
+        "title": "Master Of Puppets",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273668e3aca3167e6e569a9aa20",
+        "track_id": "2MuWTIM3b0YEAskbeeFE1i"
+      },
+      {
+        "title": "Nothing Else Matters - Remastered 2021",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273c1a13209dfe146aef3296e34",
+        "track_id": "6QAsrXPnMSXIbV0yEJHlEX"
+      },
+      {
+        "title": "Sad But True - Remastered 2021",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273c1a13209dfe146aef3296e34",
+        "track_id": "5ltXoDLlI0rFZAmOXbAp5T"
+      },
+      {
+        "title": "The Unforgiven - Remastered 2021",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273c1a13209dfe146aef3296e34",
+        "track_id": "6pAIZfkNBQh4RAiOliPo4t"
+      },
+      {
+        "title": "One",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273fe896727e3db1027ed72d885",
+        "track_id": "02xhLoVqpGmOqvolgrwM8w"
+      },
+      {
+        "title": "Seek & Destroy - Remastered",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273d30fcf6340831edbafb45e38",
+        "track_id": "28WmNsclKsrVmdv3tDmoYU"
+      },
+      {
+        "title": "Ride The Lightning - Remastered",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739ad3e9959f48d513886b8933",
+        "track_id": "4d50VgYqfw1Rd0knRRL3qv"
+      },
+      {
+        "title": "Wherever I May Roam - Remastered 2021",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27376c60d2128c8e4649b85f2b2",
+        "track_id": "3quYoE7KgIIaqVXPd7MpX0"
+      },
+      {
+        "title": "Symphony Of Destruction - Remastered 2012",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734be345f026469be09f12a92e",
+        "track_id": "5mR858YsHYG761aUqZoGkD"
+      },
+      {
+        "title": "The Memory Remains",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27306cb74d39d123ebe1b3c6631",
+        "track_id": "6RbC38oDCIXD8V2AOU1Tjr"
+      },
+      {
+        "title": "Whiplash - Remastered",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d30fcf6340831edbafb45e38",
+        "track_id": "38fIaph07Kd8ZIN6l17ZJs"
+      },
+      {
+        "title": "...And Justice for All",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273fe896727e3db1027ed72d885",
+        "track_id": "4a47TNOfJ9vbpbmU31wpgT"
+      },
+      {
+        "title": "Orion",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273668e3aca3167e6e569a9aa20",
+        "track_id": "2HD5BWFthrNf2uFyEhi53d"
+      },
+      {
+        "title": "The Four Horsemen - Remastered",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d30fcf6340831edbafb45e38",
+        "track_id": "5RrnDgjoFxDINI5aFQPZXt"
+      },
+      {
+        "title": "Holy Wars...The Punishment Due - 2004 Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273be9fa5a89479b6af481938a0",
+        "track_id": "5LyRtsQLhcXmy50VXhQXXS"
+      },
+      {
+        "title": "Don't Tread on Me - Remastered 2021",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27376c60d2128c8e4649b85f2b2",
+        "track_id": "3zbLtkeCoU5LutGs8728c6"
+      }
+    ],
+    "Monstercat Mixtape 2": [
+      {
+        "title": "Accelerate",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273fcef1845a379df29c3b7552e",
+        "track_id": "61kmDZXjXGBWh8YnWjFCQY"
+      },
+      {
+        "title": "DABADABADABADABA",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273c65653aa63f4e971e5dd1bb2",
+        "track_id": "3VxkYtmVCInFfhkbsaMg0B"
+      },
+      {
+        "title": "Dead Man Walking",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2739e6efbf87d6460f4d7a387e0",
+        "track_id": "4ZPwjq0CdxbWFNycxnSUJc"
+      },
+      {
+        "title": "Endgame",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27310b2324f398bd86a3ae42791",
+        "track_id": "5fKWFmXQyTRdBilc6R5TVo"
+      },
+      {
+        "title": "Final Boss",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273a708221114ea04c36de39225",
+        "track_id": "3Z2JFAYUmbE5YkUKmkuQJv"
+      },
+      {
+        "title": "Memory Bank",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736decf0578b4f339d701f7559",
+        "track_id": "43aktSsHN3Pgu0dzw3BS5W"
+      },
+      {
+        "title": "Mercenary",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273f55ecf24aa44a9bd0dc14ab3",
+        "track_id": "6I7FFkcXS58luQoYLzPHi3"
+      },
+      {
+        "title": "Pump",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273125114f2fcdd9d6499ee8334",
+        "track_id": "0wdmg7VuwWNWnRkDWOh27n"
+      },
+      {
+        "title": "RAD",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731cc40df7711728d3ed75d0e6",
+        "track_id": "6OOKfkImPzQ60wK5ElkAKu"
+      },
+      {
+        "title": "RIOT",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27384227bae031d5054f9a90ad5",
+        "track_id": "3M9Ec4VZNCTXgXgpoFHgxj"
+      },
+      {
+        "title": "Thrones of Blood",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273788260291ea0b243469634c4",
+        "track_id": "4TzeLjexlDe7G2Ee7c2vel"
+      },
+      {
+        "title": "Wake Up",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273c08f84829c498d8182d34e29",
+        "track_id": "4oQVLOACv9GfeB9KcDRIo8"
+      },
+      {
+        "title": "Existentia",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732a2d3f8cf6235aa43b8a8c0d",
+        "track_id": "1vtYpAYCC4SH7UnhW0vGrh"
+      },
+      {
+        "title": "BLEEP BLOOP",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730bff89dd140d090489ad5d0e",
+        "track_id": "3HVXJpaAL8ebZxd1oo8Bzc"
+      },
+      {
+        "title": "Keep Up The Pace",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737758f86b506d1a7a8ce759d2",
+        "track_id": "359dqboVug8CoRUE8WNVGf"
+      },
+      {
+        "title": "Jungle Fury",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a8db10e4d2b0198b9d40dd15",
+        "track_id": "3QIovv6ZrMWJvk6yAo71xX"
+      },
+      {
+        "title": "Raise The Black Flag",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b0a0afe4be414b87560285c8",
+        "track_id": "3kCNWwcCbId0cMDwzpVcU1"
+      },
+      {
+        "title": "Overkill",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a8db10e4d2b0198b9d40dd15",
+        "track_id": "4XdaaDFE881SlIaz31pTAG"
+      },
+      {
+        "title": "Descender - 2015",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273fa3fe80f9a498e65c2b567e4",
+        "track_id": "0JZqVnHw3lxOvR7mjxPLic"
+      },
+      {
+        "title": "PLAY",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f77e40e50bac5f0c0a428185",
+        "track_id": "1fRadkuwHEqwMuiY5ns15C"
+      },
+      {
+        "title": "Take That (Bonus Track)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a8db10e4d2b0198b9d40dd15",
+        "track_id": "5Oxx2ro8QfsTFWrKXSLbvA"
+      },
+      {
+        "title": "Save This Wrld",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27304b90879d7aa13999b3f4ee4",
+        "track_id": "2qpOzuQGFqTKNn56w7qShx"
+      }
+    ],
+    "Monstercat vol. 1": [
+      {
+        "title": "Boundless",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27325d0c6594086694e49607337",
+        "track_id": "1A0FWUsihHaPmAHxZZpKbY"
+      },
+      {
+        "title": "Emoji VIP",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273b8067d380cf6b54db6d5cda9",
+        "track_id": "1qxXisQwDMpPfD7tCdxumA"
+      },
+      {
+        "title": "EPIC",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2737cc95494da2f906dc0c8fbb7",
+        "track_id": "5O7KOryUNhEK5ev7OLWUGe"
+      },
+      {
+        "title": "Feeling Stronger - High Maintenance Remix",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2732d4a374486bceaf95b385098",
+        "track_id": "42ZwelVk9yQF4Twt9l43Ba"
+      },
+      {
+        "title": "Overkill",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273a298cbfed2483469321d6ee8",
+        "track_id": "7zKncUwLtKCMzwhEb3Jiqd"
+      },
+      {
+        "title": "Rattlesnake",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27353a48f8c06f67e818fef1817",
+        "track_id": "5Gp2779W5p9qN3idmx0nLQ"
+      },
+      {
+        "title": "Stronger",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734d14391e4249ff8e20ddfb20",
+        "track_id": "6HCmuewveUWxu30HSCsWk5"
+      },
+      {
+        "title": "This Time",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2730f23ca0fa71cc91b439afe42",
+        "track_id": "159xvbYorYT12WDpHe8bD3"
+      },
+      {
+        "title": "Till It's Over",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734c1e90228ddb68b9837c747d",
+        "track_id": "4jEgIGTiWCziKA6ExSttMX"
+      },
+      {
+        "title": "We Won't Be Alone",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2735545b80a9fe26faccb5b6a51",
+        "track_id": "3AayefDdUFxivRs79bX7kV"
+      },
+      {
+        "title": "Emergency",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2736989e86496fb481ccaf39573",
+        "track_id": "7tUKsQslTdyDWKXFFywHjw"
+      },
+      {
+        "title": "Breakdown VIP",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734beda78555042f018a320fe5",
+        "track_id": "1wrKexsB7sCKsRyfu4J4QT"
+      },
+      {
+        "title": "Immortal Flame",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273bc44411a4b33020497f0117c",
+        "track_id": "3PVG65ZSL1qCruAuxPRaLf"
+      },
+      {
+        "title": "Outbreak",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2735a993a10ef92f8ba442784b5",
+        "track_id": "2eQUzzwm9FKMtx98qsWsFf"
+      },
+      {
+        "title": "Beastmode",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273afc8a1e9ebd6d0e102c99593",
+        "track_id": "5oFNTOPx7Zwqi36F4Mnpnh"
+      },
+      {
+        "title": "Hero",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273fb505ea53097e48387f20d40",
+        "track_id": "5KrQbdqvojQAp2wxIO1dtQ"
+      },
+      {
+        "title": "Highscore",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2736fec79522791670659346470",
+        "track_id": "2d8sh2lznqIX5Vrcx1iIoN"
+      },
+      {
+        "title": "Kiko",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2736fec79522791670659346470",
+        "track_id": "6ZSNoSD5vUFGlZZGnKJ75Y"
+      },
+      {
+        "title": "Firepower",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273bc58b02b194cd807cee253a4",
+        "track_id": "0fhT3zvLpm6SmbyMo9btTX"
+      }
+    ],
+    "Original Soundtrack 1": [
+      {
+        "title": "Beat Saber",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "0M9sEebLoVR5aeRcsExon9"
+      },
+      {
+        "title": "Escape (ft. Summer Haze)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "0WBoNTForFJonXKPhpi78t"
+      },
+      {
+        "title": "Legend (ft. Backchat)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "2ZGwIc2FbDiOLcU4MG7MWB"
+      },
+      {
+        "title": "Country Rounds (Sqeepo Remix)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "2CLCydSh9ZRw1oCAEtgd0d"
+      },
+      {
+        "title": "Turn Me On (ft. Tiny C)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "6qGBepxTrQGELRoFT9CdRs"
+      },
+      {
+        "title": "Breezer",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "2tHEEIoJp9UVCpxczYKzjU"
+      },
+      {
+        "title": "$100 Bills",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "3pEOGRo7WBjQV0u9fzCbRr"
+      },
+      {
+        "title": "Balearic Pumping",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "0fwKu2qDEmNZF9JyqRcN2L"
+      },
+      {
+        "title": "Commercial Pumping",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "3KyEpwxM6WoRI9h5LUeaFj"
+      },
+      {
+        "title": "Lvl Insane",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "1JQWPgzxolrgTdYZ6mzDCb"
+      },
+      {
+        "title": "I Need You",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "0XvUC7XsxvXl6U3jblqm2y"
+      },
+      {
+        "title": "Unlimited Power",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "3u7cP7EJnzjTAT6XtexKNV"
+      },
+      {
+        "title": "Rum n' Bass",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "6rcX2cAezpErEs8iOmAd3p"
+      },
+      {
+        "title": "Origins",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273ea964b000ca37e16cb2d8353",
+        "track_id": "3pRAvMxhN6kYaFmItS5Tmh"
+      },
+      {
+        "title": "FitBeat",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273dc81e5a5f65a8ffd665d1a2d",
+        "track_id": "0u1v8aRDxsxBCsrlv6dVPf"
+      },
+      {
+        "title": "Burning Sands",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732c809983f07d5128427c0b7a",
+        "track_id": "27HzWyhS60yKqF4LC7dboA"
+      },
+      {
+        "title": "Full Charge",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27303ea90d00ff4259a85bcc767",
+        "track_id": "4NfWyiEESXQQYeqRgHIn04"
+      },
+      {
+        "title": "LUDICROUS+",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273420f618b7e8eff18d54a19df",
+        "track_id": "0BLm7lcj3oNyKhvaQia62F"
+      },
+      {
+        "title": "Give A Little Love",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732c265b2aa1422296caebe61d",
+        "track_id": "0vwxQOCiFsreHMx1UzuNv5"
+      },
+      {
+        "title": "Tokyo Takedown",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737d84d9e6ca029b8f80381522",
+        "track_id": "6VZCdqqSYN2gdwgfJUM1bS"
+      }
+    ],
+    "Original Soundtrack 2": [
+      {
+        "title": "Unlimited Power",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "3u7cP7EJnzjTAT6XtexKNV"
+      },
+      {
+        "title": "Rum n' Bass",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "6rcX2cAezpErEs8iOmAd3p"
+      },
+      {
+        "title": "Be There For You",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "0zDAH9Vyi1JsJCTrzaIEnv"
+      },
+      {
+        "title": "Elixia",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "3rjXkbQOpZ9PMikiy8nwJr"
+      },
+      {
+        "title": "I Need You",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "0XvUC7XsxvXl6U3jblqm2y"
+      },
+      {
+        "title": "Burning Sands",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732c809983f07d5128427c0b7a",
+        "track_id": "27HzWyhS60yKqF4LC7dboA"
+      },
+      {
+        "title": "Give A Little Love",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732c265b2aa1422296caebe61d",
+        "track_id": "0vwxQOCiFsreHMx1UzuNv5"
+      },
+      {
+        "title": "Full Charge",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27303ea90d00ff4259a85bcc767",
+        "track_id": "4NfWyiEESXQQYeqRgHIn04"
+      },
+      {
+        "title": "LUDICROUS+",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273420f618b7e8eff18d54a19df",
+        "track_id": "0BLm7lcj3oNyKhvaQia62F"
+      },
+      {
+        "title": "Lvl Insane",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "1JQWPgzxolrgTdYZ6mzDCb"
+      },
+      {
+        "title": "Tokyo Takedown",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737d84d9e6ca029b8f80381522",
+        "track_id": "6VZCdqqSYN2gdwgfJUM1bS"
+      },
+      {
+        "title": "PLAY",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f77e40e50bac5f0c0a428185",
+        "track_id": "1fRadkuwHEqwMuiY5ns15C"
+      },
+      {
+        "title": "Reason For Living",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27324b7b667571a6d6f143a7f63",
+        "track_id": "6mGt5QiWYv3HxiwjJdXFWC"
+      },
+      {
+        "title": "Space Invaders",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e89af82d1131cf3f7acd68fa",
+        "track_id": "6wegDxG3lFbZdDjvy3Zgyx"
+      },
+      {
+        "title": "Immortal",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27354ed2ae2dd1ea106ae7a6ecf",
+        "track_id": "6DAiEq2Fb0cnBZeSa87L7P"
+      }
+    ],
+    "Original Soundtrack 3": [
+      {
+        "title": "Origins",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738b7cd0fb9701bd21785cb82e",
+        "track_id": "2nuv5gaRQgBruSL0YmJCaK"
+      },
+      {
+        "title": "Reason For Living",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27324b7b667571a6d6f143a7f63",
+        "track_id": "6mGt5QiWYv3HxiwjJdXFWC"
+      },
+      {
+        "title": "Give A Little Love",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738b7cd0fb9701bd21785cb82e",
+        "track_id": "0ulw3x2dNFEFtWA0d9pN29"
+      },
+      {
+        "title": "Full Charge",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738b7cd0fb9701bd21785cb82e",
+        "track_id": "3muP9fUH4w2qJDENI4cAdx"
+      },
+      {
+        "title": "Immortal",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738b7cd0fb9701bd21785cb82e",
+        "track_id": "6bPAARnifd5ZzsqQU70Wzc"
+      },
+      {
+        "title": "Burning Sands",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738b7cd0fb9701bd21785cb82e",
+        "track_id": "7M6MGrIDZeQlmGMqyk3BAw"
+      },
+      {
+        "title": "I Need You",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "0XvUC7XsxvXl6U3jblqm2y"
+      },
+      {
+        "title": "Rum n' Bass",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "6rcX2cAezpErEs8iOmAd3p"
+      },
+      {
+        "title": "Unlimited Power",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "3u7cP7EJnzjTAT6XtexKNV"
+      },
+      {
+        "title": "LUDICROUS+",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273420f618b7e8eff18d54a19df",
+        "track_id": "0BLm7lcj3oNyKhvaQia62F"
+      },
+      {
+        "title": "EPIC",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737cc95494da2f906dc0c8fbb7",
+        "track_id": "5O7KOryUNhEK5ev7OLWUGe"
+      },
+      {
+        "title": "Space Invaders",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e89af82d1131cf3f7acd68fa",
+        "track_id": "6wegDxG3lFbZdDjvy3Zgyx"
+      },
+      {
+        "title": "SAIKOU",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27381009dec656ce810620b2ffc",
+        "track_id": "0wHNzLTeVSOF7iAH4C8Kv9"
+      },
+      {
+        "title": "Elixia",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "3rjXkbQOpZ9PMikiy8nwJr"
+      },
+      {
+        "title": "PLAY",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f77e40e50bac5f0c0a428185",
+        "track_id": "1fRadkuwHEqwMuiY5ns15C"
+      },
+      {
+        "title": "Turn Me On (ft. Tiny C)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734f5a64292379a257827829ce",
+        "track_id": "6qGBepxTrQGELRoFT9CdRs"
+      }
+    ],
+    "Original Soundtrack 4": [
+      {
+        "title": "Into The Dream",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2733f4f07efbead035f24a09b5d",
+        "track_id": "7ciuMNLqauyzbbBZHMXoGB"
+      },
+      {
+        "title": "It Takes Me",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273f8fe707b00a04f705ab2cc14",
+        "track_id": "4LBwYkqH0lV8SJQcoUobLF"
+      },
+      {
+        "title": "LUDICROUS+",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273420f618b7e8eff18d54a19df",
+        "track_id": "0BLm7lcj3oNyKhvaQia62F"
+      },
+      {
+        "title": "Spin Eternally",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273b8dc44b34808cb114200bd19",
+        "track_id": "1eXjWnz7I5y7Cek7bro07s"
+      },
+      {
+        "title": "Rum n' Bass",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "6rcX2cAezpErEs8iOmAd3p"
+      },
+      {
+        "title": "Final-Boss-Chan",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731d657a787bebc2197b3fff07",
+        "track_id": "3gFExqKMgK02cgBKxrB4SM"
+      },
+      {
+        "title": "GHOST",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27386e5002e1303006721417092",
+        "track_id": "4HntG3WOZFqZ26jJXYrod3"
+      },
+      {
+        "title": "Firestarter",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c0ee87063081148b43e3ddb7",
+        "track_id": "2m5gKQoDTZk545cXQwp5im"
+      },
+      {
+        "title": "Space Invaders",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e89af82d1131cf3f7acd68fa",
+        "track_id": "6wegDxG3lFbZdDjvy3Zgyx"
+      },
+      {
+        "title": "Curtains (All Night Long)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27345ff2589929724e118922b41",
+        "track_id": "4CUDNxxDaIi1QXuZSTtIw5"
+      },
+      {
+        "title": "I Need You",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "0XvUC7XsxvXl6U3jblqm2y"
+      },
+      {
+        "title": "Light it up",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27383f4893147ab774a61d6149c",
+        "track_id": "3MA7N8ALJzg4I696jxdk8d"
+      },
+      {
+        "title": "Unlimited Power",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734892a8a3fefbeaca8d9a5ffa",
+        "track_id": "3u7cP7EJnzjTAT6XtexKNV"
+      },
+      {
+        "title": "Law of the Jungle",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27340922567dd4d8844c49e70a8",
+        "track_id": "76KPsVQAIWNQ56kJZInmsz"
+      }
+    ],
+    "Original Soundtrack 5": [
+      {
+        "title": "I Wanna Be A Machine",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27345ff2589929724e118922b41",
+        "track_id": "0crWBrpRLkMHmOgYq8CXsV"
+      },
+      {
+        "title": "Curtains (All Night Long)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27345ff2589929724e118922b41",
+        "track_id": "4CUDNxxDaIi1QXuZSTtIw5"
+      },
+      {
+        "title": "Magic",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27345ff2589929724e118922b41",
+        "track_id": "3ivoPnunhveUjC6eg5dxHd"
+      },
+      {
+        "title": "Firestarter",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27345ff2589929724e118922b41",
+        "track_id": "7ay2SCd8lx1KKD8EuhaNsY"
+      },
+      {
+        "title": "Final-Boss-Chan",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27345ff2589929724e118922b41",
+        "track_id": "0sJKDI7HlmUkvvELi9Eter"
+      },
+      {
+        "title": "Spin Eternally",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b8dc44b34808cb114200bd19",
+        "track_id": "1eXjWnz7I5y7Cek7bro07s"
+      },
+      {
+        "title": "LUDICROUS+",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273420f618b7e8eff18d54a19df",
+        "track_id": "0BLm7lcj3oNyKhvaQia62F"
+      },
+      {
+        "title": "Burning Sands",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732c809983f07d5128427c0b7a",
+        "track_id": "27HzWyhS60yKqF4LC7dboA"
+      },
+      {
+        "title": "Escape Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731a78dcc6fdf38b53a10b976f",
+        "track_id": "06GvhwoBGASxsFW1YMRMeE"
+      },
+      {
+        "title": "$1.78",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27345ff2589929724e118922b41",
+        "track_id": "2XC0N781230vzLSuC25ANe"
+      },
+      {
+        "title": "Ping! 2",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273114b3842e1442d8ad3a86666",
+        "track_id": "18fIVCn75aK0rXYtMjg2v9"
+      },
+      {
+        "title": "Pursuit",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273864b6d8dafa0f9e7fd83c7e5",
+        "track_id": "5nWyT3FhAWXAEKTeOL22W7"
+      },
+      {
+        "title": "GHOST",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27386e5002e1303006721417092",
+        "track_id": "4HntG3WOZFqZ26jJXYrod3"
+      },
+      {
+        "title": "It Takes Me",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f8fe707b00a04f705ab2cc14",
+        "track_id": "4LBwYkqH0lV8SJQcoUobLF"
+      },
+      {
+        "title": "Milky Ways",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738f40718549807f20ef1e14dd",
+        "track_id": "4Lh9y6lykMrLL3MBhx0CeO"
+      }
+    ],
+    "Original Soundtrack 6": [
+      {
+        "title": "Heavy Weight",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273290d7fd5e98e2b8f5eca3a2d",
+        "track_id": "7bfH9XrDTrgkXCvMDTXbRj"
+      },
+      {
+        "title": "Lift Off",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273ddbc0aff3c55f8676ed9bf93",
+        "track_id": "3RDyUJfJP9mCS9OgWZqO7e"
+      },
+      {
+        "title": "Power of the Saber Blade",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27353888de94493e604572838d1",
+        "track_id": "1rzLqwGDGEIaeLUCfTcYdi"
+      },
+      {
+        "title": "Tempo-Katana",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273574a1afc6e6663cf8476de28",
+        "track_id": "6dAtxh1oo9MTL9fjZnXWyI"
+      },
+      {
+        "title": "Cathedral",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273ede4c4c762c501d8b2902e64",
+        "track_id": "7HHKSGT1lS27UtJoAEpcnM"
+      },
+      {
+        "title": "STEREO",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273316dc5098164ceb2edeea707",
+        "track_id": "7BF0YStgkz3SbuEWkodlP5"
+      },
+      {
+        "title": "Tomb",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27342d3559558a1f8f34b67e626",
+        "track_id": "084c7p3e5a9gLqmcPDf4b3"
+      },
+      {
+        "title": "Moonbeam",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739b5123d1a0e562e67d98f4e0",
+        "track_id": "6oHWfTF3ThxqIUq2YxQeU2"
+      },
+      {
+        "title": "Burning Sands",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732c809983f07d5128427c0b7a",
+        "track_id": "27HzWyhS60yKqF4LC7dboA"
+      },
+      {
+        "title": "FAR OUT - VIP",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2735c8c7efeb54fea387cd67416",
+        "track_id": "7MkQcCKy90nZcoHGOdA7N8"
+      },
+      {
+        "title": "Moonflowers",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27394e7572f23c599a5cd14bcea",
+        "track_id": "5YVcQX21kwiGJA5j1SbsGI"
+      },
+      {
+        "title": "Moonlight Sonata (3rd Movement)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739b47da461759cc6af4e3d06f",
+        "track_id": "44FpdGyXruaIZRTUCgpRmc"
+      },
+      {
+        "title": "Unearthly Havoc",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f7539154fdbc6457e94ed750",
+        "track_id": "14FdYo04eioDD4Mm5Pdv6m"
+      },
+      {
+        "title": "The Master",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731d5456f2db100d0b8bad49be",
+        "track_id": "0GnpoxWLJIaCIzf4aZU4mA"
+      }
+    ],
+    "Original Soundtrack 7": [
+      {
+        "title": "Damage - Ingame Version",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273494db287932df691d0b545a2",
+        "track_id": "3Y4lLyFB0tuR4OHZ4DPlz9"
+      },
+      {
+        "title": "Lustre - Ingame Version",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273494db287932df691d0b545a2",
+        "track_id": "4LonWRftmYgZZFEtO7ThFr"
+      },
+      {
+        "title": "The Master - Ingame Version",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273494db287932df691d0b545a2",
+        "track_id": "1oDOZEVJM9k298yfvYQ1Dl"
+      },
+      {
+        "title": "World Wide Web - Ingame Version",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273494db287932df691d0b545a2",
+        "track_id": "1hEwBANsWREzSfPDg99YMy"
+      },
+      {
+        "title": "DIODE WAR",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27310d75afb41e82923c54ae064",
+        "track_id": "36OjZ4YRgyidljUbJuyBHj"
+      },
+      {
+        "title": "HOT SHOT",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27342d19f07b27a7716ee1ecc34",
+        "track_id": "3W4Kg9woGNvTG0TpR9gJs2"
+      },
+      {
+        "title": "Together Forever",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738bc4f77fc8852550edbeadae",
+        "track_id": "2MuRmcXYKkFuiwUjxSqUtR"
+      },
+      {
+        "title": "HEART",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733787ddb2ea8bcec8d06a3afe",
+        "track_id": "5RVQdoNGverZsRMgXd0HBx"
+      },
+      {
+        "title": "Lustre",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738f931c069eaf88ced037ffe1",
+        "track_id": "0Qzfhmf3GkKu5F8CqiRLN3"
+      },
+      {
+        "title": "Citadel",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d1a7bc3c134d87d2564a9dbc",
+        "track_id": "36ef06Aa3nF4xo3sLfy2VF"
+      },
+      {
+        "title": "Curse of the Moai",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a7fe7a6116720491b900b4ce",
+        "track_id": "3yvGyI8LoTrT3oqeZJNI2A"
+      },
+      {
+        "title": "Phone Me First",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27368ae3c867bc0fffdb69112d0",
+        "track_id": "6k2Z9mZBcx43k1qXkQIFOC"
+      },
+      {
+        "title": "Yours",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b6d6876dee85e4c850cd54ab",
+        "track_id": "6ij6B0gHnsDae3xmY9pIpV"
+      },
+      {
+        "title": "Tomb",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27342d3559558a1f8f34b67e626",
+        "track_id": "084c7p3e5a9gLqmcPDf4b3"
+      }
+    ],
+    "Original Soundtrack 8": [
+      {
+        "title": "Badly",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27364081da0599e90d70f307f71",
+        "track_id": "001lac3DeGqG6wKk7wRFPT"
+      },
+      {
+        "title": "Dragon Smash Goblin",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27364081da0599e90d70f307f71",
+        "track_id": "6F11Oy35aQWuGgR99Wsr6v"
+      },
+      {
+        "title": "Overload",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27364081da0599e90d70f307f71",
+        "track_id": "3wrCkRXFYz7mmAO3lZfMDU"
+      },
+      {
+        "title": "STARLIGHT",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27364081da0599e90d70f307f71",
+        "track_id": "4uXOH46yYFbN5pWLKYGdfQ"
+      },
+      {
+        "title": "Monday Not Sick Anymore",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27364081da0599e90d70f307f71",
+        "track_id": "6SczcbL0SjEfDSojRpZ1KD"
+      },
+      {
+        "title": "The Master II: Blades Of Chaos",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738b7b1aa3ab64c41c09003dc1",
+        "track_id": "5IxW8dHwQJX1gtx3A13N2g"
+      },
+      {
+        "title": "KILLSHOT",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a8fc8e4cda47382b296a2153",
+        "track_id": "4hv6m0O3qhmGrbyZwV1Uwi"
+      },
+      {
+        "title": "Cutlass",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273ced523cb7d263991050944a3",
+        "track_id": "03pIppcIz8blA1VeVkj76I"
+      },
+      {
+        "title": "The Master",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731d5456f2db100d0b8bad49be",
+        "track_id": "0GnpoxWLJIaCIzf4aZU4mA"
+      },
+      {
+        "title": "Death By Glamour - VGR Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730ffcb0d8ef8df804ff165f75",
+        "track_id": "1JOhft4jz7TxEOFP1VryEe"
+      },
+      {
+        "title": "Slash Inferno",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734b102b3e5105046fb6d202f6",
+        "track_id": "4oQFfk5sNHiBVFlQgji9uP"
+      },
+      {
+        "title": "ASGORE - PrototypeRaptor Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730ffcb0d8ef8df804ff165f75",
+        "track_id": "7bYPHFIVTcrp7isTfvM2yh"
+      },
+      {
+        "title": "Heatseeker",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f4c35c2cf94245306be9c1d6",
+        "track_id": "4P4fiSeJol4XTq5yGTo2Fs"
+      },
+      {
+        "title": "Illuzion",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732d6511e66af579d3abba7c77",
+        "track_id": "0lnlFbZzi1irGWQuZjQ8wA"
+      },
+      {
+        "title": "Eta Carnis",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737fe7ebed5a12cf5bea9d9c51",
+        "track_id": "2BmPf36mmbrkh3IEl0lfDY"
+      },
+      {
+        "title": "Underworld",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731cdbecb457ef6d4c1ca6d8a3",
+        "track_id": "5ucYLlRoN3Llt45jJFwXfK"
+      }
+    ],
+    "Original Soundtrack 9": [
+      {
+        "title": "Flameblade",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2737bb906d0d7ea62fde972233a",
+        "track_id": "0yEyIw5SWJKkKd5JuijWZU"
+      },
+      {
+        "title": "LFG",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2737bb906d0d7ea62fde972233a",
+        "track_id": "72kmmUQN0TGkQM9cuEsSEz"
+      },
+      {
+        "title": "Memory Marker",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2737bb906d0d7ea62fde972233a",
+        "track_id": "1uxSE6TMM4ckIMB28q3NvH"
+      },
+      {
+        "title": "Nostalgia is a Curse",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2737bb906d0d7ea62fde972233a",
+        "track_id": "2z3OrQWHSrYlJvA0hGYSTO"
+      },
+      {
+        "title": "One of Us",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2737bb906d0d7ea62fde972233a",
+        "track_id": "6IbaurljSBe1TuFNn5lha5"
+      },
+      {
+        "title": "Purr",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2737bb906d0d7ea62fde972233a",
+        "track_id": "7I9EerOYKVeGTTyDT5MwZs"
+      },
+      {
+        "title": "Signal Jammer",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2737bb906d0d7ea62fde972233a",
+        "track_id": "1OtDACJfYLeyZssuSnjhZC"
+      },
+      {
+        "title": "Party Favor - Instrumental",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f4691474ae372ba213b988a6",
+        "track_id": "60AlTM7Y7mT9zF9vZuwcLw"
+      },
+      {
+        "title": "Your World",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27328b37291e05016793fad44ea",
+        "track_id": "4BXFoQBfeayUkPIHBCZISC"
+      },
+      {
+        "title": "Hit 'Em",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27312bdfeca6c08a7b149509bac",
+        "track_id": "1nLeJkaXps3YZ4TZSBqE7Y"
+      },
+      {
+        "title": "Shadow's Way, Heart's Way",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d24f02767d0b9b104f124467",
+        "track_id": "6gs9bk0scDB3gbOYGvHQ6u"
+      },
+      {
+        "title": "World Bowser (From \"Super Mario 3D World\")",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27365215d950e0a0a9adf5841e3",
+        "track_id": "1AyxrbJUUX9IGvxzCs7cxw"
+      },
+      {
+        "title": "I LIKE LOUD THINGS - Venelithe Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e6366570852e4676f4fc2075",
+        "track_id": "2rDt6pY4gYsCyPovviRev4"
+      },
+      {
+        "title": "Party Favor",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f4691474ae372ba213b988a6",
+        "track_id": "2aHxRQGqUH58sUptShLRWP"
+      },
+      {
+        "title": "iterations",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737194789f0c7dc60166781745",
+        "track_id": "7oOYgPeqfNV2Y5Z7OLGmAn"
+      },
+      {
+        "title": "Beautiful Creature - Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732aa4ac9d543e7e8a7e4ac020",
+        "track_id": "5bqUHZIn9FGkzzWsCujyqG"
+      },
+      {
+        "title": "Wolfbun Rush!",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d5480b1ac599167eb66af43c",
+        "track_id": "19KYOvrstv0i0MWqt9v6Gs"
+      }
+    ],
+    "Panic! At The Disco": [
+      {
+        "title": "The Greatest Show",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2730703eca0a035007b44ae2778",
+        "track_id": "55PZSFcKQxXH5BOOcDA6yI"
+      },
+      {
+        "title": "Victorious",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27323152d9337d6c57b116ed13a",
+        "track_id": "6od5hFv9IT5JHc7NEF9HRv"
+      },
+      {
+        "title": "Emperor's New Clothes",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27323152d9337d6c57b116ed13a",
+        "track_id": "3px2rAPu74ltbkf9eZsZ8h"
+      },
+      {
+        "title": "High Hopes",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273c5148520a59be191eea16989",
+        "track_id": "1rqqCSm0Qe4I9rUvWncaom"
+      },
+      {
+        "title": "Crazy = Genius",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27323152d9337d6c57b116ed13a",
+        "track_id": "6V68ItawQkQlZhYIf1S86C"
+      },
+      {
+        "title": "Dancing's Not a Crime",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273c5148520a59be191eea16989",
+        "track_id": "6PFoEnjp0PAe5siGswjH9i"
+      },
+      {
+        "title": "Hey Look Ma, I Made It",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273c5148520a59be191eea16989",
+        "track_id": "22oEJW6r2rMb9z4IntfyEa"
+      },
+      {
+        "title": "Say Amen (Saturday Night)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273c5148520a59be191eea16989",
+        "track_id": "76vMKwFtdDDCLcM6zXybjB"
+      },
+      {
+        "title": "Sugar Soaker",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273c6ca149d27c58bb9378b65f9",
+        "track_id": "5SJdekNLV0K53bTxkP3tyq"
+      },
+      {
+        "title": "Viva Las Vengeance",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273c6ca149d27c58bb9378b65f9",
+        "track_id": "5TshTIGten6gMBMf8lgbf0"
+      },
+      {
+        "title": "King of the Clouds",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c5148520a59be191eea16989",
+        "track_id": "50Hv5NZIM0puIUoBttjpfb"
+      },
+      {
+        "title": "Roaring 20s",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c5148520a59be191eea16989",
+        "track_id": "0wdV94AXGRphrbkDWLNzVC"
+      },
+      {
+        "title": "One of the Drunks",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c5148520a59be191eea16989",
+        "track_id": "5trCWbYtza0QUxdmF9HAPX"
+      },
+      {
+        "title": "This Is Gospel",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733d01f39642426b65217fbe21",
+        "track_id": "3yZQk5PC52CCmT4ZaTIKvv"
+      },
+      {
+        "title": "Irresistible",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733cf1c1dbcfa3f1ab7282719b",
+        "track_id": "3znPiywA0q1VK2jgAZFDoI"
+      },
+      {
+        "title": "Uma Thurman",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733cf1c1dbcfa3f1ab7282719b",
+        "track_id": "5PUawWFG1oIS2NwEcyHaCr"
+      },
+      {
+        "title": "(Fuck A) Silver Lining",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c5148520a59be191eea16989",
+        "track_id": "3BDxv4ORzOpXAsa4lWVl4i"
+      },
+      {
+        "title": "The Overpass",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c5148520a59be191eea16989",
+        "track_id": "4hUR3thIs01mQUtVmZFJ8F"
+      },
+      {
+        "title": "Old Fashioned",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c5148520a59be191eea16989",
+        "track_id": "18ULKfQl3KpCnklAKFfO2t"
+      },
+      {
+        "title": "Miss Jackson (feat. LOLO)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2733d01f39642426b65217fbe21",
+        "track_id": "46Kcradxrva9Dny4lHU1b3"
+      }
+    ],
+    "Queen": [
+      {
+        "title": "Another One Bites The Dust",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e8b066f70c206551210d902b",
+        "track_id": "2k1yPYf9WGA4LiqcLVwtzn"
+      },
+      {
+        "title": "Bohemian Rhapsody",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e8b066f70c206551210d902b",
+        "track_id": "3z8h0TU7ReDPLIbEnYhWZb"
+      },
+      {
+        "title": "Crazy Little Thing Called Love",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e8b066f70c206551210d902b",
+        "track_id": "1F9NVicWfNQA5ki8WmEtk8"
+      },
+      {
+        "title": "Don't Stop Me Now",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273916b7c657bf881f4e40c90f9",
+        "track_id": "0DrDcqWpokMlhKYJSwoT4B"
+      },
+      {
+        "title": "I Want It All - Remastered 2011",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273f7c223721f1d860395444dbe",
+        "track_id": "2huPrhpbAW7MmfEgRu6oDV"
+      },
+      {
+        "title": "Killer Queen",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e8b066f70c206551210d902b",
+        "track_id": "300YN8ebGB90nDuzgz0f3O"
+      },
+      {
+        "title": "One Vision - Remastered 2011",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e98d08fbea1a2f03229abc20",
+        "track_id": "3ROPrLWea9uICOW4V2Px1y"
+      },
+      {
+        "title": "Stone Cold Crazy - Remastered 2011",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27309e2ec500166cf2d5ac21050",
+        "track_id": "6d2UQWWWZj3k4BE6WcN4IT"
+      },
+      {
+        "title": "Somebody To Love",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e8b066f70c206551210d902b",
+        "track_id": "5txoZyuAmtCfmDjUCEphWm"
+      },
+      {
+        "title": "We Are The Champions - Remastered 2011",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2731f7077ae1018b5fbab08dfa8",
+        "track_id": "1lCRw5FEZ1gPDNPzy1K4zW"
+      },
+      {
+        "title": "We Will Rock You",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27300aadbe1dbe4be614a86221c",
+        "track_id": "03jhnLcIT8C4DhXnNecOZv"
+      },
+      {
+        "title": "Radio Ga Ga",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730b6e29757c37fb90e4587f65",
+        "track_id": "6N717o83wbmahFGUqkjQj7"
+      },
+      {
+        "title": "Under Pressure (feat. David Bowie)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27344c0a9843fac69db4d56d14e",
+        "track_id": "2nrG5UtAcqXbYttu7MXP1p"
+      },
+      {
+        "title": "I Want to Break Free - Single Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273975560eaf8d7e9addc85f30d",
+        "track_id": "6FDs6KxDX1uFDWvQGeZLCp"
+      },
+      {
+        "title": "Paradise City",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27321ebf49b3292c3f0f575f0f5",
+        "track_id": "6eN1f9KNmiWEhpE2RhQqB5"
+      },
+      {
+        "title": "I Want To Break Free",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730cb397024b7a1185c070d65a",
+        "track_id": "5lmMeytpSOBTzFYRS32fwA"
+      },
+      {
+        "title": "Smoke On The Water - Remastered 2012",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a729c9c3dec04b99d889c66f",
+        "track_id": "5MMnwYs0hIxkENRsbkWJ2G"
+      },
+      {
+        "title": "Hey Jude - Remastered 2009",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2736e3d3c964df32136fb1cd594",
+        "track_id": "3m7V717IKZqZLW5qUIOxdD"
+      },
+      {
+        "title": "Welcome To The Jungle",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27321ebf49b3292c3f0f575f0f5",
+        "track_id": "0G21yYKMZoHa30cYVi1iA8"
+      },
+      {
+        "title": "Another Brick in the Wall, Pt. 2",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b694e89ba937dd2631ff584c",
+        "track_id": "4gMgiXfqyzZLMhsksGmbQV"
+      },
+      {
+        "title": "Thunderstruck",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739a9b1cc067e4460da04adce2",
+        "track_id": "57bgtoPSgt236HzfBOd8kj"
+      }
+    ],
+    "Rock Mixtape": [
+      {
+        "title": "Born To Be Wild",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273ec7e2c5c7ecd29301f1c4b93",
+        "track_id": "63OFKbMaZSDZ4wtesuuq6f"
+      },
+      {
+        "title": "Eye of the Tiger",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273f4a2ccbe20d6d52f16816812",
+        "track_id": "2KH16WveTQWT6KOG9Rg6e2"
+      },
+      {
+        "title": "I Was Made For Lovin' You",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734384b6976cadaec272114022",
+        "track_id": "07q0QVgO56EorrSGHC48y3"
+      },
+      {
+        "title": "Free Bird",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273128450651c9f0442780d8eb8",
+        "track_id": "5EWPGh7jbTNO2wakv8LjUI"
+      },
+      {
+        "title": "Seven Nation Army",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2737028981d09d2e5833c9c78ad",
+        "track_id": "3dPQuX8Gs42Y7b454ybpMR"
+      },
+      {
+        "title": "Smells Like Teen Spirit",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273fbc71c99f9c1296c56dd51b6",
+        "track_id": "4CeeEOM32jQcH3eN9Q2dGj"
+      },
+      {
+        "title": "Sweet Child O' Mine",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27368384dd85fd5e95831252f60",
+        "track_id": "7o2CTH4ctstm8TNelqjb51"
+      },
+      {
+        "title": "The Pretender",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2739d957247c6c610cb7c4da1c5",
+        "track_id": "7x8dCjCr0x6x2lXKujYD34"
+      },
+      {
+        "title": "Thunderstruck",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739a9b1cc067e4460da04adce2",
+        "track_id": "57bgtoPSgt236HzfBOd8kj"
+      },
+      {
+        "title": "Welcome To The Jungle",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27321ebf49b3292c3f0f575f0f5",
+        "track_id": "0G21yYKMZoHa30cYVi1iA8"
+      },
+      {
+        "title": "Dream On",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e0c7891bd7c7ea49d69512e2",
+        "track_id": "5Ih9gbqyxCzTJ43nuSuKnC"
+      },
+      {
+        "title": "Paint It, Black",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273bad7062c3fd2f2d037989694",
+        "track_id": "63T7DJ1AFDD6Bn8VzG6JE8"
+      },
+      {
+        "title": "Enter Sandman - Remastered 2021",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c1a13209dfe146aef3296e34",
+        "track_id": "3DwQ7AH3xGD9h65ezslm6q"
+      },
+      {
+        "title": "Another One Bites The Dust",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a4e6eac83c0fe38bf682f643",
+        "track_id": "1KPuohcXPmJYQfdyg9zKmR"
+      },
+      {
+        "title": "Fortunate Son",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739f39192f9f8ca1c90847b3e5",
+        "track_id": "4BP3uh0hFLFRb5cjsgLqDh"
+      },
+      {
+        "title": "Another Brick in the Wall, Pt. 2",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b694e89ba937dd2631ff584c",
+        "track_id": "4gMgiXfqyzZLMhsksGmbQV"
+      },
+      {
+        "title": "T.N.T.",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738c7f355d649e0a3cfcf6fc39",
+        "track_id": "7LRMbd3LEoV5wZJvXT1Lwb"
+      },
+      {
+        "title": "You Give Love A Bad Name",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27349e6168f69625252689c2526",
+        "track_id": "2TofEeQobQ9YoK7EFds698"
+      }
+    ],
+    "Rocket League x Monstercat": [
+      {
+        "title": "PLAY",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273f77e40e50bac5f0c0a428185",
+        "track_id": "1fRadkuwHEqwMuiY5ns15C"
+      },
+      {
+        "title": "Glide",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273d8da4ee4b3d7c0ff6dc65c9e",
+        "track_id": "7F0DDqZ6SdIUEMuo8eRlmv"
+      },
+      {
+        "title": "LUV U NEED U",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2735d9089762bed2d703725c27b",
+        "track_id": "3YVj9LLq5GMvBvoKubnUp0"
+      },
+      {
+        "title": "ROCK IT",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273737f7f05e16ce772a3e88bb0",
+        "track_id": "1yv3aBLO9rgyEHmAR7jI1M"
+      },
+      {
+        "title": "Shiawase",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734a691589faf5a150d5c9ab33",
+        "track_id": "4hAb4pbqgfgwraiHongYZR"
+      },
+      {
+        "title": "Test Me",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273a9542896d589ac8ba940a92c",
+        "track_id": "7D3KNbOAbyR7dYLX0BZuyU"
+      },
+      {
+        "title": "EPIC",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737cc95494da2f906dc0c8fbb7",
+        "track_id": "5O7KOryUNhEK5ev7OLWUGe"
+      },
+      {
+        "title": "FLY",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2736087297136367314ccfdef5c",
+        "track_id": "54y46KeXHc2a9KLEDALKQ2"
+      },
+      {
+        "title": "Contra",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273072d36a68fdd904f93314fc5",
+        "track_id": "2zVg53xdC6RMpthWju6LRT"
+      },
+      {
+        "title": "BUBBLES",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738db227a998c813aa0627c503",
+        "track_id": "7hFZu37rmQxzAp0M1NqJ7P"
+      },
+      {
+        "title": "Internet Boy",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273faa920092274a9fc3e049920",
+        "track_id": "51CH2y0j1gwlLu67pq5nPn"
+      },
+      {
+        "title": "Badlands",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27393766026355ff27d4c3994cc",
+        "track_id": "5lyyezhTRF3zT5aIzBEDo4"
+      },
+      {
+        "title": "Expedition",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730ca60b2c79d45c58202c149f",
+        "track_id": "3ZxPJQeGt7r0E3w7de2Yxs"
+      },
+      {
+        "title": "Hot",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273008f611fd0bc2e29e9f62e28",
+        "track_id": "2qOS00vav7CVkOwfkkXktG"
+      },
+      {
+        "title": "Castaway",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273481c2ceb441783a2de89b905",
+        "track_id": "63psBh1jACfpWZtpZQZbVM"
+      },
+      {
+        "title": "Charge",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273fb1ae1136c8bbe540c734d51",
+        "track_id": "3JoM7LCqFBUuZVB5rsp3MU"
+      }
+    ],
+    "Shock Drops": [
+      {
+        "title": "Houdini",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273810603c94c9246379604cf1a",
+        "track_id": "2HYFX63wP3otVIvopRS99Z"
+      },
+      {
+        "title": "Not Like Us",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2731ea0c62b2339cbf493a999ad",
+        "track_id": "6AI3ezQ4o3HUoP6Dhudph3"
+      },
+      {
+        "title": "Abracadabra",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273edd364b4d7ffb5155ccd4ca9",
+        "track_id": "5ZLUm9eab8y3tqQ1OhQSHI"
+      },
+      {
+        "title": "BIRDS OF A FEATHER",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27371d62ea7ea8a5be92d3c1f62",
+        "track_id": "6dOtVTDdiauQNBQEDOtlAB"
+      },
+      {
+        "title": "Espresso",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273255ec9ddd8af81fd9aba2ced",
+        "track_id": "1vLqigPHwiFnXsfrLMehV1"
+      },
+      {
+        "title": "Gabriela",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273f8d4d00ffe09373efb13ce29",
+        "track_id": "1xOqGUkyxGQRdCvGpvWKmL"
+      },
+      {
+        "title": "Spooky, Scary Skeletons - Undead Tombstone Remix Extended",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273a3cf7d524baed9e303302918",
+        "track_id": "5kwuPm3p11TnirbMvcGrZZ"
+      },
+      {
+        "title": "Me Porto Bonito",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27349d694203245f241a1bcaa72",
+        "track_id": "6Sq7ltF9Qa7SNFBsV5Cogx"
+      },
+      {
+        "title": "Stressed Out",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2732df0d98a423025032d0db1f7",
+        "track_id": "3CRDbSIZ4r5MsZ0YwxuEkn"
+      },
+      {
+        "title": "Zombie",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27380e672452a392e5605191864",
+        "track_id": "2iWsTTbLNy658UrUR14T9k"
+      },
+      {
+        "title": "Ghostbusters",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273e13e5a8659a5518c320cd6cb",
+        "track_id": "3m0y8qLoznUYi73SUBP8GI"
+      },
+      {
+        "title": "Bad Romance",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2735c9890c0456a3719eeecd8aa",
+        "track_id": "0SiywuOBRcynK0uKGWdCnn"
+      },
+      {
+        "title": "Poker Face",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273e691217483df8798445c82e2",
+        "track_id": "1QV6tiMFM6fSOKOGLMHYYg"
+      },
+      {
+        "title": "Bye Bye Bye",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a6cb8fab778e1efc406a5909",
+        "track_id": "62bOmKYxYg7dhrC6gH9vFn"
+      },
+      {
+        "title": "Too Sweet",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b07bd43d1bec442c7fcc4d1e",
+        "track_id": "19XpFsce28aByvCC4g89tJ"
+      },
+      {
+        "title": "Good Luck, Babe!",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27391b4bc7c88d91a42e0f3a8b7",
+        "track_id": "0WbMK4wrZ1wFSty9F7FCgu"
+      },
+      {
+        "title": "Beautiful Things",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273831949037a1db10b87b005fa",
+        "track_id": "3xkHsmpQCBMytMJNiDf3Ii"
+      },
+      {
+        "title": "i like the way you kiss me",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c9cd12dd361f5d40ca435868",
+        "track_id": "3JG1uFc40wfyrqaWC7iv0e"
+      },
+      {
+        "title": "Toxic",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273efc6988972cb04105f002cd4",
+        "track_id": "6I9VzXrHxO9rA9A5euc8Ak"
+      },
+      {
+        "title": "...Baby One More Time",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27336cf58e3e7cf36a145b1da18",
+        "track_id": "3MjUtNVVq3C8Fn0MP3zhXa"
+      },
+      {
+        "title": "Pump It",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c6710b4a52539506c30e5354",
+        "track_id": "2ygMBIctKIAfbEBcT9065L"
+      }
+    ],
+    "Skrillex": [
+      {
+        "title": "Bangarang (feat. Sirah)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736081278cb62df2757d55633b",
+        "track_id": "6VRhkROS2SZHGlp0pxndbJ"
+      },
+      {
+        "title": "First of the Year (Equinox)",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273d3004c7f9c57d391bbdb0850",
+        "track_id": "5i7fZq3chLyCHo3VeB6goD"
+      },
+      {
+        "title": "The Devil's Den",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736081278cb62df2757d55633b",
+        "track_id": "687RRToOFAtpqZRzmbhGtu"
+      },
+      {
+        "title": "Scary Monsters and Nice Sprites",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2730d9a6a2a68b4010c5b21a38c",
+        "track_id": "5q8oybjZelukF4h0CzSUN9"
+      },
+      {
+        "title": "Ragga Bomb (with Ragga Twins)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273f034b00d0a05cd6504b49beb",
+        "track_id": "2zBXZY8lvzzmtzm07uImXc"
+      },
+      {
+        "title": "Rock 'n' Roll (Will Take You to the Mountain)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2730d9a6a2a68b4010c5b21a38c",
+        "track_id": "6TbYnMMWfdUZXQm6tZ6vib"
+      },
+      {
+        "title": "Don’t Go (with Justin Bieber & Don Toliver)",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2731593c4b938926dce4250d71d",
+        "track_id": "55sgQENF3LY1sUcJUwasLl"
+      },
+      {
+        "title": "Butterflies",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736ea583a4ec40a5c754a648a6",
+        "track_id": "6cq5CiTm239TeNEE6YjqfE"
+      },
+      {
+        "title": "Kill EVERYBODY",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730d9a6a2a68b4010c5b21a38c",
+        "track_id": "1u1Ps262k227FPAm5BVUjd"
+      },
+      {
+        "title": "Cinema (feat. Gary Go) - Skrillex Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2736cfb4fae18c381d2706b14d1",
+        "track_id": "6jNM6fKx3WnyHbWBI9hs2r"
+      },
+      {
+        "title": "Try It Out (with Alvin Risk) - Neon Mix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f034b00d0a05cd6504b49beb",
+        "track_id": "6phWVUn5CCTCRBepIKnf6D"
+      },
+      {
+        "title": "All Is Fair in Love and Brostep (with Ragga Twins)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f034b00d0a05cd6504b49beb",
+        "track_id": "3XThyUoEI8BPDjdu954Uof"
+      },
+      {
+        "title": "Reptile's Theme",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273956f9e1d3784b29582ee5b93",
+        "track_id": "1GPVsNek0U5PegVpW0rxcy"
+      },
+      {
+        "title": "Scatta (feat. Foreign Beggars & Bare Noize)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2730d9a6a2a68b4010c5b21a38c",
+        "track_id": "2l01nCr1aULfmyLs9phUE5"
+      },
+      {
+        "title": "Bonfire",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273303ae66195b6feba7022698b",
+        "track_id": "0QIYINh2AwmOmdu8CRYvlw"
+      },
+      {
+        "title": "Internet Friends",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273ed2a0b49e0be66b06fcc63b5",
+        "track_id": "5qFL2uwfnGU8FccwLMgPNQ"
+      },
+      {
+        "title": "Levels - Skrillex Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27398b2942df06b3ec74223920c",
+        "track_id": "5f6igUw1asUL4AGXSvgTW8"
+      },
+      {
+        "title": "Recess (with Kill The Noise, Fatman Scoop, and Michael Angelakos)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f034b00d0a05cd6504b49beb",
+        "track_id": "1RJZLVGpBG9nNZiHRQSWTp"
+      }
+    ],
+    "The Prodigy": [
+      {
+        "title": "Breathe",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738688e410538bc27972791f4c",
+        "track_id": "0Ja4hLKiUSw01E01pJ1yGr"
+      },
+      {
+        "title": "Firestarter",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738688e410538bc27972791f4c",
+        "track_id": "79CUrU5o2KAVDTNm4x3eGU"
+      },
+      {
+        "title": "Invaders Must Die",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27335d60df940eaff5292f8b431",
+        "track_id": "37s6oFaWKKSOCVVNfYdHR8"
+      },
+      {
+        "title": "Omen",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27346b05ed7462eda3b3cfe5862",
+        "track_id": "7xyvAScH6wi0aTBT4WGhZE"
+      },
+      {
+        "title": "Poison",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273864442f502b4c792917b3ba0",
+        "track_id": "6UiDSIFkHMOhW8QxbccGb9"
+      },
+      {
+        "title": "Spitfire",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27389eb06a89ec7288b82131f54",
+        "track_id": "65m3XlmjBPioRtWxmdyIDB"
+      },
+      {
+        "title": "Voodoo People - Pendulum Mix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c1ff366828d3e105be300a1f",
+        "track_id": "5wqlRFdpJ1a4kMIBSWeCnN"
+      },
+      {
+        "title": "Take Me to the Hospital",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27335d60df940eaff5292f8b431",
+        "track_id": "5NO0NDTTyHOp32mnGi7uzv"
+      },
+      {
+        "title": "Thunder",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27335d60df940eaff5292f8b431",
+        "track_id": "1loUP3P71P4arOnZuThUgq"
+      },
+      {
+        "title": "Out of Space",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734f691a0814cc9b0db80311d6",
+        "track_id": "37m2khXl5lnBzicq1mGoZG"
+      },
+      {
+        "title": "Warrior's Dance",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27335d60df940eaff5292f8b431",
+        "track_id": "79jaGHdBc6i2AmaizWlZIH"
+      },
+      {
+        "title": "Baby's Got a Temper - Main Mix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27361affe13993007c494103704",
+        "track_id": "3uQ4QuEuqy47UW85DpkmCZ"
+      },
+      {
+        "title": "Spitfire - 05 Version",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273685180cc6208fdab0a88127f",
+        "track_id": "74b9w5y5dVHFdNJ5ePimmu"
+      },
+      {
+        "title": "Girls",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27389eb06a89ec7288b82131f54",
+        "track_id": "3sR4m7aR5zxendIxV53Thl"
+      },
+      {
+        "title": "Slam",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27396bdaeb1e48a312ae3859ebe",
+        "track_id": "5cw39FV9eXL3IuLxwpG8Z1"
+      },
+      {
+        "title": "Poison - 95EQ",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a8775d2fc0705a9522ef5487",
+        "track_id": "5atr5Z30H310kTRTVk1JTs"
+      }
+    ],
+    "The Rolling Stones": [
+      {
+        "title": "Angry",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27300379b8904a73a542198c068",
+        "track_id": "0daHbdrLvUmkh81rnolMcG"
+      },
+      {
+        "title": "Bite My Head Off",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273683680975bf153c97ea8ad8d",
+        "track_id": "5C6p9XU3B36GPyfzcNBP6R"
+      },
+      {
+        "title": "Can't You Hear Me Knocking - 2009 Mix",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273a1d9c9969f2a7ed27e449a3c",
+        "track_id": "1hIQPCM3oWXrpnXmgTDaKG"
+      },
+      {
+        "title": "Gimme Shelter",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2732af30c881bb23cfb82a8cf99",
+        "track_id": "6H3kDe7CGoWYBabAeVWGiD"
+      },
+      {
+        "title": "(I Can't Get No) Satisfaction - Mono",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27305c5be85b64eaff732f7cb0b",
+        "track_id": "2PzU4IB8Dr6mxV3lHuaG34"
+      },
+      {
+        "title": "Live By The Sword",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273683680975bf153c97ea8ad8d",
+        "track_id": "091cM5j4zmmhP4goVaevM6"
+      },
+      {
+        "title": "Mess It Up",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273683680975bf153c97ea8ad8d",
+        "track_id": "0Ag6LNrSfJVKRhGzD7ArDq"
+      },
+      {
+        "title": "Paint It, Black",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273bad7062c3fd2f2d037989694",
+        "track_id": "63T7DJ1AFDD6Bn8VzG6JE8"
+      },
+      {
+        "title": "Start Me Up",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b27306b22c84b37f280cbacdeffb",
+        "track_id": "0INM0SfWqrD33nTDGA5Mts"
+      },
+      {
+        "title": "Sympathy For The Devil",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273329024dd3a0b300a24586db2",
+        "track_id": "75zMKn5euxQdlkZgu4P42J"
+      },
+      {
+        "title": "Whole Wide World",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273683680975bf153c97ea8ad8d",
+        "track_id": "4yOAYf9yYNT5Pq3iuuJcUa"
+      },
+      {
+        "title": "Jumpin' Jack Flash",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a21d071d80f1d2c1059f64fb",
+        "track_id": "1uBsu3PbD2909UBIfEMLvK"
+      },
+      {
+        "title": "Start Me Up - Remastered 2009",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27308fc42e575043a753f60d675",
+        "track_id": "7HKez549fwJQDzx3zLjHKC"
+      },
+      {
+        "title": "Under My Thumb",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273bad7062c3fd2f2d037989694",
+        "track_id": "5lmGgOaixbwKHtpTzjJoqx"
+      },
+      {
+        "title": "It's Only Rock'n'Roll (But I Like It) - Remastered 2009",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273011ff4b301f430be4984a020",
+        "track_id": "668YgsnvdNBHfRscNIBS31"
+      },
+      {
+        "title": "Brown Sugar - Remastered 2009",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a1d9c9969f2a7ed27e449a3c",
+        "track_id": "61UuPxxYUvacEH6SHIK3sU"
+      },
+      {
+        "title": "You Can't Always Get What You Want",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2732af30c881bb23cfb82a8cf99",
+        "track_id": "6lFZbCc7pn6Lme1NP7qQqQ"
+      },
+      {
+        "title": "Honky Tonk Women",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273f27dae5cc83df7f478bc44f2",
+        "track_id": "3fnPv1LRMxENr63afVhaz1"
+      },
+      {
+        "title": "Won't Get Fooled Again - Original Album Version",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273fe24dcd263c08c6dd84b6e8c",
+        "track_id": "0cJPLFrlV7TTCyPLupHzcH"
+      },
+      {
+        "title": "White Room",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2735c7731f5acdcb2d02d78b7ee",
+        "track_id": "3Xls4cNOwy01dtrNXb1inG"
+      },
+      {
+        "title": "Let's Spend The Night Together",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738260863a56134f1516913d7f",
+        "track_id": "1QLr0zOu6fv5hLEHOwdr21"
+      }
+    ],
+    "The Weeknd": [
+      {
+        "title": "Take My Breath",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734ab2520c2c77a1d66b9ee21d",
+        "track_id": "2vgUijXOTRMnWXDtvgMp2b"
+      },
+      {
+        "title": "Can't Feel My Face",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2737fcead687e99583072cc217b",
+        "track_id": "22VdIZQfgXJea34mQxlt81"
+      },
+      {
+        "title": "How Do I Make You Love Me?",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734ab2520c2c77a1d66b9ee21d",
+        "track_id": "2Ghp894n1laIf2w98VeAOJ"
+      },
+      {
+        "title": "I Feel It Coming",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734718e2b124f79258be7bc452",
+        "track_id": "3dhjNA0jGA8vHBQ1VdD6vV"
+      },
+      {
+        "title": "Pray For Me",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b27312a76d1b13ef07188f7dfbc9",
+        "track_id": "6huNf4dutXRjJyGn7f5BPS"
+      },
+      {
+        "title": "Sacrifice",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734ab2520c2c77a1d66b9ee21d",
+        "track_id": "1nH2PkJL1XoUq8oE6tBZoU"
+      },
+      {
+        "title": "Save Your Tears",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738863bc11d2aa12b54f5aeb36",
+        "track_id": "5QO79kh1waicV47BqGRL3g"
+      },
+      {
+        "title": "Starboy",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734718e2b124f79258be7bc452",
+        "track_id": "7MXVkk9YMctZqd1Srtv4MB"
+      },
+      {
+        "title": "Blinding Lights",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2738863bc11d2aa12b54f5aeb36",
+        "track_id": "0VjIjW4GlUZAMYd2vXMi3b"
+      },
+      {
+        "title": "The Hills",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2737fcead687e99583072cc217b",
+        "track_id": "7fBv7CLKzipRk6EC6TWHOB"
+      },
+      {
+        "title": "Die For You",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2734718e2b124f79258be7bc452",
+        "track_id": "2Ch7LmS7r2Gy2kc64wv3Bz"
+      },
+      {
+        "title": "Less Than Zero",
+        "cover_url": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2734ab2520c2c77a1d66b9ee21d",
+        "track_id": "2D4dV2KXDTszzJ3p3cFqhA"
+      },
+      {
+        "title": "Moth To A Flame (with The Weeknd)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273bd6f8ac82dc5fe1028c14f7d",
+        "track_id": "0VO8gYVDSwM1Qdd2GsMoYK"
+      },
+      {
+        "title": "After Hours",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738863bc11d2aa12b54f5aeb36",
+        "track_id": "2p8IUWQDrpjuFltbdgLOag"
+      },
+      {
+        "title": "All The Stars (with SZA) - From \"Black Panther: The Album\"",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273c027ad28821777b00dcaa888",
+        "track_id": "3GCdLUSnKSMJhs4Tj6CV3s"
+      },
+      {
+        "title": "Out of Time",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734ab2520c2c77a1d66b9ee21d",
+        "track_id": "2SLwbpExuoBDZBpjfefCtV"
+      },
+      {
+        "title": "Flashing Lights",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27326f7f19c7f0381e56156c94a",
+        "track_id": "5TRPicyLGbAF2LGBFbHGvO"
+      },
+      {
+        "title": "Call Out My Name",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2731f6a2a40bb692936879db730",
+        "track_id": "09mEdoA6zrmBPgTEN5qXmN"
+      },
+      {
+        "title": "Save Your Tears (Remix) (with Ariana Grande) - Bonus Track",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b5097b81179824803664aaaf",
+        "track_id": "1oFAF1hdPOickyHgbuRjyX"
+      },
+      {
+        "title": "The Less I Know The Better",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2739e1cfc756886ac782e363d79",
+        "track_id": "6K4t31amVTZDgR3sKmwUJJ"
+      },
+      {
+        "title": "Passionfruit",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2734f0fd9dad63977146e685700",
+        "track_id": "5mCPDVBb16L4XQwDdbRUpz"
+      },
+      {
+        "title": "In Your Eyes",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2738863bc11d2aa12b54f5aeb36",
+        "track_id": "7szuecWAPwGoV1e5vGu8tl"
+      }
+    ],
+    "Timbaland": [
+      {
+        "title": "Has a Meaning",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736cdbec2d66e838a5309e65ef",
+        "track_id": "18XUxFnqlqbEc9hPHAfOzU"
+      },
+      {
+        "title": "Dumb Thingz",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736cdbec2d66e838a5309e65ef",
+        "track_id": "5RcMLdjofr40JUqei7d5qf"
+      },
+      {
+        "title": "What I Like",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736cdbec2d66e838a5309e65ef",
+        "track_id": "5kcpPmcsUP0KnT6cgBSRrH"
+      },
+      {
+        "title": "Famous",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736cdbec2d66e838a5309e65ef",
+        "track_id": "07KWVrJNA3syFG2aTx9nJw"
+      },
+      {
+        "title": "While We're Young",
+        "cover_url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2736cdbec2d66e838a5309e65ef",
+        "track_id": "713fnoSGLFtjg3GNtYloK2"
+      },
+      {
+        "title": "Iconic - Rejuiced",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b27305a9775c269d83efc071626a",
+        "track_id": "1L7AL7nmq7h81hRvremOUp"
+      },
+      {
+        "title": "Feel Alive (feat. A R I Z O N A)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737a188cdbfea6aa81de8bdce2",
+        "track_id": "3YkjO4AGex0WdxDansILAy"
+      },
+      {
+        "title": "Security",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2735c73badff884b73ea7094507",
+        "track_id": "7uTIkw19BjeerqXqhFbQ28"
+      },
+      {
+        "title": "Never Know Why",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273d32170cdeb709660a4c48572",
+        "track_id": "6CEaPO2jiZbiVtmc8XEjvd"
+      },
+      {
+        "title": "All For You (feat. Kiesza)",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273bf12cccd5630af37859ab7cf",
+        "track_id": "0ZiETcI1FKuIaOxB2h2HUj"
+      },
+      {
+        "title": "Pomegranate - French Original Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273a54aad2c8f7df54e2c8b8640",
+        "track_id": "2QNIt3VeYys0PTfDeieKzt"
+      },
+      {
+        "title": "Get Up",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273ff72a7e5cfc3f9a10629789b",
+        "track_id": "7F9zSVVD38CDt8ZMpe6fFg"
+      },
+      {
+        "title": "Iconic",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273341a47b9de6f523f1969e9a2",
+        "track_id": "6KyuLCxXDQ7jyVMtMZJZI6"
+      },
+      {
+        "title": "Lonely - Black Caviar Remix",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b2737894f2c889755d9a2e995be0",
+        "track_id": "6nV0yHSvhZiEiEMNtB3yzm"
+      },
+      {
+        "title": "Very Special",
+        "cover_url": "https://i.scdn.co/image/ab67616d0000b273b3815a55cee12427ae1578fa",
+        "track_id": "1BqDPdytM0asLaLHvKBL2y"
+      }
+    ]
+  }
+}
