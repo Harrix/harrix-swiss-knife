@@ -25,7 +25,7 @@ lang: en
 class BeatSaberChartsPanel(QWidget)
 ```
 
-Left chart-type radios and a Clear-goal report or activity heatmap.
+Left chart-type radios and a Clear-goal dashboard or activity heatmap.
 
 <details>
 <summary>Code:</summary>
@@ -87,33 +87,45 @@ class BeatSaberChartsPanel(QWidget):
         self._metrics = MetricStrip(right)
         right_layout.addWidget(self._metrics)
 
-        self._stack = QSplitter(Qt.Orientation.Vertical, right)
-        self._stack.setChildrenCollapsible(False)
-
-        self._report_host = QScrollArea(self._stack)
+        self._report_host = QScrollArea(right)
         self._report_host.setWidgetResizable(True)
         self._report_host.setFrameShape(QFrame.Shape.NoFrame)
-        self._report_table = QTableWidget(0, 4)
-        self._report_table.setHorizontalHeaderLabels(["Metric", *_COLUMN_LABELS])
-        self._report_table.verticalHeader().setVisible(False)
-        self._report_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._report_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self._report_table.setAlternatingRowColors(True)
-        self._report_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for col in (1, 2, 3):
-            self._report_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-        self._report_host.setWidget(self._report_table)
+        self._report_host.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._report_body = QWidget(self._report_host)
+        self._report_layout = QVBoxLayout(self._report_body)
+        self._report_layout.setContentsMargins(0, 0, SPACE_S, 0)
+        self._report_layout.setSpacing(SPACE_M)
+        self._kpi_row = KpiRow(self._report_body)
+        self._report_layout.addWidget(self._kpi_row)
 
-        self._heatmap_host = QWidget(self._stack)
+        self._platform_row = QWidget(self._report_body)
+        self._platform_layout = QHBoxLayout(self._platform_row)
+        self._platform_layout.setContentsMargins(0, 0, 0, 0)
+        self._platform_layout.setSpacing(SPACE_M)
+        self._platform_cards: dict[str, _PlatformCard] = {}
+        for key in _COLUMN_KEYS:
+            card = _PlatformCard(self._platform_row)
+            self._platform_layout.addWidget(card, stretch=1)
+            self._platform_cards[key] = card
+        self._report_layout.addWidget(self._platform_row)
+
+        self._difficulty_section = _SectionCard("By difficulty (Standard)", self._report_body)
+        self._difficulty_section.set_icon("bar-chart-3")
+        self._report_layout.addWidget(self._difficulty_section)
+
+        self._mode_section = _SectionCard("By mode", self._report_body)
+        self._mode_section.set_icon("swords")
+        self._report_layout.addWidget(self._mode_section)
+        self._report_layout.addStretch(1)
+        self._report_host.setWidget(self._report_body)
+
+        self._heatmap_host = QWidget(right)
         self._heatmap_layout = QVBoxLayout(self._heatmap_host)
         self._heatmap_layout.setContentsMargins(0, 0, 0, 0)
         self._heatmap_layout.setSpacing(SPACE_S)
 
-        self._stack.addWidget(self._report_host)
-        self._stack.addWidget(self._heatmap_host)
-        self._stack.setStretchFactor(0, 3)
-        self._stack.setStretchFactor(1, 2)
-        right_layout.addWidget(self._stack, stretch=1)
+        right_layout.addWidget(self._report_host, stretch=1)
+        right_layout.addWidget(self._heatmap_host, stretch=1)
 
         root.addWidget(left)
         root.addWidget(right, stretch=1)
@@ -151,7 +163,8 @@ class BeatSaberChartsPanel(QWidget):
         is_heatmap = key == "heatmap"
         self._report_host.setVisible(not is_heatmap)
         self._heatmap_host.setVisible(is_heatmap)
-        self._goal_caption.setVisible(not is_heatmap)
+        self._goal_caption.setVisible(True)
+        self._metrics.setVisible(is_heatmap)
         if is_heatmap:
             self._toolbar.set_mode("heatmap")
         else:
@@ -163,11 +176,6 @@ class BeatSaberChartsPanel(QWidget):
             widget = item.widget() if item is not None else None
             if widget is not None:
                 widget.deleteLater()
-
-    def _format_stat(self, stat: SourceStat) -> str:
-        if stat.total <= 0:
-            return f"{stat.done}"
-        return f"{stat.done} / {stat.total} ({stat.percent:.0f}%)"
 
     def _goal_label(self) -> str:
         for key, label in CLEAR_GOAL_CHOICES:
@@ -196,34 +204,53 @@ class BeatSaberChartsPanel(QWidget):
         self._heatmap_year = max(year - 1, min_year)
         self._render_heatmap()
 
-    def _populate_report_table(self, report: ClearGoalReport) -> None:
-        rows: list[tuple[str, dict[str, SourceStat]]] = [
-            ("Songs meeting Clear goal", report.songs),
-            ("Standard charts meeting Clear goal", report.standard_charts),
-            ("Full Combo (Standard)", report.full_combo),
-            ("SS Full Combo (Standard)", report.ss_full_combo),
-        ]
-        rows.extend((f"Standard · {name}", stats) for name, stats in report.by_difficulty)
-        rows.extend((f"{name} charts meeting Clear goal", stats) for name, stats in report.by_characteristic)
-
-        self._report_table.setRowCount(len(rows))
-        for row_index, (label, stats) in enumerate(rows):
-            metric_item = QTableWidgetItem(label)
-            self._report_table.setItem(row_index, 0, metric_item)
-            for col_index, key in enumerate(_COLUMN_KEYS, start=1):
-                cell = QTableWidgetItem(self._format_stat(stats[key]))
-                cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self._report_table.setItem(row_index, col_index, cell)
-
-        either = report.songs["either"]
-        self._metrics.set_metrics(
+    def _populate_dashboard(self, report: ClearGoalReport) -> None:
+        either_songs = report.songs["either"]
+        either_charts = report.standard_charts["either"]
+        either_fc = report.full_combo["either"]
+        either_ss = report.ss_full_combo["either"]
+        self._kpi_row.set_metrics(
             [
-                ("Songs", self._format_stat(either)),
-                ("Standard charts", self._format_stat(report.standard_charts["either"])),
-                ("Full Combo", self._format_stat(report.full_combo["either"])),
-                ("SS Full Combo", self._format_stat(report.ss_full_combo["either"])),
+                KpiSpec(
+                    "Songs cleared",
+                    _format_percent(either_songs),
+                    detail=_format_fraction(either_songs),
+                    trend=_percent_trend(either_songs.percent),
+                    icon="music",
+                ),
+                KpiSpec(
+                    "Standard charts",
+                    _format_percent(either_charts),
+                    detail=_format_fraction(either_charts),
+                    trend=_percent_trend(either_charts.percent),
+                    icon="layout-grid",
+                ),
+                KpiSpec(
+                    "Full Combo",
+                    _format_percent(either_fc),
+                    detail=_format_fraction(either_fc),
+                    trend=_percent_trend(either_fc.percent),
+                    icon="circle-check",
+                ),
+                KpiSpec(
+                    "SS Full Combo",
+                    _format_percent(either_ss),
+                    detail=_format_fraction(either_ss),
+                    trend=_percent_trend(either_ss.percent),
+                    icon="trophy",
+                ),
             ]
         )
+        for key, card in self._platform_cards.items():
+            card.set_platform(
+                key=key,
+                songs=report.songs[key],
+                charts=report.standard_charts[key],
+            )
+        self._difficulty_section.set_rows(list(report.by_difficulty))
+        mode_rows = [(name, stats) for name, stats in report.by_characteristic if name != "Standard"]
+        self._mode_section.set_rows(mode_rows)
+        self._mode_section.setVisible(bool(mode_rows))
 
     def _render_clear_goal_report(self) -> None:
         if self._db is None:
@@ -231,7 +258,8 @@ class BeatSaberChartsPanel(QWidget):
         report = self._db.clear_goal_report(clear_goal=self._clear_goal)
         self._goal_caption.setText(f"Clear goal: {self._goal_label()}")
         self._goal_caption.setStyleSheet(muted_caption_qss())
-        self._populate_report_table(report)
+        self._metrics.set_metrics([])
+        self._populate_dashboard(report)
 
     def _render_heatmap(self) -> None:
         if self._db is None:
@@ -240,6 +268,8 @@ class BeatSaberChartsPanel(QWidget):
         today = datetime.now().astimezone().date()
         self._activity = self._db.clear_activity_by_day()
         years = sorted({day.year for day in self._activity if day.year <= today.year}, reverse=True)
+        self._goal_caption.setText("Clear activity by day (from sync observations)")
+        self._goal_caption.setStyleSheet(muted_caption_qss())
         if not years:
             empty = FluentText("No clear activity to show.", word_wrap=True, role=TextRole.SECONDARY)
             self._heatmap_layout.addWidget(empty)
@@ -363,33 +393,45 @@ def __init__(self, parent: QWidget | None = None) -> None:
         self._metrics = MetricStrip(right)
         right_layout.addWidget(self._metrics)
 
-        self._stack = QSplitter(Qt.Orientation.Vertical, right)
-        self._stack.setChildrenCollapsible(False)
-
-        self._report_host = QScrollArea(self._stack)
+        self._report_host = QScrollArea(right)
         self._report_host.setWidgetResizable(True)
         self._report_host.setFrameShape(QFrame.Shape.NoFrame)
-        self._report_table = QTableWidget(0, 4)
-        self._report_table.setHorizontalHeaderLabels(["Metric", *_COLUMN_LABELS])
-        self._report_table.verticalHeader().setVisible(False)
-        self._report_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._report_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self._report_table.setAlternatingRowColors(True)
-        self._report_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for col in (1, 2, 3):
-            self._report_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-        self._report_host.setWidget(self._report_table)
+        self._report_host.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._report_body = QWidget(self._report_host)
+        self._report_layout = QVBoxLayout(self._report_body)
+        self._report_layout.setContentsMargins(0, 0, SPACE_S, 0)
+        self._report_layout.setSpacing(SPACE_M)
+        self._kpi_row = KpiRow(self._report_body)
+        self._report_layout.addWidget(self._kpi_row)
 
-        self._heatmap_host = QWidget(self._stack)
+        self._platform_row = QWidget(self._report_body)
+        self._platform_layout = QHBoxLayout(self._platform_row)
+        self._platform_layout.setContentsMargins(0, 0, 0, 0)
+        self._platform_layout.setSpacing(SPACE_M)
+        self._platform_cards: dict[str, _PlatformCard] = {}
+        for key in _COLUMN_KEYS:
+            card = _PlatformCard(self._platform_row)
+            self._platform_layout.addWidget(card, stretch=1)
+            self._platform_cards[key] = card
+        self._report_layout.addWidget(self._platform_row)
+
+        self._difficulty_section = _SectionCard("By difficulty (Standard)", self._report_body)
+        self._difficulty_section.set_icon("bar-chart-3")
+        self._report_layout.addWidget(self._difficulty_section)
+
+        self._mode_section = _SectionCard("By mode", self._report_body)
+        self._mode_section.set_icon("swords")
+        self._report_layout.addWidget(self._mode_section)
+        self._report_layout.addStretch(1)
+        self._report_host.setWidget(self._report_body)
+
+        self._heatmap_host = QWidget(right)
         self._heatmap_layout = QVBoxLayout(self._heatmap_host)
         self._heatmap_layout.setContentsMargins(0, 0, 0, 0)
         self._heatmap_layout.setSpacing(SPACE_S)
 
-        self._stack.addWidget(self._report_host)
-        self._stack.addWidget(self._heatmap_host)
-        self._stack.setStretchFactor(0, 3)
-        self._stack.setStretchFactor(1, 2)
-        right_layout.addWidget(self._stack, stretch=1)
+        right_layout.addWidget(self._report_host, stretch=1)
+        right_layout.addWidget(self._heatmap_host, stretch=1)
 
         root.addWidget(left)
         root.addWidget(right, stretch=1)

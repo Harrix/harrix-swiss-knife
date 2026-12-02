@@ -1,4 +1,4 @@
-"""Beat Saber Charts tab: Clear-goal report and activity heatmap."""
+"""Beat Saber Charts tab: Clear-goal dashboard and activity heatmap."""
 
 from __future__ import annotations
 
@@ -7,18 +7,14 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QFrame,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
+    QProgressBar,
     QRadioButton,
     QScrollArea,
     QSizePolicy,
-    QSplitter,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -30,14 +26,31 @@ from harrix_swiss_knife.apps.common.chart_page_chrome import (
     build_chart_type_radios,
     polish_chart_type_group,
 )
+from harrix_swiss_knife.apps.common.chart_widgets import KpiRow, KpiSpec
 from harrix_swiss_knife.apps.common.tracker_layout_chrome import quiet_group_box
-from harrix_swiss_knife.apps.common.ui_chrome import MUTED_TEXT, muted_caption_qss
+from harrix_swiss_knife.apps.common.ui_chrome import (
+    BRAND_INK,
+    BUTTON_DANGER_BG,
+    BUTTON_SUCCESS_BG,
+    HAIRLINE,
+    MUTED_TEXT,
+    SELECTION_BORDER,
+    muted_caption_qss,
+)
 from harrix_swiss_knife.apps.common.year_heatmap import YearHeatmapStack
+from harrix_swiss_knife.apps.habits.habit_process_charts import (
+    habit_calendar_model,
+    habit_legend_colors,
+    habit_period_stats,
+    habit_token_color,
+)
 from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_CHOICES, CLEAR_GOAL_DEFAULT
-from harrix_swiss_knife.fluent.tokens import SPACE_M, SPACE_S
-from harrix_swiss_knife.fluent.widgets.enums import TextRole
+from harrix_swiss_knife.fluent.tokens import SPACE_M, SPACE_S, SPACE_XS
+from harrix_swiss_knife.fluent.widgets.card_base import FluentCard
+from harrix_swiss_knife.fluent.widgets.enums import TextRole, TextStyle
 from harrix_swiss_knife.fluent.widgets.text import CaptionLabel
 from harrix_swiss_knife.fluent.widgets.text_base import FluentText
+from harrix_swiss_knife.qt_lucide_icon import create_lucide_icon
 
 if TYPE_CHECKING:
     from harrix_swiss_knife.apps.beat_saber.database_manager import (
@@ -46,23 +59,27 @@ if TYPE_CHECKING:
         SourceStat,
     )
 
-from harrix_swiss_knife.apps.habits.habit_process_charts import (
-    habit_calendar_model,
-    habit_legend_colors,
-    habit_period_stats,
-    habit_token_color,
-)
-
 _CHART_OPTIONS: tuple[tuple[str, str], ...] = (
     ("clear_goal", "Clear goal"),
     ("heatmap", "Heatmap"),
 )
 _COLUMN_KEYS: tuple[str, ...] = ("pc", "quest", "either")
-_COLUMN_LABELS: tuple[str, ...] = ("PC", "Quest", "PC + Quest")
+_COLUMN_LABELS: dict[str, str] = {
+    "pc": "PC",
+    "quest": "Quest",
+    "either": "PC + Quest",
+}
+_COLUMN_ICONS: dict[str, str] = {
+    "pc": "monitor",
+    "quest": "smartphone",
+    "either": "layers",
+}
+_PCT_HIGH = 80.0
+_PCT_MID = 50.0
 
 
 class BeatSaberChartsPanel(QWidget):
-    """Left chart-type radios and a Clear-goal report or activity heatmap."""
+    """Left chart-type radios and a Clear-goal dashboard or activity heatmap."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         """Build an empty Charts shell; call `set_database` then `refresh`."""
@@ -118,33 +135,45 @@ class BeatSaberChartsPanel(QWidget):
         self._metrics = MetricStrip(right)
         right_layout.addWidget(self._metrics)
 
-        self._stack = QSplitter(Qt.Orientation.Vertical, right)
-        self._stack.setChildrenCollapsible(False)
-
-        self._report_host = QScrollArea(self._stack)
+        self._report_host = QScrollArea(right)
         self._report_host.setWidgetResizable(True)
         self._report_host.setFrameShape(QFrame.Shape.NoFrame)
-        self._report_table = QTableWidget(0, 4)
-        self._report_table.setHorizontalHeaderLabels(["Metric", *_COLUMN_LABELS])
-        self._report_table.verticalHeader().setVisible(False)
-        self._report_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._report_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self._report_table.setAlternatingRowColors(True)
-        self._report_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for col in (1, 2, 3):
-            self._report_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-        self._report_host.setWidget(self._report_table)
+        self._report_host.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._report_body = QWidget(self._report_host)
+        self._report_layout = QVBoxLayout(self._report_body)
+        self._report_layout.setContentsMargins(0, 0, SPACE_S, 0)
+        self._report_layout.setSpacing(SPACE_M)
+        self._kpi_row = KpiRow(self._report_body)
+        self._report_layout.addWidget(self._kpi_row)
 
-        self._heatmap_host = QWidget(self._stack)
+        self._platform_row = QWidget(self._report_body)
+        self._platform_layout = QHBoxLayout(self._platform_row)
+        self._platform_layout.setContentsMargins(0, 0, 0, 0)
+        self._platform_layout.setSpacing(SPACE_M)
+        self._platform_cards: dict[str, _PlatformCard] = {}
+        for key in _COLUMN_KEYS:
+            card = _PlatformCard(self._platform_row)
+            self._platform_layout.addWidget(card, stretch=1)
+            self._platform_cards[key] = card
+        self._report_layout.addWidget(self._platform_row)
+
+        self._difficulty_section = _SectionCard("By difficulty (Standard)", self._report_body)
+        self._difficulty_section.set_icon("bar-chart-3")
+        self._report_layout.addWidget(self._difficulty_section)
+
+        self._mode_section = _SectionCard("By mode", self._report_body)
+        self._mode_section.set_icon("swords")
+        self._report_layout.addWidget(self._mode_section)
+        self._report_layout.addStretch(1)
+        self._report_host.setWidget(self._report_body)
+
+        self._heatmap_host = QWidget(right)
         self._heatmap_layout = QVBoxLayout(self._heatmap_host)
         self._heatmap_layout.setContentsMargins(0, 0, 0, 0)
         self._heatmap_layout.setSpacing(SPACE_S)
 
-        self._stack.addWidget(self._report_host)
-        self._stack.addWidget(self._heatmap_host)
-        self._stack.setStretchFactor(0, 3)
-        self._stack.setStretchFactor(1, 2)
-        right_layout.addWidget(self._stack, stretch=1)
+        right_layout.addWidget(self._report_host, stretch=1)
+        right_layout.addWidget(self._heatmap_host, stretch=1)
 
         root.addWidget(left)
         root.addWidget(right, stretch=1)
@@ -182,7 +211,8 @@ class BeatSaberChartsPanel(QWidget):
         is_heatmap = key == "heatmap"
         self._report_host.setVisible(not is_heatmap)
         self._heatmap_host.setVisible(is_heatmap)
-        self._goal_caption.setVisible(not is_heatmap)
+        self._goal_caption.setVisible(True)
+        self._metrics.setVisible(is_heatmap)
         if is_heatmap:
             self._toolbar.set_mode("heatmap")
         else:
@@ -194,11 +224,6 @@ class BeatSaberChartsPanel(QWidget):
             widget = item.widget() if item is not None else None
             if widget is not None:
                 widget.deleteLater()
-
-    def _format_stat(self, stat: SourceStat) -> str:
-        if stat.total <= 0:
-            return f"{stat.done}"
-        return f"{stat.done} / {stat.total} ({stat.percent:.0f}%)"
 
     def _goal_label(self) -> str:
         for key, label in CLEAR_GOAL_CHOICES:
@@ -227,34 +252,53 @@ class BeatSaberChartsPanel(QWidget):
         self._heatmap_year = max(year - 1, min_year)
         self._render_heatmap()
 
-    def _populate_report_table(self, report: ClearGoalReport) -> None:
-        rows: list[tuple[str, dict[str, SourceStat]]] = [
-            ("Songs meeting Clear goal", report.songs),
-            ("Standard charts meeting Clear goal", report.standard_charts),
-            ("Full Combo (Standard)", report.full_combo),
-            ("SS Full Combo (Standard)", report.ss_full_combo),
-        ]
-        rows.extend((f"Standard · {name}", stats) for name, stats in report.by_difficulty)
-        rows.extend((f"{name} charts meeting Clear goal", stats) for name, stats in report.by_characteristic)
-
-        self._report_table.setRowCount(len(rows))
-        for row_index, (label, stats) in enumerate(rows):
-            metric_item = QTableWidgetItem(label)
-            self._report_table.setItem(row_index, 0, metric_item)
-            for col_index, key in enumerate(_COLUMN_KEYS, start=1):
-                cell = QTableWidgetItem(self._format_stat(stats[key]))
-                cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self._report_table.setItem(row_index, col_index, cell)
-
-        either = report.songs["either"]
-        self._metrics.set_metrics(
+    def _populate_dashboard(self, report: ClearGoalReport) -> None:
+        either_songs = report.songs["either"]
+        either_charts = report.standard_charts["either"]
+        either_fc = report.full_combo["either"]
+        either_ss = report.ss_full_combo["either"]
+        self._kpi_row.set_metrics(
             [
-                ("Songs", self._format_stat(either)),
-                ("Standard charts", self._format_stat(report.standard_charts["either"])),
-                ("Full Combo", self._format_stat(report.full_combo["either"])),
-                ("SS Full Combo", self._format_stat(report.ss_full_combo["either"])),
+                KpiSpec(
+                    "Songs cleared",
+                    _format_percent(either_songs),
+                    detail=_format_fraction(either_songs),
+                    trend=_percent_trend(either_songs.percent),
+                    icon="music",
+                ),
+                KpiSpec(
+                    "Standard charts",
+                    _format_percent(either_charts),
+                    detail=_format_fraction(either_charts),
+                    trend=_percent_trend(either_charts.percent),
+                    icon="layout-grid",
+                ),
+                KpiSpec(
+                    "Full Combo",
+                    _format_percent(either_fc),
+                    detail=_format_fraction(either_fc),
+                    trend=_percent_trend(either_fc.percent),
+                    icon="circle-check",
+                ),
+                KpiSpec(
+                    "SS Full Combo",
+                    _format_percent(either_ss),
+                    detail=_format_fraction(either_ss),
+                    trend=_percent_trend(either_ss.percent),
+                    icon="trophy",
+                ),
             ]
         )
+        for key, card in self._platform_cards.items():
+            card.set_platform(
+                key=key,
+                songs=report.songs[key],
+                charts=report.standard_charts[key],
+            )
+        self._difficulty_section.set_rows(list(report.by_difficulty))
+        mode_rows = [(name, stats) for name, stats in report.by_characteristic if name != "Standard"]
+        self._mode_section.set_rows(mode_rows)
+        self._mode_section.setVisible(bool(mode_rows))
 
     def _render_clear_goal_report(self) -> None:
         if self._db is None:
@@ -262,7 +306,8 @@ class BeatSaberChartsPanel(QWidget):
         report = self._db.clear_goal_report(clear_goal=self._clear_goal)
         self._goal_caption.setText(f"Clear goal: {self._goal_label()}")
         self._goal_caption.setStyleSheet(muted_caption_qss())
-        self._populate_report_table(report)
+        self._metrics.set_metrics([])
+        self._populate_dashboard(report)
 
     def _render_heatmap(self) -> None:
         if self._db is None:
@@ -271,6 +316,8 @@ class BeatSaberChartsPanel(QWidget):
         today = datetime.now().astimezone().date()
         self._activity = self._db.clear_activity_by_day()
         years = sorted({day.year for day in self._activity if day.year <= today.year}, reverse=True)
+        self._goal_caption.setText("Clear activity by day (from sync observations)")
+        self._goal_caption.setStyleSheet(muted_caption_qss())
         if not years:
             empty = FluentText("No clear activity to show.", word_wrap=True, role=TextRole.SECONDARY)
             self._heatmap_layout.addWidget(empty)
@@ -325,3 +372,193 @@ class BeatSaberChartsPanel(QWidget):
                 ("Longest streak", str(stats.longest_streak)),
             ]
         )
+
+
+class _BreakdownRow(QWidget):
+    """One named metric with three compact platform progress cells."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Create an empty breakdown row."""
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, SPACE_XS, 0, SPACE_XS)
+        layout.setSpacing(SPACE_M)
+        self._name = FluentText("", self, style=TextStyle.BODY_STRONG)
+        self._name.setMinimumWidth(120)
+        layout.addWidget(self._name, stretch=2)
+        self._cells: dict[str, tuple[CaptionLabel, QProgressBar, FluentText]] = {}
+        for key in _COLUMN_KEYS:
+            cell = QWidget(self)
+            cell_layout = QVBoxLayout(cell)
+            cell_layout.setContentsMargins(0, 0, 0, 0)
+            cell_layout.setSpacing(2)
+            caption = CaptionLabel(_COLUMN_LABELS[key], cell)
+            bar = QProgressBar(cell)
+            bar.setRange(0, 100)
+            bar.setTextVisible(False)
+            bar.setFixedHeight(8)
+            value = FluentText("", cell, style=TextStyle.BODY_STRONG)
+            cell_layout.addWidget(caption)
+            cell_layout.addWidget(bar)
+            cell_layout.addWidget(value)
+            layout.addWidget(cell, stretch=3)
+            self._cells[key] = (caption, bar, value)
+
+    def set_row(self, name: str, stats: dict[str, SourceStat]) -> None:
+        """Fill the row for one difficulty or characteristic."""
+        self._name.setText(name)
+        for key, (caption, bar, value) in self._cells.items():
+            stat = stats[key]
+            color = _percent_color(stat.percent)
+            caption.setText(_COLUMN_LABELS[key])
+            bar.setValue(round(stat.percent))
+            bar.setStyleSheet(
+                f"""
+                QProgressBar {{
+                    border: none;
+                    background: {HAIRLINE};
+                    border-radius: 4px;
+                }}
+                QProgressBar::chunk {{
+                    background: {color};
+                    border-radius: 4px;
+                }}
+                """
+            )
+            value.setText(f"{_format_percent(stat)}  ·  {_format_fraction(stat)}")
+            value.setStyleSheet(f"color: {color}; background: transparent;")
+
+
+class _PlatformCard(FluentCard):
+    """One platform column: large percent plus song/chart fractions."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Create an empty platform summary card."""
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
+        root.setSpacing(SPACE_XS)
+
+        header = QHBoxLayout()
+        header.setSpacing(SPACE_S)
+        self._icon = QLabel(self)
+        self._icon.setFixedSize(20, 20)
+        self._title = FluentText("", self, style=TextStyle.BODY_STRONG)
+        header.addWidget(self._icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        header.addWidget(self._title, stretch=1)
+        root.addLayout(header)
+
+        self._percent = FluentText("", self, style=TextStyle.TITLE_LARGE)
+        root.addWidget(self._percent)
+        self._songs = CaptionLabel("", self)
+        self._charts = CaptionLabel("", self)
+        root.addWidget(self._songs)
+        root.addWidget(self._charts)
+        self._bar = QProgressBar(self)
+        self._bar.setRange(0, 100)
+        self._bar.setTextVisible(False)
+        self._bar.setFixedHeight(8)
+        root.addWidget(self._bar)
+
+    def set_platform(
+        self,
+        *,
+        key: str,
+        songs: SourceStat,
+        charts: SourceStat,
+    ) -> None:
+        """Fill the card for one of PC / Quest / either."""
+        label = _COLUMN_LABELS[key]
+        icon_name = _COLUMN_ICONS[key]
+        color = _percent_color(songs.percent)
+        self._title.setText(label)
+        qicon = create_lucide_icon(icon_name, 20, color=MUTED_TEXT)
+        self._icon.setPixmap(qicon.pixmap(20, 20))
+        self._percent.setText(_format_percent(songs))
+        self._percent.setStyleSheet(f"color: {color}; background: transparent;")
+        self._songs.setText(f"Songs {_format_fraction(songs)}")
+        self._charts.setText(f"Charts {_format_fraction(charts)}")
+        self._bar.setValue(round(songs.percent))
+        self._bar.setStyleSheet(
+            f"""
+            QProgressBar {{
+                border: none;
+                background: {HAIRLINE};
+                border-radius: 4px;
+            }}
+            QProgressBar::chunk {{
+                background: {color};
+                border-radius: 4px;
+            }}
+            """
+        )
+
+
+class _SectionCard(FluentCard):
+    """Titled group of breakdown rows."""
+
+    def __init__(self, title: str, parent: QWidget | None = None) -> None:
+        """Create a section card with a bold title."""
+        super().__init__(parent)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
+        root.setSpacing(SPACE_S)
+        header = QHBoxLayout()
+        header.setSpacing(SPACE_S)
+        self._icon = QLabel(self)
+        self._icon.setFixedSize(18, 18)
+        self._title = FluentText(title, self, style=TextStyle.SUBTITLE)
+        header.addWidget(self._icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        header.addWidget(self._title, stretch=1)
+        root.addLayout(header)
+        self._body = QVBoxLayout()
+        self._body.setContentsMargins(0, 0, 0, 0)
+        self._body.setSpacing(SPACE_XS)
+        root.addLayout(self._body)
+
+    def set_icon(self, name: str) -> None:
+        """Show a Lucide icon next to the section title."""
+        qicon = create_lucide_icon(name, 18, color=BRAND_INK)
+        self._icon.setPixmap(qicon.pixmap(18, 18))
+
+    def set_rows(self, rows: list[tuple[str, dict[str, SourceStat]]]) -> None:
+        """Replace breakdown rows."""
+        while self._body.count():
+            item = self._body.takeAt(0)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                widget.deleteLater()
+        for name, stats in rows:
+            row = _BreakdownRow(self)
+            row.set_row(name, stats)
+            self._body.addWidget(row)
+
+
+def _format_fraction(stat: SourceStat) -> str:
+    if stat.total <= 0:
+        return str(stat.done)
+    return f"{stat.done} / {stat.total}"
+
+
+def _format_percent(stat: SourceStat) -> str:
+    return f"{stat.percent:.0f}%"
+
+
+def _percent_color(percent: float) -> str:
+    if percent >= _PCT_HIGH:
+        return BUTTON_SUCCESS_BG
+    if percent >= _PCT_MID:
+        return SELECTION_BORDER
+    if percent > 0:
+        return BUTTON_DANGER_BG
+    return MUTED_TEXT
+
+
+def _percent_trend(percent: float) -> str:
+    if percent >= _PCT_HIGH:
+        return "up"
+    if percent <= 0:
+        return "down"
+    return "flat"
