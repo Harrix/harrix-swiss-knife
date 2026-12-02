@@ -30,10 +30,11 @@ Build an Android APK (`assembleDebug` or `assembleRelease`).
 
 Tray dialog lists folders from `paths_android_projects` (or browse), a
 checkbox to build all listed projects sequentially, a **Release** checkbox
-(initial value from `android_build_variant` in `config/config.json`, default
-`release`), and a single install target on the right: **APKs only** (no
-install; opens the outputs folder), connected `adb` devices, and installed
-AVDs (**Refresh devices** reloads the list without closing the dialog).
+(loaded from and saved back to `android_build_variant` in
+`config/config.json`, default `release`), and a single install target on
+the right: **APKs only** (no install; opens the outputs folder), connected
+`adb` devices, and installed AVDs (**Refresh devices** reloads the list
+without closing the dialog).
 Selecting a stopped AVD starts the emulator before `adb install -r`. Builds
 produce per-ABI APKs (`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`) plus a
 universal APK; install picks the device ABI. CLI may pass a project folder
@@ -160,6 +161,7 @@ class OnAndroidBuild(ActionBase):
             else:
                 projects = [choice.folder]
             variant = "release" if choice.release else "debug"
+            self._persist_build_variant(variant)
             install_target = self._target_by_device_id(targets, choice.device_id)
 
         resolved = self._resolve_variant(variant=variant, source_hint="tray dialog" if not noninteractive else None)
@@ -513,6 +515,16 @@ class OnAndroidBuild(ActionBase):
             self.add_line(f"📂 Opened APK folder: {folder}")
         except OSError as exc:
             self.add_line(f"⚠️ Could not open APK folder: {exc}")
+
+    def _persist_build_variant(self, variant: str) -> None:
+        """Remember the Release checkbox choice in `config.json` for the next run."""
+        key = variant if variant in self.CLI_VARIANTS else self.DEFAULT_VARIANT
+        previous = str(self.config.get(self.CONFIG_KEY, self.DEFAULT_VARIANT) or self.DEFAULT_VARIANT).strip().lower()
+        if key == previous:
+            return
+        self._save_config_value(self.CONFIG_KEY, key)
+        self.config[self.CONFIG_KEY] = key
+        self.add_line(f"🔵 Saved `{self.CONFIG_KEY}` = `{key}`")
 
     def _resolve_adb(self) -> Path | None:
         """Resolve ``adb.exe`` from Android SDK or PATH."""
@@ -879,6 +891,7 @@ def execute(
             else:
                 projects = [choice.folder]
             variant = "release" if choice.release else "debug"
+            self._persist_build_variant(variant)
             install_target = self._target_by_device_id(targets, choice.device_id)
 
         resolved = self._resolve_variant(variant=variant, source_hint="tray dialog" if not noninteractive else None)
