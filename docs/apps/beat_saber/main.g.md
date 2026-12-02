@@ -611,18 +611,19 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         host.setObjectName("header_scores_controls")
         host.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         host_layout = QVBoxLayout(host)
-        host_layout.setContentsMargins(0, 4, 0, 0)
+        host_layout.setContentsMargins(0, 0, 0, 0)
         host_layout.setSpacing(4)
 
-        self.verticalLayout_header.removeItem(self.horizontalLayout_filters)
-        self.verticalLayout_header.removeItem(self.horizontalLayout_modes)
-        self.verticalLayout_header.removeWidget(self.label_mode_caption)
+        # removeItem() leaves child-layout holes that still reserve height under summary.
+        while self.verticalLayout_header.count() > 1:
+            self.verticalLayout_header.takeAt(1)
 
         host_layout.addLayout(self.horizontalLayout_filters)
         host_layout.addLayout(self.horizontalLayout_modes)
         host_layout.addWidget(self.label_mode_caption)
 
         self.verticalLayout_header.setSpacing(0)
+        self.verticalLayout_header.setContentsMargins(0, 0, 0, 0)
         self.verticalLayout_header.addWidget(host)
         self._header_scores_controls = host
 
@@ -1058,19 +1059,24 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         QTimer.singleShot(500, self._poll_cover_fetch)
 
     def _tighten_albums_header_layout(self) -> None:
-        """Keep the shared header compact so the albums splitter fills the tab."""
+        """Keep the shared header compact so tab content fills the rest."""
         self.frame_header.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        self.label_summary.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self.label_summary.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.label_summary.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        self.label_summary.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.verticalLayout_header.setAlignment(Qt.AlignmentFlag.AlignTop)
-        header_index = self.verticalLayout_albums.indexOf(self.frame_header)
-        if header_index >= 0:
-            self.verticalLayout_albums.setStretch(header_index, 0)
+        self.verticalLayout_header.setSpacing(0)
+        for layout in (self.verticalLayout_albums, self.verticalLayout_scores):
+            header_index = layout.indexOf(self.frame_header)
+            if header_index >= 0:
+                layout.setStretch(header_index, 0)
         splitter = getattr(self, "_albums_splitter", None)
         if splitter is not None:
             splitter_index = self.verticalLayout_albums.indexOf(splitter)
             if splitter_index >= 0:
                 self.verticalLayout_albums.setStretch(splitter_index, 1)
+        scores_index = self.verticalLayout_scores.indexOf(self.tableView_scores)
+        if scores_index >= 0:
+            self.verticalLayout_scores.setStretch(scores_index, 1)
 
     def _update_cover_status(
         self,
