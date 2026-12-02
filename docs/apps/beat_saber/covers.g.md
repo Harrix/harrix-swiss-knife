@@ -13,6 +13,7 @@ lang: en
 
 - [🏛️ Class `CoverFetchProgress`](#%EF%B8%8F-class-coverfetchprogress)
 - [🏛️ Class `CoverFetchResult`](#%EF%B8%8F-class-coverfetchresult)
+- [🏛️ Class `MissingSongCover`](#%EF%B8%8F-class-missingsongcover)
 - [🏛️ Class `PackCoverFetchResult`](#%EF%B8%8F-class-packcoverfetchresult)
 - [🔧 Function `cached_pack_cover_count`](#-function-cached_pack_cover_count)
 - [🔧 Function `cached_song_cover_count`](#-function-cached_song_cover_count)
@@ -32,6 +33,7 @@ lang: en
 - [🔧 Function `fetch_song_cover_url`](#-function-fetch_song_cover_url)
 - [🔧 Function `fetch_spotify_playlist_cover_url`](#-function-fetch_spotify_playlist_cover_url)
 - [🔧 Function `has_dedicated_pack_cover`](#-function-has_dedicated_pack_cover)
+- [🔧 Function `list_songs_without_covers`](#-function-list_songs_without_covers)
 - [🔧 Function `load_spotify_pack_playlist_ids`](#-function-load_spotify_pack_playlist_ids)
 - [🔧 Function `pack_cover_path`](#-function-pack_cover_path)
 - [🔧 Function `resolve_cached_pack_cover`](#-function-resolve_cached_pack_cover)
@@ -95,6 +97,28 @@ class CoverFetchResult:
     total_songs: int
     cached: int
     message: str
+```
+
+</details>
+
+## 🏛️ Class `MissingSongCover`
+
+```python
+class MissingSongCover
+```
+
+Official song that still has no cached cover file.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class MissingSongCover:
+
+    level_id: str
+    title: str
+    pack: str
+    status: str
 ```
 
 </details>
@@ -1012,6 +1036,43 @@ Return `True` when a dedicated album cover file exists for `pack`.
 ```python
 def has_dedicated_pack_cover(db_path: Path, pack: str) -> bool:
     return pack_cover_path(db_path, pack).is_file()
+```
+
+</details>
+
+## 🔧 Function `list_songs_without_covers`
+
+```python
+def list_songs_without_covers(db_path: Path) -> tuple[MissingSongCover, ...]
+```
+
+Return official songs that still lack a cached cover file.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def list_songs_without_covers(db_path: Path) -> tuple[MissingSongCover, ...]:
+    songs, _ = _load_cover_work(db_path)
+    missing: list[MissingSongCover] = []
+    for song in songs:
+        if song_cover_path(db_path, song.level_id).is_file():
+            continue
+        if song.cover_url == _COVER_MISS:
+            status = "Unavailable"
+        elif song.cover_url.strip():
+            status = "Download failed"
+        else:
+            status = "Lookup failed"
+        missing.append(
+            MissingSongCover(
+                level_id=song.level_id,
+                title=clean_song_title(song.title),
+                pack=song.pack,
+                status=status,
+            )
+        )
+    return tuple(missing)
 ```
 
 </details>

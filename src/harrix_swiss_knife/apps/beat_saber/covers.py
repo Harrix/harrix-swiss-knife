@@ -82,6 +82,16 @@ class CoverFetchResult:
 
 
 @dataclass(frozen=True, slots=True)
+class MissingSongCover:
+    """Official song that still has no cached cover file."""
+
+    level_id: str
+    title: str
+    pack: str
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
 class PackCoverFetchResult:
     """Outcome of an album/pack cover download pass."""
 
@@ -786,6 +796,30 @@ def fetch_spotify_playlist_cover_url(playlist_id: str, *, timeout_s: float = _MU
 def has_dedicated_pack_cover(db_path: Path, pack: str) -> bool:
     """Return `True` when a dedicated album cover file exists for `pack`."""
     return pack_cover_path(db_path, pack).is_file()
+
+
+def list_songs_without_covers(db_path: Path) -> tuple[MissingSongCover, ...]:
+    """Return official songs that still lack a cached cover file."""
+    songs, _ = _load_cover_work(db_path)
+    missing: list[MissingSongCover] = []
+    for song in songs:
+        if song_cover_path(db_path, song.level_id).is_file():
+            continue
+        if song.cover_url == _COVER_MISS:
+            status = "Unavailable"
+        elif song.cover_url.strip():
+            status = "Download failed"
+        else:
+            status = "Lookup failed"
+        missing.append(
+            MissingSongCover(
+                level_id=song.level_id,
+                title=clean_song_title(song.title),
+                pack=song.pack,
+                status=status,
+            )
+        )
+    return tuple(missing)
 
 
 def load_spotify_pack_playlist_ids() -> dict[str, str]:

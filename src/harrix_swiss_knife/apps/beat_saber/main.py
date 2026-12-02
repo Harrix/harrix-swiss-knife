@@ -14,8 +14,8 @@ from time import sleep
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import harrix_pylib as h
-from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QSize, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QIcon, QPixmap, QStandardItem, QStandardItemModel
+from PySide6.QtCore import QEvent, QModelIndex, QObject, QPersistentModelIndex, QSize, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QIcon, QMouseEvent, QPixmap, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -295,6 +295,21 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
         copied = self._run_with_toast("Backing up Beat Saber database…", _work)
         message_box.information(self, "Backup DB", f"Copied database to:\n{copied}")
+
+    def _on_cover_status_clicked(self) -> None:
+        """Open songs without covers when the cover status bar message is clicked."""
+        if self.db_manager is None:
+            return
+        message = self.statusBar().currentMessage().lower()
+        if "cover" not in message:
+            return
+        if not any(token in message for token in ("failed", "unavailable", "song covers")):
+            return
+        missing = covers.list_songs_without_covers(self.db_manager.db_path)
+        if not missing:
+            message_box.information(self, "Song covers", "Every official song already has a cached cover.")
+            return
+        dialogs.MissingSongCoversDialog(self, songs=missing).exec()
 
     def _on_download_album_covers(self) -> None:
         """Download dedicated pack covers from curated Spotify playlists."""
@@ -1099,6 +1114,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._update_filter_visibility()
         self.statusBar().setVisible(True)
         self.statusBar().showMessage("Ready")
+        self._cover_status_click = _CoverStatusClickFilter(self._on_cover_status_clicked, parent=self)
+        self.statusBar().installEventFilter(self._cover_status_click)
         self._setup_window_size_and_position()
         self._connect_exit_about_actions()
 
@@ -1179,27 +1196,30 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if total <= 0:
             return
         bar = self.statusBar()
+        clickable = cached < total
         if progress is not None:
             cached = progress.cached
             total = progress.total_songs or total
+            clickable = cached < total or progress.failed > 0 or progress.unavailable > 0
             extra = []
             if progress.failed:
                 extra.append(f"failed {progress.failed}")
             if progress.unavailable:
                 extra.append(f"unavailable {progress.unavailable}")
-            if progress.detail:
+            if progress.detail and not done and not progress.cancelled:
                 extra.append(progress.detail)
-            suffix = f" — {'; '.join(extra)}" if extra else ""
+            suffix = f" ({', '.join(extra)})" if extra else ""
             if done or progress.cancelled:
                 prefix = "Cover download cancelled" if progress.cancelled else "Song covers"
                 bar.showMessage(f"{prefix}: {cached}/{total}{suffix}")
             else:
                 bar.showMessage(f"Downloading song covers… {cached}/{total}{suffix}")
-            return
-        if done:
+        elif done:
             bar.showMessage(f"Song covers: {cached}/{total}")
         else:
             bar.showMessage(f"Downloading song covers… {cached}/{total}")
+        bar.setCursor(Qt.CursorShape.PointingHandCursor if clickable else Qt.CursorShape.ArrowCursor)
+        bar.setToolTip("Click to show songs without covers" if clickable else "")
 
     def _update_filter_visibility(self) -> None:
         """Show Scores filters under the summary; collapse that block on Albums."""
@@ -1253,6 +1273,24 @@ class SongMergeProxyModel(RecordIdSortProxyModel):
     def set_song_column(self, column: int) -> None:
         """Set the display column that shows the song title."""
         self._song_column = column
+
+
+class _CoverStatusClickFilter(QObject):
+    """Open the missing-covers dialog when the cover status bar text is clicked."""
+
+    def __init__(self, on_click: Callable[[], None], *, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._on_click = on_click
+
+    def eventFilter(self, _watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if (
+            event.type() == QEvent.Type.MouseButtonRelease
+            and isinstance(event, QMouseEvent)
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            self._on_click()
+            return True
+        return False
 
 
 def main() -> None:

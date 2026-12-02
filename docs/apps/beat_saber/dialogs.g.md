@@ -13,8 +13,10 @@ lang: en
 
 - [🏛️ Class `AlbumSongsDialog`](#%EF%B8%8F-class-albumsongsdialog)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
-- [🏛️ Class `SongDetailDialog`](#%EF%B8%8F-class-songdetaildialog)
+- [🏛️ Class `MissingSongCoversDialog`](#%EF%B8%8F-class-missingsongcoversdialog)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-1)
+- [🏛️ Class `SongDetailDialog`](#%EF%B8%8F-class-songdetaildialog)
+  - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-2)
 
 </details>
 
@@ -167,6 +169,119 @@ def __init__(
         for song in songs:
             self._add_song_item(song)
         root.addWidget(self.list_widget, stretch=1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept)
+        root.addWidget(buttons)
+        apply_lucide_dialog_buttons(buttons)
+```
+
+</details>
+
+## 🏛️ Class `MissingSongCoversDialog`
+
+```python
+class MissingSongCoversDialog(QDialog)
+```
+
+Modal list of official songs that still have no cached cover.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class MissingSongCoversDialog(QDialog):
+
+    def __init__(self, parent: QWidget | None, *, songs: tuple[MissingSongCover, ...]) -> None:
+        """Build a table of songs without covers."""
+        super().__init__(parent)
+        qt_modality.set_owner_window_modal(self)
+        self.setWindowTitle("Songs without covers")
+        self.resize(720, 480)
+
+        root = QVBoxLayout(self)
+        root.addWidget(QLabel(f"{len(songs)} song(s) without a cached cover.", self))
+
+        table = QTableWidget(self)
+        table.setColumnCount(3)
+        table.setHorizontalHeaderLabels(["Song", "Pack", "Status"])
+        table.setRowCount(len(songs))
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.setAlternatingRowColors(True)
+        table.setShowGrid(False)
+        table.verticalHeader().setVisible(False)
+        table.verticalHeader().setDefaultSectionSize(28)
+        header = table.horizontalHeader()
+        header.setHighlightSections(False)
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        for row, song in enumerate(songs):
+            table.setItem(row, 0, QTableWidgetItem(song.title))
+            table.setItem(row, 1, QTableWidgetItem(song.pack))
+            status = QTableWidgetItem(song.status)
+            status.setForeground(QColor(MUTED_TEXT))
+            table.setItem(row, 2, status)
+        root.addWidget(table, stretch=1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept)
+        root.addWidget(buttons)
+        apply_lucide_dialog_buttons(buttons)
+```
+
+</details>
+
+### ⚙️ Method `__init__`
+
+```python
+def __init__(self, parent: QWidget | None, *, songs: tuple[MissingSongCover, ...]) -> None
+```
+
+Build a table of songs without covers.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def __init__(self, parent: QWidget | None, *, songs: tuple[MissingSongCover, ...]) -> None:
+        super().__init__(parent)
+        qt_modality.set_owner_window_modal(self)
+        self.setWindowTitle("Songs without covers")
+        self.resize(720, 480)
+
+        root = QVBoxLayout(self)
+        root.addWidget(QLabel(f"{len(songs)} song(s) without a cached cover.", self))
+
+        table = QTableWidget(self)
+        table.setColumnCount(3)
+        table.setHorizontalHeaderLabels(["Song", "Pack", "Status"])
+        table.setRowCount(len(songs))
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.setAlternatingRowColors(True)
+        table.setShowGrid(False)
+        table.verticalHeader().setVisible(False)
+        table.verticalHeader().setDefaultSectionSize(28)
+        header = table.horizontalHeader()
+        header.setHighlightSections(False)
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        for row, song in enumerate(songs):
+            table.setItem(row, 0, QTableWidgetItem(song.title))
+            table.setItem(row, 1, QTableWidgetItem(song.pack))
+            status = QTableWidgetItem(song.status)
+            status.setForeground(QColor(MUTED_TEXT))
+            table.setItem(row, 2, status)
+        root.addWidget(table, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
