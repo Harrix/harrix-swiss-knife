@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from harrix_swiss_knife.apps.common.qt_database_manager_base import QtSqliteDatabaseManagerBase
@@ -535,7 +536,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 ScoreTableRow(
                     level_id=str(level_id),
                     cells=(
-                        str(observed),
+                        _format_observed_at(str(observed)),
                         str(title),
                         str(pack),
                         source,
@@ -784,6 +785,21 @@ def _compare_verdict(
     if quest[2] > pc[2] or (quest[2] == pc[2] and quest[1] > pc[1]):
         return "Quest better"
     return "different"
+
+
+def _format_observed_at(value: str) -> str:
+    """Format an ISO timestamp as `DD.MM.YYYY HH:MM` for the Scores table."""
+    text = value.strip()
+    if not text:
+        return "—"
+    normalized = text.replace("Z", "+00:00")
+    try:
+        when = datetime.fromisoformat(normalized)
+    except ValueError:
+        if "T" in text:
+            return text.replace("T", " ", 1)[:16]
+        return text
+    return when.strftime("%d.%m.%Y %H:%M")
 
 
 def _format_source_summary(state: SourceClearState | None) -> str:

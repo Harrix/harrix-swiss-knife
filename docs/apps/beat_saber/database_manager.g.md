@@ -588,7 +588,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 ScoreTableRow(
                     level_id=str(level_id),
                     cells=(
-                        str(observed),
+                        _format_observed_at(str(observed)),
                         str(title),
                         str(pack),
                         source,
