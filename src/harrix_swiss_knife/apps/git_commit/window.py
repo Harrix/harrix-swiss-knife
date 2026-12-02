@@ -124,8 +124,8 @@ _DISCARD_PREVIEW_LIMIT = 12
 _COPY_FLASH_MS = 900
 _COPY_PATH_TOOLTIP = "Copy relative path"
 _COPY_DONE_ICON = "clipboard-check"
-# GitHub Desktop-like density: QSS padding alone stays tall on Windows.
-_REPO_LIST_ROW_PAD = 2
+# Compact rows without the ultra-tight pad that made the list hard to scan.
+_REPO_LIST_ROW_PAD = 5
 _REPO_ROLE = Qt.ItemDataRole.UserRole
 _REPO_KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 _REPO_SLUG_ROLE = Qt.ItemDataRole.UserRole + 2
@@ -1195,6 +1195,7 @@ class DirtyReposCommitWindow(QDialog):
 
     def _populate_repos(self) -> None:
         current = self._current_repo()
+        select_path = preferred_repo_after_refresh(self._statuses, current)
         self._repo_list.blockSignals(True)  # noqa: FBT003
         self._repo_list.clear()
         attention = [status for status in self._statuses if status.needs_attention]
@@ -1208,7 +1209,7 @@ class DirtyReposCommitWindow(QDialog):
             self._apply_repo_access(item, read_repo_access(status.path))
             self._style_repo_item(item, status)
             self._repo_list.addItem(item)
-            if current is not None and status.path == current:
+            if select_path is not None and status.path == select_path:
                 select_row = self._repo_list.count() - 1
 
         if attention:
@@ -1231,7 +1232,18 @@ class DirtyReposCommitWindow(QDialog):
                     ),
                     0,
                 )
-            self._repo_list.setCurrentRow(min(select_row, self._repo_list.count() - 1))
+            row = min(select_row, self._repo_list.count() - 1)
+            self._repo_list.setCurrentRow(row)
+            item = self._repo_list.item(row)
+            if item is not None:
+                # Jumping from a cleaned repo into the next attention row should
+                # bring the Needs-commit section back into view.
+                scroll = (
+                    QAbstractItemView.ScrollHint.PositionAtTop
+                    if select_path is not None and select_path != current
+                    else QAbstractItemView.ScrollHint.EnsureVisible
+                )
+                self._repo_list.scrollToItem(item, scroll)
         else:
             self._populate_files([])
             self._clear_suggestions()
@@ -1742,10 +1754,10 @@ class _CheckableFileList(FluentListWidget):
 
 
 class _DenseRepoListDelegate(QStyledItemDelegate):
-    """Force GitHub Desktop-like row height; QSS padding alone stays tall on Windows."""
+    """Force compact row height; QSS padding alone stays tall on Windows."""
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> QSize:  # noqa: N802
-        """Return a dense height based on font and list icon size."""
+        """Return a compact height based on font and list icon size."""
         hint = super().sizeHint(option, index)
         # Always reserve icon height so section headers match repo rows (uniform sizes).
         height = max(option.fontMetrics.height(), ICON_SIZE) + 2 * _REPO_LIST_ROW_PAD
@@ -1952,6 +1964,30 @@ class _SuggestionFilterDelegate(QStyledItemDelegate):
             elided,
         )
         painter.restore()
+
+
+def preferred_repo_after_refresh(
+    statuses: Sequence[DirtyRepoStatus],
+    current: Path | None,
+) -> Path | None:
+    """Pick which repository to select after the list is rebuilt.
+
+    When the previously selected repository no longer needs a commit or push
+    but others still do, jump to the first Needs-commit-or-push entry instead of
+    following the cleaned repository into Other.
+
+    """
+    attention = [status.path for status in statuses if status.needs_attention]
+    if not statuses:
+        return None
+    if current is None:
+        return attention[0] if attention else statuses[0].path
+    current_status = next((status for status in statuses if status.path == current), None)
+    if current_status is None:
+        return attention[0] if attention else statuses[0].path
+    if not current_status.needs_attention and attention:
+        return attention[0]
+    return current
 
 
 def show_dirty_repos_commit_window(

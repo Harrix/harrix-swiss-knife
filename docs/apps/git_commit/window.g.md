@@ -18,6 +18,7 @@ lang: en
   - [⚙️ Method `nativeEvent`](#%EF%B8%8F-method-nativeevent)
   - [⚙️ Method `replace_repos`](#%EF%B8%8F-method-replace_repos)
   - [⚙️ Method `stop_background_workers`](#%EF%B8%8F-method-stop_background_workers)
+- [🔧 Function `preferred_repo_after_refresh`](#-function-preferred_repo_after_refresh)
 - [🔧 Function `show_dirty_repos_commit_window`](#-function-show_dirty_repos_commit_window)
 - [🔧 Function `stop_active_git_commit_window`](#-function-stop_active_git_commit_window)
 
@@ -1084,6 +1085,7 @@ class DirtyReposCommitWindow(QDialog):
 
     def _populate_repos(self) -> None:
         current = self._current_repo()
+        select_path = preferred_repo_after_refresh(self._statuses, current)
         self._repo_list.blockSignals(True)  # noqa: FBT003
         self._repo_list.clear()
         attention = [status for status in self._statuses if status.needs_attention]
@@ -1097,7 +1099,7 @@ class DirtyReposCommitWindow(QDialog):
             self._apply_repo_access(item, read_repo_access(status.path))
             self._style_repo_item(item, status)
             self._repo_list.addItem(item)
-            if current is not None and status.path == current:
+            if select_path is not None and status.path == select_path:
                 select_row = self._repo_list.count() - 1
 
         if attention:
@@ -1120,7 +1122,18 @@ class DirtyReposCommitWindow(QDialog):
                     ),
                     0,
                 )
-            self._repo_list.setCurrentRow(min(select_row, self._repo_list.count() - 1))
+            row = min(select_row, self._repo_list.count() - 1)
+            self._repo_list.setCurrentRow(row)
+            item = self._repo_list.item(row)
+            if item is not None:
+                # Jumping from a cleaned repo into the next attention row should
+                # bring the Needs-commit section back into view.
+                scroll = (
+                    QAbstractItemView.ScrollHint.PositionAtTop
+                    if select_path is not None and select_path != current
+                    else QAbstractItemView.ScrollHint.EnsureVisible
+                )
+                self._repo_list.scrollToItem(item, scroll)
         else:
             self._populate_files([])
             self._clear_suggestions()
@@ -1889,6 +1902,41 @@ def stop_background_workers(self) -> None:
                 worker.terminate()
                 worker.wait(1000)
         self._workers.clear()
+```
+
+</details>
+
+## 🔧 Function `preferred_repo_after_refresh`
+
+```python
+def preferred_repo_after_refresh(statuses: Sequence[DirtyRepoStatus], current: Path | None) -> Path | None
+```
+
+Pick which repository to select after the list is rebuilt.
+
+When the previously selected repository no longer needs a commit or push
+but others still do, jump to the first Needs-commit-or-push entry instead of
+following the cleaned repository into Other.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def preferred_repo_after_refresh(
+    statuses: Sequence[DirtyRepoStatus],
+    current: Path | None,
+) -> Path | None:
+    attention = [status.path for status in statuses if status.needs_attention]
+    if not statuses:
+        return None
+    if current is None:
+        return attention[0] if attention else statuses[0].path
+    current_status = next((status for status in statuses if status.path == current), None)
+    if current_status is None:
+        return attention[0] if attention else statuses[0].path
+    if not current_status.needs_attention and attention:
+        return attention[0]
+    return current
 ```
 
 </details>
