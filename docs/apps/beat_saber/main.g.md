@@ -748,17 +748,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 band_toggle = not band_toggle
                 previous_level = row.level_id
             band = band_a if band_toggle else band_b
-            new_bg = _score_new_row_background(row)
             items: list[QStandardItem] = []
             for value in row.cells:
                 item = QStandardItem(str(value))
                 item.setEditable(False)
                 item.setData(row.level_id, _ROLE_LEVEL_ID)
-                if new_bg is not None:
-                    item.setBackground(QBrush(new_bg))
-                    item.setForeground(QBrush(QColor(SELECTION_TEXT)))
-                    item.setToolTip("New on latest sync")
-                elif row.is_pale:
+                if row.is_pale:
                     item.setForeground(QBrush(muted))
                     item.setBackground(QBrush(pale_bg))
                 else:

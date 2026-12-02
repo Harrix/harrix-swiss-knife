@@ -85,7 +85,7 @@ if TYPE_CHECKING:
 
     from PySide6.QtCore import QPoint
 
-    from harrix_swiss_knife.apps.beat_saber.database_manager import PackSummary, ScoreTableRow
+    from harrix_swiss_knife.apps.beat_saber.database_manager import PackSummary
 
 _T = TypeVar("_T")
 
@@ -95,10 +95,6 @@ _ALBUM_ICON = 128
 _ALBUM_CARD_WIDTH = _ALBUM_ICON + 24
 _ALBUM_CARD_HEIGHT = _ALBUM_ICON + 64
 _ALBUM_GRID_GAP = 8
-# Pastel row fills for clears from the latest sync (Scores table).
-_NEW_PC_ROW_BG = SELECTION_BG
-_NEW_QUEST_ROW_BG = "#f8ecea"
-_NEW_BOTH_ROW_BG = "#f0ebf4"
 _MODE_CAPTIONS = {
     "history": "History: recent clear events from sync and import.",
     "missing": "Missing: charts below the Clear goal from Settings; goal-met rows stay pale.",
@@ -819,17 +815,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 band_toggle = not band_toggle
                 previous_level = row.level_id
             band = band_a if band_toggle else band_b
-            new_bg = _score_new_row_background(row)
             items: list[QStandardItem] = []
             for value in row.cells:
                 item = QStandardItem(str(value))
                 item.setEditable(False)
                 item.setData(row.level_id, _ROLE_LEVEL_ID)
-                if new_bg is not None:
-                    item.setBackground(QBrush(new_bg))
-                    item.setForeground(QBrush(QColor(SELECTION_TEXT)))
-                    item.setToolTip("New on latest sync")
-                elif row.is_pale:
+                if row.is_pale:
                     item.setForeground(QBrush(muted))
                     item.setBackground(QBrush(pale_bg))
                 else:
@@ -1215,17 +1206,6 @@ class SongMergeProxyModel(RecordIdSortProxyModel):
     def set_song_column(self, column: int) -> None:
         """Set the display column that shows the song title."""
         self._song_column = column
-
-
-def _score_new_row_background(row: ScoreTableRow) -> QColor | None:
-    """Return a pastel fill for rows new on the latest sync, else `None`."""
-    if row.is_new_pc and row.is_new_quest:
-        return QColor(_NEW_BOTH_ROW_BG)
-    if row.is_new_pc:
-        return QColor(_NEW_PC_ROW_BG)
-    if row.is_new_quest:
-        return QColor(_NEW_QUEST_ROW_BG)
-    return None
 
 
 def main() -> None:
