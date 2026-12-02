@@ -185,17 +185,16 @@ def cached_pack_cover_count(db_path: Path) -> int:
 def cached_song_cover_count(db_path: Path) -> int
 ```
 
-Return how many song cover files exist under `beat_saber_img/songs`.
+Return how many official songs have a resolvable cached cover file.
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def cached_song_cover_count(db_path: Path) -> int:
-    songs_dir = covers_root(db_path) / "songs"
-    if not songs_dir.is_dir():
-        return 0
-    return sum(1 for path in songs_dir.iterdir() if path.is_file() and not path.name.endswith(".part"))
+    _maybe_normalize_song_cover_filenames(db_path)
+    songs, _ = _load_cover_work(db_path)
+    return sum(1 for song in songs if resolve_cached_song_cover(db_path, song.level_id) is not None)
 ```
 
 </details>
@@ -790,6 +789,7 @@ def fetch_missing_song_covers(
     _maybe_reset_song_copied_pack_covers(db_path)
     _maybe_refresh_artist_override_covers(db_path)
     _maybe_reset_song_covers_for_spotify_tracks(db_path)
+    _maybe_normalize_song_cover_filenames(db_path)
     if retry_misses:
         clear_cover_misses(db_path)
     songs, packs = _load_cover_work(db_path)

@@ -84,6 +84,7 @@ _LEVEL_COVER_URL_OVERRIDES: dict[str, str] = {
 }
 _COVER_ARTIST_OVERRIDE_MARKER = ".cover_artist_override_v1"
 _COVER_SPOTIFY_TRACKS_MARKER = ".cover_spotify_tracks_v1"
+_COVER_FILENAME_CASE_MARKER = ".cover_filename_case_v1"
 _SPOTIFY_TITLE_FUZZY_MIN_RATIO = 0.84
 # Mutable one-slot cache avoids `global` when loading curated Spotify track covers.
 _SPOTIFY_SONG_COVERS_CACHE: list[dict[str, dict[str, str]] | None] = [None]
@@ -191,11 +192,10 @@ def cached_pack_cover_count(db_path: Path) -> int:
 
 
 def cached_song_cover_count(db_path: Path) -> int:
-    """Return how many song cover files exist under `beat_saber_img/songs`."""
-    songs_dir = covers_root(db_path) / "songs"
-    if not songs_dir.is_dir():
-        return 0
-    return sum(1 for path in songs_dir.iterdir() if path.is_file() and not path.name.endswith(".part"))
+    """Return how many official songs have a resolvable cached cover file."""
+    _maybe_normalize_song_cover_filenames(db_path)
+    songs, _ = _load_cover_work(db_path)
+    return sum(1 for song in songs if resolve_cached_song_cover(db_path, song.level_id) is not None)
 
 
 def clean_song_title(title: str) -> str:
@@ -612,6 +612,7 @@ def fetch_missing_song_covers(
     _maybe_reset_song_copied_pack_covers(db_path)
     _maybe_refresh_artist_override_covers(db_path)
     _maybe_reset_song_covers_for_spotify_tracks(db_path)
+    _maybe_normalize_song_cover_filenames(db_path)
     if retry_misses:
         clear_cover_misses(db_path)
     songs, packs = _load_cover_work(db_path)
@@ -1231,6 +1232,44 @@ def _load_cover_work(db_path: Path) -> tuple[list[_SongCoverMeta], dict[str, lis
         if song.pack:
             packs.setdefault(song.pack, []).append(song.level_id)
     return songs, packs
+
+
+def _maybe_normalize_song_cover_filenames(db_path: Path) -> None:
+    """Rename song covers so stems match `safe_cover_stem(level_id)` (fixes Windows case)."""
+    root = ensure_cover_dirs(db_path)
+    marker = root / _COVER_FILENAME_CASE_MARKER
+    if marker.is_file():
+        return
+    songs_dir = root / "songs"
+    if not songs_dir.is_dir():
+        return
+    songs, _ = _load_cover_work(db_path)
+    by_fold = {
+        path.stem.casefold(): path
+        for path in songs_dir.iterdir()
+        if path.is_file() and not path.name.startswith(".") and not path.name.endswith(".part")
+    }
+    for song in songs:
+        want = song_cover_path(db_path, song.level_id)
+        found = by_fold.get(want.stem.casefold())
+        if found is None or found.name == want.name:
+            continue
+        try:
+            if want.exists() and found.resolve() == want.resolve():
+                tmp = want.with_name(want.name + ".renaming")
+                found.rename(tmp)
+                tmp.rename(want)
+            elif not want.exists():
+                found.rename(want)
+            else:
+                continue
+        except OSError:
+            continue
+        by_fold[want.stem.casefold()] = want
+    try:
+        marker.write_text("1\n", encoding="utf-8")
+    except OSError:
+        return
 
 
 def _maybe_refresh_artist_override_covers(db_path: Path) -> None:
