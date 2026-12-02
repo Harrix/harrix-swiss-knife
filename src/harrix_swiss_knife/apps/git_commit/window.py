@@ -59,7 +59,6 @@ from harrix_swiss_knife.actions.common.git_dirty_ops import (
     open_github_desktop_nonblocking,
     order_repo_statuses,
     push_current_branch,
-    read_repo_access,
     refresh_repo_statuses,
     repo_access_from_remote,
     scan_all_repo_statuses,
@@ -193,7 +192,7 @@ class DirtyReposCommitWindow(QDialog):
         self._commit_summary_pending = False
         self._push_emphasized = False
         self._commit_emphasized = False
-        self._discard_toast: ToastCountdownNotification | None = None
+        self._busy_toast: ToastCountdownNotification | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -434,7 +433,7 @@ class DirtyReposCommitWindow(QDialog):
         """Join Git/commit and Charts QThreads before this window is destroyed."""
         self._refresh_timer.stop()
         self._splitter_save_timer.stop()
-        self._close_discard_toast()
+        self._close_busy_toast()
         self._charts_page.stop_background_work()
         for worker in list(self._workers):
             if worker.isRunning() and not worker.wait(3000):
@@ -523,6 +522,16 @@ class DirtyReposCommitWindow(QDialog):
             return
         self._set_statuses(ordered)
 
+    def _begin_busy_toast(self, message: str) -> None:
+        """Show a countdown toast for a long Git operation without stealing focus."""
+        self._close_busy_toast()
+        toast = ToastCountdownNotification(message, parent=self)
+        toast.start_countdown(activate=False)
+        self._busy_toast = toast
+        app = QApplication.instance()
+        if app is not None:
+            app.processEvents()
+
     def _build_commit_summary(self, parent: QWidget) -> QGroupBox:
         """Build the Today / Yesterday commit totals for the repository column."""
         group = QGroupBox(parent)
@@ -579,6 +588,7 @@ class DirtyReposCommitWindow(QDialog):
             self._set_statuses(ordered)
             save_git_repos_all_clean(all_clean=not any(row.needs_attention for row in ordered))
             if status.needs_attention:
+                self._toast(f"{label}: {status.list_label()}")
                 self._emit_line(f"✅ {label}: {status.list_label()}")
             else:
                 self._toast(f"{label} is clean")
@@ -588,7 +598,13 @@ class DirtyReposCommitWindow(QDialog):
         def failed(_message: str) -> None:
             self._set_status_text()
 
-        self._run_worker(work, done, busy=True, on_fail=failed)
+        self._run_worker(
+            work,
+            done,
+            busy=True,
+            busy_message=f"Checking {label}…",
+            on_fail=failed,
+        )
 
     def _checked_paths(self) -> list[str]:
         paths: list[str] = []
@@ -607,9 +623,9 @@ class DirtyReposCommitWindow(QDialog):
         self._suggestions.clear()
         self._sync_suggestions_empty()
 
-    def _close_discard_toast(self) -> None:
-        toast = self._discard_toast
-        self._discard_toast = None
+    def _close_busy_toast(self) -> None:
+        toast = self._busy_toast
+        self._busy_toast = None
         if toast is None:
             return
         toast.close()
@@ -851,7 +867,7 @@ class DirtyReposCommitWindow(QDialog):
                 self._toast(detail)
                 self._emit_line(f"❌ {repo.name}: {detail}")
 
-        self._run_worker(work, done)
+        self._run_worker(work, done, busy_message=f"Committing {repo.name}…")
 
     def _on_commit_and_push(self) -> None:
         """Commit selected paths, then push all unpushed commits on cloud repos."""
@@ -890,7 +906,7 @@ class DirtyReposCommitWindow(QDialog):
             self._refresh_known_dirty(prefer=repo)
             self._refresh_commit_summary()
 
-        self._run_worker(work, done)
+        self._run_worker(work, done, busy_message=f"Committing and pushing {repo.name}…")
 
     def _on_copy_file_path_clicked(self, path: str) -> None:
         """Copy one relative path from the row copy icon."""
@@ -916,20 +932,12 @@ class DirtyReposCommitWindow(QDialog):
         # Drop in-flight visibility work that races with Git on the same trees.
         self._visibility_generation += 1
         self._refresh_timer.stop()
-        self._close_discard_toast()
-        toast = ToastCountdownNotification(
-            f"Discarding {len(paths)} {noun}…",
-            parent=self,
-        )
-        toast.start_countdown(activate=False)
-        self._discard_toast = toast
         self.tabWidget.setCurrentIndex(0)
 
         def work() -> tuple[bool, str]:
             return discard_changed_paths_in_subprocess(repo, paths)
 
         def done(result: tuple[bool, str]) -> None:
-            self._close_discard_toast()
             if not self._refresh_timer.isActive():
                 self._refresh_timer.start()
             self.tabWidget.setCurrentIndex(0)
@@ -943,12 +951,17 @@ class DirtyReposCommitWindow(QDialog):
                 self._emit_line(f"❌ {repo.name}: {detail}")
 
         def failed(_message: str) -> None:
-            self._close_discard_toast()
             if not self._refresh_timer.isActive():
                 self._refresh_timer.start()
             self.tabWidget.setCurrentIndex(0)
 
-        self._run_worker(work, done, busy=True, on_fail=failed)
+        self._run_worker(
+            work,
+            done,
+            busy=True,
+            busy_message=f"Discarding {len(paths)} {noun}…",
+            on_fail=failed,
+        )
 
     def _on_discard_selected_repos(self, repos: list[Path]) -> None:
         """Confirm and discard all uncommitted changes in the selected repositories."""
@@ -976,13 +989,6 @@ class DirtyReposCommitWindow(QDialog):
 
         self._visibility_generation += 1
         self._refresh_timer.stop()
-        self._close_discard_toast()
-        toast = ToastCountdownNotification(
-            f"Discarding changes in {len(dirty_repos)} {noun}…",
-            parent=self,
-        )
-        toast.start_countdown(activate=False)
-        self._discard_toast = toast
         self.tabWidget.setCurrentIndex(0)
 
         def work() -> list[tuple[Path, bool, str]]:
@@ -997,7 +1003,6 @@ class DirtyReposCommitWindow(QDialog):
             return results
 
         def done(results: list[tuple[Path, bool, str]]) -> None:
-            self._close_discard_toast()
             if not self._refresh_timer.isActive():
                 self._refresh_timer.start()
             self.tabWidget.setCurrentIndex(0)
@@ -1019,12 +1024,17 @@ class DirtyReposCommitWindow(QDialog):
             self._refresh_known_dirty(prefer=prefer)
 
         def failed(_message: str) -> None:
-            self._close_discard_toast()
             if not self._refresh_timer.isActive():
                 self._refresh_timer.start()
             self.tabWidget.setCurrentIndex(0)
 
-        self._run_worker(work, done, busy=True, on_fail=failed)
+        self._run_worker(
+            work,
+            done,
+            busy=True,
+            busy_message=f"Discarding changes in {len(dirty_repos)} {noun}…",
+            on_fail=failed,
+        )
 
     def _on_file_context_menu(self, pos: QPoint) -> None:
         """Copy paths or discard changes for the list selection."""
@@ -1095,7 +1105,7 @@ class DirtyReposCommitWindow(QDialog):
                 self._toast(detail)
                 self._emit_line(f"❌ {repo.name}: {detail}")
 
-        self._run_worker(work, done)
+        self._run_worker(work, done, busy_message=f"Pushing {repo.name}…")
 
     def _on_repo_changed(
         self,
@@ -1206,7 +1216,8 @@ class DirtyReposCommitWindow(QDialog):
             nonlocal select_row
             item = QListWidgetItem(status.list_label())
             item.setData(_REPO_ROLE, status.path)
-            self._apply_repo_access(item, read_repo_access(status.path))
+            # Use status fields — never call Git on the UI thread here.
+            self._apply_repo_access(item, status.as_access())
             self._style_repo_item(item, status)
             self._repo_list.addItem(item)
             if select_path is not None and status.path == select_path:
@@ -1378,7 +1389,13 @@ class DirtyReposCommitWindow(QDialog):
         def failed(_message: str) -> None:
             self._set_status_text()
 
-        self._run_worker(work, done, busy=True, on_fail=failed)
+        self._run_worker(
+            work,
+            done,
+            busy=True,
+            busy_message="Checking all repositories…",
+            on_fail=failed,
+        )
 
     def _resolve_repo_visibility(self) -> None:
         if self._busy:
@@ -1445,6 +1462,7 @@ class DirtyReposCommitWindow(QDialog):
         on_done: Callable[[Any], None],
         *,
         busy: bool = True,
+        busy_message: str | None = None,
         on_fail: Callable[[str], None] | None = None,
     ) -> None:
         # No QObject parent: parenting a running QThread to the window makes Qt
@@ -1453,12 +1471,16 @@ class DirtyReposCommitWindow(QDialog):
         self._workers.append(worker)
 
         def finished(result: Any) -> None:
+            if busy_message is not None:
+                self._close_busy_toast()
             if busy:
                 self._busy = False
                 self._update_commit_enabled()
             on_done(result)
 
         def failed(message: str) -> None:
+            if busy_message is not None:
+                self._close_busy_toast()
             if busy:
                 self._busy = False
                 self._update_commit_enabled()
@@ -1479,6 +1501,8 @@ class DirtyReposCommitWindow(QDialog):
         if busy:
             self._busy = True
             self._update_commit_enabled()
+        if busy_message is not None:
+            self._begin_busy_toast(busy_message)
         worker.start()
 
     def _save_splitter_sizes(self) -> None:
@@ -1602,7 +1626,8 @@ class DirtyReposCommitWindow(QDialog):
         self._suggestions_stack.setCurrentWidget(self._suggestions_empty)
 
     def _toast(self, message: str) -> None:
-        ToastNotification(message, duration=2000, parent=self)
+        toast = ToastNotification(message, duration=2000, parent=self)
+        toast.present(activate=False)
 
     def _update_commit_enabled(self) -> None:
         enabled = (

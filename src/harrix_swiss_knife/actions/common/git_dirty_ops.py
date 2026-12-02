@@ -110,6 +110,13 @@ class DirtyRepoStatus:
     files: tuple[ChangedFile, ...]
     unpushed: int = 0
     access_kind: str = ""
+    remote_url: str = ""
+    github_slug: str = ""
+
+    def as_access(self) -> RepoAccess:
+        """Return the cached remote classification without running Git again."""
+        kind = self.access_kind or "local"
+        return RepoAccess(kind=kind, remote_url=self.remote_url, github_slug=self.github_slug)
 
     @property
     def changed_count(self) -> int:
@@ -269,7 +276,14 @@ def build_repo_status(
                     access.remote_url,
                     visibility=github_repo_visibility(owner, name),
                 )
-    return DirtyRepoStatus(path=repo, files=files, unpushed=unpushed, access_kind=access.kind)
+    return DirtyRepoStatus(
+        path=repo,
+        files=files,
+        unpushed=unpushed,
+        access_kind=access.kind,
+        remote_url=access.remote_url,
+        github_slug=access.github_slug,
+    )
 
 
 def clear_commit_day_cache() -> None:

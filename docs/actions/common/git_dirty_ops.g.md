@@ -15,6 +15,7 @@ lang: en
 - [🏛️ Class `CommitDaySummary`](#%EF%B8%8F-class-commitdaysummary)
 - [🏛️ Class `DayCommitCounts`](#%EF%B8%8F-class-daycommitcounts)
 - [🏛️ Class `DirtyRepoStatus`](#%EF%B8%8F-class-dirtyrepostatus)
+  - [⚙️ Method `as_access`](#%EF%B8%8F-method-as_access)
   - [⚙️ Method `changed_count (property)`](#%EF%B8%8F-method-changed_count-property)
   - [⚙️ Method `is_dirty (property)`](#%EF%B8%8F-method-is_dirty-property)
   - [⚙️ Method `list_label`](#%EF%B8%8F-method-list_label)
@@ -148,6 +149,13 @@ class DirtyRepoStatus:
     files: tuple[ChangedFile, ...]
     unpushed: int = 0
     access_kind: str = ""
+    remote_url: str = ""
+    github_slug: str = ""
+
+    def as_access(self) -> RepoAccess:
+        """Return the cached remote classification without running Git again."""
+        kind = self.access_kind or "local"
+        return RepoAccess(kind=kind, remote_url=self.remote_url, github_slug=self.github_slug)
 
     @property
     def changed_count(self) -> int:
@@ -174,6 +182,25 @@ class DirtyRepoStatus:
     def needs_attention(self) -> bool:
         """Return whether the repo needs a commit or a cloud push."""
         return bool(self.files) or self.unpushed > 0
+```
+
+</details>
+
+### ⚙️ Method `as_access`
+
+```python
+def as_access(self) -> RepoAccess
+```
+
+Return the cached remote classification without running Git again.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def as_access(self) -> RepoAccess:
+        kind = self.access_kind or "local"
+        return RepoAccess(kind=kind, remote_url=self.remote_url, github_slug=self.github_slug)
 ```
 
 </details>
@@ -514,7 +541,14 @@ def build_repo_status(
                     access.remote_url,
                     visibility=github_repo_visibility(owner, name),
                 )
-    return DirtyRepoStatus(path=repo, files=files, unpushed=unpushed, access_kind=access.kind)
+    return DirtyRepoStatus(
+        path=repo,
+        files=files,
+        unpushed=unpushed,
+        access_kind=access.kind,
+        remote_url=access.remote_url,
+        github_slug=access.github_slug,
+    )
 ```
 
 </details>
