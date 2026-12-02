@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from http import HTTPStatus
 from importlib import resources
 from pathlib import Path
@@ -65,6 +66,10 @@ _LEVEL_ARTIST_OVERRIDES: dict[str, str] = {
     "Zombie": "The Cranberries",
 }
 _COVER_ARTIST_OVERRIDE_MARKER = ".cover_artist_override_v1"
+_COVER_SPOTIFY_TRACKS_MARKER = ".cover_spotify_tracks_v1"
+_SPOTIFY_TITLE_FUZZY_MIN_RATIO = 0.84
+# Mutable one-slot cache avoids `global` when loading curated Spotify track covers.
+_SPOTIFY_SONG_COVERS_CACHE: list[dict[str, dict[str, str]] | None] = [None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +184,24 @@ def cached_song_cover_count(db_path: Path) -> int:
 def clean_song_title(title: str) -> str:
     """Strip Beat Saber `Release: …` suffixes from an official catalog title."""
     return _RELEASE_SUFFIX_RE.sub("", title).strip() or title.strip()
+
+
+def clear_all_song_covers(db_path: Path) -> int:
+    """Delete every cached song cover file and clear `cover_url` for official songs."""
+    ensure_cover_dirs(db_path)
+    songs_dir = covers_root(db_path) / "songs"
+    removed = 0
+    if songs_dir.is_dir():
+        for path in songs_dir.iterdir():
+            if path.is_file() and not path.name.startswith("."):
+                path.unlink(missing_ok=True)
+                removed += 1
+    with _STORE_LOCK, sqlite3.connect(db_path) as conn:
+        cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(songs)")}
+        if "cover_url" in cols:
+            conn.execute("UPDATE songs SET cover_url = '' WHERE is_official = 1")
+            conn.commit()
+    return removed
 
 
 def clear_cover_misses(db_path: Path) -> int:
@@ -571,6 +594,7 @@ def fetch_missing_song_covers(
     _maybe_reset_stale_cover_misses(db_path)
     _maybe_reset_song_copied_pack_covers(db_path)
     _maybe_refresh_artist_override_covers(db_path)
+    _maybe_reset_song_covers_for_spotify_tracks(db_path)
     if retry_misses:
         clear_cover_misses(db_path)
     songs, packs = _load_cover_work(db_path)
@@ -636,8 +660,10 @@ def fetch_missing_song_covers(
                 return
             state.counters["attempted"] += 1
         cover_url = stored.strip() if stored and stored != _COVER_MISS else ""
+        looked_up = False
         if not cover_url:
             lookup = fetch_song_cover_url(level_id, meta.title, meta.pack)
+            looked_up = True
             if lookup.url:
                 cover_url = lookup.url
                 store_cover_url(db_path, level_id, cover_url)
@@ -663,6 +689,21 @@ def fetch_missing_song_covers(
                 state.detail = f"Saved {level_id}"
             _notify()
             return
+        # Stale BeatSaver/iTunes URLs often 404 — clear and resolve once more.
+        if not looked_up:
+            store_cover_url(db_path, level_id, "")
+            lookup = fetch_song_cover_url(level_id, meta.title, meta.pack)
+            if lookup.url and lookup.url != cover_url and download_cover_file(lookup.url, dest):
+                store_cover_url(db_path, level_id, lookup.url)
+                with progress_lock:
+                    state.counters["downloaded"] += 1
+                    state.detail = f"Saved {level_id}"
+                _notify()
+                return
+            if lookup.url:
+                store_cover_url(db_path, level_id, lookup.url)
+            elif lookup.permanent_miss:
+                store_cover_url(db_path, level_id, _COVER_MISS)
         with progress_lock:
             state.counters["failed"] += 1
             state.detail = f"Download failed for {level_id}"
@@ -754,8 +795,12 @@ def fetch_missing_song_covers(
 
 
 def fetch_song_cover_url(level_id: str, title: str, pack: str) -> _CoverUrlLookup:
-    """Resolve a cover URL via BeatLeader, iTunes, then other fallbacks."""
+    """Resolve a cover URL via Spotify pack tracks, BeatLeader, then iTunes/Deezer."""
     lookups: list[_CoverUrlLookup] = []
+    spotify = fetch_spotify_pack_track_cover_url(title, pack)
+    lookups.append(spotify)
+    if spotify.url:
+        return spotify
     beatleader = fetch_beatleader_cover_url(level_id)
     lookups.append(beatleader)
     if beatleader.url:
@@ -768,17 +813,7 @@ def fetch_song_cover_url(level_id: str, title: str, pack: str) -> _CoverUrlLooku
     lookups.append(deezer)
     if deezer.url:
         return deezer
-    artists = _artist_candidates(pack, level_id=level_id)
-    # Community map search is a last resort and needs an artist to avoid wrong covers.
-    if artists:
-        title_search = fetch_beatleader_title_cover_url(title, pack, level_id=level_id)
-        lookups.append(title_search)
-        if title_search.url:
-            return title_search
-        beatsaver = fetch_beatsaver_cover_url(title)
-        lookups.append(beatsaver)
-        if beatsaver.url:
-            return beatsaver
+    # Do not fall back to BeatSaver / loose BeatLeader title search — wrong official covers.
     if any(not item.permanent_miss for item in lookups if not item.url):
         err = next((item.error for item in reversed(lookups) if item.error), "lookup failed")
         source = next((item.source for item in reversed(lookups) if item.error), "all")
@@ -789,6 +824,42 @@ def fetch_song_cover_url(level_id: str, title: str, pack: str) -> _CoverUrlLooku
         error=next((item.error for item in reversed(lookups) if item.error), "not found"),
         source="all",
     )
+
+
+def fetch_spotify_pack_track_cover_url(title: str, pack: str) -> _CoverUrlLookup:
+    """Match a curated Beat Saber Spotify playlist track cover by pack + title."""
+    cleaned = clean_song_title(title)
+    if not cleaned or not pack.strip():
+        return _CoverUrlLookup(url=None, permanent_miss=False, error="empty", source="spotify-track")
+    index = load_spotify_song_cover_index()
+    pack_map = index.get(pack.strip())
+    if not pack_map:
+        return _CoverUrlLookup(url=None, permanent_miss=True, error="no pack index", source="spotify-track")
+    want = _norm_text(cleaned)
+    direct = pack_map.get(want)
+    if direct:
+        return _CoverUrlLookup(url=direct, permanent_miss=False, source="spotify-track")
+    best_key = ""
+    best_url = ""
+    for key, url in pack_map.items():
+        if want and (want in key or key in want) and len(key) > len(best_key):
+            best_key = key
+            best_url = url
+    if best_url:
+        return _CoverUrlLookup(url=best_url, permanent_miss=False, source="spotify-track")
+    # Spotify playlist titles sometimes typo official names (e.g. Camellia Atomosphere).
+    fuzzy_url = ""
+    fuzzy_score = 0.0
+    for key, url in pack_map.items():
+        if not want or not key:
+            continue
+        score = SequenceMatcher(None, want, key).ratio()
+        if score > fuzzy_score:
+            fuzzy_score = score
+            fuzzy_url = url
+    if fuzzy_url and fuzzy_score >= _SPOTIFY_TITLE_FUZZY_MIN_RATIO:
+        return _CoverUrlLookup(url=fuzzy_url, permanent_miss=False, source="spotify-track")
+    return _CoverUrlLookup(url=None, permanent_miss=True, error="no match", source="spotify-track")
 
 
 def fetch_spotify_playlist_cover_url(playlist_id: str, *, timeout_s: float = _MUSIC_TIMEOUT_S) -> str | None:
@@ -863,6 +934,41 @@ def load_spotify_pack_playlist_ids() -> dict[str, str]:
         for pack, playlist_id in packs.items()
         if isinstance(pack, str) and isinstance(playlist_id, str) and pack and playlist_id
     }
+
+
+def load_spotify_song_cover_index() -> dict[str, dict[str, str]]:
+    """Load pack → `{normalized_title: cover_url}` from curated Spotify track JSON."""
+    cached = _SPOTIFY_SONG_COVERS_CACHE[0]
+    if cached is not None:
+        return cached
+    index: dict[str, dict[str, str]] = {}
+    try:
+        package = resources.files("harrix_swiss_knife.beat_saber_saves")
+        data_file = package.joinpath("data/spotify_song_covers.json")
+        payload = json.loads(data_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, FileNotFoundError, TypeError, AttributeError):
+        _SPOTIFY_SONG_COVERS_CACHE[0] = index
+        return index
+    packs = payload.get("packs") if isinstance(payload, dict) else None
+    if not isinstance(packs, dict):
+        _SPOTIFY_SONG_COVERS_CACHE[0] = index
+        return index
+    for pack, rows in packs.items():
+        if not isinstance(pack, str) or not isinstance(rows, list):
+            continue
+        title_map: dict[str, str] = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            title = str(row.get("title") or "").strip()
+            cover = _normalize_spotify_cover_url(str(row.get("cover_url") or "").strip())
+            if not title or not cover.startswith("http"):
+                continue
+            title_map[_norm_text(title)] = cover
+        if title_map:
+            index[pack] = title_map
+    _SPOTIFY_SONG_COVERS_CACHE[0] = index
+    return index
 
 
 def pack_cover_path(db_path: Path, pack: str) -> Path:
@@ -1138,6 +1244,21 @@ def _maybe_reset_song_copied_pack_covers(db_path: Path) -> None:
         return
 
 
+def _maybe_reset_song_covers_for_spotify_tracks(db_path: Path) -> None:
+    """One-time wipe of song covers so Spotify playlist track art can replace them."""
+    root = ensure_cover_dirs(db_path)
+    marker = root / _COVER_SPOTIFY_TRACKS_MARKER
+    if marker.is_file():
+        return
+    if not load_spotify_song_cover_index():
+        return
+    clear_all_song_covers(db_path)
+    try:
+        marker.write_text("1\n", encoding="utf-8")
+    except OSError:
+        return
+
+
 def _maybe_reset_stale_cover_misses(db_path: Path) -> None:
     """One-time clear of BeatLeader-only miss markers after cover-source upgrade."""
     root = ensure_cover_dirs(db_path)
@@ -1152,6 +1273,18 @@ def _maybe_reset_stale_cover_misses(db_path: Path) -> None:
 
 
 def _norm_text(value: str) -> str:
-    decomposed = unicodedata.normalize("NFKD", value)
+    # Treat "&" like "and" so "Blood Sweat & Tears" matches "Blood, Sweat and Tears".
+    normalized = value.replace("&", " and ")
+    decomposed = unicodedata.normalize("NFKD", normalized)
     stripped = "".join(char for char in decomposed if not unicodedata.combining(char))
     return _NON_ALNUM_RE.sub("", stripped.casefold())
+
+
+def _normalize_spotify_cover_url(url: str) -> str:
+    """Prefer `image-cdn-*.spotifycdn.com` — `i.scdn.co` often blocks plain downloads."""
+    cleaned = url.strip()
+    if not cleaned:
+        return cleaned
+    for size in ("00004851", "00001e02"):
+        cleaned = cleaned.replace(f"ab67616d{size}", "ab67616d0000b273")
+    return cleaned.replace("https://i.scdn.co/image/", "https://image-cdn-ak.spotifycdn.com/image/")
