@@ -605,6 +605,31 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         )
         return square_cover_pixmap(path, _ALBUM_ICON)
 
+    def _pack_scores_header_controls(self) -> None:
+        """Group Scores filters into one host so Albums can hide them without leftover gaps."""
+        host = QWidget(self.frame_header)
+        host.setObjectName("header_scores_controls")
+        host.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        host_layout = QVBoxLayout(host)
+        host_layout.setContentsMargins(0, 4, 0, 0)
+        host_layout.setSpacing(4)
+
+        self.verticalLayout_header.removeItem(self.horizontalLayout_filters)
+        self.verticalLayout_header.removeItem(self.horizontalLayout_modes)
+        self.verticalLayout_header.removeWidget(self.label_mode_caption)
+
+        host_layout.addLayout(self.horizontalLayout_filters)
+        host_layout.addLayout(self.horizontalLayout_modes)
+        host_layout.addWidget(self.label_mode_caption)
+
+        self.verticalLayout_header.setSpacing(0)
+        self.verticalLayout_header.addWidget(host)
+        self._header_scores_controls = host
+
+        for layout in (self.verticalLayout_albums, self.verticalLayout_scores):
+            layout.setSpacing(4)
+            layout.setContentsMargins(9, 6, 9, 9)
+
     def _pick_quest_device(self) -> tuple[Path, str] | None:
         adb = resolve_adb()
         if adb is None:
@@ -879,26 +904,6 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.statusBar().showMessage(f"Saved album cover for {pack_name}")
         self._refresh_albums()
 
-    def _set_layout_row_visible(self, layout: QHBoxLayout, *, visible: bool) -> None:
-        """Show or hide every widget (and spacer height) inside a box layout row."""
-        for index in range(layout.count()):
-            item: QLayoutItem | None = layout.itemAt(index)
-            if item is None:
-                continue
-            widget = item.widget()
-            if widget is not None:
-                widget.setVisible(visible)
-                continue
-            spacer = item.spacerItem()
-            if spacer is not None:
-                spacer.changeSize(
-                    40 if visible else 0,
-                    20 if visible else 0,
-                    QSizePolicy.Policy.Expanding if visible else QSizePolicy.Policy.Fixed,
-                    QSizePolicy.Policy.Minimum if visible else QSizePolicy.Policy.Fixed,
-                )
-        layout.invalidate()
-
     def _setup_albums_list(self) -> None:
         layout = self.verticalLayout_albums
         albums_index = layout.indexOf(self.list_albums)
@@ -1011,6 +1016,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.tabWidget.currentChanged.connect(self._on_tab_changed)
         self.label_mode_caption.setStyleSheet(muted_caption_qss())
 
+        self._pack_scores_header_controls()
         self._setup_albums_list()
         self._setup_scores_table()
         self._host_header_on_current_tab()
@@ -1103,24 +1109,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             bar.showMessage(f"Downloading song covers… {cached}/{total}")
 
     def _update_filter_visibility(self) -> None:
-        """Show Scores filters and search; hide them on Albums."""
+        """Show Scores filters under the summary; collapse that block on Albums."""
         on_scores = self.tabWidget.currentWidget() is self.tab_scores
-        for widget in (
-            self.label_source,
-            self.combo_source,
-            self.label_difficulty,
-            self.combo_difficulty,
-            self.line_search,
-            self.check_require_fc,
-            self.radio_history,
-            self.radio_missing,
-            self.radio_compare,
-            self.label_mode_caption,
-        ):
-            widget.setVisible(on_scores)
-        # Hide whole filter/mode rows on Albums — spacers alone still reserve vertical space.
-        self._set_layout_row_visible(self.horizontalLayout_filters, visible=on_scores)
-        self._set_layout_row_visible(self.horizontalLayout_modes, visible=on_scores)
+        self._header_scores_controls.setVisible(on_scores)
         if on_scores:
             self.line_search.setPlaceholderText("Search song or pack…")
         self._tighten_albums_header_layout()
