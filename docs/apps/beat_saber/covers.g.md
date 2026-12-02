@@ -1004,6 +1004,9 @@ Resolve a cover URL via Spotify pack tracks, BeatLeader, then iTunes/Deezer.
 
 ```python
 def fetch_song_cover_url(level_id: str, title: str, pack: str) -> _CoverUrlLookup:
+    override = _LEVEL_COVER_URL_OVERRIDES.get(level_id.strip())
+    if override:
+        return _CoverUrlLookup(url=override, permanent_miss=False, source="manual")
     lookups: list[_CoverUrlLookup] = []
     spotify = fetch_spotify_pack_track_cover_url(title, pack)
     lookups.append(spotify)

@@ -65,6 +65,23 @@ _LEVEL_ARTIST_OVERRIDES: dict[str, str] = {
     "StressedOut": "twenty one pilots",
     "Zombie": "The Cranberries",
 }
+# Manual Spotify CDN covers when pack/title matching cannot resolve a track.
+_LEVEL_COVER_URL_OVERRIDES: dict[str, str] = {
+    "100BillsCamelliaS215StepRemixRelease5May2022": (
+        "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273b344c91a073358142c2c0df7"
+    ),
+    "BurningUp": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273ad7586bf7c4cccada24a36ce",
+    "DnaLamar": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b2738b52c6b9bc4e43d873869699",
+    "GhostsNStuff": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273d49d976721f4dc6b3c6225ad",
+    "MySongsKnow": "https://image-cdn-ak.spotifycdn.com/image/ab67616d0000b273483a98632e23f6d2623ab75c",
+    "PrimeTimeLive": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273673288fb985e5c194536ae27",
+    "PrimeTimeOfYourLifeBrainwasherRollinAliveLive2007": (
+        "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273673288fb985e5c194536ae27"
+    ),
+    "ScaryMonstersAndNiceSprites": (
+        "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b2730d9a6a2a68b4010c5b21a38c"
+    ),
+}
 _COVER_ARTIST_OVERRIDE_MARKER = ".cover_artist_override_v1"
 _COVER_SPOTIFY_TRACKS_MARKER = ".cover_spotify_tracks_v1"
 _SPOTIFY_TITLE_FUZZY_MIN_RATIO = 0.84
@@ -796,6 +813,9 @@ def fetch_missing_song_covers(
 
 def fetch_song_cover_url(level_id: str, title: str, pack: str) -> _CoverUrlLookup:
     """Resolve a cover URL via Spotify pack tracks, BeatLeader, then iTunes/Deezer."""
+    override = _LEVEL_COVER_URL_OVERRIDES.get(level_id.strip())
+    if override:
+        return _CoverUrlLookup(url=override, permanent_miss=False, source="manual")
     lookups: list[_CoverUrlLookup] = []
     spotify = fetch_spotify_pack_track_cover_url(title, pack)
     lookups.append(spotify)
