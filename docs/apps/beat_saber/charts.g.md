@@ -108,6 +108,13 @@ class BeatSaberChartsPanel(QWidget):
             self._platform_layout.addWidget(card, stretch=1)
             self._platform_cards[key] = card
         self._report_layout.addWidget(self._platform_row)
+        self._platform_note = CaptionLabel(
+            "Either = cleared on PC or Quest (union), not PC+Quest as a sum.",
+            self._report_body,
+        )
+        self._platform_note.setWordWrap(True)
+        self._platform_note.setStyleSheet(muted_caption_qss())
+        self._report_layout.addWidget(self._platform_note)
 
         self._difficulty_section = _SectionCard("By difficulty (Standard)", self._report_body)
         self._difficulty_section.set_icon("bar-chart-3")
@@ -241,11 +248,28 @@ class BeatSaberChartsPanel(QWidget):
                 ),
             ]
         )
+        songs_pc = report.songs["pc"]
+        songs_quest = report.songs["quest"]
+        songs_either = report.songs["either"]
+        charts_pc = report.standard_charts["pc"]
+        charts_quest = report.standard_charts["quest"]
+        charts_either = report.standard_charts["either"]
+        song_overlap = _union_breakdown(songs_pc, songs_quest, songs_either)
+        chart_overlap = _union_breakdown(charts_pc, charts_quest, charts_either)
         for key, card in self._platform_cards.items():
+            note = ""
+            if key == "either":
+                note = (
+                    f"Songs: PC-only {song_overlap[0]} · shared {song_overlap[1]} · "
+                    f"Quest-only {song_overlap[2]}\n"
+                    f"Charts: PC-only {chart_overlap[0]} · shared {chart_overlap[1]} · "
+                    f"Quest-only {chart_overlap[2]}"
+                )
             card.set_platform(
                 key=key,
                 songs=report.songs[key],
                 charts=report.standard_charts[key],
+                note=note,
             )
         self._difficulty_section.set_rows(list(report.by_difficulty))
         mode_rows = [(name, stats) for name, stats in report.by_characteristic if name != "Standard"]
@@ -414,6 +438,13 @@ def __init__(self, parent: QWidget | None = None) -> None:
             self._platform_layout.addWidget(card, stretch=1)
             self._platform_cards[key] = card
         self._report_layout.addWidget(self._platform_row)
+        self._platform_note = CaptionLabel(
+            "Either = cleared on PC or Quest (union), not PC+Quest as a sum.",
+            self._report_body,
+        )
+        self._platform_note.setWordWrap(True)
+        self._platform_note.setStyleSheet(muted_caption_qss())
+        self._report_layout.addWidget(self._platform_note)
 
         self._difficulty_section = _SectionCard("By difficulty (Standard)", self._report_body)
         self._difficulty_section.set_icon("bar-chart-3")
