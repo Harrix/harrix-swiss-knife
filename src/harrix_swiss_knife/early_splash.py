@@ -374,57 +374,69 @@ def _draw_logo(user32: ctypes.WinDLL, hdc: int, x: int, y: int, size: int) -> No
     user32.DrawIconEx(hdc, x, y, icon, size, size, 0, None, _DI_NORMAL)
 
 
-def _draw_maximize_glyph(gdi32: ctypes.WinDLL, hdc: int, box: wintypes.RECT) -> None:
-    """Draw Lucide-style maximize corners (not a tofu Unicode square)."""
+def _draw_lucide_corner_icon(
+    gdi32: ctypes.WinDLL,
+    hdc: int,
+    box: wintypes.RECT,
+    *,
+    expand: bool,
+) -> None:
+    """Paint Lucide `maximize` (`expand`) or `minimize` (`not expand`) corner icons.
+
+    Coordinates follow the Lucide 24-by-24 viewBox used by toast `minimize` /
+    `maximize` icons, with sharp L joins (arcs omitted for GDI).
+
+    """
     left = int(box.left)
     top = int(box.top)
     right = int(box.right)
     bottom = int(box.bottom)
     size = min(right - left, bottom - top)
-    inset = max(3, size // 4)
-    arm = max(3, size // 3)
-    stroke = max(2, size // 10)
+    pad = max(1, size // 8)
+    unit = max(0.5, (size - 2 * pad) / 24.0)
+    ox = left + pad
+    oy = top + pad
+    stroke = max(1, size // 12)
     pen = gdi32.CreatePen(_PS_SOLID, stroke, _TEXT_COLOR)
     if not pen:
         return
     old_pen = gdi32.SelectObject(hdc, pen)
-    x0, y0 = left + inset, top + inset
-    x1, y1 = right - inset - 1, bottom - inset - 1
-    # Top-left corner
-    _draw_line_segment(gdi32, hdc, x0, y0 + arm, x0, y0)
-    _draw_line_segment(gdi32, hdc, x0, y0, x0 + arm, y0)
-    # Top-right corner
-    _draw_line_segment(gdi32, hdc, x1 - arm, y0, x1, y0)
-    _draw_line_segment(gdi32, hdc, x1, y0, x1, y0 + arm)
-    # Bottom-left corner
-    _draw_line_segment(gdi32, hdc, x0, y1 - arm, x0, y1)
-    _draw_line_segment(gdi32, hdc, x0, y1, x0 + arm, y1)
-    # Bottom-right corner
-    _draw_line_segment(gdi32, hdc, x1 - arm, y1, x1, y1)
-    _draw_line_segment(gdi32, hdc, x1, y1 - arm, x1, y1)
+
+    def pt(x: float, y: float) -> tuple[int, int]:
+        return ox + round(x * unit), oy + round(y * unit)
+
+    def elbow(ax: float, ay: float, cx: float, cy: float, bx: float, by: float) -> None:
+        ax_i, ay_i = pt(ax, ay)
+        cx_i, cy_i = pt(cx, cy)
+        bx_i, by_i = pt(bx, by)
+        _draw_line_segment(gdi32, hdc, ax_i, ay_i, cx_i, cy_i)
+        _draw_line_segment(gdi32, hdc, cx_i, cy_i, bx_i, by_i)
+
+    if expand:
+        # Lucide maximize — brackets at the outer corners.
+        elbow(3, 8, 3, 3, 8, 3)
+        elbow(16, 3, 21, 3, 21, 8)
+        elbow(3, 16, 3, 21, 8, 21)
+        elbow(16, 21, 21, 21, 21, 16)
+    else:
+        # Lucide minimize — brackets folded inward (toast collapse).
+        elbow(8, 3, 8, 8, 3, 8)
+        elbow(16, 3, 16, 8, 21, 8)
+        elbow(3, 16, 8, 16, 8, 21)
+        elbow(16, 21, 16, 16, 21, 16)
     if old_pen:
         gdi32.SelectObject(hdc, old_pen)
     gdi32.DeleteObject(pen)
+
+
+def _draw_maximize_glyph(gdi32: ctypes.WinDLL, hdc: int, box: wintypes.RECT) -> None:
+    """Draw Lucide `maximize` — outward corners (same as toast expand)."""
+    _draw_lucide_corner_icon(gdi32, hdc, box, expand=True)
 
 
 def _draw_minimize_glyph(gdi32: ctypes.WinDLL, hdc: int, box: wintypes.RECT) -> None:
-    """Draw a caption-style minimize dash."""
-    left = int(box.left)
-    top = int(box.top)
-    right = int(box.right)
-    bottom = int(box.bottom)
-    size = min(right - left, bottom - top)
-    inset = max(4, size // 4)
-    y = (top + bottom) // 2
-    stroke = max(2, size // 9)
-    pen = gdi32.CreatePen(_PS_SOLID, stroke, _TEXT_COLOR)
-    if not pen:
-        return
-    old_pen = gdi32.SelectObject(hdc, pen)
-    _draw_line_segment(gdi32, hdc, left + inset, y, right - inset - 1, y)
-    if old_pen:
-        gdi32.SelectObject(hdc, old_pen)
-    gdi32.DeleteObject(pen)
+    """Draw Lucide `minimize` — inward corners (same as toast collapse)."""
+    _draw_lucide_corner_icon(gdi32, hdc, box, expand=False)
 
 
 def _enable_dpi_awareness() -> None:

@@ -21,7 +21,7 @@ from harrix_swiss_knife.qt_lucide_icon import create_lucide_icon
 if TYPE_CHECKING:
     from PySide6.QtGui import QResizeEvent
 
-# Pair with maximize: Lucide window chrome, not a caption dash / tofu square.
+# Lucide corner brackets (same glyphs the startup splash paints in GDI).
 _COLLAPSE_ICON = "minimize"
 _EXPAND_ICON = "maximize"
 _ACTION_ICON_COLOR = QColor(255, 255, 255)
