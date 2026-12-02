@@ -240,7 +240,7 @@ def _clear_result_text(state: SourceClearState | None, *, with_score: bool = Fal
     return result
 
 
-def _configure_table(table: QTableWidget, *, stretch_column: int) -> None:
+def _configure_table(table: QTableWidget, *, stretch_columns: tuple[int, ...]) -> None:
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -255,7 +255,8 @@ def _configure_table(table: QTableWidget, *, stretch_column: int) -> None:
     header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     header.setMinimumSectionSize(72)
     header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-    header.setSectionResizeMode(stretch_column, QHeaderView.ResizeMode.Stretch)
+    for column in stretch_columns:
+        header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
     header.setStretchLastSection(False)
 
 
@@ -278,7 +279,7 @@ def _progress_table(
     table.setColumnCount(len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.setRowCount(max(len(charts), 1))
-    _configure_table(table, stretch_column=0)
+    _configure_table(table, stretch_columns=(1, 2))
 
     if not charts:
         empty = QTableWidgetItem("No charts yet")
