@@ -1,0 +1,462 @@
+---
+author: Anton Sergienko
+author-email: anton.b.sergienko@gmail.com
+lang: en
+---
+
+# 📄 File `charts.py`
+
+<details>
+<summary>📖 Contents ⬇️</summary>
+
+## Contents
+
+- [🏛️ Class `BeatSaberChartsPanel`](#%EF%B8%8F-class-beatsaberchartspanel)
+  - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
+  - [⚙️ Method `refresh`](#%EF%B8%8F-method-refresh)
+  - [⚙️ Method `set_clear_goal`](#%EF%B8%8F-method-set_clear_goal)
+  - [⚙️ Method `set_database`](#%EF%B8%8F-method-set_database)
+
+</details>
+
+## 🏛️ Class `BeatSaberChartsPanel`
+
+```python
+class BeatSaberChartsPanel(QWidget)
+```
+
+Left chart-type radios and a Clear-goal report or activity heatmap.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class BeatSaberChartsPanel(QWidget):
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Build an empty Charts shell; call `set_database` then `refresh`."""
+        super().__init__(parent)
+        self._db: DatabaseManager | None = None
+        self._clear_goal = CLEAR_GOAL_DEFAULT
+        self._heatmap_year: int | None = None
+        self._activity: dict[date, int] = {}
+
+        root = QHBoxLayout(self)
+        root.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
+        root.setSpacing(SPACE_M)
+
+        left = QWidget(self)
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(SPACE_S)
+        group = QGroupBox("Chart", left)
+        group.setObjectName("groupBox_beat_saber_charts")
+        group_layout = QVBoxLayout(group)
+        button_group, radios = build_chart_type_radios(group, _CHART_OPTIONS, checked_key="clear_goal")
+        for radio in radios.values():
+            group_layout.addWidget(radio)
+            radio.toggled.connect(self._on_chart_type_changed)
+        polish_chart_type_group(group)
+        quiet_group_box(group)
+        left_layout.addWidget(group)
+        left_layout.addStretch(1)
+        left.setFixedWidth(200)
+        self._radios = radios
+        self._button_group = button_group
+
+        right = QWidget(self)
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(SPACE_S)
+
+        self._toolbar = ChartToolbar()
+        toolbar_frame = self._toolbar.build(right)
+        right_layout.addWidget(toolbar_frame)
+        self._toolbar.polish()
+        self._toolbar.connect_refresh(self.refresh)
+        self._toolbar.connect_presets(
+            prev_year=self._on_heatmap_prev_year,
+            next_year=self._on_heatmap_next_year,
+        )
+        self._toolbar.set_mode("labels_only")
+
+        self._goal_caption = CaptionLabel("", right)
+        self._goal_caption.setWordWrap(True)
+        right_layout.addWidget(self._goal_caption)
+
+        self._metrics = MetricStrip(right)
+        right_layout.addWidget(self._metrics)
+
+        self._stack = QSplitter(Qt.Orientation.Vertical, right)
+        self._stack.setChildrenCollapsible(False)
+
+        self._report_host = QScrollArea(self._stack)
+        self._report_host.setWidgetResizable(True)
+        self._report_host.setFrameShape(QFrame.Shape.NoFrame)
+        self._report_table = QTableWidget(0, 4)
+        self._report_table.setHorizontalHeaderLabels(["Metric", *_COLUMN_LABELS])
+        self._report_table.verticalHeader().setVisible(False)
+        self._report_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._report_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self._report_table.setAlternatingRowColors(True)
+        self._report_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for col in (1, 2, 3):
+            self._report_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        self._report_host.setWidget(self._report_table)
+
+        self._heatmap_host = QWidget(self._stack)
+        self._heatmap_layout = QVBoxLayout(self._heatmap_host)
+        self._heatmap_layout.setContentsMargins(0, 0, 0, 0)
+        self._heatmap_layout.setSpacing(SPACE_S)
+
+        self._stack.addWidget(self._report_host)
+        self._stack.addWidget(self._heatmap_host)
+        self._stack.setStretchFactor(0, 3)
+        self._stack.setStretchFactor(1, 2)
+        right_layout.addWidget(self._stack, stretch=1)
+
+        root.addWidget(left)
+        root.addWidget(right, stretch=1)
+        self._apply_chart_mode_visibility()
+
+    def refresh(self) -> None:
+        """Reload the active chart from the database."""
+        if self._db is None:
+            return
+        key = self._active_chart_key()
+        if key == "heatmap":
+            self._render_heatmap()
+        else:
+            self._render_clear_goal_report()
+
+    def set_clear_goal(self, goal: str) -> None:
+        """Update the Clear-goal setting used by the report."""
+        self._clear_goal = goal or CLEAR_GOAL_DEFAULT
+        if self._active_chart_key() == "clear_goal":
+            self.refresh()
+
+    def set_database(self, db: DatabaseManager | None) -> None:
+        """Attach the tracker database (or clear it)."""
+        self._db = db
+        self.refresh()
+
+    def _active_chart_key(self) -> str:
+        for key, radio in self._radios.items():
+            if radio.isChecked():
+                return key
+        return "clear_goal"
+
+    def _apply_chart_mode_visibility(self) -> None:
+        key = self._active_chart_key()
+        is_heatmap = key == "heatmap"
+        self._report_host.setVisible(not is_heatmap)
+        self._heatmap_host.setVisible(is_heatmap)
+        self._goal_caption.setVisible(not is_heatmap)
+        if is_heatmap:
+            self._toolbar.set_mode("heatmap")
+        else:
+            self._toolbar.set_mode("labels_only")
+
+    def _clear_heatmap_layout(self) -> None:
+        while self._heatmap_layout.count():
+            item = self._heatmap_layout.takeAt(0)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                widget.deleteLater()
+
+    def _format_stat(self, stat: SourceStat) -> str:
+        if stat.total <= 0:
+            return f"{stat.done}"
+        return f"{stat.done} / {stat.total} ({stat.percent:.0f}%)"
+
+    def _goal_label(self) -> str:
+        for key, label in CLEAR_GOAL_CHOICES:
+            if key == self._clear_goal:
+                return label
+        return self._clear_goal
+
+    def _on_chart_type_changed(self, *_args: object) -> None:
+        sender = self.sender()
+        if isinstance(sender, QRadioButton) and not sender.isChecked():
+            return
+        self._apply_chart_mode_visibility()
+        self.refresh()
+
+    def _on_heatmap_next_year(self) -> None:
+        today = datetime.now().astimezone().date()
+        year = self._heatmap_year or today.year
+        self._heatmap_year = min(year + 1, today.year)
+        self._render_heatmap()
+
+    def _on_heatmap_prev_year(self) -> None:
+        today = datetime.now().astimezone().date()
+        year = self._heatmap_year or today.year
+        years = sorted({day.year for day in self._activity if day.year <= today.year})
+        min_year = years[0] if years else today.year
+        self._heatmap_year = max(year - 1, min_year)
+        self._render_heatmap()
+
+    def _populate_report_table(self, report: ClearGoalReport) -> None:
+        rows: list[tuple[str, dict[str, SourceStat]]] = [
+            ("Songs meeting Clear goal", report.songs),
+            ("Standard charts meeting Clear goal", report.standard_charts),
+            ("Full Combo (Standard)", report.full_combo),
+            ("SS Full Combo (Standard)", report.ss_full_combo),
+        ]
+        rows.extend((f"Standard · {name}", stats) for name, stats in report.by_difficulty)
+        rows.extend((f"{name} charts meeting Clear goal", stats) for name, stats in report.by_characteristic)
+
+        self._report_table.setRowCount(len(rows))
+        for row_index, (label, stats) in enumerate(rows):
+            metric_item = QTableWidgetItem(label)
+            self._report_table.setItem(row_index, 0, metric_item)
+            for col_index, key in enumerate(_COLUMN_KEYS, start=1):
+                cell = QTableWidgetItem(self._format_stat(stats[key]))
+                cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self._report_table.setItem(row_index, col_index, cell)
+
+        either = report.songs["either"]
+        self._metrics.set_metrics(
+            [
+                ("Songs", self._format_stat(either)),
+                ("Standard charts", self._format_stat(report.standard_charts["either"])),
+                ("Full Combo", self._format_stat(report.full_combo["either"])),
+                ("SS Full Combo", self._format_stat(report.ss_full_combo["either"])),
+            ]
+        )
+
+    def _render_clear_goal_report(self) -> None:
+        if self._db is None:
+            return
+        report = self._db.clear_goal_report(clear_goal=self._clear_goal)
+        self._goal_caption.setText(f"Clear goal: {self._goal_label()}")
+        self._goal_caption.setStyleSheet(muted_caption_qss())
+        self._populate_report_table(report)
+
+    def _render_heatmap(self) -> None:
+        if self._db is None:
+            return
+        self._clear_heatmap_layout()
+        today = datetime.now().astimezone().date()
+        self._activity = self._db.clear_activity_by_day()
+        years = sorted({day.year for day in self._activity if day.year <= today.year}, reverse=True)
+        if not years:
+            empty = FluentText("No clear activity to show.", word_wrap=True, role=TextRole.SECONDARY)
+            self._heatmap_layout.addWidget(empty)
+            self._heatmap_layout.addStretch(1)
+            self._metrics.set_metrics([])
+            return
+
+        focus_year = self._heatmap_year or years[0]
+        if focus_year not in years:
+            focus_year = years[0]
+        self._heatmap_year = focus_year
+        bands = heatmap_year_bands([focus_year], today=today)
+        if not bands:
+            empty = FluentText("No clear activity to show.", word_wrap=True, role=TextRole.SECONDARY)
+            self._heatmap_layout.addWidget(empty)
+            self._heatmap_layout.addStretch(1)
+            return
+
+        start = bands[-1][1]
+        end = bands[0][2]
+        first_day = min(self._activity)
+        tokens, marks, legend, bin_count = habit_calendar_model(
+            self._activity,
+            start,
+            end,
+            is_bool=False,
+            activity_start=first_day,
+            today=today,
+        )
+        colors = {cell: habit_token_color(state, bin_count=bin_count) for cell, state in tokens.items()}
+        tips = {cell: f"{cell.isoformat()}\nClears observed: {self._activity.get(cell, 0)}" for cell in tokens}
+        title = QLabel(f"Clear activity · {focus_year}")
+        title.setStyleSheet(f"color: {MUTED_TEXT};")
+        self._heatmap_layout.addWidget(title)
+        stack = YearHeatmapStack()
+        stack.set_years(
+            bands,
+            colors,
+            legend=habit_legend_colors(legend, bin_count=bin_count),
+            marks=marks,
+            tooltips=tips,
+        )
+        stack.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._heatmap_layout.addWidget(stack, 1)
+        stats = habit_period_stats(self._activity, start, end, is_bool=False, today=today)
+        best = max((self._activity.get(day, 0) for day in self._activity if start <= day <= end), default=0)
+        self._metrics.set_metrics(
+            [
+                ("Days with clears", str(stats.completed)),
+                ("Clears in view", str(int(stats.total))),
+                ("Best day", str(int(best))),
+                ("Longest streak", str(stats.longest_streak)),
+            ]
+        )
+```
+
+</details>
+
+### ⚙️ Method `__init__`
+
+```python
+def __init__(self, parent: QWidget | None = None) -> None
+```
+
+Build an empty Charts shell; call [`set_database`](#%EF%B8%8F-method-set_database) then [`refresh`](#%EF%B8%8F-method-refresh).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._db: DatabaseManager | None = None
+        self._clear_goal = CLEAR_GOAL_DEFAULT
+        self._heatmap_year: int | None = None
+        self._activity: dict[date, int] = {}
+
+        root = QHBoxLayout(self)
+        root.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
+        root.setSpacing(SPACE_M)
+
+        left = QWidget(self)
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(SPACE_S)
+        group = QGroupBox("Chart", left)
+        group.setObjectName("groupBox_beat_saber_charts")
+        group_layout = QVBoxLayout(group)
+        button_group, radios = build_chart_type_radios(group, _CHART_OPTIONS, checked_key="clear_goal")
+        for radio in radios.values():
+            group_layout.addWidget(radio)
+            radio.toggled.connect(self._on_chart_type_changed)
+        polish_chart_type_group(group)
+        quiet_group_box(group)
+        left_layout.addWidget(group)
+        left_layout.addStretch(1)
+        left.setFixedWidth(200)
+        self._radios = radios
+        self._button_group = button_group
+
+        right = QWidget(self)
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(SPACE_S)
+
+        self._toolbar = ChartToolbar()
+        toolbar_frame = self._toolbar.build(right)
+        right_layout.addWidget(toolbar_frame)
+        self._toolbar.polish()
+        self._toolbar.connect_refresh(self.refresh)
+        self._toolbar.connect_presets(
+            prev_year=self._on_heatmap_prev_year,
+            next_year=self._on_heatmap_next_year,
+        )
+        self._toolbar.set_mode("labels_only")
+
+        self._goal_caption = CaptionLabel("", right)
+        self._goal_caption.setWordWrap(True)
+        right_layout.addWidget(self._goal_caption)
+
+        self._metrics = MetricStrip(right)
+        right_layout.addWidget(self._metrics)
+
+        self._stack = QSplitter(Qt.Orientation.Vertical, right)
+        self._stack.setChildrenCollapsible(False)
+
+        self._report_host = QScrollArea(self._stack)
+        self._report_host.setWidgetResizable(True)
+        self._report_host.setFrameShape(QFrame.Shape.NoFrame)
+        self._report_table = QTableWidget(0, 4)
+        self._report_table.setHorizontalHeaderLabels(["Metric", *_COLUMN_LABELS])
+        self._report_table.verticalHeader().setVisible(False)
+        self._report_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._report_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self._report_table.setAlternatingRowColors(True)
+        self._report_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for col in (1, 2, 3):
+            self._report_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        self._report_host.setWidget(self._report_table)
+
+        self._heatmap_host = QWidget(self._stack)
+        self._heatmap_layout = QVBoxLayout(self._heatmap_host)
+        self._heatmap_layout.setContentsMargins(0, 0, 0, 0)
+        self._heatmap_layout.setSpacing(SPACE_S)
+
+        self._stack.addWidget(self._report_host)
+        self._stack.addWidget(self._heatmap_host)
+        self._stack.setStretchFactor(0, 3)
+        self._stack.setStretchFactor(1, 2)
+        right_layout.addWidget(self._stack, stretch=1)
+
+        root.addWidget(left)
+        root.addWidget(right, stretch=1)
+        self._apply_chart_mode_visibility()
+```
+
+</details>
+
+### ⚙️ Method `refresh`
+
+```python
+def refresh(self) -> None
+```
+
+Reload the active chart from the database.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def refresh(self) -> None:
+        if self._db is None:
+            return
+        key = self._active_chart_key()
+        if key == "heatmap":
+            self._render_heatmap()
+        else:
+            self._render_clear_goal_report()
+```
+
+</details>
+
+### ⚙️ Method `set_clear_goal`
+
+```python
+def set_clear_goal(self, goal: str) -> None
+```
+
+Update the Clear-goal setting used by the report.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_clear_goal(self, goal: str) -> None:
+        self._clear_goal = goal or CLEAR_GOAL_DEFAULT
+        if self._active_chart_key() == "clear_goal":
+            self.refresh()
+```
+
+</details>
+
+### ⚙️ Method `set_database`
+
+```python
+def set_database(self, db: DatabaseManager | None) -> None
+```
+
+Attach the tracker database (or clear it).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_database(self, db: DatabaseManager | None) -> None:
+        self._db = db
+        self.refresh()
+```
+
+</details>

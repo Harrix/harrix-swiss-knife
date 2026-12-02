@@ -22,7 +22,7 @@ _SURROGATE_PAIR_RE = re.compile(
     re.IGNORECASE,
 )
 _APPS_ROOT = Path(__file__).resolve().parents[1]
-_APP_UI_NAMES = frozenset({"finance", "fitness", "food", "habits"})
+_APP_UI_NAMES = frozenset({"beat_saber", "finance", "fitness", "food", "habits"})
 _TRANSLATE_PATCH_INSTALLED = [False]
 
 

@@ -13,8 +13,11 @@ lang: en
 
 - [🏛️ Class `ChartProgressRow`](#%EF%B8%8F-class-chartprogressrow)
 - [🏛️ Class `ClearDetail`](#%EF%B8%8F-class-cleardetail)
+- [🏛️ Class `ClearGoalReport`](#%EF%B8%8F-class-cleargoalreport)
 - [🏛️ Class `DatabaseManager`](#%EF%B8%8F-class-databasemanager)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
+  - [⚙️ Method `clear_activity_by_day`](#%EF%B8%8F-method-clear_activity_by_day)
+  - [⚙️ Method `clear_goal_report`](#%EF%B8%8F-method-clear_goal_report)
   - [⚙️ Method `db_path (property)`](#%EF%B8%8F-method-db_path-property)
   - [⚙️ Method `ensure_schema`](#%EF%B8%8F-method-ensure_schema)
   - [⚙️ Method `is_empty_tracker`](#%EF%B8%8F-method-is_empty_tracker)
@@ -38,6 +41,8 @@ lang: en
 - [🏛️ Class `SongDetail`](#%EF%B8%8F-class-songdetail)
 - [🏛️ Class `SourceClearState`](#%EF%B8%8F-class-sourceclearstate)
   - [⚙️ Method `is_ss (property)`](#%EF%B8%8F-method-is_ss-property)
+- [🏛️ Class `SourceStat`](#%EF%B8%8F-class-sourcestat)
+  - [⚙️ Method `percent (property)`](#%EF%B8%8F-method-percent-property)
 - [🏛️ Class `SummaryStats`](#%EF%B8%8F-class-summarystats)
 
 </details>
@@ -94,6 +99,31 @@ class ClearDetail:
 
 </details>
 
+## 🏛️ Class `ClearGoalReport`
+
+```python
+class ClearGoalReport
+```
+
+Charts-tab clear-goal report with PC / Quest / either columns.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class ClearGoalReport:
+
+    goal: str
+    songs: dict[str, SourceStat]
+    standard_charts: dict[str, SourceStat]
+    full_combo: dict[str, SourceStat]
+    ss_full_combo: dict[str, SourceStat]
+    by_difficulty: tuple[tuple[str, dict[str, SourceStat]], ...]
+    by_characteristic: tuple[tuple[str, dict[str, SourceStat]], ...]
+```
+
+</details>
+
 ## 🏛️ Class `DatabaseManager`
 
 ```python
@@ -112,6 +142,125 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         """Open the tracker database at `db_filename`."""
         super().__init__(prefix="beat_saber_db", db_filename=db_filename)
         self.ensure_schema()
+
+    def clear_activity_by_day(self, *, source: str | None = None) -> dict[date, int]:
+        """Return `{day: clear count}` from history + current by `observed_at` date."""
+        counts: dict[date, int] = {}
+        with sqlite3.connect(self.db_path) as conn:
+            for table in ("clears_history", "clears_current"):
+                if source in {"pc", "quest"}:
+                    rows = conn.execute(
+                        f"""
+                        SELECT observed_at FROM {table}
+                        WHERE source = ? AND level_id NOT LIKE 'custom_level_%'
+                        """,
+                        (source,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        f"""
+                        SELECT observed_at FROM {table}
+                        WHERE level_id NOT LIKE 'custom_level_%'
+                        """
+                    ).fetchall()
+                for (observed_at,) in rows:
+                    day = _observed_day(str(observed_at or ""))
+                    if day is None:
+                        continue
+                    counts[day] = counts.get(day, 0) + 1
+        return counts
+
+    def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoalReport:
+        """Build Clear-goal progress for Charts (PC / Quest / either)."""
+        goal = clear_goal
+        songs = self._load_official_songs()
+        level_ids = [level_id for level_id, _title, _pack in songs]
+        with sqlite3.connect(self.db_path) as conn:
+            clears = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty, source, rank_name, full_combo
+                FROM clears_current
+                WHERE level_id NOT LIKE 'custom_level_%'
+                """
+            ).fetchall()
+            mode_rows = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty
+                FROM song_modes
+                WHERE level_id NOT LIKE 'custom_level_%'
+                """
+            ).fetchall()
+
+        clear_lookup: dict[tuple[str, str, int, str], tuple[str, bool]] = {}
+        for level_id, characteristic, difficulty, source, rank_name, full_combo in clears:
+            clear_lookup[(str(level_id), str(characteristic), int(difficulty), str(source))] = (
+                str(rank_name),
+                bool(full_combo),
+            )
+
+        standard_modes: list[tuple[str, int]] = []
+        modes_by_char: dict[str, set[tuple[str, int]]] = {}
+        for level_id, characteristic, difficulty in mode_rows:
+            key = (str(level_id), int(difficulty))
+            char = str(characteristic)
+            modes_by_char.setdefault(char, set()).add(key)
+            if char == "Standard":
+                standard_modes.append((str(level_id), int(difficulty)))
+        if not standard_modes:
+            standard_modes = [(level_id, diff) for level_id in level_ids for diff in STANDARD_DIFFICULTIES]
+            modes_by_char["Standard"] = set(standard_modes)
+
+        # Non-Standard charts appear when played (not always in song_modes).
+        for level_id, characteristic, difficulty, _source, _rank, _fc in clears:
+            char = str(characteristic)
+            if char == "Standard":
+                continue
+            modes_by_char.setdefault(char, set()).add((str(level_id), int(difficulty)))
+
+        songs_stats = _source_stats_for_songs(level_ids, clear_lookup, goal=goal)
+        standard_stats = _source_stats_for_charts(standard_modes, "Standard", clear_lookup, goal=goal)
+        fc_stats = _source_stats_for_flags(
+            standard_modes,
+            "Standard",
+            clear_lookup,
+            predicate=lambda _rank, full_combo: full_combo,
+        )
+        ss_fc_stats = _source_stats_for_flags(
+            standard_modes,
+            "Standard",
+            clear_lookup,
+            predicate=lambda rank, full_combo: is_ss_rank(rank) and full_combo,
+        )
+
+        by_difficulty: list[tuple[str, dict[str, SourceStat]]] = []
+        for difficulty in STANDARD_DIFFICULTIES:
+            charts = [(level_id, difficulty) for level_id in level_ids]
+            by_difficulty.append(
+                (
+                    difficulty_display_name(difficulty),
+                    _source_stats_for_charts(charts, "Standard", clear_lookup, goal=goal),
+                )
+            )
+
+        by_characteristic: list[tuple[str, dict[str, SourceStat]]] = []
+        seen_chars: set[str] = set()
+        for char in (*CHARACTERISTIC_ORDER, *sorted(modes_by_char)):
+            if char in seen_chars or char not in modes_by_char:
+                continue
+            seen_chars.add(char)
+            charts = sorted(modes_by_char[char])
+            label = characteristic_display_name(char) or "Standard"
+            by_characteristic.append((label, _source_stats_for_charts(charts, char, clear_lookup, goal=goal)))
+
+        return ClearGoalReport(
+            goal=goal,
+            songs=songs_stats,
+            standard_charts=standard_stats,
+            full_combo=fc_stats,
+            ss_full_combo=ss_fc_stats,
+            by_difficulty=tuple(by_difficulty),
+            by_characteristic=tuple(by_characteristic),
+        )
 
     @property
     def db_path(self) -> Path:
@@ -683,6 +832,153 @@ Open the tracker database at `db_filename`.
 def __init__(self, db_filename: str) -> None:
         super().__init__(prefix="beat_saber_db", db_filename=db_filename)
         self.ensure_schema()
+```
+
+</details>
+
+### ⚙️ Method `clear_activity_by_day`
+
+```python
+def clear_activity_by_day(self, *, source: str | None = None) -> dict[date, int]
+```
+
+Return `{day: clear count}` from history + current by `observed_at` date.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def clear_activity_by_day(self, *, source: str | None = None) -> dict[date, int]:
+        counts: dict[date, int] = {}
+        with sqlite3.connect(self.db_path) as conn:
+            for table in ("clears_history", "clears_current"):
+                if source in {"pc", "quest"}:
+                    rows = conn.execute(
+                        f"""
+                        SELECT observed_at FROM {table}
+                        WHERE source = ? AND level_id NOT LIKE 'custom_level_%'
+                        """,
+                        (source,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        f"""
+                        SELECT observed_at FROM {table}
+                        WHERE level_id NOT LIKE 'custom_level_%'
+                        """
+                    ).fetchall()
+                for (observed_at,) in rows:
+                    day = _observed_day(str(observed_at or ""))
+                    if day is None:
+                        continue
+                    counts[day] = counts.get(day, 0) + 1
+        return counts
+```
+
+</details>
+
+### ⚙️ Method `clear_goal_report`
+
+```python
+def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoalReport
+```
+
+Build Clear-goal progress for Charts (PC / Quest / either).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoalReport:
+        goal = clear_goal
+        songs = self._load_official_songs()
+        level_ids = [level_id for level_id, _title, _pack in songs]
+        with sqlite3.connect(self.db_path) as conn:
+            clears = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty, source, rank_name, full_combo
+                FROM clears_current
+                WHERE level_id NOT LIKE 'custom_level_%'
+                """
+            ).fetchall()
+            mode_rows = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty
+                FROM song_modes
+                WHERE level_id NOT LIKE 'custom_level_%'
+                """
+            ).fetchall()
+
+        clear_lookup: dict[tuple[str, str, int, str], tuple[str, bool]] = {}
+        for level_id, characteristic, difficulty, source, rank_name, full_combo in clears:
+            clear_lookup[(str(level_id), str(characteristic), int(difficulty), str(source))] = (
+                str(rank_name),
+                bool(full_combo),
+            )
+
+        standard_modes: list[tuple[str, int]] = []
+        modes_by_char: dict[str, set[tuple[str, int]]] = {}
+        for level_id, characteristic, difficulty in mode_rows:
+            key = (str(level_id), int(difficulty))
+            char = str(characteristic)
+            modes_by_char.setdefault(char, set()).add(key)
+            if char == "Standard":
+                standard_modes.append((str(level_id), int(difficulty)))
+        if not standard_modes:
+            standard_modes = [(level_id, diff) for level_id in level_ids for diff in STANDARD_DIFFICULTIES]
+            modes_by_char["Standard"] = set(standard_modes)
+
+        # Non-Standard charts appear when played (not always in song_modes).
+        for level_id, characteristic, difficulty, _source, _rank, _fc in clears:
+            char = str(characteristic)
+            if char == "Standard":
+                continue
+            modes_by_char.setdefault(char, set()).add((str(level_id), int(difficulty)))
+
+        songs_stats = _source_stats_for_songs(level_ids, clear_lookup, goal=goal)
+        standard_stats = _source_stats_for_charts(standard_modes, "Standard", clear_lookup, goal=goal)
+        fc_stats = _source_stats_for_flags(
+            standard_modes,
+            "Standard",
+            clear_lookup,
+            predicate=lambda _rank, full_combo: full_combo,
+        )
+        ss_fc_stats = _source_stats_for_flags(
+            standard_modes,
+            "Standard",
+            clear_lookup,
+            predicate=lambda rank, full_combo: is_ss_rank(rank) and full_combo,
+        )
+
+        by_difficulty: list[tuple[str, dict[str, SourceStat]]] = []
+        for difficulty in STANDARD_DIFFICULTIES:
+            charts = [(level_id, difficulty) for level_id in level_ids]
+            by_difficulty.append(
+                (
+                    difficulty_display_name(difficulty),
+                    _source_stats_for_charts(charts, "Standard", clear_lookup, goal=goal),
+                )
+            )
+
+        by_characteristic: list[tuple[str, dict[str, SourceStat]]] = []
+        seen_chars: set[str] = set()
+        for char in (*CHARACTERISTIC_ORDER, *sorted(modes_by_char)):
+            if char in seen_chars or char not in modes_by_char:
+                continue
+            seen_chars.add(char)
+            charts = sorted(modes_by_char[char])
+            label = characteristic_display_name(char) or "Standard"
+            by_characteristic.append((label, _source_stats_for_charts(charts, char, clear_lookup, goal=goal)))
+
+        return ClearGoalReport(
+            goal=goal,
+            songs=songs_stats,
+            standard_charts=standard_stats,
+            full_combo=fc_stats,
+            ss_full_combo=ss_fc_stats,
+            by_difficulty=tuple(by_difficulty),
+            by_characteristic=tuple(by_characteristic),
+        )
 ```
 
 </details>
@@ -1436,6 +1732,53 @@ Return `True` when the rank is SS or SSS.
 ```python
 def is_ss(self) -> bool:
         return is_ss_rank(self.rank_name)
+```
+
+</details>
+
+## 🏛️ Class `SourceStat`
+
+```python
+class SourceStat
+```
+
+Done / total for one platform column (PC, Quest, or either).
+
+<details>
+<summary>Code:</summary>
+
+```python
+class SourceStat:
+
+    done: int
+    total: int
+
+    @property
+    def percent(self) -> float:
+        """Return completion percent, or `0` when `total` is `0`."""
+        if self.total <= 0:
+            return 0.0
+        return 100.0 * self.done / self.total
+```
+
+</details>
+
+### ⚙️ Method `percent (property)`
+
+```python
+def percent(self) -> float
+```
+
+Return completion percent, or `0` when `total` is `0`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def percent(self) -> float:
+        if self.total <= 0:
+            return 0.0
+        return 100.0 * self.done / self.total
 ```
 
 </details>

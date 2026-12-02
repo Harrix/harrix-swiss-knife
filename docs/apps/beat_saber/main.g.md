@@ -58,6 +58,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._scores_proxy: SongMergeProxyModel | None = None
         self._scores_cover_delegate: SongCompareCoverDelegate | None = None
         self._scores_default_delegate: QStyledItemDelegate | None = None
+        self._charts_panel: BeatSaberChartsPanel | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
         self._app_config: dict[str, Any] = h.dev.config_load(get_config_path_str())
@@ -137,8 +138,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             seed_official_catalog(self.db_manager.db_path)
 
     def _host_header_on_current_tab(self) -> None:
-        """Keep summary/filters under the caption on the active tab."""
+        """Keep summary/filters under the caption on Albums/Scores (not Charts)."""
         page = self.tabWidget.currentWidget()
+        if page is self.tab_charts:
+            self.frame_header.hide()
+            return
+        self.frame_header.show()
         if not isinstance(page, QWidget):
             return
         layout = page.layout()
@@ -788,10 +793,20 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             f"Sync runs: {stats.sync_runs}"
         )
         self._sync_summary_label_height()
-        if self.tabWidget.currentWidget() is self.tab_albums:
+        current = self.tabWidget.currentWidget()
+        if current is self.tab_albums:
             self._refresh_albums()
+        elif current is self.tab_charts:
+            self._refresh_charts()
         else:
             self._refresh_scores_table()
+
+    def _refresh_charts(self) -> None:
+        """Reload the Charts tab from the current database and Clear goal."""
+        if self._charts_panel is None:
+            return
+        self._charts_panel.set_clear_goal(self._clear_goal())
+        self._charts_panel.set_database(self.db_manager)
 
     def _refresh_scores_table(self) -> None:
         """Reload the unified Scores table for the selected mode."""
@@ -1021,6 +1036,17 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             """
         )
 
+    def _setup_charts_tab(self) -> None:
+        """Embed the Charts panel into `widget_charts_host`."""
+        host = self.widget_charts_host
+        layout = host.layout()
+        if layout is None:
+            layout = QVBoxLayout(host)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+        self._charts_panel = BeatSaberChartsPanel(host)
+        layout.addWidget(self._charts_panel)
+
     def _setup_scores_table(self) -> None:
         table = self.tableView_scores
         table.setAlternatingRowColors(False)
@@ -1074,6 +1100,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._pack_scores_header_controls()
         self._setup_albums_list()
         self._setup_scores_table()
+        self._setup_charts_tab()
         self._host_header_on_current_tab()
         self._update_filter_visibility()
         self.statusBar().setVisible(True)
@@ -1186,7 +1213,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         bar.setToolTip("Click to show songs without covers" if clickable else "")
 
     def _update_filter_visibility(self) -> None:
-        """Show Scores filters under the summary; collapse that block on Albums."""
+        """Show Scores filters under the summary; collapse that block on Albums/Charts."""
         on_scores = self.tabWidget.currentWidget() is self.tab_scores
         host = self._header_scores_controls
         header = self.verticalLayout_header
@@ -1232,6 +1259,7 @@ def __init__(self, *, hide_on_close: bool = False, presentation_mode: bool = Fal
         self._scores_proxy: SongMergeProxyModel | None = None
         self._scores_cover_delegate: SongCompareCoverDelegate | None = None
         self._scores_default_delegate: QStyledItemDelegate | None = None
+        self._charts_panel: BeatSaberChartsPanel | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
         self._app_config: dict[str, Any] = h.dev.config_load(get_config_path_str())

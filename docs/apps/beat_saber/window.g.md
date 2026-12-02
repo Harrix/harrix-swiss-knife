@@ -54,9 +54,7 @@ class Ui_MainWindow(object):
         # if QT_CONFIG(tooltip)
         self.action_download_album_covers.setToolTip(
             QCoreApplication.translate(
-                "MainWindow",
-                "Fetch dedicated Beat Saber pack covers from curated public Spotify playlists.",
-                None,
+                "MainWindow", "Fetch dedicated Beat Saber pack covers from curated public Spotify playlists.", None
             )
         )
         # endif // QT_CONFIG(tooltip)
@@ -114,6 +112,9 @@ class Ui_MainWindow(object):
         )
         self.tabWidget.setTabText(
             self.tabWidget.indexOf(self.tab_scores), QCoreApplication.translate("MainWindow", "Scores", None)
+        )
+        self.tabWidget.setTabText(
+            self.tabWidget.indexOf(self.tab_charts), QCoreApplication.translate("MainWindow", "Charts", None)
         )
         self.menuFile.setTitle(QCoreApplication.translate("MainWindow", "File", None))
         self.menuSync.setTitle(QCoreApplication.translate("MainWindow", "Sync", None))
@@ -273,6 +274,23 @@ class Ui_MainWindow(object):
         self.verticalLayout_scores.addWidget(self.tableView_scores)
 
         self.tabWidget.addTab(self.tab_scores, "")
+        self.tab_charts = QWidget()
+        self.tab_charts.setObjectName("tab_charts")
+        self.verticalLayout_charts = QVBoxLayout(self.tab_charts)
+        self.verticalLayout_charts.setSpacing(0)
+        self.verticalLayout_charts.setObjectName("verticalLayout_charts")
+        self.verticalLayout_charts.setContentsMargins(0, 0, 0, 0)
+        self.widget_charts_host = QWidget(self.tab_charts)
+        self.widget_charts_host.setObjectName("widget_charts_host")
+        sizePolicy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        sizePolicy.setHorizontalStretch(0)
+        sizePolicy.setVerticalStretch(0)
+        sizePolicy.setHeightForWidth(self.widget_charts_host.sizePolicy().hasHeightForWidth())
+        self.widget_charts_host.setSizePolicy(sizePolicy)
+
+        self.verticalLayout_charts.addWidget(self.widget_charts_host)
+
+        self.tabWidget.addTab(self.tab_charts, "")
 
         self.verticalLayout_root.addWidget(self.tabWidget)
 
@@ -352,9 +370,7 @@ def retranslateUi(self, MainWindow):
         # if QT_CONFIG(tooltip)
         self.action_download_album_covers.setToolTip(
             QCoreApplication.translate(
-                "MainWindow",
-                "Fetch dedicated Beat Saber pack covers from curated public Spotify playlists.",
-                None,
+                "MainWindow", "Fetch dedicated Beat Saber pack covers from curated public Spotify playlists.", None
             )
         )
         # endif // QT_CONFIG(tooltip)
@@ -412,6 +428,9 @@ def retranslateUi(self, MainWindow):
         )
         self.tabWidget.setTabText(
             self.tabWidget.indexOf(self.tab_scores), QCoreApplication.translate("MainWindow", "Scores", None)
+        )
+        self.tabWidget.setTabText(
+            self.tabWidget.indexOf(self.tab_charts), QCoreApplication.translate("MainWindow", "Charts", None)
         )
         self.menuFile.setTitle(QCoreApplication.translate("MainWindow", "File", None))
         self.menuSync.setTitle(QCoreApplication.translate("MainWindow", "Sync", None))
@@ -586,6 +605,23 @@ def setupUi(self, MainWindow):
         self.verticalLayout_scores.addWidget(self.tableView_scores)
 
         self.tabWidget.addTab(self.tab_scores, "")
+        self.tab_charts = QWidget()
+        self.tab_charts.setObjectName("tab_charts")
+        self.verticalLayout_charts = QVBoxLayout(self.tab_charts)
+        self.verticalLayout_charts.setSpacing(0)
+        self.verticalLayout_charts.setObjectName("verticalLayout_charts")
+        self.verticalLayout_charts.setContentsMargins(0, 0, 0, 0)
+        self.widget_charts_host = QWidget(self.tab_charts)
+        self.widget_charts_host.setObjectName("widget_charts_host")
+        sizePolicy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        sizePolicy.setHorizontalStretch(0)
+        sizePolicy.setVerticalStretch(0)
+        sizePolicy.setHeightForWidth(self.widget_charts_host.sizePolicy().hasHeightForWidth())
+        self.widget_charts_host.setSizePolicy(sizePolicy)
+
+        self.verticalLayout_charts.addWidget(self.widget_charts_host)
+
+        self.tabWidget.addTab(self.tab_charts, "")
 
         self.verticalLayout_root.addWidget(self.tabWidget)
 
