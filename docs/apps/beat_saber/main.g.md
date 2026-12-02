@@ -16,8 +16,11 @@ lang: en
   - [⚙️ Method `closeEvent`](#%EF%B8%8F-method-closeevent)
   - [⚙️ Method `nativeEvent`](#%EF%B8%8F-method-nativeevent)
   - [⚙️ Method `on_settings`](#%EF%B8%8F-method-on_settings)
-- [🏛️ Class `SongMergeProxyModel`](#%EF%B8%8F-class-songmergeproxymodel)
+- [🏛️ Class `SongCompareCoverDelegate`](#%EF%B8%8F-class-songcomparecoverdelegate)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-1)
+  - [⚙️ Method `paint`](#%EF%B8%8F-method-paint)
+- [🏛️ Class `SongMergeProxyModel`](#%EF%B8%8F-class-songmergeproxymodel)
+  - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-2)
   - [⚙️ Method `data`](#%EF%B8%8F-method-data)
   - [⚙️ Method `set_song_column`](#%EF%B8%8F-method-set_song_column)
 - [🔧 Function `main`](#-function-main)
@@ -53,6 +56,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._cover_total = 0
         self._cover_last_progress: covers.CoverFetchProgress | None = None
         self._scores_proxy: SongMergeProxyModel | None = None
+        self._scores_cover_delegate: SongCompareCoverDelegate | None = None
+        self._scores_default_delegate: QStyledItemDelegate | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
         self._app_config: dict[str, Any] = h.dev.config_load(get_config_path_str())
@@ -86,6 +91,25 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         super().on_settings()
         self._app_config = h.dev.config_load(get_config_path_str())
         self._refresh_all_views()
+
+    def _apply_scores_song_cover_chrome(self, *, mode: str, song_column: int) -> None:
+        """Use a spanning cover delegate in Compare; keep compact icons elsewhere."""
+        table = self.tableView_scores
+        if self._scores_default_delegate is None:
+            self._scores_default_delegate = QStyledItemDelegate(table)
+        for column in (0, 1):
+            table.setItemDelegateForColumn(column, self._scores_default_delegate)
+        if mode == "compare":
+            table.setIconSize(QSize(_SCORE_COVER_COMPARE, _SCORE_COVER_COMPARE))
+            if self._scores_cover_delegate is None:
+                self._scores_cover_delegate = SongCompareCoverDelegate(
+                    table,
+                    cover_size=_SCORE_COVER_COMPARE,
+                    level_role=_ROLE_LEVEL_ID,
+                )
+            table.setItemDelegateForColumn(song_column, self._scores_cover_delegate)
+            return
+        table.setIconSize(QSize(_SCORE_COVER, _SCORE_COVER))
 
     def _cancel_cover_fetch(self) -> None:
         """Request cancellation of the active background cover fetch."""
@@ -780,6 +804,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         )
         # Song is column 1 in History (after Observed), else column 0.
         song_column = 1 if mode == "history" else 0
+        cover_edge = _SCORE_COVER_COMPARE if mode == "compare" else _SCORE_COVER
 
         model = QStandardItemModel(self)
         model.setHorizontalHeaderLabels(list(headers))
@@ -805,7 +830,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 if column == song_column:
                     icon = cover_icons.get(row.level_id)
                     if icon is None:
-                        icon = QIcon(self._song_cover_pixmap(row.level_id))
+                        icon = QIcon(self._song_cover_pixmap(row.level_id, edge=cover_edge))
                         cover_icons[row.level_id] = icon
                     item.setIcon(icon)
                 if row.is_pale:
@@ -822,6 +847,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         proxy.setSourceModel(model)
         self._scores_proxy = proxy
         self.tableView_scores.setModel(proxy)
+        self._apply_scores_song_cover_chrome(mode=mode, song_column=song_column)
         apply_stored_table_header_sort(self.tableView_scores)
         make_table_columns_resizable(self.tableView_scores, stretch_last=True, force_reinit=True)
 
@@ -1053,12 +1079,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._setup_window_size_and_position()
         self._connect_exit_about_actions()
 
-    def _song_cover_pixmap(self, level_id: str) -> QPixmap:
+    def _song_cover_pixmap(self, level_id: str, *, edge: int = _SCORE_COVER) -> QPixmap:
         """Return a square song cover for Scores table rows."""
         if self.db_manager is None:
-            return square_cover_pixmap(None, _SCORE_COVER)
+            return square_cover_pixmap(None, edge)
         path = covers.resolve_cached_song_cover(self.db_manager.db_path, level_id)
-        return square_cover_pixmap(path, _SCORE_COVER)
+        return square_cover_pixmap(path, edge)
 
     def _start_cover_fetch(self, *, retry_misses: bool = False) -> None:
         """Fetch missing BeatLeader covers in the background."""
@@ -1200,6 +1226,8 @@ def __init__(self, *, hide_on_close: bool = False, presentation_mode: bool = Fal
         self._cover_total = 0
         self._cover_last_progress: covers.CoverFetchProgress | None = None
         self._scores_proxy: SongMergeProxyModel | None = None
+        self._scores_cover_delegate: SongCompareCoverDelegate | None = None
+        self._scores_default_delegate: QStyledItemDelegate | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
         self._app_config: dict[str, Any] = h.dev.config_load(get_config_path_str())
@@ -1275,6 +1303,215 @@ def on_settings(self) -> None:
         super().on_settings()
         self._app_config = h.dev.config_load(get_config_path_str())
         self._refresh_all_views()
+```
+
+</details>
+
+## 🏛️ Class `SongCompareCoverDelegate`
+
+```python
+class SongCompareCoverDelegate(QStyledItemDelegate)
+```
+
+Paint a large song cover sliced across Compare rows that share a level_id.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class SongCompareCoverDelegate(QStyledItemDelegate):
+
+    def __init__(self, parent: QWidget | None, *, cover_size: int, level_role: int) -> None:
+        """Create a Compare song-column delegate with a target cover edge length."""
+        super().__init__(parent)
+        self._cover_size = cover_size
+        self._level_role = level_role
+        self._pad = 4
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        """Draw band background plus a group-sized cover and centered song title."""
+        painter.save()
+        try:
+            if option.state & QStyle.StateFlag.State_Selected:
+                painter.fillRect(option.rect, option.palette.highlight())
+            else:
+                background = index.data(Qt.ItemDataRole.BackgroundRole)
+                if isinstance(background, QBrush | QColor):
+                    painter.fillRect(option.rect, background)
+                else:
+                    painter.fillRect(option.rect, option.palette.base())
+
+            model = index.model()
+            if model is None:
+                return
+            level_id = index.data(self._level_role)
+            if not level_id:
+                return
+
+            column = index.column()
+            row = index.row()
+            first = row
+            while first > 0 and model.index(first - 1, column).data(self._level_role) == level_id:
+                first -= 1
+            last = row
+            row_count = model.rowCount()
+            while last + 1 < row_count and model.index(last + 1, column).data(self._level_role) == level_id:
+                last += 1
+
+            span = last - first + 1
+            row_height = max(1, option.rect.height())
+            group_height = span * row_height
+            cover = min(self._cover_size, max(24, group_height - 2 * self._pad))
+            group_top = option.rect.top() - (row - first) * row_height
+            cover_left = option.rect.left() + self._pad
+            cover_top = group_top + max(0, (group_height - cover) // 2)
+            cover_rect = QRect(cover_left, cover_top, cover, cover)
+
+            painter.setClipRect(option.rect)
+            icon = model.index(first, column).data(Qt.ItemDataRole.DecorationRole)
+            if isinstance(icon, QIcon) and not icon.isNull():
+                painter.drawPixmap(cover_rect, icon.pixmap(QSize(cover, cover)))
+
+            title = model.index(first, column).data(Qt.ItemDataRole.DisplayRole)
+            if isinstance(title, str) and title:
+                text_left = cover_left + cover + self._pad
+                text_rect = QRect(
+                    text_left,
+                    group_top,
+                    max(0, option.rect.right() - text_left - self._pad),
+                    group_height,
+                )
+                color = index.data(Qt.ItemDataRole.ForegroundRole)
+                if isinstance(color, QBrush):
+                    painter.setPen(color.color())
+                elif isinstance(color, QColor):
+                    painter.setPen(color)
+                elif option.state & QStyle.StateFlag.State_Selected:
+                    painter.setPen(option.palette.highlightedText().color())
+                else:
+                    painter.setPen(option.palette.text().color())
+                painter.drawText(
+                    text_rect,
+                    int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                    title,
+                )
+        finally:
+            painter.restore()
+```
+
+</details>
+
+### ⚙️ Method `__init__`
+
+```python
+def __init__(self, parent: QWidget | None, *, cover_size: int, level_role: int) -> None
+```
+
+Create a Compare song-column delegate with a target cover edge length.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def __init__(self, parent: QWidget | None, *, cover_size: int, level_role: int) -> None:
+        super().__init__(parent)
+        self._cover_size = cover_size
+        self._level_role = level_role
+        self._pad = 4
+```
+
+</details>
+
+### ⚙️ Method `paint`
+
+```python
+def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex) -> None
+```
+
+Draw band background plus a group-sized cover and centered song title.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        painter.save()
+        try:
+            if option.state & QStyle.StateFlag.State_Selected:
+                painter.fillRect(option.rect, option.palette.highlight())
+            else:
+                background = index.data(Qt.ItemDataRole.BackgroundRole)
+                if isinstance(background, QBrush | QColor):
+                    painter.fillRect(option.rect, background)
+                else:
+                    painter.fillRect(option.rect, option.palette.base())
+
+            model = index.model()
+            if model is None:
+                return
+            level_id = index.data(self._level_role)
+            if not level_id:
+                return
+
+            column = index.column()
+            row = index.row()
+            first = row
+            while first > 0 and model.index(first - 1, column).data(self._level_role) == level_id:
+                first -= 1
+            last = row
+            row_count = model.rowCount()
+            while last + 1 < row_count and model.index(last + 1, column).data(self._level_role) == level_id:
+                last += 1
+
+            span = last - first + 1
+            row_height = max(1, option.rect.height())
+            group_height = span * row_height
+            cover = min(self._cover_size, max(24, group_height - 2 * self._pad))
+            group_top = option.rect.top() - (row - first) * row_height
+            cover_left = option.rect.left() + self._pad
+            cover_top = group_top + max(0, (group_height - cover) // 2)
+            cover_rect = QRect(cover_left, cover_top, cover, cover)
+
+            painter.setClipRect(option.rect)
+            icon = model.index(first, column).data(Qt.ItemDataRole.DecorationRole)
+            if isinstance(icon, QIcon) and not icon.isNull():
+                painter.drawPixmap(cover_rect, icon.pixmap(QSize(cover, cover)))
+
+            title = model.index(first, column).data(Qt.ItemDataRole.DisplayRole)
+            if isinstance(title, str) and title:
+                text_left = cover_left + cover + self._pad
+                text_rect = QRect(
+                    text_left,
+                    group_top,
+                    max(0, option.rect.right() - text_left - self._pad),
+                    group_height,
+                )
+                color = index.data(Qt.ItemDataRole.ForegroundRole)
+                if isinstance(color, QBrush):
+                    painter.setPen(color.color())
+                elif isinstance(color, QColor):
+                    painter.setPen(color)
+                elif option.state & QStyle.StateFlag.State_Selected:
+                    painter.setPen(option.palette.highlightedText().color())
+                else:
+                    painter.setPen(option.palette.text().color())
+                painter.drawText(
+                    text_rect,
+                    int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                    title,
+                )
+        finally:
+            painter.restore()
 ```
 
 </details>
