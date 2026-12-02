@@ -688,14 +688,16 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         host_layout.addLayout(self.horizontalLayout_modes)
         host_layout.addWidget(self.label_mode_caption)
 
-        self.verticalLayout_header.setSpacing(0)
+        self.verticalLayout_header.setSpacing(2)
         self.verticalLayout_header.setContentsMargins(0, 0, 0, 0)
         self.verticalLayout_header.addWidget(host)
         self._header_scores_controls = host
 
+        self.label_summary.setContentsMargins(0, 0, 0, 0)
+        self.label_summary.setMargin(0)
         for layout in (self.verticalLayout_albums, self.verticalLayout_scores):
-            layout.setSpacing(4)
-            layout.setContentsMargins(9, 6, 9, 9)
+            layout.setSpacing(2)
+            layout.setContentsMargins(9, 2, 9, 9)
 
     def _pick_quest_device(self) -> tuple[Path, str] | None:
         adb = resolve_adb()
@@ -806,6 +808,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             f"Missing Standard (best): {stats.missing_standard} | "
             f"Sync runs: {stats.sync_runs}"
         )
+        self.label_summary.setFixedHeight(self.label_summary.sizeHint().height())
         if self.tabWidget.currentWidget() is self.tab_albums:
             self._refresh_albums()
         else:
@@ -1127,10 +1130,11 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
     def _tighten_albums_header_layout(self) -> None:
         """Keep the shared header compact so tab content fills the rest."""
         self.frame_header.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        self.label_summary.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        self.label_summary.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.label_summary.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.label_summary.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.label_summary.setFixedHeight(self.label_summary.sizeHint().height())
         self.verticalLayout_header.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.verticalLayout_header.setSpacing(0)
+        self.verticalLayout_header.setSpacing(2)
         for layout in (self.verticalLayout_albums, self.verticalLayout_scores):
             header_index = layout.indexOf(self.frame_header)
             if header_index >= 0:
@@ -1183,10 +1187,14 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
     def _update_filter_visibility(self) -> None:
         """Show Scores filters under the summary; collapse that block on Albums."""
         on_scores = self.tabWidget.currentWidget() is self.tab_scores
-        self._header_scores_controls.setVisible(on_scores)
+        host = self._header_scores_controls
+        host.setVisible(on_scores)
+        # Hidden widgets can still inflate the header height hint — clamp when collapsed.
+        host.setMaximumHeight(16777215 if on_scores else 0)
         if on_scores:
             self.line_search.setPlaceholderText("Search song or pack…")
         self._tighten_albums_header_layout()
+        self.frame_header.updateGeometry()
 
 
 class SongMergeProxyModel(RecordIdSortProxyModel):
