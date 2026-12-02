@@ -501,7 +501,7 @@
     <string name="nav_drawer_site_availability">Site Check</string>
     <string name="dropbox_sync_card_description">Two-way or mirror sync for Dropbox folders, including large pre-copied folders on microSD.</string>
     <string name="visited_places_card_description">See where you have walked and stayed. Track live, import photos and Google Timeline as separate map layers.</string>
-    <string name="site_availability_card_description">Check whether harrix.dev is reachable from this phone (DNS and HTTPS).</string>
+    <string name="site_availability_card_description">Check why a site is blocked from this phone: DNS, TCP, TLS, Cloudflare.</string>
     <string name="site_availability_title">Site Check</string>
     <string name="site_availability_url_label">URL</string>
     <string name="site_availability_check">Check</string>
@@ -509,12 +509,16 @@
     <string name="site_availability_checking">Checking…</string>
     <string name="site_availability_reachable">Reachable</string>
     <string name="site_availability_unreachable">Unreachable</string>
+    <string name="site_availability_level">Level: %1$s</string>
     <string name="site_availability_http_status">HTTP %1$d</string>
     <string name="site_availability_latency">Latency %1$d ms</string>
     <string name="site_availability_dns">DNS %1$s</string>
     <string name="site_availability_dns_failed">DNS lookup failed</string>
     <string name="site_availability_error">Error: %1$s</string>
     <string name="site_availability_checked_at">Checked at %1$s</string>
+    <string name="site_availability_report_title">Full report</string>
+    <string name="site_availability_copy">Copy report</string>
+    <string name="site_availability_copied">Report copied</string>
     <string name="site_availability_open">Open in browser</string>
     <string name="visited_places_title">Visited Places</string>
     <string name="visited_places_tracking">Tracking</string>

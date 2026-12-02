@@ -1,14 +1,19 @@
 package dev.harrix.hsk.ui.sitecheck
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -25,13 +30,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.harrix.hsk.R
-import dev.harrix.hsk.sitecheck.SiteProbeResult
+import dev.harrix.hsk.sitecheck.SiteBlockingReport
+import dev.harrix.hsk.speechtotext.TickTickShare
 import dev.harrix.hsk.ui.HubUtilityIcons
 import dev.harrix.hsk.ui.UtilityTopBarTitle
 import dev.harrix.hsk.ui.adaptiveContentWidth
@@ -52,8 +61,11 @@ fun SiteAvailabilityScreen(
     viewModel: SiteAvailabilityViewModel = viewModel(),
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val uiState = viewModel.uiState
     val checking = uiState is SiteAvailabilityUiState.Loading
+    val copiedMessage = stringResource(R.string.site_availability_copied)
+    val tickTickUnavailableMessage = stringResource(R.string.speech_to_text_ticktick_unavailable)
 
     BackHandler(onBack = onClose)
 
@@ -143,6 +155,25 @@ fun SiteAvailabilityScreen(
                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(state.result.url))
                             context.startActivity(intent)
                         },
+                        onCopy = {
+                            clipboard.setText(AnnotatedString(state.result.reportText))
+                            Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
+                        },
+                        onSendToTickTick = {
+                            val parts = TickTickShare.partsFor(state.result.reportText)
+                            try {
+                                context.startActivity(
+                                    TickTickShare.shareIntent(parts.title, parts.content),
+                                )
+                            } catch (_: ActivityNotFoundException) {
+                                Toast
+                                    .makeText(
+                                        context,
+                                        tickTickUnavailableMessage,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                            }
+                        },
                     )
                 }
             }
@@ -152,8 +183,10 @@ fun SiteAvailabilityScreen(
 
 @Composable
 private fun ResultContent(
-    result: SiteProbeResult,
+    result: SiteBlockingReport,
     onOpen: () -> Unit,
+    onCopy: () -> Unit,
+    onSendToTickTick: () -> Unit,
 ) {
     val statusColor =
         if (result.reachable) {
@@ -188,6 +221,15 @@ private fun ResultContent(
             )
         }
         Text(
+            text = stringResource(R.string.site_availability_level, result.level),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            text = result.summary,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
             text = stringResource(R.string.site_availability_checked_at, checkedAt),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -200,12 +242,6 @@ private fun ResultContent(
                     result.dnsAddresses.joinToString(),
                 ),
                 style = MaterialTheme.typography.bodyMedium,
-            )
-        } else if (!result.reachable) {
-            Text(
-                text = stringResource(R.string.site_availability_dns_failed),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
             )
         }
         result.httpStatus?.let { code ->
@@ -220,12 +256,39 @@ private fun ResultContent(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        result.errorMessage?.let { message ->
-            Text(
-                text = stringResource(R.string.site_availability_error, message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
+        Text(
+            text = stringResource(R.string.site_availability_report_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            text = result.reportText,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+        )
+        OutlinedButton(
+            onClick = onCopy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                imageVector = LucideIcons.ContentCopy,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
             )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(stringResource(R.string.site_availability_copy))
+        }
+        OutlinedButton(
+            onClick = onSendToTickTick,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                imageVector = LucideIcons.Share,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(stringResource(R.string.speech_to_text_send_to_ticktick))
         }
         OutlinedButton(
             onClick = onOpen,

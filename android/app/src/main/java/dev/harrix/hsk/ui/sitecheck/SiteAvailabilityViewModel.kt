@@ -8,22 +8,24 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.harrix.hsk.sitecheck.DEFAULT_SITE_URL
 import dev.harrix.hsk.sitecheck.SiteAvailabilityProbe
-import dev.harrix.hsk.sitecheck.SiteProbeResult
+import dev.harrix.hsk.sitecheck.SiteBlockingAnalyzer
+import dev.harrix.hsk.sitecheck.SiteBlockingReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** UI phase for the harrix.dev site check screen. */
+/** UI phase for the site blocking check screen. */
 sealed class SiteAvailabilityUiState {
     data object Loading : SiteAvailabilityUiState()
 
     data class Ready(
-        val result: SiteProbeResult,
+        val result: SiteBlockingReport,
     ) : SiteAvailabilityUiState()
 }
 
 /**
- * Runs DNS + HTTPS probes for [DEFAULT_SITE_URL] (or a custom URL).
+ * Runs the same style of blocking-layer check as desktop OnCheckSiteBlocking
+ * (DNS mismatch, TCP/TLS/HTTP, control host) for a URL.
  */
 class SiteAvailabilityViewModel(
     application: Application,
@@ -48,9 +50,9 @@ class SiteAvailabilityViewModel(
             uiState = SiteAvailabilityUiState.Loading
             val result =
                 withContext(Dispatchers.IO) {
-                    SiteAvailabilityProbe.probe(target)
+                    SiteBlockingAnalyzer.analyze(target)
                 }
-            url = result.url
+            url = result.url.ifBlank { SiteAvailabilityProbe.normalizeUrl(target) }
             uiState = SiteAvailabilityUiState.Ready(result)
         }
     }
