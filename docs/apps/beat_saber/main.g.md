@@ -644,6 +644,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             self._update_cover_status(done=True, progress=progress)
         if self.tabWidget.currentWidget() is self.tab_albums:
             self._refresh_albums()
+        elif self.tabWidget.currentWidget() is self.tab_scores:
+            self._refresh_scores_table()
 
     def _refresh_album_icons(self) -> None:
         """Update pack cover icons without rebuilding the list (keeps scroll)."""
@@ -742,6 +744,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         band_b = QColor("#eef3f8")
         previous_level = ""
         band_toggle = False
+        cover_icons: dict[str, QIcon] = {}
 
         for row in rows:
             if row.level_id != previous_level:
@@ -749,10 +752,16 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 previous_level = row.level_id
             band = band_a if band_toggle else band_b
             items: list[QStandardItem] = []
-            for value in row.cells:
+            for column, value in enumerate(row.cells):
                 item = QStandardItem(str(value))
                 item.setEditable(False)
                 item.setData(row.level_id, _ROLE_LEVEL_ID)
+                if column == song_column:
+                    icon = cover_icons.get(row.level_id)
+                    if icon is None:
+                        icon = QIcon(self._song_cover_pixmap(row.level_id))
+                        cover_icons[row.level_id] = icon
+                    item.setIcon(icon)
                 if row.is_pale:
                     item.setForeground(QBrush(muted))
                     item.setBackground(QBrush(pale_bg))
@@ -959,7 +968,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSortingEnabled(True)
+        table.setIconSize(QSize(_SCORE_COVER, _SCORE_COVER))
         table.verticalHeader().setVisible(False)
+        table.verticalHeader().setDefaultSectionSize(max(28, _SCORE_COVER + 8))
         table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         table.customContextMenuRequested.connect(self._on_scores_context_menu)
         table.doubleClicked.connect(self._on_scores_double_clicked)
@@ -1008,6 +1019,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.statusBar().showMessage("Ready")
         self._setup_window_size_and_position()
         self._connect_exit_about_actions()
+
+    def _song_cover_pixmap(self, level_id: str) -> QPixmap:
+        """Return a square song cover for Scores table rows."""
+        if self.db_manager is None:
+            return square_cover_pixmap(None, _SCORE_COVER)
+        path = covers.resolve_cached_song_cover(self.db_manager.db_path, level_id)
+        return square_cover_pixmap(path, _SCORE_COVER)
 
     def _start_cover_fetch(self, *, retry_misses: bool = False) -> None:
         """Fetch missing BeatLeader covers in the background."""
@@ -1236,18 +1254,18 @@ class SongMergeProxyModel(RecordIdSortProxyModel):
         index: QModelIndex | QPersistentModelIndex,
         role: int = int(Qt.ItemDataRole.DisplayRole),
     ) -> object:
-        """Return blank song text when the previous visible row is the same song."""
+        """Return blank song text/icon when the previous visible row is the same song."""
         if (
-            role == Qt.ItemDataRole.DisplayRole
+            role in {Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.DecorationRole}
             and index.isValid()
             and index.column() == self._song_column
             and index.row() > 0
         ):
-            level_id = super().data(index.siblingAtColumn(0), self._level_role)
-            prev = self.index(index.row() - 1, 0)
+            level_id = super().data(index, self._level_role)
+            prev = self.index(index.row() - 1, self._song_column)
             prev_level = super().data(prev, self._level_role) if prev.isValid() else None
             if level_id and level_id == prev_level:
-                return ""
+                return "" if role == Qt.ItemDataRole.DisplayRole else None
         return super().data(index, role)
 
     def set_song_column(self, column: int) -> None:
@@ -1283,7 +1301,7 @@ def __init__(self, parent: QWidget | None = None) -> None:
 def data(self, index: QModelIndex | QPersistentModelIndex, role: int = int(Qt.ItemDataRole.DisplayRole)) -> object
 ```
 
-Return blank song text when the previous visible row is the same song.
+Return blank song text/icon when the previous visible row is the same song.
 
 <details>
 <summary>Code:</summary>
@@ -1295,16 +1313,16 @@ def data(
         role: int = int(Qt.ItemDataRole.DisplayRole),
     ) -> object:
         if (
-            role == Qt.ItemDataRole.DisplayRole
+            role in {Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.DecorationRole}
             and index.isValid()
             and index.column() == self._song_column
             and index.row() > 0
         ):
-            level_id = super().data(index.siblingAtColumn(0), self._level_role)
-            prev = self.index(index.row() - 1, 0)
+            level_id = super().data(index, self._level_role)
+            prev = self.index(index.row() - 1, self._song_column)
             prev_level = super().data(prev, self._level_role) if prev.isValid() else None
             if level_id and level_id == prev_level:
-                return ""
+                return "" if role == Qt.ItemDataRole.DisplayRole else None
         return super().data(index, role)
 ```
 
