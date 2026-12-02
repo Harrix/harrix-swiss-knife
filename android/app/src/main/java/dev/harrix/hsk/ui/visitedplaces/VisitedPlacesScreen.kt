@@ -644,6 +644,7 @@ private fun PhotoScanProgressCard(
                     progress.total.coerceAtLeast(progress.processed),
                     progress.accepted,
                     progress.skipped,
+                    progress.already,
                 ),
                 style = MaterialTheme.typography.bodyMedium,
             )

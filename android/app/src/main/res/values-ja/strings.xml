@@ -536,7 +536,7 @@
     <string name="visited_places_imports">Imports</string>
     <string name="visited_places_scan_photos">Scan photos for GPS</string>
     <string name="visited_places_scan_progress_title">Scanning photos…</string>
-    <string name="visited_places_scan_progress_counts">Processed %1$d / %2$d · GPS %3$d · skipped %4$d</string>
+    <string name="visited_places_scan_progress_counts">Processed %1$d / %2$d · GPS %3$d · skipped %4$d · known %5$d</string>
     <string name="visited_places_scan_progress_elapsed">Elapsed %1$s</string>
     <string name="visited_places_scan_cancel">Cancel scan</string>
     <string name="visited_places_import_google">Import Google Timeline…</string>

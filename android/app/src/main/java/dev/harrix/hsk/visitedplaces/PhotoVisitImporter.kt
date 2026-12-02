@@ -1,6 +1,7 @@
 package dev.harrix.hsk.visitedplaces
 
 import android.content.Context
+import android.database.Cursor
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,7 @@ class PhotoVisitImporter(
     data class Result(
         val accepted: Int,
         val skipped: Int,
+        val already: Int,
         val processed: Int,
         val total: Int,
         val cancelled: Boolean,
@@ -26,22 +28,32 @@ class PhotoVisitImporter(
         val total: Int,
         val accepted: Int,
         val skipped: Int,
+        val already: Int,
         val elapsedMs: Long,
     )
 
+    private data class Counters(
+        var accepted: Int = 0,
+        var skipped: Int = 0,
+        var already: Int = 0,
+        var processed: Int = 0,
+    )
+
+    /**
+     * Incremental MediaStore scan: already-seen image ids are skipped without EXIF work.
+     *
+     * Does not clear the Photos layer. Deleted/suppressed cells stay suppressed; only new
+     * (or never-finished) images are examined.
+     */
     suspend fun scanAll(
         isCancelled: () -> Boolean = { false },
         onProgress: (Progress) -> Unit = {},
     ): Result = withContext(Dispatchers.IO) {
-        // Rebuild photos layer from EXIF so precision / filter changes apply cleanly.
-        // suppressed_cell rows are kept so manually deleted photo points stay off the map.
-        database.clearSource(VisitSource.Photos)
         val suppressed = database.suppressedCellIds(VisitSource.Photos)
+        val known = database.knownPhotoMediaIds().toMutableSet()
         val runId = database.beginImportRun(VisitSource.Photos)
         val startedAt = System.currentTimeMillis()
-        var accepted = 0
-        var skipped = 0
-        var processed = 0
+        val counters = Counters()
         var total = 0
         var cancelled = false
         val projection =
@@ -59,98 +71,128 @@ class PhotoVisitImporter(
                 "${MediaStore.Images.Media.DATE_TAKEN} DESC",
             )?.use { cursor ->
                 total = cursor.count.coerceAtLeast(0)
-                onProgress(
-                    Progress(
-                        processed = 0,
-                        total = total,
-                        accepted = 0,
-                        skipped = 0,
-                        elapsedMs = 0L,
-                    ),
-                )
+                emitProgress(onProgress, counters, total, startedAt)
                 val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
                 val takenIdx = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
                 val addedIdx = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
-                while (cursor.moveToNext()) {
+                while (!cancelled && cursor.moveToNext()) {
                     if (isCancelled()) {
                         cancelled = true
-                        break
-                    }
-                    val id = cursor.getLong(idIdx)
-                    val uri =
-                        android.content.ContentUris.withAppendedId(
-                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                            id,
-                        )
-                    val taken = cursor.getLong(takenIdx)
-                    val addedSec = cursor.getLong(addedIdx)
-                    val timeMs =
-                        when {
-                            taken > 0L -> taken
-                            addedSec > 0L -> addedSec * 1000L
-                            else -> System.currentTimeMillis()
-                        }
-                    val coords = readExifLatLng(uri)
-                    if (coords == null) {
-                        skipped++
                     } else {
-                        val cellId = Geohash.encode(coords.first, coords.second)
-                        if (cellId in suppressed) {
-                            skipped++
-                        } else {
-                            database.upsertVisit(
-                                source = VisitSource.Photos,
-                                latitude = coords.first,
-                                longitude = coords.second,
-                                timeMs = timeMs,
-                                visitIncrement = 1,
-                            )
-                            database.insertPhotoHit(
-                                mediaId = id,
-                                cellId = cellId,
-                                takenMs = timeMs,
-                            )
-                            accepted++
-                        }
-                    }
-                    processed++
-                    if (processed == 1 || processed == total || processed % PROGRESS_EVERY == 0) {
-                        onProgress(
-                            Progress(
-                                processed = processed,
-                                total = total,
-                                accepted = accepted,
-                                skipped = skipped,
-                                elapsedMs = System.currentTimeMillis() - startedAt,
-                            ),
+                        processRow(
+                            cursor = cursor,
+                            idIdx = idIdx,
+                            takenIdx = takenIdx,
+                            addedIdx = addedIdx,
+                            known = known,
+                            suppressed = suppressed,
+                            counters = counters,
                         )
+                        if (
+                            counters.processed == 1 ||
+                            counters.processed == total ||
+                            counters.processed % PROGRESS_EVERY == 0
+                        ) {
+                            emitProgress(onProgress, counters, total, startedAt)
+                        }
                     }
                 }
             }
-        onProgress(
-            Progress(
-                processed = processed,
-                total = total.coerceAtLeast(processed),
-                accepted = accepted,
-                skipped = skipped,
-                elapsedMs = System.currentTimeMillis() - startedAt,
-            ),
-        )
+        emitProgress(onProgress, counters, total.coerceAtLeast(counters.processed), startedAt)
         if (!cancelled) {
             preferences.lastPhotoScanMs = System.currentTimeMillis()
         }
         database.finishImportRun(
             runId,
-            accepted,
-            skipped,
-            if (cancelled) "mediastore-cancelled" else "mediastore",
+            counters.accepted,
+            counters.skipped + counters.already,
+            if (cancelled) {
+                "mediastore-incremental-cancelled"
+            } else {
+                "mediastore-incremental"
+            },
         )
         Result(
-            accepted = accepted,
-            skipped = skipped,
-            processed = processed,
-            total = total.coerceAtLeast(processed),
+            accepted = counters.accepted,
+            skipped = counters.skipped,
+            already = counters.already,
+            processed = counters.processed,
+            total = total.coerceAtLeast(counters.processed),
             cancelled = cancelled,
+        )
+    }
+
+    private fun processRow(
+        cursor: Cursor,
+        idIdx: Int,
+        takenIdx: Int,
+        addedIdx: Int,
+        known: MutableSet<Long>,
+        suppressed: Set<String>,
+        counters: Counters,
+    ) {
+        val id = cursor.getLong(idIdx)
+        counters.processed++
+        if (id in known) {
+            counters.already++
+            return
+        }
+        val uri =
+            android.content.ContentUris.withAppendedId(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                id,
+            )
+        val taken = cursor.getLong(takenIdx)
+        val addedSec = cursor.getLong(addedIdx)
+        val timeMs =
+            when {
+                taken > 0L -> taken
+                addedSec > 0L -> addedSec * 1000L
+                else -> System.currentTimeMillis()
+            }
+        val coords = readExifLatLng(uri)
+        if (coords == null) {
+            counters.skipped++
+            database.markPhotoScanned(id)
+        } else {
+            val cellId = Geohash.encode(coords.first, coords.second)
+            if (cellId in suppressed) {
+                counters.skipped++
+                database.markPhotoScanned(id)
+            } else {
+                database.upsertVisit(
+                    source = VisitSource.Photos,
+                    latitude = coords.first,
+                    longitude = coords.second,
+                    timeMs = timeMs,
+                    visitIncrement = 1,
+                )
+                database.insertPhotoHit(
+                    mediaId = id,
+                    cellId = cellId,
+                    takenMs = timeMs,
+                )
+                counters.accepted++
+            }
+        }
+        known += id
+    }
+
+    private fun emitProgress(
+        onProgress: (Progress) -> Unit,
+        counters: Counters,
+        total: Int,
+        startedAt: Long,
+    ) {
+        onProgress(
+            Progress(
+                processed = counters.processed,
+                total = total,
+                accepted = counters.accepted,
+                skipped = counters.skipped,
+                already = counters.already,
+                elapsedMs = System.currentTimeMillis() - startedAt,
+            ),
         )
     }
 

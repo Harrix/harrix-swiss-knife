@@ -583,6 +583,7 @@ class VisitedPlacesViewModel(
                 total = 0,
                 accepted = 0,
                 skipped = 0,
+                already = 0,
                 elapsedMs = 0L,
             )
         photoScanJob =
@@ -598,10 +599,10 @@ class VisitedPlacesViewModel(
                     statusMessage =
                         if (result.cancelled) {
                             "Photos cancelled: +${result.accepted}, skipped ${result.skipped}" +
-                                " (${result.processed}/${result.total})"
+                                ", known ${result.already} (${result.processed}/${result.total})"
                         } else {
                             "Photos: +${result.accepted}, skipped ${result.skipped}" +
-                                " (${result.processed}/${result.total})"
+                                ", known ${result.already} (${result.processed}/${result.total})"
                         }
                 } finally {
                     photoScanJob = null

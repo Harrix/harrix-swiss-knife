@@ -41,6 +41,7 @@ class VisitedPlacesDatabase(
         )
         db.execSQL("CREATE INDEX idx_visited_cell_source ON visited_cell(source)")
         createPhotoHitTable(db)
+        VisitedPlacesPhotoScan.createScannedTable(db)
         createSuppressedCellTable(db)
         createMetaFlagTable(db)
         VisitedPlacesLiveHits.createTable(db)
@@ -86,6 +87,11 @@ class VisitedPlacesDatabase(
         if (oldVersion < 8) {
             VisitedPlacesLiveHits.createTable(db)
             VisitedPlacesLiveHits.backfillFromCells(db)
+        }
+        // v9: remember every scanned MediaStore id so photo import stays incremental.
+        if (oldVersion < 9) {
+            VisitedPlacesPhotoScan.createScannedTable(db)
+            VisitedPlacesPhotoScan.backfillScannedFromHits(db)
         }
     }
 
@@ -241,6 +247,7 @@ class VisitedPlacesDatabase(
             )
             if (source == VisitSource.Photos) {
                 db.delete("photo_hit", null, null)
+                db.delete("photo_scanned", null, null)
             }
             if (source == VisitSource.Live) {
                 db.delete("live_hit", null, null)
@@ -346,6 +353,14 @@ class VisitedPlacesDatabase(
             values,
             SQLiteDatabase.CONFLICT_REPLACE,
         )
+        markPhotoScanned(mediaId)
+    }
+
+    /** MediaStore image ids already examined by a photo scan (GPS or not). */
+    fun knownPhotoMediaIds(): Set<Long> = VisitedPlacesPhotoScan.knownMediaIds(readableDatabase)
+
+    fun markPhotoScanned(mediaId: Long) {
+        VisitedPlacesPhotoScan.markScanned(writableDatabase, mediaId)
     }
 
     fun insertLiveHit(
@@ -629,7 +644,7 @@ class VisitedPlacesDatabase(
 
     companion object {
         private const val DB_NAME = "visited_places.db"
-        private const val DB_VERSION = 8
+        private const val DB_VERSION = 9
         private const val META_LIVE_TRAIL_THINNED = "live_trail_thinned_v7"
     }
 }

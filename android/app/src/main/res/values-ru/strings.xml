@@ -173,7 +173,7 @@
     <string name="visited_places_imports">Импорты</string>
     <string name="visited_places_scan_photos">Сканировать фото с GPS</string>
     <string name="visited_places_scan_progress_title">Сканирование фото…</string>
-    <string name="visited_places_scan_progress_counts">Обработано %1$d / %2$d · GPS %3$d · пропущено %4$d</string>
+    <string name="visited_places_scan_progress_counts">Обработано %1$d / %2$d · GPS %3$d · пропущено %4$d · уже %5$d</string>
     <string name="visited_places_scan_progress_elapsed">Время %1$s</string>
     <string name="visited_places_scan_cancel">Отменить скан</string>
     <string name="visited_places_import_google">Импорт Google Timeline…</string>
