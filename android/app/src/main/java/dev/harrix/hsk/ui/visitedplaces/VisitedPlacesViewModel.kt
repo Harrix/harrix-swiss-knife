@@ -20,9 +20,12 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import dev.harrix.hsk.visitedplaces.GoogleTimelineImporter
 import dev.harrix.hsk.visitedplaces.ImportRun
+import dev.harrix.hsk.visitedplaces.LiveDaySummary
+import dev.harrix.hsk.visitedplaces.LiveHit
 import dev.harrix.hsk.visitedplaces.LiveVisitIngest
 import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
+import dev.harrix.hsk.visitedplaces.VisitDay
 import dev.harrix.hsk.visitedplaces.VisitSource
 import dev.harrix.hsk.visitedplaces.VisitedCell
 import dev.harrix.hsk.visitedplaces.VisitedPlacesDatabase
@@ -109,6 +112,18 @@ class VisitedPlacesViewModel(
         private set
     var cellPendingDelete by mutableStateOf<VisitedCell?>(null)
         private set
+    var liveHitsForCell by mutableStateOf<List<LiveHit>?>(null)
+        private set
+    var liveHitsCellId by mutableStateOf<String?>(null)
+        private set
+
+    /** Local day start ms for Live map filter; `null` = all days. */
+    var selectedLiveDayStartMs by mutableStateOf<Long?>(null)
+        private set
+    var liveDaySummaries by mutableStateOf<List<LiveDaySummary>>(emptyList())
+        private set
+    var showLiveDayPicker by mutableStateOf(false)
+        private set
 
     init {
         refreshFromUi()
@@ -125,13 +140,28 @@ class VisitedPlacesViewModel(
     }
 
     fun refreshCells() {
-        val sources =
+        val out = mutableListOf<VisitedCell>()
+        if (layerLive) {
+            val dayStart = selectedLiveDayStartMs
+            if (dayStart != null) {
+                out +=
+                    database.listLiveCellsForDay(
+                        dayStartMs = dayStart,
+                        dayEndMs = VisitDay.endOfDay(dayStart),
+                    )
+            } else {
+                out += database.listCells(setOf(VisitSource.Live))
+            }
+        }
+        val otherSources =
             buildSet {
-                if (layerLive) add(VisitSource.Live)
                 if (layerPhotos) add(VisitSource.Photos)
                 if (layerGoogle) add(VisitSource.Google)
             }
-        cells = database.listCells(sources)
+        if (otherSources.isNotEmpty()) {
+            out += database.listCells(otherSources)
+        }
+        cells = out
     }
 
     private fun refreshStats() {
@@ -140,6 +170,11 @@ class VisitedPlacesViewModel(
         googleCount = database.countBySource(VisitSource.Google)
         lastPhotoImport = database.lastImportRun(VisitSource.Photos)
         lastGoogleImport = database.lastImportRun(VisitSource.Google)
+        liveDaySummaries = database.listLiveDaySummaries()
+        val selected = selectedLiveDayStartMs
+        if (selected != null && liveDaySummaries.none { it.dayStartMs == selected }) {
+            selectedLiveDayStartMs = null
+        }
     }
 
     fun updateTrackingEnabled(enabled: Boolean) {
@@ -346,14 +381,29 @@ class VisitedPlacesViewModel(
                 }
             }
 
-            VisitSource.Live, VisitSource.Google -> {
-                val enabled =
-                    when (source) {
-                        VisitSource.Live -> layerLive
-                        VisitSource.Google -> layerGoogle
-                        VisitSource.Photos -> false
+            VisitSource.Live -> {
+                if (!layerLive) {
+                    return
+                }
+                viewModelScope.launch {
+                    val hits =
+                        withContext(Dispatchers.IO) {
+                            database.listLiveHits(cellId)
+                        }
+                    if (hits.isNotEmpty()) {
+                        liveHitsCellId = cellId
+                        liveHitsForCell = hits
+                    } else {
+                        cellPendingDelete =
+                            cells.firstOrNull {
+                                it.cellId == cellId && it.source == VisitSource.Live
+                            }
                     }
-                if (!enabled) {
+                }
+            }
+
+            VisitSource.Google -> {
+                if (!layerGoogle) {
                     return
                 }
                 cellPendingDelete =
@@ -366,6 +416,44 @@ class VisitedPlacesViewModel(
         photoHitsForCell = null
         photoHitsCellId = null
         photoOpenError = null
+    }
+
+    fun dismissLiveHits() {
+        liveHitsForCell = null
+        liveHitsCellId = null
+    }
+
+    fun openLiveDayPicker() {
+        liveDaySummaries = database.listLiveDaySummaries()
+        showLiveDayPicker = true
+    }
+
+    fun dismissLiveDayPicker() {
+        showLiveDayPicker = false
+    }
+
+    fun selectLiveDay(dayStartMs: Long?) {
+        selectedLiveDayStartMs = dayStartMs?.let(VisitDay::startOfDay)
+        showLiveDayPicker = false
+        refreshCells()
+    }
+
+    fun requestDeleteLiveCell() {
+        val cellId = liveHitsCellId ?: liveHitsForCell?.firstOrNull()?.cellId ?: return
+        cellPendingDelete =
+            cells.firstOrNull { it.cellId == cellId && it.source == VisitSource.Live }
+                ?: VisitedCell(
+                    cellId = cellId,
+                    source = VisitSource.Live,
+                    lat = 0.0,
+                    lng = 0.0,
+                    visitCount = 0,
+                    totalDwellMs = 0L,
+                    firstSeenMs = 0L,
+                    lastSeenMs = 0L,
+                    manual = false,
+                )
+        dismissLiveHits()
     }
 
     fun dismissCellDelete() {
@@ -399,6 +487,7 @@ class VisitedPlacesViewModel(
             }
             cellPendingDelete = null
             dismissPhotoHits()
+            dismissLiveHits()
             statusMessageKey = StatusMessage.PointDeleted
             refreshCells()
             refreshStats()

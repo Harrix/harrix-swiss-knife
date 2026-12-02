@@ -551,6 +551,15 @@
     <string name="visited_places_photo_dates_hint">Newest shoot dates first. Tap a date to open a photo if it is still on this phone.</string>
     <string name="visited_places_photo_day_count">%1$d photos</string>
     <string name="visited_places_photo_missing">That photo is no longer on this phone.</string>
+    <string name="visited_places_live_day_all">All Live days</string>
+    <string name="visited_places_live_day_clear">Clear day</string>
+    <string name="visited_places_live_day_picker_title">Live days</string>
+    <string name="visited_places_live_day_picker_hint">Show only the walking trail recorded on one day.</string>
+    <string name="visited_places_live_day_empty">No Live days yet. Turn tracking on and walk a bit.</string>
+    <string name="visited_places_live_day_stats">%1$d points · %2$d cells</string>
+    <string name="visited_places_live_hits_title">Visits here (%1$d)</string>
+    <string name="visited_places_live_hits_hint">Newest first. These are recorded Live samples at this map point.</string>
+    <string name="visited_places_live_hit_manual">Added manually</string>
     <string name="visited_places_delete_point">Delete point</string>
     <string name="visited_places_delete_title">Delete this point?</string>
     <string name="visited_places_delete_photo_message">Remove this Photos point from the map. A later photo scan will not add it again.</string>

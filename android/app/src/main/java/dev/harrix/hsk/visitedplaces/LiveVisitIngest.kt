@@ -53,6 +53,11 @@ class LiveVisitIngest(
             visitIncrement = 1,
             manual = manual,
         )
+        database.insertLiveHit(
+            cellId = cellId,
+            timeMs = timeMs,
+            manual = manual,
+        )
         preferences.saveAcceptedFix(
             LocationSampleFilter.AcceptedFix(
                 latitude = latitude,

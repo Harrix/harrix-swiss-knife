@@ -187,6 +187,15 @@
     <string name="visited_places_photo_dates_hint">Сначала более свежие даты съёмки. Нажмите дату, чтобы открыть фото, если оно ещё на телефоне.</string>
     <string name="visited_places_photo_day_count">%1$d фото</string>
     <string name="visited_places_photo_missing">Этого фото уже нет на телефоне.</string>
+    <string name="visited_places_live_day_all">Все дни Live</string>
+    <string name="visited_places_live_day_clear">Сбросить день</string>
+    <string name="visited_places_live_day_picker_title">Дни Live</string>
+    <string name="visited_places_live_day_picker_hint">Показать только маршрут, записанный в выбранный день.</string>
+    <string name="visited_places_live_day_empty">Пока нет дней Live. Включите трекинг и немного пройдитесь.</string>
+    <string name="visited_places_live_day_stats">%1$d точек · %2$d ячеек</string>
+    <string name="visited_places_live_hits_title">Визиты здесь (%1$d)</string>
+    <string name="visited_places_live_hits_hint">Сначала более свежие. Это записанные Live-сэмплы в этой точке карты.</string>
+    <string name="visited_places_live_hit_manual">Добавлено вручную</string>
     <string name="visited_places_delete_point">Удалить точку</string>
     <string name="visited_places_delete_title">Удалить эту точку?</string>
     <string name="visited_places_delete_photo_message">Убрать эту точку слоя Photos с карты. Повторный скан фотографий не добавит её снова.</string>

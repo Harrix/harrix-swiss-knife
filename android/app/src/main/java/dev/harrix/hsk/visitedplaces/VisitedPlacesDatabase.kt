@@ -43,6 +43,7 @@ class VisitedPlacesDatabase(
         createPhotoHitTable(db)
         createSuppressedCellTable(db)
         createMetaFlagTable(db)
+        VisitedPlacesLiveHits.createTable(db)
     }
 
     override fun onUpgrade(
@@ -80,6 +81,11 @@ class VisitedPlacesDatabase(
         // v7: drop GPS-jitter Live clouds; keep a spaced walking trail.
         if (oldVersion < 7) {
             // Table shape unchanged; thinning runs after open via ensureLiveTrailThinned().
+        }
+        // v8: per-sample Live hits so trails can be browsed by calendar day.
+        if (oldVersion < 8) {
+            VisitedPlacesLiveHits.createTable(db)
+            VisitedPlacesLiveHits.backfillFromCells(db)
         }
     }
 
@@ -236,6 +242,9 @@ class VisitedPlacesDatabase(
             if (source == VisitSource.Photos) {
                 db.delete("photo_hit", null, null)
             }
+            if (source == VisitSource.Live) {
+                db.delete("live_hit", null, null)
+            }
             // Keep suppressed_cell so deleted photo points stay off the map after a rescan.
             db.setTransactionSuccessful()
         } finally {
@@ -270,6 +279,9 @@ class VisitedPlacesDatabase(
                     SQLiteDatabase.CONFLICT_REPLACE,
                 )
                 db.delete("photo_hit", "cell_id = ?", arrayOf(cellId))
+            }
+            if (source == VisitSource.Live) {
+                db.delete("live_hit", "cell_id = ?", arrayOf(cellId))
             }
             db.delete(
                 "visited_cell",
@@ -335,6 +347,29 @@ class VisitedPlacesDatabase(
             SQLiteDatabase.CONFLICT_REPLACE,
         )
     }
+
+    fun insertLiveHit(
+        cellId: String,
+        timeMs: Long,
+        manual: Boolean = false,
+    ) {
+        VisitedPlacesLiveHits.insert(writableDatabase, cellId, timeMs, manual)
+    }
+
+    fun listLiveHits(cellId: String): List<LiveHit> = VisitedPlacesLiveHits.listForCell(readableDatabase, cellId)
+
+    fun listLiveDaySummaries(): List<LiveDaySummary> = VisitedPlacesLiveHits.listDaySummaries(readableDatabase)
+
+    /**
+     * Live cells that have at least one hit in `[dayStartMs, dayEndMs)`.
+     *
+     * `firstSeenMs` / `lastSeenMs` / `visitCount` are scoped to that day so the trail
+     * order matches the walk that day.
+     */
+    fun listLiveCellsForDay(
+        dayStartMs: Long,
+        dayEndMs: Long,
+    ): List<VisitedCell> = VisitedPlacesLiveHits.listCellsForDay(readableDatabase, dayStartMs, dayEndMs)
 
     fun listPhotoHits(cellId: String): List<PhotoHit> {
         readableDatabase
@@ -503,6 +538,7 @@ class VisitedPlacesDatabase(
         db.beginTransaction()
         try {
             for (cellId in deleteIds) {
+                db.delete("live_hit", "cell_id = ?", arrayOf(cellId))
                 db.delete(
                     "visited_cell",
                     "cell_id = ? AND source = ?",
@@ -593,7 +629,7 @@ class VisitedPlacesDatabase(
 
     companion object {
         private const val DB_NAME = "visited_places.db"
-        private const val DB_VERSION = 7
+        private const val DB_VERSION = 8
         private const val META_LIVE_TRAIL_THINNED = "live_trail_thinned_v7"
     }
 }

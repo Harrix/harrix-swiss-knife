@@ -74,6 +74,8 @@ import dev.harrix.hsk.ui.theme.hskScaffoldContainerColor
 import dev.harrix.hsk.ui.theme.hskScaffoldContentWindowInsets
 import dev.harrix.hsk.ui.theme.hskTopAppBarColors
 import dev.harrix.hsk.ui.theme.hskTopAppBarWindowInsets
+import dev.harrix.hsk.visitedplaces.LiveDaySummary
+import dev.harrix.hsk.visitedplaces.LiveHit
 import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
 import dev.harrix.hsk.visitedplaces.VisitSource
@@ -293,6 +295,45 @@ fun VisitedPlacesScreen(
                 )
             }
 
+            if (viewModel.layerLive) {
+                val dayFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+                Row(
+                    modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = viewModel.selectedLiveDayStartMs != null,
+                        onClick = viewModel::openLiveDayPicker,
+                        label = {
+                            val selected = viewModel.selectedLiveDayStartMs
+                            Text(
+                                if (selected != null) {
+                                    dayFormat.format(Date(selected))
+                                } else {
+                                    stringResource(R.string.visited_places_live_day_all)
+                                },
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = LucideIcons.DateRange,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                    )
+                    if (viewModel.selectedLiveDayStartMs != null) {
+                        TextButton(onClick = { viewModel.selectLiveDay(null) }) {
+                            Text(stringResource(R.string.visited_places_live_day_clear))
+                        }
+                    }
+                }
+            }
+
             statusText(viewModel)?.let { message ->
                 Text(
                     text = message,
@@ -429,6 +470,32 @@ fun VisitedPlacesScreen(
                 openError = viewModel.photoOpenError == "missing",
                 onOpenHit = { hit -> viewModel.openPhotoHit(hit) },
                 onDeletePoint = viewModel::requestDeletePhotoCell,
+            )
+        }
+    }
+
+    viewModel.liveHitsForCell?.let { hits ->
+        ModalBottomSheet(
+            onDismissRequest = viewModel::dismissLiveHits,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            LiveHitsSheetContent(
+                hits = hits,
+                onDeletePoint = viewModel::requestDeleteLiveCell,
+            )
+        }
+    }
+
+    if (viewModel.showLiveDayPicker) {
+        ModalBottomSheet(
+            onDismissRequest = viewModel::dismissLiveDayPicker,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            LiveDayPickerSheetContent(
+                days = viewModel.liveDaySummaries,
+                selectedDayStartMs = viewModel.selectedLiveDayStartMs,
+                onSelectAll = { viewModel.selectLiveDay(null) },
+                onSelectDay = viewModel::selectLiveDay,
             )
         }
     }
@@ -680,6 +747,186 @@ private fun DeleteCellSheetContent(
             Text(stringResource(R.string.visited_places_delete_cancel))
         }
         Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun LiveDayPickerSheetContent(
+    days: List<LiveDaySummary>,
+    selectedDayStartMs: Long?,
+    onSelectAll: () -> Unit,
+    onSelectDay: (Long) -> Unit,
+) {
+    val dayFormat = remember { DateFormat.getDateInstance(DateFormat.FULL) }
+    Column(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.visited_places_live_day_picker_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = stringResource(R.string.visited_places_live_day_picker_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+        )
+        TextButton(
+            onClick = onSelectAll,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = stringResource(R.string.visited_places_live_day_all),
+                color =
+                if (selectedDayStartMs == null) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            )
+        }
+        HorizontalDivider()
+        if (days.isEmpty()) {
+            Text(
+                text = stringResource(R.string.visited_places_live_day_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 16.dp),
+            )
+        } else {
+            LazyColumn(
+                modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+            ) {
+                items(days, key = { it.dayStartMs }) { day ->
+                    val selected = day.dayStartMs == selectedDayStartMs
+                    Row(
+                        modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectDay(day.dayStartMs) }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = dayFormat.format(Date(day.dayStartMs)),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color =
+                                if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                            Text(
+                                text =
+                                stringResource(
+                                    R.string.visited_places_live_day_stats,
+                                    day.hitCount,
+                                    day.cellCount,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun LiveHitsSheetContent(
+    hits: List<LiveHit>,
+    onDeletePoint: () -> Unit,
+) {
+    val dateTimeFormat =
+        remember {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+        }
+    Column(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.visited_places_live_hits_title, hits.size),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = stringResource(R.string.visited_places_live_hits_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+        )
+        LazyColumn(
+            modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 360.dp),
+        ) {
+            items(hits, key = { it.id }) { hit ->
+                Row(
+                    modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = LucideIcons.MapPinned,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = dateTimeFormat.format(Date(hit.timeMs)),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        if (hit.manual) {
+                            Text(
+                                text = stringResource(R.string.visited_places_live_hit_manual),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider()
+            }
+        }
+        OutlinedButton(
+            onClick = onDeletePoint,
+            modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            colors =
+            ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.error,
+            ),
+        ) {
+            Icon(
+                imageVector = LucideIcons.Delete,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(stringResource(R.string.visited_places_delete_point))
+        }
+        Spacer(modifier = Modifier.height(24.dp))
     }
 }
 
