@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
@@ -31,6 +32,7 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     BUTTON_SUCCESS_BG,
     MUTED_TEXT,
     SELECTION_BORDER,
+    SELECTION_TEXT,
 )
 from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_DEFAULT, clear_status_kind
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
     from harrix_swiss_knife.apps.beat_saber.covers import MissingSongCover
     from harrix_swiss_knife.apps.beat_saber.database_manager import (
         ChartProgressRow,
+        ClearHistorySnapshot,
         DatabaseManager,
         PackSongSummary,
         SourceClearState,
@@ -224,8 +227,8 @@ class SongDetailDialog(QDialog):
             return
 
         self.setWindowTitle(detail.title)
-        self.setMinimumSize(640, 420)
-        self.resize(760, 560)
+        self.setMinimumSize(720, 560)
+        self.resize(820, 720)
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
@@ -288,6 +291,21 @@ class SongDetailDialog(QDialog):
         progress = _progress_table(self, detail.charts, clear_goal=goal)
         root.addWidget(progress, stretch=1)
 
+        history_title = QLabel("Score history", self)
+        history_title_font = history_title.font()
+        history_title_font.setBold(True)
+        history_title.setFont(history_title_font)
+        root.addWidget(history_title)
+        history_caption = QLabel(
+            "Snapshots from sync when the clear changed (not every in-game attempt).",
+            self,
+        )
+        history_caption.setWordWrap(True)
+        history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
+        root.addWidget(history_caption)
+        history_rows = db_manager.list_song_clear_history(level_id)
+        root.addWidget(_score_history_table(self, history_rows), stretch=1)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
@@ -322,6 +340,21 @@ def _configure_table(table: QTableWidget, *, stretch_columns: tuple[int, ...]) -
     for column in stretch_columns:
         header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
     header.setStretchLastSection(False)
+
+
+def _format_history_observed_at(value: str) -> str:
+    """Format an ISO timestamp as `DD.MM.YYYY HH:MM`."""
+    text = value.strip()
+    if not text:
+        return "—"
+    normalized = text.replace("Z", "+00:00")
+    try:
+        when = datetime.fromisoformat(normalized)
+    except ValueError:
+        if "T" in text:
+            return text.replace("T", " ", 1)[:16]
+        return text
+    return when.strftime("%d.%m.%Y %H:%M")
 
 
 def _format_score(score: int) -> str:
@@ -365,6 +398,40 @@ def _progress_table(
                 _style_result_item(item, chart.pc, difficulty=chart.difficulty, clear_goal=clear_goal)
             elif column == _PROGRESS_QUEST_COLUMN:
                 _style_result_item(item, chart.quest, difficulty=chart.difficulty, clear_goal=clear_goal)
+            table.setItem(row_index, column, item)
+    return table
+
+
+def _score_history_table(parent: QWidget, rows: list[ClearHistorySnapshot]) -> QWidget:
+    """Build a read-only table of sync snapshots for one song."""
+    if not rows:
+        empty = QLabel("No score history yet — sync after a clear improves.", parent)
+        empty.setStyleSheet(f"color: {MUTED_TEXT};")
+        empty.setWordWrap(True)
+        return empty
+
+    table = QTableWidget(parent)
+    headers = ["Observed", "Source", "Chart", "Rank", "Full Combo", "Score", "Plays"]
+    table.setColumnCount(len(headers))
+    table.setHorizontalHeaderLabels(headers)
+    table.setRowCount(len(rows))
+    _configure_table(table, stretch_columns=(2,))
+    for row_index, snap in enumerate(rows):
+        values = (
+            _format_history_observed_at(snap.observed_at),
+            snap.source.upper() if snap.source in {"pc", "quest"} else snap.source,
+            snap.chart_label,
+            snap.rank_name,
+            "Full Combo" if snap.full_combo else "—",
+            _format_score(snap.high_score) if snap.high_score > 0 else "—",
+            str(snap.play_count),
+        )
+        for column, value in enumerate(values):
+            item = QTableWidgetItem(value)
+            if value == "—" or column in {0, 1, 6}:
+                item.setForeground(QColor(MUTED_TEXT))
+            else:
+                item.setForeground(QColor(SELECTION_TEXT))
             table.setItem(row_index, column, item)
     return table
 

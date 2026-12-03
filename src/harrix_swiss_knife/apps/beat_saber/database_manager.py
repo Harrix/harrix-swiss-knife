@@ -73,6 +73,25 @@ class ClearGoalReport:
     by_characteristic: tuple[tuple[str, dict[str, SourceStat]], ...]
 
 
+@dataclass(frozen=True, slots=True)
+class ClearHistorySnapshot:
+    """One sync snapshot of a chart clear for song score history."""
+
+    characteristic: str
+    difficulty: int
+    source: str
+    rank_name: str
+    full_combo: bool
+    high_score: int
+    play_count: int
+    observed_at: str
+
+    @property
+    def chart_label(self) -> str:
+        """Return Mode + difficulty label for tables."""
+        return chart_label(self.characteristic, self.difficulty)
+
+
 class DatabaseManager(QtSqliteDatabaseManagerBase):
     """Beat Saber tracker database (Qt connection + sqlite3 query helpers)."""
 
@@ -433,6 +452,42 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             search=search,
             clear_goal=clear_goal,
         )
+
+    def list_song_clear_history(self, level_id: str) -> list[ClearHistorySnapshot]:
+        """Return sync snapshots for `level_id` from newest change to oldest."""
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT characteristic, difficulty, source, rank_name, full_combo,
+                       high_score, play_count, observed_at
+                FROM clears_history
+                WHERE level_id = ?
+                ORDER BY observed_at DESC, _id DESC
+                """,
+                (level_id,),
+            ).fetchall()
+        return [
+            ClearHistorySnapshot(
+                characteristic=str(characteristic),
+                difficulty=int(difficulty),
+                source=str(source),
+                rank_name=str(rank_name),
+                full_combo=bool(int(full_combo)),
+                high_score=int(high_score),
+                play_count=int(play_count),
+                observed_at=str(observed_at),
+            )
+            for (
+                characteristic,
+                difficulty,
+                source,
+                rank_name,
+                full_combo,
+                high_score,
+                play_count,
+                observed_at,
+            ) in rows
+        ]
 
     def needs_first_run_seed(self) -> bool:
         """Return `True` when no sync has completed yet (retry seed after a failed first open)."""

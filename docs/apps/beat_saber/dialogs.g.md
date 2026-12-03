@@ -358,8 +358,8 @@ class SongDetailDialog(QDialog):
             return
 
         self.setWindowTitle(detail.title)
-        self.setMinimumSize(640, 420)
-        self.resize(760, 560)
+        self.setMinimumSize(720, 560)
+        self.resize(820, 720)
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
@@ -421,6 +421,21 @@ class SongDetailDialog(QDialog):
 
         progress = _progress_table(self, detail.charts, clear_goal=goal)
         root.addWidget(progress, stretch=1)
+
+        history_title = QLabel("Score history", self)
+        history_title_font = history_title.font()
+        history_title_font.setBold(True)
+        history_title.setFont(history_title_font)
+        root.addWidget(history_title)
+        history_caption = QLabel(
+            "Snapshots from sync when the clear changed (not every in-game attempt).",
+            self,
+        )
+        history_caption.setWordWrap(True)
+        history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
+        root.addWidget(history_caption)
+        history_rows = db_manager.list_song_clear_history(level_id)
+        root.addWidget(_score_history_table(self, history_rows), stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
@@ -467,8 +482,8 @@ def __init__(
             return
 
         self.setWindowTitle(detail.title)
-        self.setMinimumSize(640, 420)
-        self.resize(760, 560)
+        self.setMinimumSize(720, 560)
+        self.resize(820, 720)
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
@@ -530,6 +545,21 @@ def __init__(
 
         progress = _progress_table(self, detail.charts, clear_goal=goal)
         root.addWidget(progress, stretch=1)
+
+        history_title = QLabel("Score history", self)
+        history_title_font = history_title.font()
+        history_title_font.setBold(True)
+        history_title.setFont(history_title_font)
+        root.addWidget(history_title)
+        history_caption = QLabel(
+            "Snapshots from sync when the clear changed (not every in-game attempt).",
+            self,
+        )
+        history_caption.setWordWrap(True)
+        history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
+        root.addWidget(history_caption)
+        history_rows = db_manager.list_song_clear_history(level_id)
+        root.addWidget(_score_history_table(self, history_rows), stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
