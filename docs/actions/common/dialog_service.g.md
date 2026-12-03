@@ -97,11 +97,14 @@ class ActionDialogService:
         devices: list[tuple[str, str]],
         default_device_id: str | None = None,
         refresh_devices: Callable[[], list[tuple[str, str]]] | None = None,
+        on_release_changed: Callable[[bool], None] | None = None,
     ) -> AndroidBuildDialogResult | None:
         """Pick Android project folder, build options, and one install target.
 
         `devices` entries are `(display_label, device_id)`. Cancel returns `None`.
         When `refresh_devices` is set, a **Refresh devices** button reloads the list.
+        `on_release_changed` runs whenever **Release** is toggled so the host can
+        persist `android_build_variant` immediately.
 
         """
         select_folder = "📁 Select folder …"
@@ -173,7 +176,10 @@ class ActionDialogService:
 
             rel_cb = QCheckBox("Release")
             rel_cb.setObjectName("QCheckBox_Release")
-            rel_cb.setChecked(release_default)
+            with QSignalBlocker(rel_cb):
+                rel_cb.setChecked(release_default)
+            if on_release_changed is not None:
+                rel_cb.toggled.connect(on_release_changed)
             left.addWidget(rel_cb)
             columns.addLayout(left, stretch=1)
 
@@ -2372,13 +2378,15 @@ def create_emoji_icon(self, emoji: str, size: int = 64) -> QIcon:
 ### ⚙️ Method `get_android_build_selection`
 
 ```python
-def get_android_build_selection(self, folders_list: list[str], default_path: str, *, build_all_checkbox_label: str, build_all_default: bool = False, release_default: bool = True, devices: list[tuple[str, str]], default_device_id: str | None = None, refresh_devices: Callable[[], list[tuple[str, str]]] | None = None) -> AndroidBuildDialogResult | None
+def get_android_build_selection(self, folders_list: list[str], default_path: str, *, build_all_checkbox_label: str, build_all_default: bool = False, release_default: bool = True, devices: list[tuple[str, str]], default_device_id: str | None = None, refresh_devices: Callable[[], list[tuple[str, str]]] | None = None, on_release_changed: Callable[[bool], None] | None = None) -> AndroidBuildDialogResult | None
 ```
 
 Pick Android project folder, build options, and one install target.
 
 `devices` entries are `(display_label, device_id)`. Cancel returns `None`.
 When `refresh_devices` is set, a **Refresh devices** button reloads the list.
+`on_release_changed` runs whenever **Release** is toggled so the host can
+persist `android_build_variant` immediately.
 
 <details>
 <summary>Code:</summary>
@@ -2395,6 +2403,7 @@ def get_android_build_selection(
         devices: list[tuple[str, str]],
         default_device_id: str | None = None,
         refresh_devices: Callable[[], list[tuple[str, str]]] | None = None,
+        on_release_changed: Callable[[bool], None] | None = None,
     ) -> AndroidBuildDialogResult | None:
         select_folder = "📁 Select folder …"
         display_folders = [f"📁 {folder}" for folder in folders_list]
@@ -2465,7 +2474,10 @@ def get_android_build_selection(
 
             rel_cb = QCheckBox("Release")
             rel_cb.setObjectName("QCheckBox_Release")
-            rel_cb.setChecked(release_default)
+            with QSignalBlocker(rel_cb):
+                rel_cb.setChecked(release_default)
+            if on_release_changed is not None:
+                rel_cb.toggled.connect(on_release_changed)
             left.addWidget(rel_cb)
             columns.addLayout(left, stretch=1)
 

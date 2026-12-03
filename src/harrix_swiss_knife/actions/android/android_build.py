@@ -41,8 +41,9 @@ class OnAndroidBuild(ActionBase):
 
     Tray dialog lists folders from `paths_android_projects` (or browse), a
     checkbox to build all listed projects sequentially, a **Release** checkbox
-    (loaded from and saved back to `android_build_variant` in
-    `config/config.json`, default `release`), and a single install target on
+    (loaded from and saved to `android_build_variant` in
+    `config/config.json` on every toggle and on OK, default `release`), and a
+    single install target on
     the right: **APKs only** (no install; opens the outputs folder), connected
     `adb` devices, and installed AVDs (**Refresh devices** reloads the list
     without closing the dialog).
@@ -155,6 +156,7 @@ class OnAndroidBuild(ActionBase):
                 devices=[(target.label, target.device_id) for target in targets],
                 default_device_id=default_device_id,
                 refresh_devices=_refresh_devices,
+                on_release_changed=self._on_release_checkbox_toggled,
             )
             if choice is None:
                 return
@@ -510,6 +512,10 @@ class OnAndroidBuild(ActionBase):
             return []
         return [line.strip() for line in (process.stdout or "").splitlines() if line.strip()]
 
+    def _on_release_checkbox_toggled(self, checked: bool) -> None:  # noqa: FBT001
+        """Persist Release as soon as the tray checkbox changes."""
+        self._persist_build_variant("release" if checked else "debug", quiet=True)
+
     def _open_apk_folder_if_export(self) -> None:
         """Open the APK outputs folder after an APKs-only build."""
         if not getattr(self, "_open_apk_folder_after", False):
@@ -523,15 +529,17 @@ class OnAndroidBuild(ActionBase):
         except OSError as exc:
             self.add_line(f"⚠️ Could not open APK folder: {exc}")
 
-    def _persist_build_variant(self, variant: str) -> None:
+    def _persist_build_variant(self, variant: str, *, quiet: bool = False) -> None:
         """Remember the Release checkbox choice in `config.json` for the next run."""
         key = variant if variant in self.CLI_VARIANTS else self.DEFAULT_VARIANT
         previous = str(self.config.get(self.CONFIG_KEY, self.DEFAULT_VARIANT) or self.DEFAULT_VARIANT).strip().lower()
         if key == previous:
             return
         self._save_config_value(self.CONFIG_KEY, key)
+        self.invalidate_config_cache()
         self.config[self.CONFIG_KEY] = key
-        self.add_line(f"🔵 Saved `{self.CONFIG_KEY}` = `{key}`")
+        if not quiet:
+            self.add_line(f"🔵 Saved `{self.CONFIG_KEY}` = `{key}`")
 
     def _resolve_adb(self) -> Path | None:
         """Resolve ``adb.exe`` from Android SDK or PATH."""
