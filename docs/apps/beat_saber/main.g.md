@@ -94,13 +94,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._refresh_all_views()
 
     def _apply_scores_song_cover_chrome(self, *, mode: str, song_column: int) -> None:
-        """Use a spanning cover delegate in Compare; keep compact icons elsewhere."""
+        """Use a spanning cover delegate in Compare/Missing; keep compact icons elsewhere."""
         table = self.tableView_scores
         if self._scores_default_delegate is None:
             self._scores_default_delegate = QStyledItemDelegate(table)
         for column in (0, 1):
             table.setItemDelegateForColumn(column, self._scores_default_delegate)
-        if mode == "compare":
+        if mode in {"compare", "missing"}:
             table.setIconSize(QSize(_SCORE_COVER_COMPARE_SLOT, _SCORE_COVER_COMPARE_SLOT))
             if self._scores_cover_delegate is None:
                 self._scores_cover_delegate = SongCompareCoverDelegate(
@@ -847,7 +847,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         )
         # Song is column 1 in History (after Observed), else column 0.
         song_column = 1 if mode == "history" else 0
-        cover_edge = _SCORE_COVER_COMPARE if mode == "compare" else _SCORE_COVER
+        cover_edge = _SCORE_COVER_COMPARE if mode in {"compare", "missing"} else _SCORE_COVER
 
         model = QStandardItemModel(self)
         model.setHorizontalHeaderLabels(list(headers))
