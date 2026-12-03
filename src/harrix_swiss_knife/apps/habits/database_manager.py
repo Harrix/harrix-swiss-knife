@@ -57,6 +57,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         name: str,
         *,
         is_bool: bool | None = None,
+        is_archived: bool = False,
         emoji: str = "",
         icon_lucide: str = "",
     ) -> bool:
@@ -66,6 +67,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
         - `name` (`str`): Habit name.
         - `is_bool` (`bool | None`): Whether habit accepts only 0 or 1 values. Defaults to `None`.
+        - `is_archived` (`bool`): Whether the habit starts archived. Defaults to `False`.
         - `emoji` (`str`): Habit emoji. Defaults to `""` (assigned after insert when empty).
         - `icon_lucide` (`str`): Optional Lucide icon ID. Defaults to `""`.
 
@@ -78,12 +80,13 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         cleaned_emoji = (emoji or "").strip()
         cleaned_lucide = normalize_habit_lucide_name(icon_lucide)
         query = (
-            "INSERT INTO habits (name, is_bool, emoji, icon_lucide, sort_order) "
-            "VALUES (:name, :is_bool, :emoji, :icon_lucide, :sort_order)"
+            "INSERT INTO habits (name, is_bool, is_archived, emoji, icon_lucide, sort_order) "
+            "VALUES (:name, :is_bool, :is_archived, :emoji, :icon_lucide, :sort_order)"
         )
         params = {
             "name": name,
             "is_bool": 1 if is_bool is True else (0 if is_bool is False else None),
+            "is_archived": 1 if is_archived else 0,
             "emoji": cleaned_emoji,
             "icon_lucide": cleaned_lucide,
             "sort_order": self._next_habit_sort_order(),

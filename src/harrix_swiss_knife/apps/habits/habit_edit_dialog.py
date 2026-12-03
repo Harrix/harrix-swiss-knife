@@ -41,7 +41,7 @@ from harrix_swiss_knife.qt_lucide_icon import (
 
 
 class HabitEditDialog(QDialog):
-    """Create or edit habit name, boolean flag, emoji, and Lucide icon."""
+    """Create or edit habit name, boolean flag, archive, emoji, and Lucide icon."""
 
     def __init__(
         self,
@@ -50,6 +50,7 @@ class HabitEditDialog(QDialog):
         title: str = "Add Habit",
         name: str = "",
         is_bool: bool = True,
+        is_archived: bool = False,
         emoji: str = "",
         icon_lucide: str = "",
         habit_id: int | None = None,
@@ -63,6 +64,7 @@ class HabitEditDialog(QDialog):
         - `title` (`str`): Window title. Defaults to `"Add Habit"`.
         - `name` (`str`): Initial habit name. Defaults to `""`.
         - `is_bool` (`bool`): Initial boolean habit flag. Defaults to `True`.
+        - `is_archived` (`bool`): Initial archived flag. Defaults to `False`.
         - `emoji` (`str`): Initial emoji. Defaults to `""`.
         - `icon_lucide` (`str`): Initial Lucide icon ID. Defaults to `""`.
         - `habit_id` (`int | None`): Habit ID used for emoji fallback. Defaults to `None`.
@@ -72,6 +74,7 @@ class HabitEditDialog(QDialog):
         """
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
+        self.setObjectName("habit_edit_dialog")
         self.setWindowTitle(title)
         self.setMinimumWidth(440)
         self._habit_id = habit_id
@@ -84,24 +87,29 @@ class HabitEditDialog(QDialog):
         form = QFormLayout()
 
         self._name_edit = QLineEdit(name)
+        self._name_edit.setObjectName("lineEdit_habit_name")
         self._name_edit.setPlaceholderText("Habit name")
         self._name_edit.textChanged.connect(self._update_ai_emoji_button)
         form.addRow("Name:", self._name_edit)
 
         self._is_bool_checkbox = QCheckBox("Boolean (done / not done)")
+        self._is_bool_checkbox.setObjectName("checkBox_habit_is_bool")
         self._is_bool_checkbox.setChecked(is_bool)
         form.addRow("", self._is_bool_checkbox)
 
         emoji_row = QHBoxLayout()
         self._emoji_preview = QPushButton(self._emoji)
+        self._emoji_preview.setObjectName("pushButton_habit_emoji_preview")
         self._emoji_preview.setFixedSize(44, 44)
         self._emoji_preview.setCursor(Qt.CursorShape.PointingHandCursor)
         self._emoji_preview.setStyleSheet("QPushButton { font-size: 22px; }")
         self._emoji_preview.setToolTip("Choose emoji")
         self._emoji_preview.clicked.connect(self._choose_emoji)
         choose_button = QPushButton("Choose…")
+        choose_button.setObjectName("pushButton_habit_emoji_choose")
         choose_button.clicked.connect(self._choose_emoji)
         self._ai_emoji_button = make_ai_lucide_push_button("")
+        self._ai_emoji_button.setObjectName("pushButton_habit_emoji_ai")
         self._ai_emoji_button.setToolTip("Suggest emoji with AI")
         self._ai_emoji_button.setFixedWidth(36)
         self._ai_emoji_button.clicked.connect(self._suggest_emoji_with_ai)
@@ -120,11 +128,19 @@ class HabitEditDialog(QDialog):
             bothub_state=self._bothub_state,
             suggest_query_provider=self.habit_name,
         )
+        self._lucide_row.setObjectName("lucide_choice_habit")
         form.addRow("Lucide:", self._lucide_row)
+
+        self._is_archived_checkbox = QCheckBox("Archived")
+        self._is_archived_checkbox.setObjectName("checkBox_habit_is_archived")
+        self._is_archived_checkbox.setToolTip("Hide this habit from the active list")
+        self._is_archived_checkbox.setChecked(is_archived)
+        form.addRow("", self._is_archived_checkbox)
 
         root.addLayout(form)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.setObjectName("buttonBox_habit_edit")
         apply_lucide_dialog_buttons(buttons)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -145,6 +161,10 @@ class HabitEditDialog(QDialog):
     def habit_icon_lucide(self) -> str:
         """Return the selected Lucide icon ID (empty when Auto / cleared)."""
         return normalize_habit_lucide_name(self._lucide_row.lucide_name())
+
+    def habit_is_archived(self) -> bool:
+        """Return whether the habit is archived."""
+        return self._is_archived_checkbox.isChecked()
 
     def habit_is_bool(self) -> bool:
         """Return whether the habit is boolean."""

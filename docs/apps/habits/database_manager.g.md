@@ -85,6 +85,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         name: str,
         *,
         is_bool: bool | None = None,
+        is_archived: bool = False,
         emoji: str = "",
         icon_lucide: str = "",
     ) -> bool:
@@ -94,6 +95,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
         - `name` (`str`): Habit name.
         - `is_bool` (`bool | None`): Whether habit accepts only 0 or 1 values. Defaults to `None`.
+        - `is_archived` (`bool`): Whether the habit starts archived. Defaults to `False`.
         - `emoji` (`str`): Habit emoji. Defaults to `""` (assigned after insert when empty).
         - `icon_lucide` (`str`): Optional Lucide icon ID. Defaults to `""`.
 
@@ -106,12 +108,13 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         cleaned_emoji = (emoji or "").strip()
         cleaned_lucide = normalize_habit_lucide_name(icon_lucide)
         query = (
-            "INSERT INTO habits (name, is_bool, emoji, icon_lucide, sort_order) "
-            "VALUES (:name, :is_bool, :emoji, :icon_lucide, :sort_order)"
+            "INSERT INTO habits (name, is_bool, is_archived, emoji, icon_lucide, sort_order) "
+            "VALUES (:name, :is_bool, :is_archived, :emoji, :icon_lucide, :sort_order)"
         )
         params = {
             "name": name,
             "is_bool": 1 if is_bool is True else (0 if is_bool is False else None),
+            "is_archived": 1 if is_archived else 0,
             "emoji": cleaned_emoji,
             "icon_lucide": cleaned_lucide,
             "sort_order": self._next_habit_sort_order(),
@@ -961,7 +964,7 @@ def __init__(self, db_filename: str) -> None:
 ### ⚙️ Method `add_habit`
 
 ```python
-def add_habit(self, name: str, *, is_bool: bool | None = None, emoji: str = '', icon_lucide: str = '') -> bool
+def add_habit(self, name: str, *, is_bool: bool | None = None, is_archived: bool = False, emoji: str = '', icon_lucide: str = '') -> bool
 ```
 
 Add a new habit to the database.
@@ -970,7 +973,8 @@ Args:
 
 - `name` (`str`): Habit name.
 - `is_bool` (`bool | None`): Whether habit accepts only 0 or 1 values. Defaults to `None`.
-- [`emoji`](../common/emoji_picker_dialog.g.md#%EF%B8%8F-method-emoji) (`str`): Habit emoji. Defaults to `""` (assigned after insert when empty).
+- `is_archived` (`bool`): Whether the habit starts archived. Defaults to `False`.
+- `emoji` (`str`): Habit emoji. Defaults to `""` (assigned after insert when empty).
 - `icon_lucide` (`str`): Optional Lucide icon ID. Defaults to `""`.
 
 Returns:
@@ -986,6 +990,7 @@ def add_habit(
         name: str,
         *,
         is_bool: bool | None = None,
+        is_archived: bool = False,
         emoji: str = "",
         icon_lucide: str = "",
     ) -> bool:
@@ -993,12 +998,13 @@ def add_habit(
         cleaned_emoji = (emoji or "").strip()
         cleaned_lucide = normalize_habit_lucide_name(icon_lucide)
         query = (
-            "INSERT INTO habits (name, is_bool, emoji, icon_lucide, sort_order) "
-            "VALUES (:name, :is_bool, :emoji, :icon_lucide, :sort_order)"
+            "INSERT INTO habits (name, is_bool, is_archived, emoji, icon_lucide, sort_order) "
+            "VALUES (:name, :is_bool, :is_archived, :emoji, :icon_lucide, :sort_order)"
         )
         params = {
             "name": name,
             "is_bool": 1 if is_bool is True else (0 if is_bool is False else None),
+            "is_archived": 1 if is_archived else 0,
             "emoji": cleaned_emoji,
             "icon_lucide": cleaned_lucide,
             "sort_order": self._next_habit_sort_order(),
@@ -1032,7 +1038,7 @@ Add a new process habit record.
 
 Args:
 
-- [`habit_id`](dashboard_widgets.g.md#%EF%B8%8F-method-habit_id) (`int`): Habit ID.
+- `habit_id` (`int`): Habit ID.
 - `value` (`int`): Habit value.
 - `date` (`str`): Date in YYYY-MM-DD format.
 
@@ -1100,7 +1106,7 @@ Delete a habit from the database.
 
 Args:
 
-- [`habit_id`](dashboard_widgets.g.md#%EF%B8%8F-method-habit_id) (`int`): Habit ID to delete.
+- `habit_id` (`int`): Habit ID to delete.
 
 Returns:
 
@@ -1284,7 +1290,7 @@ Get filtered process habits records.
 
 Args:
 
-- [`habit_name`](habit_edit_dialog.g.md#%EF%B8%8F-method-habit_name) (`str | None`): Filter by habit name. Defaults to `None`.
+- `habit_name` (`str | None`): Filter by habit name. Defaults to `None`.
 - `date_from` (`str | None`): Filter from date (YYYY-MM-DD). Defaults to `None`.
 - `date_to` (`str | None`): Filter to date (YYYY-MM-DD). Defaults to `None`.
 
@@ -1367,7 +1373,7 @@ Get habit data for calendar heatmap visualization.
 
 Args:
 
-- [`habit_name`](habit_edit_dialog.g.md#%EF%B8%8F-method-habit_name) (`str`): Habit name.
+- `habit_name` (`str`): Habit name.
 - `date_from` (`str | None`): From date (YYYY-MM-DD). Defaults to `None`.
 - `date_to` (`str | None`): To date (YYYY-MM-DD). Defaults to `None`.
 
@@ -1658,7 +1664,7 @@ Return distinct check-in years for one habit, newest first.
 
 Args:
 
-- [`habit_id`](dashboard_widgets.g.md#%EF%B8%8F-method-habit_id) (`int`): Habit primary key.
+- `habit_id` (`int`): Habit primary key.
 
 Returns:
 
@@ -1941,11 +1947,11 @@ Update an existing habit.
 
 Args:
 
-- [`habit_id`](dashboard_widgets.g.md#%EF%B8%8F-method-habit_id) (`int`): Habit ID.
+- `habit_id` (`int`): Habit ID.
 - `name` (`str`): Habit name.
 - `is_bool` (`bool | None`): Whether habit accepts only 0 or 1 values. Defaults to `None`.
 - `is_archived` (`bool | None`): Whether habit is archived. Defaults to `None` (do not change).
-- [`emoji`](../common/emoji_picker_dialog.g.md#%EF%B8%8F-method-emoji) (`str | None`): Habit emoji. Defaults to `None` (do not change).
+- `emoji` (`str | None`): Habit emoji. Defaults to `None` (do not change).
 - `icon_lucide` (`str | None`): Lucide icon ID. Defaults to `None` (do not change).
   Pass `""` to clear.
 
@@ -2000,7 +2006,7 @@ Update an existing process habit record.
 Args:
 
 - `record_id` (`int`): Record ID.
-- [`habit_id`](dashboard_widgets.g.md#%EF%B8%8F-method-habit_id) (`int`): Habit ID.
+- `habit_id` (`int`): Habit ID.
 - `value` (`int`): Habit value.
 - `date` (`str`): Date in YYYY-MM-DD format.
 

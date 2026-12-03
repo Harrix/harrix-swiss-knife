@@ -68,6 +68,7 @@ class HabitDashboardWidget(QWidget):
         if self._db.add_habit(
             dialog.habit_name(),
             is_bool=dialog.habit_is_bool(),
+            is_archived=dialog.habit_is_archived(),
             emoji=dialog.habit_emoji(),
             icon_lucide=dialog.habit_icon_lucide(),
         ):
@@ -326,6 +327,7 @@ class HabitDashboardWidget(QWidget):
         habit_id = int(habit[0])
         name = str(habit[_NAME_COLUMN] or "")
         is_bool = bool(habit[_IS_BOOL_COLUMN] == 1) if len(habit) > _IS_BOOL_COLUMN else True
+        is_archived = bool(habit[_ARCHIVED_COLUMN] == 1) if len(habit) > _ARCHIVED_COLUMN else False
         emoji = normalize_habit_emoji(
             str(habit[_EMOJI_COLUMN]) if len(habit) > _EMOJI_COLUMN else "", habit_id=habit_id
         )
@@ -335,6 +337,7 @@ class HabitDashboardWidget(QWidget):
             title="Edit Habit",
             name=name,
             is_bool=is_bool,
+            is_archived=is_archived,
             emoji=emoji,
             icon_lucide=icon_lucide,
             habit_id=habit_id,
@@ -346,9 +349,12 @@ class HabitDashboardWidget(QWidget):
             habit_id,
             dialog.habit_name(),
             is_bool=dialog.habit_is_bool(),
+            is_archived=dialog.habit_is_archived(),
             emoji=dialog.habit_emoji(),
             icon_lucide=dialog.habit_icon_lucide(),
         ):
+            if dialog.habit_is_archived() and self._selected_habit_id == habit_id:
+                self._selected_habit_id = None
             self.refresh()
             self.data_changed.emit()
         else:
@@ -999,6 +1005,7 @@ def add_habit(self) -> None:
         if self._db.add_habit(
             dialog.habit_name(),
             is_bool=dialog.habit_is_bool(),
+            is_archived=dialog.habit_is_archived(),
             emoji=dialog.habit_emoji(),
             icon_lucide=dialog.habit_icon_lucide(),
         ):
