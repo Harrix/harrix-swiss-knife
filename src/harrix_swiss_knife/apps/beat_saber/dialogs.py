@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.beat_saber import covers
-from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import square_cover_pixmap
+from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import new_clear_tooltip, square_cover_pixmap
 from harrix_swiss_knife.apps.common.ui_chrome import (
     BRAND_INK,
     BUTTON_DANGER_BG,
@@ -414,4 +414,5 @@ def _style_result_item(
     else:
         item.setForeground(QColor(MUTED_TEXT))
     if state.is_new:
-        item.setToolTip("New on latest sync")
+        item.setText(f"{item.text()}  ●")
+        item.setToolTip(new_clear_tooltip())

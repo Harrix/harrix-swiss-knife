@@ -27,6 +27,7 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     BUTTON_DANGER_BG,
     BUTTON_SUCCESS_BG,
     MUTED_TEXT,
+    SELECTION_BORDER,
 )
 from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_DEFAULT, clear_status_kind
 from harrix_swiss_knife.fluent.theme import bind_theme, fluent_font
@@ -314,6 +315,24 @@ def _cover_pixmap(path: Path | None, edge: int) -> QPixmap:
     return square_cover_pixmap(path, edge)
 
 
+def _inline_notification_dot(parent: QWidget) -> QLabel:
+    """Small blue unread marker next to a newly changed clear."""
+    label = QLabel(parent)
+    label.setFixedSize(8, 8)
+    label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    label.setToolTip(new_clear_tooltip())
+    label.setStyleSheet(
+        f"""
+        QLabel {{
+            background-color: {SELECTION_BORDER};
+            border: 1px solid #ffffff;
+            border-radius: 4px;
+        }}
+        """
+    )
+    return label
+
+
 def _rounded_cover(path: Path | None, edge: int) -> QPixmap:
     source = _cover_pixmap(path, edge)
     result = QPixmap(edge, edge)
@@ -335,13 +354,21 @@ def _source_cell(
     *,
     difficulty: int,
     clear_goal: str,
-) -> QLabel:
-    label = QLabel(parent)
+) -> QWidget:
+    host = QWidget(parent)
+    host.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    row = QHBoxLayout(host)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(SPACE_XS)
+
+    label = QLabel(host)
     label.setFont(font)
     if state is None:
         label.setText("—")
         label.setStyleSheet(f"color: {MUTED_TEXT};")
-        return label
+        row.addWidget(label)
+        row.addStretch(1)
+        return host
 
     rank = state.rank_name
     label.setText(f"{rank} Full Combo" if state.full_combo else f"{rank} ·")
@@ -360,6 +387,9 @@ def _source_cell(
     else:
         color = MUTED_TEXT
     label.setStyleSheet(f"color: {color}; font-weight: 600;")
+    row.addWidget(label)
     if state.is_new:
-        label.setToolTip("New on latest sync")
-    return label
+        row.addWidget(_inline_notification_dot(host), alignment=Qt.AlignmentFlag.AlignVCenter)
+        host.setToolTip(new_clear_tooltip())
+    row.addStretch(1)
+    return host
