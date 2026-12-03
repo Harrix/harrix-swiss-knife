@@ -335,10 +335,10 @@ class BeatSaberChartsPanel(QWidget):
         today = datetime.now().astimezone().date()
         self._activity = self._db.clear_activity_by_day()
         years = sorted({day.year for day in self._activity if day.year <= today.year}, reverse=True)
-        self._goal_caption.setText("Clear activity by day (from sync observations)")
+        self._goal_caption.setText("New chart clears by day (first time each chart was cleared)")
         self._goal_caption.setStyleSheet(muted_caption_qss())
         if not years:
-            empty = FluentText("No clear activity to show.", word_wrap=True, role=TextRole.SECONDARY)
+            empty = FluentText("No new clears to show.", word_wrap=True, role=TextRole.SECONDARY)
             self._heatmap_layout.addWidget(empty)
             self._heatmap_layout.addStretch(1)
             self._metrics.set_metrics([])
@@ -350,7 +350,7 @@ class BeatSaberChartsPanel(QWidget):
         self._heatmap_year = focus_year
         bands = heatmap_year_bands([focus_year], today=today)
         if not bands:
-            empty = FluentText("No clear activity to show.", word_wrap=True, role=TextRole.SECONDARY)
+            empty = FluentText("No new clears to show.", word_wrap=True, role=TextRole.SECONDARY)
             self._heatmap_layout.addWidget(empty)
             self._heatmap_layout.addStretch(1)
             return
@@ -367,9 +367,8 @@ class BeatSaberChartsPanel(QWidget):
             today=today,
         )
         colors = {cell: habit_token_color(state, bin_count=bin_count) for cell, state in tokens.items()}
-        # Counts stay in tooltips only — 4-digit sync dumps do not fit in cells.
-        tips = {cell: f"{cell.isoformat()}\nClears observed: {self._activity.get(cell, 0)}" for cell in tokens}
-        title = QLabel(f"Clear activity · {focus_year}  ·  hover a day for count")
+        tips = {cell: f"{cell.isoformat()}\nNew clears: {self._activity.get(cell, 0)}" for cell in tokens}
+        title = QLabel(f"New clears · {focus_year}  ·  hover a day for count")
         title.setStyleSheet(f"color: {MUTED_TEXT};")
         self._heatmap_layout.addWidget(title)
         stack = YearHeatmapStack()
@@ -386,8 +385,8 @@ class BeatSaberChartsPanel(QWidget):
         best = max((self._activity.get(day, 0) for day in self._activity if start <= day <= end), default=0)
         self._metrics.set_metrics(
             [
-                ("Days with clears", str(stats.completed)),
-                ("Clears in view", str(int(stats.total))),
+                ("Days with new clears", str(stats.completed)),
+                ("New clears in view", str(int(stats.total))),
                 ("Best day", str(int(best))),
                 ("Longest streak", str(stats.longest_streak)),
             ]

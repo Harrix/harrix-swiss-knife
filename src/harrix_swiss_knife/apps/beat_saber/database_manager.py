@@ -101,30 +101,36 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         self.ensure_schema()
 
     def clear_activity_by_day(self, *, source: str | None = None) -> dict[date, int]:
-        """Return `{day: clear count}` from history + current by `observed_at` date."""
+        """Return `{day: new clear count}` by first observation of each chart.
+
+        Counts the day a chart (level + characteristic + difficulty + source) was
+        first seen as cleared — not later score/play-count updates, and not a
+        bulk re-stamp of every clear already in the save.
+
+        """
         counts: dict[date, int] = {}
+        source_filter = "AND source = ?" if source in {"pc", "quest"} else ""
+        params: tuple[str, ...] = (source,) if source in {"pc", "quest"} else ()
+        query = f"""
+            SELECT MIN(observed_at) AS first_at
+            FROM (
+                SELECT level_id, characteristic, difficulty, source, observed_at
+                FROM clears_history
+                WHERE level_id NOT LIKE 'custom_level_%' {source_filter}
+                UNION ALL
+                SELECT level_id, characteristic, difficulty, source, observed_at
+                FROM clears_current
+                WHERE level_id NOT LIKE 'custom_level_%' {source_filter}
+            )
+            GROUP BY level_id, characteristic, difficulty, source
+            """
         with sqlite3.connect(self.db_path) as conn:
-            for table in ("clears_history", "clears_current"):
-                if source in {"pc", "quest"}:
-                    rows = conn.execute(
-                        f"""
-                        SELECT observed_at FROM {table}
-                        WHERE source = ? AND level_id NOT LIKE 'custom_level_%'
-                        """,
-                        (source,),
-                    ).fetchall()
-                else:
-                    rows = conn.execute(
-                        f"""
-                        SELECT observed_at FROM {table}
-                        WHERE level_id NOT LIKE 'custom_level_%'
-                        """
-                    ).fetchall()
-                for (observed_at,) in rows:
-                    day = _observed_day(str(observed_at or ""))
-                    if day is None:
-                        continue
-                    counts[day] = counts.get(day, 0) + 1
+            rows = conn.execute(query, (*params, *params)).fetchall()
+        for (first_at,) in rows:
+            day = _observed_day(str(first_at or ""))
+            if day is None:
+                continue
+            counts[day] = counts.get(day, 0) + 1
         return counts
 
     def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoalReport:
