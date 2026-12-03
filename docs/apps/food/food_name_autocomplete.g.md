@@ -535,7 +535,7 @@ def food_autocomplete_popup_icon_size() -> QSize:
 def food_autocomplete_row_icon(entry: FoodAutocompleteEntry) -> QIcon
 ```
 
-Build leading Lucide markers: recipe/catalog food, then coffee for drinks.
+Build leading Lucide markers: recipe or colored catalog icon; drink for log-only.
 
 <details>
 <summary>Code:</summary>
@@ -546,8 +546,14 @@ def food_autocomplete_row_icon(entry: FoodAutocompleteEntry) -> QIcon:
     if entry.is_recipe:
         icons.append(create_recipe_icon(FOOD_AUTOCOMPLETE_ICON_SIZE))
     elif entry.is_food_item:
-        icons.append(create_food_item_icon(FOOD_AUTOCOMPLETE_ICON_SIZE))
-    if entry.is_drink:
+        icons.append(
+            create_food_item_icon(
+                FOOD_AUTOCOMPLETE_ICON_SIZE,
+                entry.icon_lucide,
+                is_drink=entry.is_drink,
+            )
+        )
+    elif entry.is_drink:
         icons.append(create_drink_icon(FOOD_AUTOCOMPLETE_ICON_SIZE))
     return _compose_icon_row(icons, FOOD_AUTOCOMPLETE_ICON_SIZE, FOOD_AUTOCOMPLETE_ICON_GAP)
 ```

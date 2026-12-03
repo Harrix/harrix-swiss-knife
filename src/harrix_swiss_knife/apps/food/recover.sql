@@ -20,7 +20,8 @@ CREATE TABLE food_items (
     is_drink INTEGER NOT NULL DEFAULT 0 CHECK (is_drink IN (0, 1)),
     calories_per_100g REAL,
     default_portion_weight REAL,
-    default_portion_calories REAL
+    default_portion_calories REAL,
+    icon_lucide TEXT
 );
 
 CREATE TABLE food_log (

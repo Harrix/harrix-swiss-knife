@@ -7,6 +7,13 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize
 
+from harrix_swiss_knife.apps.food.food_item_icons import (
+    DEFAULT_DRINK_LUCIDE,
+    DEFAULT_FOOD_ITEM_LUCIDE,
+    FOOD_ITEM_ICON_SIZE,
+    create_food_catalog_icon,
+    food_item_lucide_color,
+)
 from harrix_swiss_knife.keyboard_layout_search import text_matches_autocomplete
 from harrix_swiss_knife.qt_lucide_icon import create_lucide_icon
 
@@ -17,27 +24,32 @@ if TYPE_CHECKING:
     from PySide6.QtWidgets import QCheckBox
 
 DRINK_EMOJI = "🥤"
-DRINK_LUCIDE_ICON = "coffee"
-DRINK_ICON_SIZE = 16
+DRINK_LUCIDE_ICON = DEFAULT_DRINK_LUCIDE
+DRINK_ICON_SIZE = FOOD_ITEM_ICON_SIZE
 FOOD_ITEM_EMOJI = "🥗"
-FOOD_ITEM_LUCIDE_ICON = "salad"
+FOOD_ITEM_LUCIDE_ICON = DEFAULT_FOOD_ITEM_LUCIDE
 RECIPE_EMOJI = "🍽"
 RECIPE_LUCIDE_ICON = "cooking-pot"
 
 
 def create_drink_icon(size: int = DRINK_ICON_SIZE) -> QIcon:
-    """Return the dark-blue Lucide coffee icon used for drinks."""
-    return create_lucide_icon(DRINK_LUCIDE_ICON, size)
+    """Return the colored Lucide coffee icon used for drinks."""
+    return create_lucide_icon(DRINK_LUCIDE_ICON, size, color=food_item_lucide_color(DRINK_LUCIDE_ICON))
 
 
-def create_food_item_icon(size: int = DRINK_ICON_SIZE) -> QIcon:
-    """Return the Lucide salad icon used for catalog food items."""
-    return create_lucide_icon(FOOD_ITEM_LUCIDE_ICON, size)
+def create_food_item_icon(
+    size: int = DRINK_ICON_SIZE,
+    icon_lucide: str | None = None,
+    *,
+    is_drink: bool = False,
+) -> QIcon:
+    """Return a colored Lucide catalog icon (optional per-item ID)."""
+    return create_food_catalog_icon(icon_lucide, is_drink=is_drink, size=size)
 
 
 def create_recipe_icon(size: int = DRINK_ICON_SIZE) -> QIcon:
     """Return the Lucide cooking-pot icon used for recipes."""
-    return create_lucide_icon(RECIPE_LUCIDE_ICON, size)
+    return create_lucide_icon(RECIPE_LUCIDE_ICON, size, color=food_item_lucide_color("cooking-pot"))
 
 
 def extract_food_name_from_display(display_text: str) -> str:

@@ -39,14 +39,12 @@ def test_completer_tooltip_helper_survives_popup_teardown(qapp: QApplication) ->
     assert helper.eventFilter(completer, QEvent(QEvent.Type.Hide)) is False
 
 
-def test_make_food_autocomplete_item_food_item_drink_has_both_icons(qapp: QApplication) -> None:  # noqa: ARG001
+def test_make_food_autocomplete_item_food_item_drink_has_catalog_icon(qapp: QApplication) -> None:  # noqa: ARG001
     item = make_food_autocomplete_item(
         FoodAutocompleteEntry(name="Tea", name_en="Tea", is_food_item=True, is_drink=True),
     )
-    size = food_autocomplete_popup_icon_size()
     assert item.text() == "Tea"
     assert not item.icon().isNull()
-    assert item.icon().pixmap(size).width() >= size.width()
 
 
 def test_make_food_autocomplete_item_food_item_has_icon(qapp: QApplication) -> None:  # noqa: ARG001

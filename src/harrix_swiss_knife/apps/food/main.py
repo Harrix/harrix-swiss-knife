@@ -232,6 +232,11 @@ from harrix_swiss_knife.apps.food.food_entry_chrome import (
     set_food_log_empty_visible,
 )
 from harrix_swiss_knife.apps.food.food_item_dialog import FoodItemDialog
+from harrix_swiss_knife.apps.food.food_item_icons import (
+    compact_food_icon_catalog_for_prompt,
+    create_food_catalog_icon,
+    parse_food_icon_assignments,
+)
 from harrix_swiss_knife.apps.food.food_items_dialog import FoodItemsDialog
 from harrix_swiss_knife.apps.food.food_log_calories import (
     FOOD_LOG_COL_CALORIES,
@@ -311,7 +316,6 @@ from harrix_swiss_knife.apps.food.recipe_calories import recipe_ingredients_from
 from harrix_swiss_knife.apps.food.recipes_dialog import RecipesDialog
 from harrix_swiss_knife.apps.food.schema import ensure_food_indexes, ensure_food_schema
 from harrix_swiss_knife.apps.food.services.food_display import (
-    create_drink_icon,
     extract_food_name_from_display,
     install_drink_checkbox_icon,
 )
@@ -353,6 +357,9 @@ _FOOD_LOG_QUERY_MIN_COLS_FOR_WEIGHT = _FOOD_LOG_QUERY_COL_WEIGHT + 1
 _FOOD_LOG_QUERY_MIN_COLS_FOR_CALORIES = _FOOD_LOG_QUERY_COL_IS_DRINK + 1
 # Columns from `get_all_food_items`: _id, name, name_en, is_drink, …
 _FOOD_ITEM_COL_IS_DRINK = 3
+_FOOD_ITEM_COL_ICON_LUCIDE = 7
+_BACKGROUND_FOOD_ICONS_STATUS = "Assigning food icons…"
+_BACKGROUND_FOOD_ICONS_LIMIT_DEFAULT = 80
 _FOOD_ITEM_ORDER_ROLE = Qt.ItemDataRole.UserRole + 21
 # Debounce interval after food_log inserts before another silent AI translate pass.
 _BACKGROUND_FOOD_TRANSLATE_INTERVAL_MS = 1 * 60 * 1000
@@ -490,6 +497,7 @@ class MainWindow(
         self._food_item_dialog_open: bool = False
         self._bothub_state = BothubRequestState()
         self._bg_food_translate_state = BothubRequestState()
+        self._bg_food_icons_state = BothubRequestState()
         self._bg_food_translate_timer = QTimer(self)
         self._bg_food_translate_timer.setSingleShot(True)
         self._bg_food_translate_timer.timeout.connect(self._on_background_food_translate_timer)
@@ -1692,6 +1700,33 @@ class MainWindow(
             model.appendRow(items)
             model.setVerticalHeaderItem(row_idx, day_band_id_item(row_id, row_color))
 
+    def _apply_background_food_icons_response(
+        self,
+        response_text: str,
+        names_for_ai: list[str],
+    ) -> None:
+        """Parse silent icon assignments, save them, refresh the list, continue if needed."""
+        if self._is_closing or self.db_manager is None:
+            self._clear_background_food_icons_status()
+            return
+        assignments = {
+            name: icon for name, icon in parse_food_icon_assignments(response_text).items() if name in set(names_for_ai)
+        }
+        if not assignments:
+            self._on_background_food_icons_failed()
+            return
+        saved = 0
+        for name, icon in assignments.items():
+            if self.db_manager.update_food_item_icon_lucide_by_name(name, icon):
+                saved += 1
+        self._clear_background_food_icons_status()
+        if saved:
+            self._update_food_items_list()
+            self._update_autocomplete_data()
+        remaining = self.db_manager.get_food_item_names_missing_icon_lucide(limit=1)
+        if remaining:
+            self._run_background_food_icons()
+
     def _apply_background_food_translate_response(
         self,
         response_text: str,
@@ -1718,6 +1753,7 @@ class MainWindow(
             self._arm_background_food_translate_timer()
         else:
             self._stop_background_food_translate_timer()
+            self._run_background_food_icons()
 
     @requires_database()
     def _apply_eaten_fraction_to_selected_food_log(self, fraction: float) -> None:
@@ -1856,6 +1892,12 @@ class MainWindow(
             text = "Stopped. Macros were left unchanged."
         toast = toast_notification.ToastNotification(text, duration=3000, parent=self)
         toast.present()
+
+    def _clear_background_food_icons_status(self) -> None:
+        """Clear the silent food-icon status bar message when it is ours."""
+        status_bar = self.statusBar()
+        if is_owned_status_message(status_bar.currentMessage(), _BACKGROUND_FOOD_ICONS_STATUS):
+            status_bar.clearMessage()
 
     def _clear_background_food_translate_status(self) -> None:
         """Clear the silent-translate status bar message when it is ours."""
@@ -2734,6 +2776,14 @@ class MainWindow(
                     points.append((day, float(getattr(row, attr))))
         return points
 
+    def _food_item_icons_limit(self) -> int:
+        """Return max catalog names per silent icon-assignment BotHub request."""
+        raw = self._app_config.get("food_item_icons_limit", _BACKGROUND_FOOD_ICONS_LIMIT_DEFAULT)
+        try:
+            return max(1, min(int(raw), 500))
+        except (TypeError, ValueError):
+            return _BACKGROUND_FOOD_ICONS_LIMIT_DEFAULT
+
     def _food_log_daily_totals(self, rows: list[list], *, from_database: bool) -> dict[str, float]:
         """Return daily calorie totals for the dates present in `rows`.
 
@@ -3526,11 +3576,17 @@ class MainWindow(
         self.spinBox_food_weight.setFocus()
         self.spinBox_food_weight.selectAll()
 
+    def _on_background_food_icons_failed(self) -> None:
+        """Stop silent icon assignment after an AI/parse/config failure."""
+        self._clear_background_food_icons_status()
+        logger.info("Background food icon assignment stopped after a silent failure")
+
     def _on_background_food_translate_failed(self) -> None:
         """Stop the silent translate timer after an AI/parse/config failure (no user dialog)."""
         self._clear_background_food_translate_status()
         self._stop_background_food_translate_timer()
         logger.info("Background food name translation stopped after a silent failure")
+        self._run_background_food_icons()
 
     def _on_background_food_translate_timer(self) -> None:
         """Run a silent translate pass after the debounce interval."""
@@ -4398,6 +4454,63 @@ class MainWindow(
         self._food_log_dates_with_totals = set()
         self._food_log_date_color_map = {}
 
+    def _run_background_food_icons(self) -> None:
+        """Assign missing `food_items.icon_lucide` values in the background."""
+        if self._is_closing or self.db_manager is None:
+            return
+        if self._bg_food_icons_state.worker is not None:
+            return
+        if self._bg_food_translate_state.worker is not None:
+            return
+
+        rows = self.db_manager.get_food_item_names_missing_icon_lucide(limit=self._food_item_icons_limit())
+        if not rows:
+            self._clear_background_food_icons_status()
+            return
+
+        names_for_ai = [name for name, _is_drink in rows]
+        food_names_text = "\n".join(names_for_ai)
+        try:
+            prompt_text = build_prompt(
+                self._app_config,
+                "food_item_icons",
+                {
+                    "FOOD_NAMES": food_names_text,
+                    "ICON_CATALOG": compact_food_icon_catalog_for_prompt(),
+                },
+            )
+        except ValueError:
+            self._on_background_food_icons_failed()
+            return
+
+        icons_status = format_translate_progress_status(
+            _BACKGROUND_FOOD_ICONS_STATUS,
+            len(names_for_ai),
+            item_label="icons left",
+        )
+        self.statusBar().showMessage(icons_status)
+
+        def on_success(response_text: str) -> None:
+            self._apply_background_food_icons_response(response_text, names_for_ai)
+
+        started = run_bothub_request(
+            self,
+            self._app_config,
+            prompt_text,
+            on_success,
+            toast_message=icons_status,
+            is_busy=lambda: self._bg_food_icons_state.worker is not None,
+            state=self._bg_food_icons_state,
+            on_error=lambda _message: self._on_background_food_icons_failed(),
+            on_cancelled=self._on_background_food_icons_failed,
+            offer_retry=False,
+            owner_modal=False,
+            show_toast=False,
+            show_validation_errors=False,
+        )
+        if not started:
+            self._on_background_food_icons_failed()
+
     def _run_background_food_translate(self) -> None:
         """Fill missing food_log name_en values in the background without dialogs or toasts."""
         if self._is_closing or self.db_manager is None:
@@ -4413,6 +4526,7 @@ class MainWindow(
             if not names:
                 self._clear_background_food_translate_status()
                 self._stop_background_food_translate_timer()
+                self._run_background_food_icons()
                 return
 
             known_translations = self.db_manager.lookup_existing_name_en_for_names(names)
@@ -5940,8 +6054,18 @@ class MainWindow(
 
                     display_name = food_name.strip()
                     item = QStandardItem(display_name)
-                    if is_drink and display_name:
-                        item.setIcon(create_drink_icon())
+                    icon_lucide = None
+                    if len(food_item_row) > _FOOD_ITEM_COL_ICON_LUCIDE:
+                        raw_icon = food_item_row[_FOOD_ITEM_COL_ICON_LUCIDE]
+                        if raw_icon is not None and str(raw_icon).strip():
+                            icon_lucide = str(raw_icon).strip()
+                    if display_name:
+                        item.setIcon(
+                            create_food_catalog_icon(
+                                icon_lucide,
+                                is_drink=is_drink,
+                            )
+                        )
                     local_label = ""
                     if calories_per_100g is not None and str(calories_per_100g).strip() != "":
                         with contextlib.suppress(TypeError, ValueError):

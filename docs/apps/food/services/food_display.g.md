@@ -27,14 +27,14 @@ lang: en
 def create_drink_icon(size: int = DRINK_ICON_SIZE) -> QIcon
 ```
 
-Return the dark-blue Lucide coffee icon used for drinks.
+Return the colored Lucide coffee icon used for drinks.
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def create_drink_icon(size: int = DRINK_ICON_SIZE) -> QIcon:
-    return create_lucide_icon(DRINK_LUCIDE_ICON, size)
+    return create_lucide_icon(DRINK_LUCIDE_ICON, size, color=food_item_lucide_color(DRINK_LUCIDE_ICON))
 ```
 
 </details>
@@ -42,17 +42,22 @@ def create_drink_icon(size: int = DRINK_ICON_SIZE) -> QIcon:
 ## 🔧 Function `create_food_item_icon`
 
 ```python
-def create_food_item_icon(size: int = DRINK_ICON_SIZE) -> QIcon
+def create_food_item_icon(size: int = DRINK_ICON_SIZE, icon_lucide: str | None = None, *, is_drink: bool = False) -> QIcon
 ```
 
-Return the Lucide salad icon used for catalog food items.
+Return a colored Lucide catalog icon (optional per-item ID).
 
 <details>
 <summary>Code:</summary>
 
 ```python
-def create_food_item_icon(size: int = DRINK_ICON_SIZE) -> QIcon:
-    return create_lucide_icon(FOOD_ITEM_LUCIDE_ICON, size)
+def create_food_item_icon(
+    size: int = DRINK_ICON_SIZE,
+    icon_lucide: str | None = None,
+    *,
+    is_drink: bool = False,
+) -> QIcon:
+    return create_food_catalog_icon(icon_lucide, is_drink=is_drink, size=size)
 ```
 
 </details>
@@ -70,7 +75,7 @@ Return the Lucide cooking-pot icon used for recipes.
 
 ```python
 def create_recipe_icon(size: int = DRINK_ICON_SIZE) -> QIcon:
-    return create_lucide_icon(RECIPE_LUCIDE_ICON, size)
+    return create_lucide_icon(RECIPE_LUCIDE_ICON, size, color=food_item_lucide_color("cooking-pot"))
 ```
 
 </details>

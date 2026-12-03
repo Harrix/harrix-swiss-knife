@@ -63,6 +63,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         calories_per_100g: float | None = None,
         default_portion_weight: float | None = None,
         default_portion_calories: float | None = None,
+        icon_lucide: str | None = None,
     ) -> bool:
         """Add a new food item.
 
@@ -74,6 +75,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         - `calories_per_100g` (`float | None`): Calories per 100g. Defaults to `None`.
         - `default_portion_weight` (`float | None`): Default portion weight. Defaults to `None`.
         - `default_portion_calories` (`float | None`): Default portion calories. Defaults to `None`.
+        - `icon_lucide` (`str | None`): Lucide icon ID. Defaults to `None`.
 
         Returns:
 
@@ -83,11 +85,11 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         query = """
             INSERT INTO food_items (
                 name, name_en, is_drink, calories_per_100g,
-                default_portion_weight, default_portion_calories
+                default_portion_weight, default_portion_calories, icon_lucide
             )
             VALUES (
                 :name, :name_en, :is_drink, :calories_per_100g,
-                :default_portion_weight, :default_portion_calories
+                :default_portion_weight, :default_portion_calories, :icon_lucide
             )
         """
         params = {
@@ -97,6 +99,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             "calories_per_100g": calories_per_100g,
             "default_portion_weight": default_portion_weight,
             "default_portion_calories": default_portion_calories,
+            "icon_lucide": icon_lucide,
         }
         return self.execute_simple_query(query, params)
 
@@ -241,11 +244,13 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         Returns:
 
         - `list[list[Any]]`: List of food items [\_id, name, name_en, is_drink, calories_per_100g,
-          default_portion_weight, default_portion_calories].
+          default_portion_weight, default_portion_calories, icon_lucide].
 
         """
         return self.get_rows("""
-            SELECT _id, name, name_en, is_drink, calories_per_100g, default_portion_weight, default_portion_calories
+            SELECT
+                _id, name, name_en, is_drink, calories_per_100g,
+                default_portion_weight, default_portion_calories, icon_lucide
             FROM food_items
             ORDER BY name
         """)
@@ -668,7 +673,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
         """
         rows = self.get_rows("""
-            SELECT name, name_en, is_drink FROM food_items
+            SELECT name, name_en, is_drink, icon_lucide FROM food_items
             WHERE name IS NOT NULL AND name != ''
             ORDER BY name ASC
         """)
@@ -678,10 +683,41 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 name_en=_normalize_optional_name_en(row[1]),
                 is_food_item=True,
                 is_drink=_sql_bool_flag(row[2]),
+                icon_lucide=_normalize_optional_name_en(row[3]),
             )
             for row in rows
             if row and row[0]
         ]
+
+    def get_food_item_names_missing_icon_lucide(self, *, limit: int = 80) -> list[tuple[str, bool]]:
+        """Return catalog names that still need an `icon_lucide` assignment.
+
+        Returns:
+
+        - `list[tuple[str, bool]]`: `(name, is_drink)` rows ordered by name.
+
+        """
+        capped = max(1, min(int(limit), 500))
+        rows = self.get_rows(
+            """
+            SELECT name, is_drink
+            FROM food_items
+            WHERE name IS NOT NULL AND TRIM(name) != ''
+              AND (icon_lucide IS NULL OR TRIM(icon_lucide) = '')
+            ORDER BY name COLLATE NOCASE
+            LIMIT :limit
+            """,
+            {"limit": capped},
+        )
+        result: list[tuple[str, bool]] = []
+        for row in rows:
+            if not row or row[0] is None:
+                continue
+            name = str(row[0]).strip()
+            if not name:
+                continue
+            result.append((name, _sql_bool_flag(row[1])))
+        return result
 
     def get_food_log_amounts(self, record_id: int) -> tuple[float | None, float | None] | None:
         """Return `(weight, calories_per_100g)` for a food log row."""
@@ -1169,6 +1205,8 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         calories_per_100g: float | None = None,
         default_portion_weight: float | None = None,
         default_portion_calories: float | None = None,
+        icon_lucide: str | None = None,
+        update_icon_lucide: bool = False,
     ) -> bool:
         """Update a food item.
 
@@ -1181,29 +1219,76 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         - `calories_per_100g` (`float | None`): Calories per 100g. Defaults to `None`.
         - `default_portion_weight` (`float | None`): Default portion weight. Defaults to `None`.
         - `default_portion_calories` (`float | None`): Default portion calories. Defaults to `None`.
+        - `icon_lucide` (`str | None`): Lucide icon ID when `update_icon_lucide` is set.
+        - `update_icon_lucide` (`bool`): Whether to write `icon_lucide`. Defaults to `False`.
 
         Returns:
 
         - `bool`: `True` if successful, `False` otherwise.
 
         """
-        query = """
-            UPDATE food_items
-            SET name = :name, name_en = :name_en, is_drink = :is_drink,
-                calories_per_100g = :calories_per_100g, default_portion_weight = :default_portion_weight,
-                default_portion_calories = :default_portion_calories
-            WHERE _id = :id
-        """
-        params = {
-            "id": food_item_id,
-            "name": name,
-            "name_en": name_en,
-            "is_drink": 1 if is_drink else 0,
-            "calories_per_100g": calories_per_100g,
-            "default_portion_weight": default_portion_weight,
-            "default_portion_calories": default_portion_calories,
-        }
+        if update_icon_lucide:
+            query = """
+                UPDATE food_items
+                SET name = :name, name_en = :name_en, is_drink = :is_drink,
+                    calories_per_100g = :calories_per_100g,
+                    default_portion_weight = :default_portion_weight,
+                    default_portion_calories = :default_portion_calories,
+                    icon_lucide = :icon_lucide
+                WHERE _id = :id
+            """
+            params = {
+                "id": food_item_id,
+                "name": name,
+                "name_en": name_en,
+                "is_drink": 1 if is_drink else 0,
+                "calories_per_100g": calories_per_100g,
+                "default_portion_weight": default_portion_weight,
+                "default_portion_calories": default_portion_calories,
+                "icon_lucide": icon_lucide,
+            }
+        else:
+            query = """
+                UPDATE food_items
+                SET name = :name, name_en = :name_en, is_drink = :is_drink,
+                    calories_per_100g = :calories_per_100g,
+                    default_portion_weight = :default_portion_weight,
+                    default_portion_calories = :default_portion_calories
+                WHERE _id = :id
+            """
+            params = {
+                "id": food_item_id,
+                "name": name,
+                "name_en": name_en,
+                "is_drink": 1 if is_drink else 0,
+                "calories_per_100g": calories_per_100g,
+                "default_portion_weight": default_portion_weight,
+                "default_portion_calories": default_portion_calories,
+            }
         return self.execute_simple_query(query, params)
+
+    def update_food_item_icon_lucide_by_name(self, name: str, icon_lucide: str) -> bool:
+        """Set `icon_lucide` for a catalog item that still has an empty icon.
+
+        Args:
+
+        - `name` (`str`): Exact food item name.
+        - `icon_lucide` (`str`): Lucide icon ID.
+
+        Returns:
+
+        - `bool`: `True` if successful, `False` otherwise.
+
+        """
+        return self.execute_simple_query(
+            """
+            UPDATE food_items
+            SET icon_lucide = :icon_lucide
+            WHERE name = :name
+              AND (icon_lucide IS NULL OR TRIM(icon_lucide) = '')
+            """,
+            {"name": name, "icon_lucide": icon_lucide},
+        )
 
     def update_food_log_calories(
         self,
@@ -1485,6 +1570,7 @@ class FoodAutocompleteEntry:
     is_food_item: bool = False
     is_drink: bool = False
     calories_per_100g: float | None = None
+    icon_lucide: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1564,6 +1650,9 @@ def merge_food_autocomplete_entries(
                 calories = entry.calories_per_100g
             elif existing.calories_per_100g is not None and not entry.is_recipe:
                 calories = existing.calories_per_100g
+            icon_lucide = existing.icon_lucide or entry.icon_lucide
+            if entry.is_food_item and entry.icon_lucide:
+                icon_lucide = entry.icon_lucide
             merged[entry.name] = FoodAutocompleteEntry(
                 name=entry.name,
                 name_en=name_en,
@@ -1571,6 +1660,7 @@ def merge_food_autocomplete_entries(
                 is_food_item=existing.is_food_item or entry.is_food_item,
                 is_drink=existing.is_drink or entry.is_drink,
                 calories_per_100g=calories,
+                icon_lucide=icon_lucide,
             )
     return list(merged.values())
 

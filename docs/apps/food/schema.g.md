@@ -51,9 +51,9 @@ def ensure_food_schema(db_path: Path) -> bool
 Migrate a legacy Food database and ensure recipe tables exist.
 
 Legacy `recover.sql` used `id` / `datetime` / `calories` / `food_item_id`. The app
-expects `_id` / `date` / [`calories_per_100g`](portion_calories_dialog.g.md#%EF%B8%8F-method-calories_per_100g) on denormalized `food_log` rows.
-Older databases that still have [`portion_calories`](portion_calories_dialog.g.md#%EF%B8%8F-method-portion_calories) convert those values into
-[`calories_per_100g`](portion_calories_dialog.g.md#%EF%B8%8F-method-calories_per_100g) and drop the column. Drinks that were stored with
+expects `_id` / `date` / `calories_per_100g` on denormalized `food_log` rows.
+Older databases that still have `portion_calories` convert those values into
+`calories_per_100g` and drop the column. Drinks that were stored with
 `NULL` kcal/100g (legacy zero → NULL) are filled with `0`. Existing databases
 also gain `recipes` / `recipe_ingredients` when missing.
 
@@ -87,11 +87,12 @@ def ensure_food_schema(db_path: Path) -> bool:
 
             item_cols = _column_names(conn, "food_items_legacy")
             id_col = "_id" if "_id" in item_cols else "id"
+            icon_expr = "icon_lucide" if "icon_lucide" in item_cols else "NULL"
             conn.execute(
                 f"""
                 INSERT INTO food_items (
                     _id, name, name_en, is_drink, calories_per_100g,
-                    default_portion_weight, default_portion_calories
+                    default_portion_weight, default_portion_calories, icon_lucide
                 )
                 SELECT
                     {id_col},
@@ -100,7 +101,8 @@ def ensure_food_schema(db_path: Path) -> bool:
                     COALESCE(is_drink, 0),
                     calories_per_100g,
                     default_portion_weight,
-                    default_portion_calories
+                    default_portion_calories,
+                    {icon_expr}
                 FROM food_items_legacy
                 """
             )
@@ -158,6 +160,9 @@ def ensure_food_schema(db_path: Path) -> bool:
             changed = True
 
         if _ensure_range_nutrition_analysis_table(conn):
+            changed = True
+
+        if _ensure_food_items_icon_lucide(conn):
             changed = True
 
         if changed:

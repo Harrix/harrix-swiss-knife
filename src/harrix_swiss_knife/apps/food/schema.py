@@ -21,7 +21,8 @@ CREATE TABLE food_items (
     is_drink INTEGER NOT NULL DEFAULT 0 CHECK (is_drink IN (0, 1)),
     calories_per_100g REAL,
     default_portion_weight REAL,
-    default_portion_calories REAL
+    default_portion_calories REAL,
+    icon_lucide TEXT
 )
 """
 
@@ -164,11 +165,12 @@ def ensure_food_schema(db_path: Path) -> bool:
 
             item_cols = _column_names(conn, "food_items_legacy")
             id_col = "_id" if "_id" in item_cols else "id"
+            icon_expr = "icon_lucide" if "icon_lucide" in item_cols else "NULL"
             conn.execute(
                 f"""
                 INSERT INTO food_items (
                     _id, name, name_en, is_drink, calories_per_100g,
-                    default_portion_weight, default_portion_calories
+                    default_portion_weight, default_portion_calories, icon_lucide
                 )
                 SELECT
                     {id_col},
@@ -177,7 +179,8 @@ def ensure_food_schema(db_path: Path) -> bool:
                     COALESCE(is_drink, 0),
                     calories_per_100g,
                     default_portion_weight,
-                    default_portion_calories
+                    default_portion_calories,
+                    {icon_expr}
                 FROM food_items_legacy
                 """
             )
@@ -235,6 +238,9 @@ def ensure_food_schema(db_path: Path) -> bool:
             changed = True
 
         if _ensure_range_nutrition_analysis_table(conn):
+            changed = True
+
+        if _ensure_food_items_icon_lucide(conn):
             changed = True
 
         if changed:
@@ -299,6 +305,18 @@ def _ensure_day_nutrition_analysis_table(conn: sqlite3.Connection) -> bool:
     if changed:
         logger.info("Upgraded Food day nutrition analysis columns")
     return changed
+
+
+def _ensure_food_items_icon_lucide(conn: sqlite3.Connection) -> bool:
+    """Add nullable `food_items.icon_lucide` when missing."""
+    if not _table_exists(conn, "food_items"):
+        return False
+    cols = _column_names(conn, "food_items")
+    if "icon_lucide" in cols:
+        return False
+    conn.execute("ALTER TABLE food_items ADD COLUMN icon_lucide TEXT")
+    logger.info("Added food_items.icon_lucide column")
+    return True
 
 
 def _ensure_range_nutrition_analysis_table(conn: sqlite3.Connection) -> bool:

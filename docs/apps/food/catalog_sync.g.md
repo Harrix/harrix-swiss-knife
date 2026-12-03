@@ -88,8 +88,10 @@ def export_food_catalog(db_path: Path) -> dict[str, Any]:
 
     with sqlite3.connect(str(db_path)) as conn:
         conn.row_factory = sqlite3.Row
+        has_icon = "icon_lucide" in {str(info[1]) for info in conn.execute("PRAGMA table_info(food_items)")}
+        icon_select = ", icon_lucide" if has_icon else ""
         rows = conn.execute(
-            """
+            f"""
             SELECT
                 name,
                 name_en,
@@ -97,25 +99,31 @@ def export_food_catalog(db_path: Path) -> dict[str, Any]:
                 calories_per_100g,
                 default_portion_weight,
                 default_portion_calories
+                {icon_select}
             FROM food_items
             ORDER BY name COLLATE NOCASE
             """
         ).fetchall()
         recipes = _export_recipes(conn)
 
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        item = {
+            "name": str(row["name"]),
+            "name_en": str(row["name_en"]) if row["name_en"] is not None else None,
+            "is_drink": bool(int(row["is_drink"] or 0)),
+            "calories_per_100g": _optional_float(row["calories_per_100g"]),
+            "default_portion_weight": _optional_float(row["default_portion_weight"]),
+            "default_portion_calories": _optional_float(row["default_portion_calories"]),
+        }
+        if has_icon:
+            raw_icon = row["icon_lucide"]
+            item["icon_lucide"] = str(raw_icon).strip() if raw_icon not in (None, "") else None
+        items.append(item)
+
     return {
         "version": 1,
-        "food_items": [
-            {
-                "name": str(row["name"]),
-                "name_en": str(row["name_en"]) if row["name_en"] is not None else None,
-                "is_drink": bool(int(row["is_drink"] or 0)),
-                "calories_per_100g": _optional_float(row["calories_per_100g"]),
-                "default_portion_weight": _optional_float(row["default_portion_weight"]),
-                "default_portion_calories": _optional_float(row["default_portion_calories"]),
-            }
-            for row in rows
-        ],
+        "food_items": items,
         "recipes": recipes,
     }
 ```
@@ -175,6 +183,8 @@ def normalize_food_catalog(raw: Any) -> dict[str, Any]:
             raise ValueError(msg)
         name_en_raw = item.get("name_en")
         name_en = str(name_en_raw).strip() if name_en_raw not in (None, "") else None
+        icon_raw = item.get("icon_lucide")
+        icon_lucide = str(icon_raw).strip() if icon_raw not in (None, "") else None
         food_items.append(
             {
                 "name": name,
@@ -183,6 +193,7 @@ def normalize_food_catalog(raw: Any) -> dict[str, Any]:
                 "calories_per_100g": _optional_float(item.get("calories_per_100g")),
                 "default_portion_weight": _optional_float(item.get("default_portion_weight")),
                 "default_portion_calories": _optional_float(item.get("default_portion_calories")),
+                "icon_lucide": icon_lucide,
             }
         )
     recipes_raw = raw.get("recipes")
@@ -225,8 +236,10 @@ def upsert_food_catalog(db_path: Path, catalog: dict[str, Any]) -> FoodCatalogUp
     recipes_inserted = 0
     recipes_updated = 0
     with sqlite3.connect(str(db_path)) as conn:
+        has_icon = "icon_lucide" in _column_names(conn, "food_items")
         for item in normalized["food_items"]:
             row = conn.execute("SELECT _id FROM food_items WHERE name = ?", (item["name"],)).fetchone()
+            icon_value = item.get("icon_lucide")
             values = (
                 item["name_en"],
                 1 if item["is_drink"] else 0,
@@ -235,17 +248,41 @@ def upsert_food_catalog(db_path: Path, catalog: dict[str, Any]) -> FoodCatalogUp
                 item["default_portion_calories"],
             )
             if row is None:
+                if has_icon:
+                    conn.execute(
+                        """
+                        INSERT INTO food_items (
+                            name, name_en, is_drink, calories_per_100g,
+                            default_portion_weight, default_portion_calories, icon_lucide
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (item["name"], *values, icon_value),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO food_items (
+                            name, name_en, is_drink, calories_per_100g,
+                            default_portion_weight, default_portion_calories
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (item["name"], *values),
+                    )
+                inserted += 1
+            elif has_icon:
                 conn.execute(
                     """
-                    INSERT INTO food_items (
-                        name, name_en, is_drink, calories_per_100g,
-                        default_portion_weight, default_portion_calories
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    UPDATE food_items
+                    SET name_en = ?, is_drink = ?, calories_per_100g = ?,
+                        default_portion_weight = ?, default_portion_calories = ?,
+                        icon_lucide = COALESCE(?, icon_lucide)
+                    WHERE _id = ?
                     """,
-                    (item["name"], *values),
+                    (*values, icon_value, int(row[0])),
                 )
-                inserted += 1
+                updated += 1
             else:
                 conn.execute(
                     """

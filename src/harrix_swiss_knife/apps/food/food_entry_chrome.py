@@ -37,6 +37,7 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     muted_caption_qss,
 )
 from harrix_swiss_knife.apps.food.day_macros import calorie_thresholds_from_config
+from harrix_swiss_knife.apps.food.food_item_icons import FOOD_ITEM_ICON_SIZE
 from harrix_swiss_knife.apps.food.food_log_calories import (
     FOOD_LOG_COL_CALORIES,
     FOOD_LOG_COL_DATE,
@@ -526,7 +527,7 @@ def _polish_items_list(host: Any) -> None:
     view: QListView = host.listView_food_items
     view.setUniformItemSizes(True)
     view.setSpacing(0)
-    view.setIconSize(QSize(16, 16))
+    view.setIconSize(QSize(FOOD_ITEM_ICON_SIZE, FOOD_ITEM_ICON_SIZE))
     view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
     view.setTextElideMode(Qt.TextElideMode.ElideRight)
