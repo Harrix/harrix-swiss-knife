@@ -39,7 +39,11 @@ from harrix_swiss_knife.actions.common.android_gradle import ANDROID_SDK_SETUP_H
 from harrix_swiss_knife.apps.beat_saber import covers, database_manager, dialogs
 from harrix_swiss_knife.apps.beat_saber.album_detail import AlbumDetailPanel
 from harrix_swiss_knife.apps.beat_saber.charts import BeatSaberChartsPanel
-from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import square_cover_pixmap
+from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import (
+    new_clear_tooltip,
+    square_cover_pixmap,
+    with_notification_dot,
+)
 from harrix_swiss_knife.apps.beat_saber.window import Ui_MainWindow
 from harrix_swiss_knife.apps.common import message_box
 from harrix_swiss_knife.apps.common.app_entry import run_app_main
@@ -735,7 +739,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             pack.pack,
             list(pack.song_level_ids),
         )
-        return square_cover_pixmap(path, _ALBUM_ICON)
+        pixmap = square_cover_pixmap(path, _ALBUM_ICON)
+        if pack.is_new:
+            return with_notification_dot(pixmap)
+        return pixmap
 
     def _pack_scores_header_controls(self) -> None:
         """Group Scores filters into one host so Albums can hide them without leftover gaps."""
@@ -842,6 +849,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 progress = f"{pack.clears_count}/{pack.total_charts} charts"
                 item.setText(f"{pack.pack}\n{pack.song_count} songs · {progress}")
                 item.setIcon(QIcon(self._pack_cover_pixmap(pack)))
+                if pack.is_new:
+                    item.setToolTip(new_clear_tooltip())
                 item.setSizeHint(QSize(_ALBUM_CARD_WIDTH, _ALBUM_CARD_HEIGHT))
                 item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
                 self.list_albums.addItem(item)
@@ -919,6 +928,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         previous_level = ""
         band_toggle = False
         cover_icons: dict[str, QIcon] = {}
+        new_levels = {row.level_id for row in rows if row.is_new}
 
         for row in rows:
             if row.level_id != previous_level:
@@ -933,9 +943,14 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 if column == song_column:
                     icon = cover_icons.get(row.level_id)
                     if icon is None:
-                        icon = QIcon(self._song_cover_pixmap(row.level_id, edge=cover_edge))
+                        cover = self._song_cover_pixmap(row.level_id, edge=cover_edge)
+                        if row.level_id in new_levels:
+                            cover = with_notification_dot(cover)
+                        icon = QIcon(cover)
                         cover_icons[row.level_id] = icon
                     item.setIcon(icon)
+                    if row.level_id in new_levels:
+                        item.setToolTip(new_clear_tooltip())
                 if row.is_pale:
                     item.setForeground(QBrush(muted))
                     item.setBackground(QBrush(pale_bg))

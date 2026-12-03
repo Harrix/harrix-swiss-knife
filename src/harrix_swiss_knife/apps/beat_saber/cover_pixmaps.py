@@ -5,13 +5,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QColor, QPainter, QPixmap
 
 from harrix_swiss_knife.apps.common.ui_chrome import SELECTION_BORDER
 from harrix_swiss_knife.qt_lucide_icon import create_lucide_icon
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+_NEW_CLEAR_TOOLTIP = "New clears on latest sync"
 
 
 def crop_to_square(pixmap: QPixmap, edge: int) -> QPixmap:
@@ -31,6 +33,11 @@ def crop_to_square(pixmap: QPixmap, edge: int) -> QPixmap:
     return scaled.copy(x, y, edge, edge)
 
 
+def new_clear_tooltip() -> str:
+    """Return the shared tooltip for latest-sync notification dots."""
+    return _NEW_CLEAR_TOOLTIP
+
+
 def square_cover_pixmap(
     path: Path | None,
     edge: int,
@@ -43,3 +50,33 @@ def square_cover_pixmap(
         if not pixmap.isNull():
             return crop_to_square(pixmap, edge)
     return create_lucide_icon(fallback_icon, edge, color=SELECTION_BORDER).pixmap(QSize(edge, edge))
+
+
+def with_notification_dot(
+    pixmap: QPixmap,
+    *,
+    color: str = SELECTION_BORDER,
+    diameter: int | None = None,
+) -> QPixmap:
+    """Return a copy of `pixmap` with a top-right unread-style notification dot."""
+    if pixmap.isNull():
+        return pixmap
+    edge = min(pixmap.width(), pixmap.height())
+    if edge <= 0:
+        return pixmap
+    out = QPixmap(pixmap.size())
+    out.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.drawPixmap(0, 0, pixmap)
+    dot = diameter if diameter is not None else max(6, round(edge * 0.16))
+    margin = max(1, round(edge * 0.06))
+    x = pixmap.width() - margin - dot
+    y = margin
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#ffffff"))
+    painter.drawEllipse(x - 1, y - 1, dot + 2, dot + 2)
+    painter.setBrush(QColor(color))
+    painter.drawEllipse(x, y, dot, dot)
+    painter.end()
+    return out

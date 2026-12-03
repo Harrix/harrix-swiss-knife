@@ -120,13 +120,24 @@ class AlbumDetailPanel(QWidget):
         self._empty.setVisible(False)
         self._content.setVisible(True)
         self._pack_title.setText(pack)
-        self._pack_subtitle.setText(f"{len(songs)} songs")
+        new_count = sum(1 for song in songs if song.is_new)
+        subtitle = f"{len(songs)} songs"
+        if new_count:
+            subtitle = f"{subtitle} · {new_count} new"
+            self._pack_subtitle.setToolTip(new_clear_tooltip())
+        else:
+            self._pack_subtitle.setToolTip("")
+        self._pack_subtitle.setText(subtitle)
         cover_path = covers.resolve_cached_pack_cover(
             db_manager.db_path,
             pack,
             [song.level_id for song in songs],
         )
-        self._pack_cover.setPixmap(_cover_pixmap(cover_path, _PACK_COVER_EDGE))
+        pack_cover = _cover_pixmap(cover_path, _PACK_COVER_EDGE)
+        if new_count:
+            pack_cover = with_notification_dot(pack_cover)
+        self._pack_cover.setPixmap(pack_cover)
+        self._pack_cover.setToolTip(new_clear_tooltip() if new_count else "")
         self._clear_song_cards()
         for song in songs:
             card = AlbumSongCard(song, db_manager.db_path, self._songs_host, clear_goal=self._clear_goal)
@@ -291,13 +302,24 @@ def set_pack(self, pack: str, db_manager: DatabaseManager) -> None:
         self._empty.setVisible(False)
         self._content.setVisible(True)
         self._pack_title.setText(pack)
-        self._pack_subtitle.setText(f"{len(songs)} songs")
+        new_count = sum(1 for song in songs if song.is_new)
+        subtitle = f"{len(songs)} songs"
+        if new_count:
+            subtitle = f"{subtitle} · {new_count} new"
+            self._pack_subtitle.setToolTip(new_clear_tooltip())
+        else:
+            self._pack_subtitle.setToolTip("")
+        self._pack_subtitle.setText(subtitle)
         cover_path = covers.resolve_cached_pack_cover(
             db_manager.db_path,
             pack,
             [song.level_id for song in songs],
         )
-        self._pack_cover.setPixmap(_cover_pixmap(cover_path, _PACK_COVER_EDGE))
+        pack_cover = _cover_pixmap(cover_path, _PACK_COVER_EDGE)
+        if new_count:
+            pack_cover = with_notification_dot(pack_cover)
+        self._pack_cover.setPixmap(pack_cover)
+        self._pack_cover.setToolTip(new_clear_tooltip() if new_count else "")
         self._clear_song_cards()
         for song in songs:
             card = AlbumSongCard(song, db_manager.db_path, self._songs_host, clear_goal=self._clear_goal)
@@ -346,7 +368,11 @@ class AlbumSongCard(FluentInteractiveCard):
         cover.setFixedSize(_COVER_EDGE, _COVER_EDGE)
         cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
         cover_path = covers.resolve_cached_song_cover(db_path, song.level_id)
-        cover.setPixmap(_rounded_cover(cover_path, _COVER_EDGE))
+        cover_pixmap = _rounded_cover(cover_path, _COVER_EDGE)
+        if song.is_new:
+            cover_pixmap = with_notification_dot(cover_pixmap)
+            cover.setToolTip(new_clear_tooltip())
+        cover.setPixmap(cover_pixmap)
         cover.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         root.addWidget(cover, alignment=Qt.AlignmentFlag.AlignTop)
 
@@ -359,10 +385,11 @@ class AlbumSongCard(FluentInteractiveCard):
         title.setFont(fluent_font(self.font(), TYPE_BODY, weight=QFont.Weight.DemiBold))
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         title_row.addWidget(title, stretch=1)
-        if song.is_new_pc:
-            title_row.addWidget(_badge(self, "PC", SELECTION_BORDER), alignment=Qt.AlignmentFlag.AlignTop)
-        if song.is_new_quest:
-            title_row.addWidget(_badge(self, "Quest", BUTTON_DANGER_BG), alignment=Qt.AlignmentFlag.AlignTop)
+        if song.is_new:
+            title_row.addWidget(
+                _notification_dot(self),
+                alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight,
+            )
         body.addLayout(title_row)
         body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
         root.addLayout(body, stretch=1)
@@ -415,7 +442,11 @@ def __init__(
         cover.setFixedSize(_COVER_EDGE, _COVER_EDGE)
         cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
         cover_path = covers.resolve_cached_song_cover(db_path, song.level_id)
-        cover.setPixmap(_rounded_cover(cover_path, _COVER_EDGE))
+        cover_pixmap = _rounded_cover(cover_path, _COVER_EDGE)
+        if song.is_new:
+            cover_pixmap = with_notification_dot(cover_pixmap)
+            cover.setToolTip(new_clear_tooltip())
+        cover.setPixmap(cover_pixmap)
         cover.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         root.addWidget(cover, alignment=Qt.AlignmentFlag.AlignTop)
 
@@ -428,10 +459,11 @@ def __init__(
         title.setFont(fluent_font(self.font(), TYPE_BODY, weight=QFont.Weight.DemiBold))
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         title_row.addWidget(title, stretch=1)
-        if song.is_new_pc:
-            title_row.addWidget(_badge(self, "PC", SELECTION_BORDER), alignment=Qt.AlignmentFlag.AlignTop)
-        if song.is_new_quest:
-            title_row.addWidget(_badge(self, "Quest", BUTTON_DANGER_BG), alignment=Qt.AlignmentFlag.AlignTop)
+        if song.is_new:
+            title_row.addWidget(
+                _notification_dot(self),
+                alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight,
+            )
         body.addLayout(title_row)
         body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
         root.addLayout(body, stretch=1)
