@@ -15,10 +15,20 @@ _POS_COORD_COUNT = 2
 _POS_FALLBACK = (-1, -1)
 
 
-def clamp_fab_top_left(left: int, top: int, *, size: int, available: QRect) -> QPoint:
-    """Return a top-left point that keeps a square widget of `size` inside `available`."""
-    max_left = max(available.left(), available.right() - size + 1)
-    max_top = max(available.top(), available.bottom() - size + 1)
+def clamp_fab_top_left(
+    left: int,
+    top: int,
+    *,
+    size: int,
+    available: QRect,
+    width: int | None = None,
+    height: int | None = None,
+) -> QPoint:
+    """Return a top-left point that keeps the FAB inside `available`."""
+    fab_width = size if width is None else width
+    fab_height = size if height is None else height
+    max_left = max(available.left(), available.right() - fab_width + 1)
+    max_top = max(available.top(), available.bottom() - fab_height + 1)
     return QPoint(
         min(max(left, available.left()), max_left),
         min(max(top, available.top()), max_top),

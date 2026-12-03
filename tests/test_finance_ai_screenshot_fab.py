@@ -44,7 +44,7 @@ def test_finance_ai_screenshot_fab_hides_when_disabled(qapp: QApplication) -> No
     fab = FinanceAiScreenshotFab(MagicMock())
     try:
         with patch(
-            "harrix_swiss_knife.apps.finance.ai_screenshot_fab.load_fab_enabled",
+            "harrix_swiss_knife.apps.finance.ai_screenshot_fab_settings.load_fab_enabled",
             return_value=False,
         ):
             fab.show_for_finance()
@@ -76,7 +76,7 @@ def test_finance_ai_screenshot_fab_places_on_right_edge(qapp: QApplication) -> N
         geo = screen.availableGeometry()
         assert fab.x() >= geo.right() - fab.width() - 40
         with patch(
-            "harrix_swiss_knife.apps.finance.ai_screenshot_fab.load_fab_enabled",
+            "harrix_swiss_knife.apps.finance.ai_screenshot_fab_settings.load_fab_enabled",
             return_value=True,
         ):
             fab.show_for_finance()
@@ -110,7 +110,7 @@ def test_finance_ai_screenshot_fab_restore_default_position(qapp: QApplication) 
         geo = screen.availableGeometry()
         fab.move(geo.left() + 40, geo.top() + 40)
         with patch(
-            "harrix_swiss_knife.apps.finance.ai_screenshot_fab.clear_fab_position",
+            "harrix_swiss_knife.apps.finance.ai_screenshot_fab_settings.clear_fab_position",
         ) as clear_mock:
             fab.restore_default_position()
         clear_mock.assert_called_once()
