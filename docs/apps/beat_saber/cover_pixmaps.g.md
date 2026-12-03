@@ -120,7 +120,10 @@ def with_notification_dot(
         return pixmap
     # Keep the outer size stable for list icons; inset the cover so the badge
     # can sit on the corner and stick out into the transparent margin.
-    pad = max(3, round(edge * 0.08))
+    # Pad must fit the full badge (fill + white ring) or QPainter clips it.
+    ring = 2.0
+    dot = float(diameter if diameter is not None else max(8, round(edge * 0.18)))
+    pad = max(4, int((dot / 2) + ring + 1))
     cover_w = max(1, width - pad)
     cover_h = max(1, height - pad)
     cover = pixmap.scaled(
@@ -134,11 +137,10 @@ def with_notification_dot(
     painter = QPainter(out)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.drawPixmap(0, pad, cover)
-    dot = diameter if diameter is not None else max(8, round(edge * 0.18))
     center = QPointF(cover_w, pad)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor("#ffffff"))
-    painter.drawEllipse(center, (dot / 2) + 1.5, (dot / 2) + 1.5)
+    painter.drawEllipse(center, (dot / 2) + ring, (dot / 2) + ring)
     painter.setBrush(QColor(color))
     painter.drawEllipse(center, dot / 2, dot / 2)
     painter.end()

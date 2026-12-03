@@ -1120,7 +1120,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             QListWidget::item {{
                 border: 1px solid transparent;
                 border-radius: 6px;
-                padding: 4px 4px 2px 4px;
+                padding: 10px 10px 2px 4px;
                 color: {SELECTION_TEXT};
             }}
             QListWidget::item:hover {{
