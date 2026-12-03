@@ -694,13 +694,16 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         )
 
     def _load_official_songs(self) -> list[tuple[str, str, str]]:
+        """Return official songs in Albums pack ribbon order, then title."""
         with sqlite3.connect(self.db_path) as conn:
-            return [
+            rows = [
                 (str(level_id), str(title), str(pack))
                 for level_id, title, pack in conn.execute(
-                    "SELECT level_id, title, pack FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
+                    "SELECT level_id, title, pack FROM songs WHERE is_official = 1"
                 ).fetchall()
             ]
+        rows.sort(key=lambda item: (*pack_sort_key(item[2]), item[1].casefold()))
+        return rows
 
     def _score_compare(self, *, difficulty: int | None, search: str) -> tuple[list[str], list[ScoreTableRow]]:
         headers = [

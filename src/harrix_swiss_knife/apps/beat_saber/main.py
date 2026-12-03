@@ -109,6 +109,7 @@ _SCORE_COVER_SLOT = _SCORE_COVER + notification_badge_pad(_SCORE_COVER)
 _SCORE_COVER_COMPARE = 80
 _SCORE_COVER_COMPARE_SLOT = _SCORE_COVER_COMPARE + notification_badge_pad(_SCORE_COVER_COMPARE)
 _SCORES_BUILD_PUMP_EVERY = 250
+_SCORES_SEARCH_DEBOUNCE_MS = 300
 _MODE_CAPTIONS = {
     "history": "History: recent clear events from sync and import.",
     "missing": "Missing: charts below the Clear goal from Settings; goal-met rows stay pale.",
@@ -137,6 +138,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._scores_cover_delegate: SongCompareCoverDelegate | None = None
         self._scores_default_delegate: QStyledItemDelegate | None = None
         self._song_cover_cache: dict[tuple[str, int], QPixmap] = {}
+        self._scores_search_timer = QTimer(self)
+        self._scores_search_timer.setSingleShot(True)
+        self._scores_search_timer.setInterval(_SCORES_SEARCH_DEBOUNCE_MS)
         self._charts_panel: BeatSaberChartsPanel | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
@@ -683,6 +687,15 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
     def _on_scores_double_clicked(self, _index: QModelIndex) -> None:
         """Open song detail on double-click."""
         self._on_open_song_from_scores()
+
+    def _on_scores_search_commit(self) -> None:
+        """Apply the debounced Scores search filter."""
+        if self.tabWidget.currentWidget() is self.tab_scores:
+            self._refresh_scores_table()
+
+    def _on_scores_search_text_changed(self, _text: str) -> None:
+        """Restart the Scores search debounce timer."""
+        self._scores_search_timer.start()
 
     def _on_sync_pc(self) -> None:
         if self.db_manager is None or not self._ensure_idle():
@@ -1232,7 +1245,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             "Missing mode override: require SS Full Combo for every difficulty, ignoring the Clear goal from Settings."
         )
         self.check_require_fc.stateChanged.connect(self._refresh_all_views)
-        self.line_search.textChanged.connect(self._refresh_all_views)
+        self.line_search.setMinimumWidth(220)
+        self.line_search.setClearButtonEnabled(True)
+        self.line_search.setPlaceholderText("Search song or pack…")
+        self.line_search.setToolTip("Filter Scores by song title or pack name")
+        self._scores_search_timer.timeout.connect(self._on_scores_search_commit)
+        self.line_search.textChanged.connect(self._on_scores_search_text_changed)
         self.radio_history.toggled.connect(self._on_mode_changed)
         self.radio_missing.toggled.connect(self._on_mode_changed)
         self.radio_compare.toggled.connect(self._on_mode_changed)
