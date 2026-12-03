@@ -345,7 +345,7 @@ class TemplateDialog(QDialog):
         row_layout.addWidget(extract_button)
 
         offer_frame = QFrame()
-        offer_frame.setObjectName("CoordinatesUpdateOffer")
+        offer_frame.setObjectName("coordinates_update_offer")
         offer_frame.setStyleSheet(_COORDINATES_UPDATE_OFFER_STYLE)
         offer_layout = QHBoxLayout(offer_frame)
         offer_layout.setContentsMargins(8, 6, 8, 6)

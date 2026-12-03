@@ -8,165 +8,229 @@
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
 
-from PySide6.QtCore import (QCoreApplication, QDate, QDateTime, QLocale,
-    QMetaObject, QObject, QPoint, QRect,
-    QSize, QTime, QUrl, Qt)
-from PySide6.QtGui import (QAction, QBrush, QColor, QConicalGradient,
-    QCursor, QFont, QFontDatabase, QGradient,
-    QIcon, QImage, QKeySequence, QLinearGradient,
-    QPainter, QPalette, QPixmap, QRadialGradient,
-    QTransform)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit,
-    QFrame, QGroupBox, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QListView, QMainWindow,
-    QMenu, QMenuBar, QPushButton, QScrollArea,
-    QSizePolicy, QSpacerItem, QSplitter, QTabWidget,
-    QTableView, QVBoxLayout, QWidget)
+from PySide6.QtCore import (
+    QCoreApplication,
+    QDate,
+    QDateTime,
+    QLocale,
+    QMetaObject,
+    QObject,
+    QPoint,
+    QRect,
+    QSize,
+    QTime,
+    QUrl,
+    Qt,
+)
+from PySide6.QtGui import (
+    QAction,
+    QBrush,
+    QColor,
+    QConicalGradient,
+    QCursor,
+    QFont,
+    QFontDatabase,
+    QGradient,
+    QIcon,
+    QImage,
+    QKeySequence,
+    QLinearGradient,
+    QPainter,
+    QPalette,
+    QPixmap,
+    QRadialGradient,
+    QTransform,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDateEdit,
+    QFrame,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListView,
+    QMainWindow,
+    QMenu,
+    QMenuBar,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpacerItem,
+    QSplitter,
+    QTabWidget,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
+)
 
-from harrix_swiss_knife.qt_compact_spin_box import (CompactDoubleSpinBox, CompactSpinBox)
+from harrix_swiss_knife.qt_compact_spin_box import CompactDoubleSpinBox, CompactSpinBox
+
 
 class Ui_MainWindow(object):
     # setupUi
 
     def retranslateUi(self, MainWindow):
-        MainWindow.setWindowTitle(QCoreApplication.translate("MainWindow", u"Food tracker", None))
-        self.action_refresh.setText(QCoreApplication.translate("MainWindow", u"Refresh", None))
-        self.action_add_food_item.setText(QCoreApplication.translate("MainWindow", u"Add Food Item", None))
-        self.action_show_food_items.setText(QCoreApplication.translate("MainWindow", u"Show Food Items", None))
-        self.action_show_recipes.setText(QCoreApplication.translate("MainWindow", u"Show Recipes", None))
-        self.action_translate_with_ai.setText(QCoreApplication.translate("MainWindow", u"Translate with AI", None))
-        self.action_add_as_text.setText(QCoreApplication.translate("MainWindow", u"Add As Text", None))
-        self.action_show_all_records.setText(QCoreApplication.translate("MainWindow", u"Show All Records", None))
-        self.action_check.setText(QCoreApplication.translate("MainWindow", u"Check", None))
-        self.actionExit.setText(QCoreApplication.translate("MainWindow", u"Exit", None))
-        self.actionAbout.setText(QCoreApplication.translate("MainWindow", u"About", None))
-        self.groupBox_food_add.setTitle(QCoreApplication.translate("MainWindow", u"Add Food Entry", None))
-        self.label_field_food_name.setText(QCoreApplication.translate("MainWindow", u"Description:", None))
-        self.lineEdit_food_manual_name.setPlaceholderText(QCoreApplication.translate("MainWindow", u"Enter food name", None))
+        MainWindow.setWindowTitle(QCoreApplication.translate("MainWindow", "Food tracker", None))
+        self.action_refresh.setText(QCoreApplication.translate("MainWindow", "Refresh", None))
+        self.action_add_food_item.setText(QCoreApplication.translate("MainWindow", "Add Food Item", None))
+        self.action_show_food_items.setText(QCoreApplication.translate("MainWindow", "Show Food Items", None))
+        self.action_show_recipes.setText(QCoreApplication.translate("MainWindow", "Show Recipes", None))
+        self.action_translate_with_ai.setText(QCoreApplication.translate("MainWindow", "Translate with AI", None))
+        self.action_add_as_text.setText(QCoreApplication.translate("MainWindow", "Add As Text", None))
+        self.action_show_all_records.setText(QCoreApplication.translate("MainWindow", "Show All Records", None))
+        self.action_check.setText(QCoreApplication.translate("MainWindow", "Check", None))
+        self.actionExit.setText(QCoreApplication.translate("MainWindow", "Exit", None))
+        self.actionAbout.setText(QCoreApplication.translate("MainWindow", "About", None))
+        self.groupBox_food_add.setTitle(QCoreApplication.translate("MainWindow", "Add Food Entry", None))
+        self.label_field_food_name.setText(QCoreApplication.translate("MainWindow", "Description:", None))
+        self.lineEdit_food_manual_name.setPlaceholderText(
+            QCoreApplication.translate("MainWindow", "Enter food name", None)
+        )
         self.pushButton_kcal_with_ai.setText("")
-        self.label_field_food_weight.setText(QCoreApplication.translate("MainWindow", u"Weight:", None))
-        self.label_food_weight_unit.setText(QCoreApplication.translate("MainWindow", u"g", None))
-        self.label_food_calories.setText(QCoreApplication.translate("MainWindow", u"kcal/100g", None))
-#if QT_CONFIG(tooltip)
-        self.pushButton_portion_calories.setToolTip(QCoreApplication.translate("MainWindow", u"From portion: enter weight and portion calories to compute kcal/100g", None))
-#endif // QT_CONFIG(tooltip)
+        self.label_field_food_weight.setText(QCoreApplication.translate("MainWindow", "Weight:", None))
+        self.label_food_weight_unit.setText(QCoreApplication.translate("MainWindow", "g", None))
+        self.label_food_calories.setText(QCoreApplication.translate("MainWindow", "kcal/100g", None))
+        # if QT_CONFIG(tooltip)
+        self.pushButton_portion_calories.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "From portion: enter weight and portion calories to compute kcal/100g", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
         self.pushButton_portion_calories.setText("")
-        self.checkBox_food_is_drink.setText(QCoreApplication.translate("MainWindow", u"Drink", None))
-        self.label_food_calories_calc.setText(QCoreApplication.translate("MainWindow", u"Calculated calories: 0", None))
-        self.label_field_food_date.setText(QCoreApplication.translate("MainWindow", u"Date:", None))
-        self.dateEdit_food.setDisplayFormat(QCoreApplication.translate("MainWindow", u"yyyy-MM-dd", None))
-        self.pushButton_food_add.setText(QCoreApplication.translate("MainWindow", u"Add Food", None))
-        self.groupBox_food_commands.setTitle(QCoreApplication.translate("MainWindow", u"Commands", None))
-        self.pushButton_food_add_with_ai.setText(QCoreApplication.translate("MainWindow", u"Add with AI", None))
-        self.pushButton_food_add_by_voice.setText(QCoreApplication.translate("MainWindow", u"Add by voice", None))
-#if QT_CONFIG(tooltip)
-        self.pushButton_food_analyze_macros.setToolTip(QCoreApplication.translate("MainWindow", u"Analyze missing or outdated day macros for the current week, then open the week report", None))
-#endif // QT_CONFIG(tooltip)
-        self.pushButton_food_analyze_macros.setText(QCoreApplication.translate("MainWindow", u"Analyze macros", None))
-        self.groupBox_food_today.setTitle(QCoreApplication.translate("MainWindow", u"Today", None))
-        self.label_food_today.setText(QCoreApplication.translate("MainWindow", u"0", None))
-        self.groupBox_food_yesterday.setTitle(QCoreApplication.translate("MainWindow", u"Yesterday", None))
-        self.label_food_yesterday.setText(QCoreApplication.translate("MainWindow", u"0", None))
-        self.label_food_items.setText(QCoreApplication.translate("MainWindow", u"Food Items:", None))
+        self.checkBox_food_is_drink.setText(QCoreApplication.translate("MainWindow", "Drink", None))
+        self.label_food_calories_calc.setText(QCoreApplication.translate("MainWindow", "Calculated calories: 0", None))
+        self.label_field_food_date.setText(QCoreApplication.translate("MainWindow", "Date:", None))
+        self.dateEdit_food.setDisplayFormat(QCoreApplication.translate("MainWindow", "yyyy-MM-dd", None))
+        self.pushButton_food_add.setText(QCoreApplication.translate("MainWindow", "Add Food", None))
+        self.groupBox_food_commands.setTitle(QCoreApplication.translate("MainWindow", "Commands", None))
+        self.pushButton_food_add_with_ai.setText(QCoreApplication.translate("MainWindow", "Add with AI", None))
+        self.pushButton_food_add_by_voice.setText(QCoreApplication.translate("MainWindow", "Add by voice", None))
+        # if QT_CONFIG(tooltip)
+        self.pushButton_food_analyze_macros.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Analyze missing or outdated day macros for the current week, then open the week report",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.pushButton_food_analyze_macros.setText(QCoreApplication.translate("MainWindow", "Analyze macros", None))
+        self.groupBox_food_today.setTitle(QCoreApplication.translate("MainWindow", "Today", None))
+        self.label_food_today.setText(QCoreApplication.translate("MainWindow", "0", None))
+        self.groupBox_food_yesterday.setTitle(QCoreApplication.translate("MainWindow", "Yesterday", None))
+        self.label_food_yesterday.setText(QCoreApplication.translate("MainWindow", "0", None))
+        self.label_food_items.setText(QCoreApplication.translate("MainWindow", "Food Items:", None))
         self.groupBox_filter.setTitle("")
-        self.label_filter_name.setText(QCoreApplication.translate("MainWindow", u"Name:", None))
-        self.label_filter_type.setText(QCoreApplication.translate("MainWindow", u"Type:", None))
-        self.comboBox_filter_type.setItemText(0, QCoreApplication.translate("MainWindow", u"All", None))
-        self.comboBox_filter_type.setItemText(1, QCoreApplication.translate("MainWindow", u"Food", None))
-        self.comboBox_filter_type.setItemText(2, QCoreApplication.translate("MainWindow", u"Drink", None))
+        self.label_filter_name.setText(QCoreApplication.translate("MainWindow", "Name:", None))
+        self.label_filter_type.setText(QCoreApplication.translate("MainWindow", "Type:", None))
+        self.comboBox_filter_type.setItemText(0, QCoreApplication.translate("MainWindow", "All", None))
+        self.comboBox_filter_type.setItemText(1, QCoreApplication.translate("MainWindow", "Food", None))
+        self.comboBox_filter_type.setItemText(2, QCoreApplication.translate("MainWindow", "Drink", None))
 
-        self.label_filter_date.setText(QCoreApplication.translate("MainWindow", u"Date:", None))
-        self.dateEdit_filter_from.setDisplayFormat(QCoreApplication.translate("MainWindow", u"yyyy-MM-dd", None))
-        self.label_filter_to.setText(QCoreApplication.translate("MainWindow", u"to", None))
-        self.dateEdit_filter_to.setDisplayFormat(QCoreApplication.translate("MainWindow", u"yyyy-MM-dd", None))
-        self.checkBox_use_date_filter.setText(QCoreApplication.translate("MainWindow", u"Use date", None))
-#if QT_CONFIG(tooltip)
-        self.pushButton_clear_filter.setToolTip(QCoreApplication.translate("MainWindow", u"Clear filter", None))
-#endif // QT_CONFIG(tooltip)
-        self.pushButton_clear_filter.setText(QCoreApplication.translate("MainWindow", u"\U0001f9f9", None))
-        self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_food), QCoreApplication.translate("MainWindow", u"Food", None))
-        self.label.setText(QCoreApplication.translate("MainWindow", u"Daily calories & macros:", None))
-        self.label_food_stats_from.setText(QCoreApplication.translate("MainWindow", u"From:", None))
-        self.dateEdit_food_stats_from.setDisplayFormat(QCoreApplication.translate("MainWindow", u"yyyy-MM-dd", None))
-        self.label_food_stats_to.setText(QCoreApplication.translate("MainWindow", u"To:", None))
-        self.dateEdit_food_stats_to.setDisplayFormat(QCoreApplication.translate("MainWindow", u"yyyy-MM-dd", None))
-        self.pushButton_food_stats_last_week.setText(QCoreApplication.translate("MainWindow", u"Last Week", None))
-        self.pushButton_food_stats_last_month.setText(QCoreApplication.translate("MainWindow", u"Last Month", None))
-        self.pushButton_food_stats_last_year.setText(QCoreApplication.translate("MainWindow", u"Last Year", None))
-        self.pushButton_food_stats_all_time.setText(QCoreApplication.translate("MainWindow", u"All Time", None))
-        self.pushButton_food_stats_update.setText(QCoreApplication.translate("MainWindow", u"Update", None))
-        self.comboBox_food_stats_period.setItemText(0, QCoreApplication.translate("MainWindow", u"Days", None))
-        self.comboBox_food_stats_period.setItemText(1, QCoreApplication.translate("MainWindow", u"Months", None))
-        self.comboBox_food_stats_period.setItemText(2, QCoreApplication.translate("MainWindow", u"Years", None))
+        self.label_filter_date.setText(QCoreApplication.translate("MainWindow", "Date:", None))
+        self.dateEdit_filter_from.setDisplayFormat(QCoreApplication.translate("MainWindow", "yyyy-MM-dd", None))
+        self.label_filter_to.setText(QCoreApplication.translate("MainWindow", "to", None))
+        self.dateEdit_filter_to.setDisplayFormat(QCoreApplication.translate("MainWindow", "yyyy-MM-dd", None))
+        self.checkBox_use_date_filter.setText(QCoreApplication.translate("MainWindow", "Use date", None))
+        # if QT_CONFIG(tooltip)
+        self.pushButton_clear_filter.setToolTip(QCoreApplication.translate("MainWindow", "Clear filter", None))
+        # endif // QT_CONFIG(tooltip)
+        self.pushButton_clear_filter.setText(QCoreApplication.translate("MainWindow", "\U0001f9f9", None))
+        self.tabWidget.setTabText(
+            self.tabWidget.indexOf(self.tab_food), QCoreApplication.translate("MainWindow", "Food", None)
+        )
+        self.label.setText(QCoreApplication.translate("MainWindow", "Daily calories & macros:", None))
+        self.label_food_stats_from.setText(QCoreApplication.translate("MainWindow", "From:", None))
+        self.dateEdit_food_stats_from.setDisplayFormat(QCoreApplication.translate("MainWindow", "yyyy-MM-dd", None))
+        self.label_food_stats_to.setText(QCoreApplication.translate("MainWindow", "To:", None))
+        self.dateEdit_food_stats_to.setDisplayFormat(QCoreApplication.translate("MainWindow", "yyyy-MM-dd", None))
+        self.pushButton_food_stats_last_week.setText(QCoreApplication.translate("MainWindow", "Last Week", None))
+        self.pushButton_food_stats_last_month.setText(QCoreApplication.translate("MainWindow", "Last Month", None))
+        self.pushButton_food_stats_last_year.setText(QCoreApplication.translate("MainWindow", "Last Year", None))
+        self.pushButton_food_stats_all_time.setText(QCoreApplication.translate("MainWindow", "All Time", None))
+        self.pushButton_food_stats_update.setText(QCoreApplication.translate("MainWindow", "Update", None))
+        self.comboBox_food_stats_period.setItemText(0, QCoreApplication.translate("MainWindow", "Days", None))
+        self.comboBox_food_stats_period.setItemText(1, QCoreApplication.translate("MainWindow", "Months", None))
+        self.comboBox_food_stats_period.setItemText(2, QCoreApplication.translate("MainWindow", "Years", None))
 
-        self.pushButton_food_stats_food_weight.setText(QCoreApplication.translate("MainWindow", u"Food Weight Chart", None))
-        self.pushButton_food_stats_drink.setText(QCoreApplication.translate("MainWindow", u"Drinks Chart", None))
-        self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_food_stats), QCoreApplication.translate("MainWindow", u"Charts", None))
-        self.menuCommands.setTitle(QCoreApplication.translate("MainWindow", u"Commands", None))
-        self.menuFile.setTitle(QCoreApplication.translate("MainWindow", u"File", None))
-        self.menuHelp.setTitle(QCoreApplication.translate("MainWindow", u"Help", None))
+        self.pushButton_food_stats_food_weight.setText(
+            QCoreApplication.translate("MainWindow", "Food Weight Chart", None)
+        )
+        self.pushButton_food_stats_drink.setText(QCoreApplication.translate("MainWindow", "Drinks Chart", None))
+        self.tabWidget.setTabText(
+            self.tabWidget.indexOf(self.tab_food_stats), QCoreApplication.translate("MainWindow", "Charts", None)
+        )
+        self.menuCommands.setTitle(QCoreApplication.translate("MainWindow", "Commands", None))
+        self.menuFile.setTitle(QCoreApplication.translate("MainWindow", "File", None))
+        self.menuHelp.setTitle(QCoreApplication.translate("MainWindow", "Help", None))
+
     def setupUi(self, MainWindow):
         if not MainWindow.objectName():
-            MainWindow.setObjectName(u"MainWindow")
+            MainWindow.setObjectName("main_window")
         MainWindow.resize(1354, 944)
         self.action_refresh = QAction(MainWindow)
-        self.action_refresh.setObjectName(u"action_refresh")
+        self.action_refresh.setObjectName("action_refresh")
         self.action_add_food_item = QAction(MainWindow)
-        self.action_add_food_item.setObjectName(u"action_add_food_item")
+        self.action_add_food_item.setObjectName("action_add_food_item")
         self.action_show_food_items = QAction(MainWindow)
-        self.action_show_food_items.setObjectName(u"action_show_food_items")
+        self.action_show_food_items.setObjectName("action_show_food_items")
         self.action_show_recipes = QAction(MainWindow)
-        self.action_show_recipes.setObjectName(u"action_show_recipes")
+        self.action_show_recipes.setObjectName("action_show_recipes")
         self.action_translate_with_ai = QAction(MainWindow)
-        self.action_translate_with_ai.setObjectName(u"action_translate_with_ai")
+        self.action_translate_with_ai.setObjectName("action_translate_with_ai")
         self.action_add_as_text = QAction(MainWindow)
-        self.action_add_as_text.setObjectName(u"action_add_as_text")
+        self.action_add_as_text.setObjectName("action_add_as_text")
         self.action_show_all_records = QAction(MainWindow)
-        self.action_show_all_records.setObjectName(u"action_show_all_records")
+        self.action_show_all_records.setObjectName("action_show_all_records")
         self.action_check = QAction(MainWindow)
-        self.action_check.setObjectName(u"action_check")
+        self.action_check.setObjectName("action_check")
         self.actionExit = QAction(MainWindow)
-        self.actionExit.setObjectName(u"actionExit")
+        self.actionExit.setObjectName("actionExit")
         self.actionAbout = QAction(MainWindow)
-        self.actionAbout.setObjectName(u"actionAbout")
+        self.actionAbout.setObjectName("actionAbout")
         self.centralWidget = QWidget(MainWindow)
-        self.centralWidget.setObjectName(u"centralWidget")
+        self.centralWidget.setObjectName("centralWidget")
         self.horizontalLayout = QHBoxLayout(self.centralWidget)
-        self.horizontalLayout.setObjectName(u"horizontalLayout")
+        self.horizontalLayout.setObjectName("horizontalLayout")
         self.horizontalLayout.setContentsMargins(0, 0, 0, 0)
         self.tabWidget = QTabWidget(self.centralWidget)
-        self.tabWidget.setObjectName(u"tabWidget")
+        self.tabWidget.setObjectName("tabWidget")
         self.tab_food = QWidget()
-        self.tab_food.setObjectName(u"tab_food")
+        self.tab_food.setObjectName("tab_food")
         self.horizontalLayout_food = QHBoxLayout(self.tab_food)
-        self.horizontalLayout_food.setObjectName(u"horizontalLayout_food")
+        self.horizontalLayout_food.setObjectName("horizontalLayout_food")
         self.horizontalLayout_food.setContentsMargins(0, 0, 0, 0)
         self.splitter_food = QSplitter(self.tab_food)
-        self.splitter_food.setObjectName(u"splitter_food")
+        self.splitter_food.setObjectName("splitter_food")
         self.splitter_food.setOrientation(Qt.Orientation.Horizontal)
         self.splitter_food.setChildrenCollapsible(False)
         self.frame_food_controls = QFrame(self.splitter_food)
-        self.frame_food_controls.setObjectName(u"frame_food_controls")
+        self.frame_food_controls.setObjectName("frame_food_controls")
         self.frame_food_controls.setMinimumSize(QSize(420, 0))
-        self.frame_food_controls.setStyleSheet(u"QFrame#frame_food_controls { border: none; }")
+        self.frame_food_controls.setStyleSheet("QFrame#frame_food_controls { border: none; }")
         self.frame_food_controls.setFrameShape(QFrame.Shape.NoFrame)
         self.frame_food_controls.setFrameShadow(QFrame.Shadow.Plain)
         self.verticalLayout_food_controls = QVBoxLayout(self.frame_food_controls)
-        self.verticalLayout_food_controls.setObjectName(u"verticalLayout_food_controls")
+        self.verticalLayout_food_controls.setObjectName("verticalLayout_food_controls")
         self.groupBox_food_add = QGroupBox(self.frame_food_controls)
-        self.groupBox_food_add.setObjectName(u"groupBox_food_add")
+        self.groupBox_food_add.setObjectName("groupBox_food_add")
         self.verticalLayout = QVBoxLayout(self.groupBox_food_add)
-        self.verticalLayout.setObjectName(u"verticalLayout")
+        self.verticalLayout.setObjectName("verticalLayout")
         self.horizontalLayout_food_manual_name = QHBoxLayout()
-        self.horizontalLayout_food_manual_name.setObjectName(u"horizontalLayout_food_manual_name")
+        self.horizontalLayout_food_manual_name.setObjectName("horizontalLayout_food_manual_name")
         self.label_field_food_name = QLabel(self.groupBox_food_add)
-        self.label_field_food_name.setObjectName(u"label_field_food_name")
+        self.label_field_food_name.setObjectName("label_field_food_name")
         self.label_field_food_name.setMinimumSize(QSize(90, 0))
 
         self.horizontalLayout_food_manual_name.addWidget(self.label_field_food_name)
 
         self.lineEdit_food_manual_name = QLineEdit(self.groupBox_food_add)
-        self.lineEdit_food_manual_name.setObjectName(u"lineEdit_food_manual_name")
+        self.lineEdit_food_manual_name.setObjectName("lineEdit_food_manual_name")
         font = QFont()
         font.setPointSize(12)
         self.lineEdit_food_manual_name.setFont(font)
@@ -174,70 +238,72 @@ class Ui_MainWindow(object):
         self.horizontalLayout_food_manual_name.addWidget(self.lineEdit_food_manual_name)
 
         self.pushButton_kcal_with_ai = QPushButton(self.groupBox_food_add)
-        self.pushButton_kcal_with_ai.setObjectName(u"pushButton_kcal_with_ai")
+        self.pushButton_kcal_with_ai.setObjectName("pushButton_kcal_with_ai")
         self.pushButton_kcal_with_ai.setMinimumSize(QSize(32, 0))
         self.pushButton_kcal_with_ai.setMaximumSize(QSize(32, 16777215))
 
         self.horizontalLayout_food_manual_name.addWidget(self.pushButton_kcal_with_ai)
 
-
         self.verticalLayout.addLayout(self.horizontalLayout_food_manual_name)
 
         self.horizontalLayout_food_weight = QHBoxLayout()
-        self.horizontalLayout_food_weight.setObjectName(u"horizontalLayout_food_weight")
+        self.horizontalLayout_food_weight.setObjectName("horizontalLayout_food_weight")
         self.label_field_food_weight = QLabel(self.groupBox_food_add)
-        self.label_field_food_weight.setObjectName(u"label_field_food_weight")
+        self.label_field_food_weight.setObjectName("label_field_food_weight")
         self.label_field_food_weight.setMinimumSize(QSize(90, 0))
 
         self.horizontalLayout_food_weight.addWidget(self.label_field_food_weight)
 
         self.spinBox_food_weight = CompactSpinBox(self.groupBox_food_add)
-        self.spinBox_food_weight.setObjectName(u"spinBox_food_weight")
+        self.spinBox_food_weight.setObjectName("spinBox_food_weight")
         font1 = QFont()
         font1.setPointSize(12)
         font1.setBold(True)
         self.spinBox_food_weight.setFont(font1)
-        self.spinBox_food_weight.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignTrailing|Qt.AlignmentFlag.AlignVCenter)
+        self.spinBox_food_weight.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTrailing | Qt.AlignmentFlag.AlignVCenter
+        )
         self.spinBox_food_weight.setMaximum(10000)
         self.spinBox_food_weight.setValue(100)
 
         self.horizontalLayout_food_weight.addWidget(self.spinBox_food_weight)
 
         self.label_food_weight_unit = QLabel(self.groupBox_food_add)
-        self.label_food_weight_unit.setObjectName(u"label_food_weight_unit")
+        self.label_food_weight_unit.setObjectName("label_food_weight_unit")
 
         self.horizontalLayout_food_weight.addWidget(self.label_food_weight_unit)
 
         self.doubleSpinBox_food_calories = CompactDoubleSpinBox(self.groupBox_food_add)
-        self.doubleSpinBox_food_calories.setObjectName(u"doubleSpinBox_food_calories")
+        self.doubleSpinBox_food_calories.setObjectName("doubleSpinBox_food_calories")
         self.doubleSpinBox_food_calories.setFont(font1)
-        self.doubleSpinBox_food_calories.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignTrailing|Qt.AlignmentFlag.AlignVCenter)
+        self.doubleSpinBox_food_calories.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTrailing | Qt.AlignmentFlag.AlignVCenter
+        )
         self.doubleSpinBox_food_calories.setMaximum(10000.000000000000000)
 
         self.horizontalLayout_food_weight.addWidget(self.doubleSpinBox_food_calories)
 
         self.label_food_calories = QLabel(self.groupBox_food_add)
-        self.label_food_calories.setObjectName(u"label_food_calories")
+        self.label_food_calories.setObjectName("label_food_calories")
 
         self.horizontalLayout_food_weight.addWidget(self.label_food_calories)
 
         self.pushButton_portion_calories = QPushButton(self.groupBox_food_add)
-        self.pushButton_portion_calories.setObjectName(u"pushButton_portion_calories")
+        self.pushButton_portion_calories.setObjectName("pushButton_portion_calories")
         self.pushButton_portion_calories.setMinimumSize(QSize(32, 0))
         self.pushButton_portion_calories.setMaximumSize(QSize(32, 16777215))
 
         self.horizontalLayout_food_weight.addWidget(self.pushButton_portion_calories)
 
         self.checkBox_food_is_drink = QCheckBox(self.groupBox_food_add)
-        self.checkBox_food_is_drink.setObjectName(u"checkBox_food_is_drink")
+        self.checkBox_food_is_drink.setObjectName("checkBox_food_is_drink")
 
         self.horizontalLayout_food_weight.addWidget(self.checkBox_food_is_drink)
-
 
         self.verticalLayout.addLayout(self.horizontalLayout_food_weight)
 
         self.label_food_calories_calc = QLabel(self.groupBox_food_add)
-        self.label_food_calories_calc.setObjectName(u"label_food_calories_calc")
+        self.label_food_calories_calc.setObjectName("label_food_calories_calc")
         font2 = QFont()
         font2.setBold(True)
         self.label_food_calories_calc.setFont(font2)
@@ -245,118 +311,122 @@ class Ui_MainWindow(object):
         self.verticalLayout.addWidget(self.label_food_calories_calc)
 
         self.horizontalLayout_food_date = QHBoxLayout()
-        self.horizontalLayout_food_date.setObjectName(u"horizontalLayout_food_date")
+        self.horizontalLayout_food_date.setObjectName("horizontalLayout_food_date")
         self.label_field_food_date = QLabel(self.groupBox_food_add)
-        self.label_field_food_date.setObjectName(u"label_field_food_date")
+        self.label_field_food_date.setObjectName("label_field_food_date")
         self.label_field_food_date.setMinimumSize(QSize(90, 0))
 
         self.horizontalLayout_food_date.addWidget(self.label_field_food_date)
 
         self.dateEdit_food = QDateEdit(self.groupBox_food_add)
-        self.dateEdit_food.setObjectName(u"dateEdit_food")
+        self.dateEdit_food.setObjectName("dateEdit_food")
         self.dateEdit_food.setMinimumSize(QSize(140, 0))
-        self.dateEdit_food.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignTrailing|Qt.AlignmentFlag.AlignVCenter)
+        self.dateEdit_food.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTrailing | Qt.AlignmentFlag.AlignVCenter
+        )
         self.dateEdit_food.setCalendarPopup(True)
 
         self.horizontalLayout_food_date.addWidget(self.dateEdit_food)
 
         self.pushButton_food_add = QPushButton(self.groupBox_food_add)
-        self.pushButton_food_add.setObjectName(u"pushButton_food_add")
+        self.pushButton_food_add.setObjectName("pushButton_food_add")
         self.pushButton_food_add.setFont(font1)
-        self.pushButton_food_add.setStyleSheet(u"/* hsk-fluent-accent */")
+        self.pushButton_food_add.setStyleSheet("/* hsk-fluent-accent */")
 
         self.horizontalLayout_food_date.addWidget(self.pushButton_food_add)
 
-
         self.verticalLayout.addLayout(self.horizontalLayout_food_date)
-
 
         self.verticalLayout_food_controls.addWidget(self.groupBox_food_add)
 
         self.groupBox_food_commands = QGroupBox(self.frame_food_controls)
-        self.groupBox_food_commands.setObjectName(u"groupBox_food_commands")
+        self.groupBox_food_commands.setObjectName("groupBox_food_commands")
         self.verticalLayout_2 = QVBoxLayout(self.groupBox_food_commands)
-        self.verticalLayout_2.setObjectName(u"verticalLayout_2")
+        self.verticalLayout_2.setObjectName("verticalLayout_2")
         self.horizontalLayout_2 = QHBoxLayout()
-        self.horizontalLayout_2.setObjectName(u"horizontalLayout_2")
+        self.horizontalLayout_2.setObjectName("horizontalLayout_2")
         self.pushButton_food_add_with_ai = QPushButton(self.groupBox_food_commands)
-        self.pushButton_food_add_with_ai.setObjectName(u"pushButton_food_add_with_ai")
-        self.pushButton_food_add_with_ai.setStyleSheet(u"QPushButton {\n"
-"                                      background-color: #79b1d1;\n"
-"                                      color: #ffffff;\n"
-"                                      border: 1px solid #79b1d1;\n"
-"                                      border-radius: 4px;\n"
-"                                      padding: 5px 14px;\n"
-"                                      }\n"
-"                                      QPushButton:hover {\n"
-"                                      background-color: #3a78bc;\n"
-"                                      color: #ffffff;\n"
-"                                      border-color: #3a78bc;\n"
-"                                      }\n"
-"                                      QPushButton:pressed {\n"
-"                                      background-color: #2a5687;\n"
-"                                      color: #ffffff;\n"
-"                                      border-color: #2a5687;\n"
-"                                      }")
+        self.pushButton_food_add_with_ai.setObjectName("pushButton_food_add_with_ai")
+        self.pushButton_food_add_with_ai.setStyleSheet(
+            "QPushButton {\n"
+            "                                      background-color: #79b1d1;\n"
+            "                                      color: #ffffff;\n"
+            "                                      border: 1px solid #79b1d1;\n"
+            "                                      border-radius: 4px;\n"
+            "                                      padding: 5px 14px;\n"
+            "                                      }\n"
+            "                                      QPushButton:hover {\n"
+            "                                      background-color: #3a78bc;\n"
+            "                                      color: #ffffff;\n"
+            "                                      border-color: #3a78bc;\n"
+            "                                      }\n"
+            "                                      QPushButton:pressed {\n"
+            "                                      background-color: #2a5687;\n"
+            "                                      color: #ffffff;\n"
+            "                                      border-color: #2a5687;\n"
+            "                                      }"
+        )
 
         self.horizontalLayout_2.addWidget(self.pushButton_food_add_with_ai)
 
         self.pushButton_food_add_by_voice = QPushButton(self.groupBox_food_commands)
-        self.pushButton_food_add_by_voice.setObjectName(u"pushButton_food_add_by_voice")
-        self.pushButton_food_add_by_voice.setStyleSheet(u"QPushButton {\n"
-"                                      background-color: #79b1d1;\n"
-"                                      color: #ffffff;\n"
-"                                      border: 1px solid #79b1d1;\n"
-"                                      border-radius: 4px;\n"
-"                                      padding: 5px 14px;\n"
-"                                      }\n"
-"                                      QPushButton:hover {\n"
-"                                      background-color: #3a78bc;\n"
-"                                      color: #ffffff;\n"
-"                                      border-color: #3a78bc;\n"
-"                                      }\n"
-"                                      QPushButton:pressed {\n"
-"                                      background-color: #2a5687;\n"
-"                                      color: #ffffff;\n"
-"                                      border-color: #2a5687;\n"
-"                                      }")
+        self.pushButton_food_add_by_voice.setObjectName("pushButton_food_add_by_voice")
+        self.pushButton_food_add_by_voice.setStyleSheet(
+            "QPushButton {\n"
+            "                                      background-color: #79b1d1;\n"
+            "                                      color: #ffffff;\n"
+            "                                      border: 1px solid #79b1d1;\n"
+            "                                      border-radius: 4px;\n"
+            "                                      padding: 5px 14px;\n"
+            "                                      }\n"
+            "                                      QPushButton:hover {\n"
+            "                                      background-color: #3a78bc;\n"
+            "                                      color: #ffffff;\n"
+            "                                      border-color: #3a78bc;\n"
+            "                                      }\n"
+            "                                      QPushButton:pressed {\n"
+            "                                      background-color: #2a5687;\n"
+            "                                      color: #ffffff;\n"
+            "                                      border-color: #2a5687;\n"
+            "                                      }"
+        )
 
         self.horizontalLayout_2.addWidget(self.pushButton_food_add_by_voice)
 
         self.pushButton_food_analyze_macros = QPushButton(self.groupBox_food_commands)
-        self.pushButton_food_analyze_macros.setObjectName(u"pushButton_food_analyze_macros")
-        self.pushButton_food_analyze_macros.setStyleSheet(u"QPushButton {\n"
-"                                      background-color: #4caf50;\n"
-"                                      color: #ffffff;\n"
-"                                      border: 1px solid #4caf50;\n"
-"                                      border-radius: 4px;\n"
-"                                      padding: 5px 14px;\n"
-"                                      }\n"
-"                                      QPushButton:hover {\n"
-"                                      background-color: #35965f;\n"
-"                                      color: #ffffff;\n"
-"                                      border-color: #35965f;\n"
-"                                      }\n"
-"                                      QPushButton:pressed {\n"
-"                                      background-color: #2e7d4f;\n"
-"                                      color: #ffffff;\n"
-"                                      border-color: #2e7d4f;\n"
-"                                      }")
+        self.pushButton_food_analyze_macros.setObjectName("pushButton_food_analyze_macros")
+        self.pushButton_food_analyze_macros.setStyleSheet(
+            "QPushButton {\n"
+            "                                      background-color: #4caf50;\n"
+            "                                      color: #ffffff;\n"
+            "                                      border: 1px solid #4caf50;\n"
+            "                                      border-radius: 4px;\n"
+            "                                      padding: 5px 14px;\n"
+            "                                      }\n"
+            "                                      QPushButton:hover {\n"
+            "                                      background-color: #35965f;\n"
+            "                                      color: #ffffff;\n"
+            "                                      border-color: #35965f;\n"
+            "                                      }\n"
+            "                                      QPushButton:pressed {\n"
+            "                                      background-color: #2e7d4f;\n"
+            "                                      color: #ffffff;\n"
+            "                                      border-color: #2e7d4f;\n"
+            "                                      }"
+        )
 
         self.horizontalLayout_2.addWidget(self.pushButton_food_analyze_macros)
 
-
         self.verticalLayout_2.addLayout(self.horizontalLayout_2)
-
 
         self.verticalLayout_food_controls.addWidget(self.groupBox_food_commands)
 
         self.groupBox_food_today = QGroupBox(self.frame_food_controls)
-        self.groupBox_food_today.setObjectName(u"groupBox_food_today")
+        self.groupBox_food_today.setObjectName("groupBox_food_today")
         self.horizontalLayout_5 = QHBoxLayout(self.groupBox_food_today)
-        self.horizontalLayout_5.setObjectName(u"horizontalLayout_5")
+        self.horizontalLayout_5.setObjectName("horizontalLayout_5")
         self.label_food_today = QLabel(self.groupBox_food_today)
-        self.label_food_today.setObjectName(u"label_food_today")
+        self.label_food_today.setObjectName("label_food_today")
         font3 = QFont()
         font3.setPointSize(16)
         font3.setBold(True)
@@ -365,20 +435,18 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_5.addWidget(self.label_food_today)
 
-
         self.verticalLayout_food_controls.addWidget(self.groupBox_food_today)
 
         self.groupBox_food_yesterday = QGroupBox(self.frame_food_controls)
-        self.groupBox_food_yesterday.setObjectName(u"groupBox_food_yesterday")
+        self.groupBox_food_yesterday.setObjectName("groupBox_food_yesterday")
         self.horizontalLayout_food_yesterday = QHBoxLayout(self.groupBox_food_yesterday)
-        self.horizontalLayout_food_yesterday.setObjectName(u"horizontalLayout_food_yesterday")
+        self.horizontalLayout_food_yesterday.setObjectName("horizontalLayout_food_yesterday")
         self.label_food_yesterday = QLabel(self.groupBox_food_yesterday)
-        self.label_food_yesterday.setObjectName(u"label_food_yesterday")
+        self.label_food_yesterday.setObjectName("label_food_yesterday")
         self.label_food_yesterday.setFont(font1)
         self.label_food_yesterday.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.horizontalLayout_food_yesterday.addWidget(self.label_food_yesterday)
-
 
         self.verticalLayout_food_controls.addWidget(self.groupBox_food_yesterday)
 
@@ -388,42 +456,42 @@ class Ui_MainWindow(object):
 
         self.splitter_food.addWidget(self.frame_food_controls)
         self.widget_food_middle = QWidget(self.splitter_food)
-        self.widget_food_middle.setObjectName(u"widget_food_middle")
+        self.widget_food_middle.setObjectName("widget_food_middle")
         self.verticalLayout_food_middle = QVBoxLayout(self.widget_food_middle)
-        self.verticalLayout_food_middle.setObjectName(u"verticalLayout_food_middle")
+        self.verticalLayout_food_middle.setObjectName("verticalLayout_food_middle")
         self.verticalLayout_food_middle.setContentsMargins(0, 0, 0, 0)
         self.label_food_items = QLabel(self.widget_food_middle)
-        self.label_food_items.setObjectName(u"label_food_items")
+        self.label_food_items.setObjectName("label_food_items")
 
         self.verticalLayout_food_middle.addWidget(self.label_food_items)
 
         self.listView_food_items = QListView(self.widget_food_middle)
-        self.listView_food_items.setObjectName(u"listView_food_items")
-        self.listView_food_items.setStyleSheet(u"")
+        self.listView_food_items.setObjectName("listView_food_items")
+        self.listView_food_items.setStyleSheet("")
 
         self.verticalLayout_food_middle.addWidget(self.listView_food_items)
 
         self.splitter_food.addWidget(self.widget_food_middle)
         self.widget_food_log = QWidget(self.splitter_food)
-        self.widget_food_log.setObjectName(u"widget_food_log")
+        self.widget_food_log.setObjectName("widget_food_log")
         self.verticalLayout_food_log = QVBoxLayout(self.widget_food_log)
         self.verticalLayout_food_log.setSpacing(4)
-        self.verticalLayout_food_log.setObjectName(u"verticalLayout_food_log")
+        self.verticalLayout_food_log.setObjectName("verticalLayout_food_log")
         self.verticalLayout_food_log.setContentsMargins(0, 0, 0, 0)
         self.groupBox_filter = QGroupBox(self.widget_food_log)
-        self.groupBox_filter.setObjectName(u"groupBox_filter")
+        self.groupBox_filter.setObjectName("groupBox_filter")
         self.groupBox_filter.setFlat(True)
         self.horizontalLayout_filter = QHBoxLayout(self.groupBox_filter)
         self.horizontalLayout_filter.setSpacing(6)
-        self.horizontalLayout_filter.setObjectName(u"horizontalLayout_filter")
+        self.horizontalLayout_filter.setObjectName("horizontalLayout_filter")
         self.horizontalLayout_filter.setContentsMargins(4, 2, 4, 2)
         self.label_filter_name = QLabel(self.groupBox_filter)
-        self.label_filter_name.setObjectName(u"label_filter_name")
+        self.label_filter_name.setObjectName("label_filter_name")
 
         self.horizontalLayout_filter.addWidget(self.label_filter_name)
 
         self.lineEdit_filter_name = QLineEdit(self.groupBox_filter)
-        self.lineEdit_filter_name.setObjectName(u"lineEdit_filter_name")
+        self.lineEdit_filter_name.setObjectName("lineEdit_filter_name")
         sizePolicy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         sizePolicy.setHorizontalStretch(3)
         sizePolicy.setVerticalStretch(0)
@@ -434,7 +502,7 @@ class Ui_MainWindow(object):
         self.horizontalLayout_filter.addWidget(self.lineEdit_filter_name)
 
         self.label_filter_type = QLabel(self.groupBox_filter)
-        self.label_filter_type.setObjectName(u"label_filter_type")
+        self.label_filter_type.setObjectName("label_filter_type")
 
         self.horizontalLayout_filter.addWidget(self.label_filter_type)
 
@@ -442,7 +510,7 @@ class Ui_MainWindow(object):
         self.comboBox_filter_type.addItem("")
         self.comboBox_filter_type.addItem("")
         self.comboBox_filter_type.addItem("")
-        self.comboBox_filter_type.setObjectName(u"comboBox_filter_type")
+        self.comboBox_filter_type.setObjectName("comboBox_filter_type")
         sizePolicy1 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         sizePolicy1.setHorizontalStretch(1)
         sizePolicy1.setVerticalStretch(0)
@@ -453,38 +521,42 @@ class Ui_MainWindow(object):
         self.horizontalLayout_filter.addWidget(self.comboBox_filter_type)
 
         self.label_filter_date = QLabel(self.groupBox_filter)
-        self.label_filter_date.setObjectName(u"label_filter_date")
+        self.label_filter_date.setObjectName("label_filter_date")
 
         self.horizontalLayout_filter.addWidget(self.label_filter_date)
 
         self.dateEdit_filter_from = QDateEdit(self.groupBox_filter)
-        self.dateEdit_filter_from.setObjectName(u"dateEdit_filter_from")
+        self.dateEdit_filter_from.setObjectName("dateEdit_filter_from")
         self.dateEdit_filter_from.setMinimumSize(QSize(100, 0))
-        self.dateEdit_filter_from.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignTrailing|Qt.AlignmentFlag.AlignVCenter)
+        self.dateEdit_filter_from.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTrailing | Qt.AlignmentFlag.AlignVCenter
+        )
         self.dateEdit_filter_from.setCalendarPopup(True)
 
         self.horizontalLayout_filter.addWidget(self.dateEdit_filter_from)
 
         self.label_filter_to = QLabel(self.groupBox_filter)
-        self.label_filter_to.setObjectName(u"label_filter_to")
+        self.label_filter_to.setObjectName("label_filter_to")
 
         self.horizontalLayout_filter.addWidget(self.label_filter_to)
 
         self.dateEdit_filter_to = QDateEdit(self.groupBox_filter)
-        self.dateEdit_filter_to.setObjectName(u"dateEdit_filter_to")
+        self.dateEdit_filter_to.setObjectName("dateEdit_filter_to")
         self.dateEdit_filter_to.setMinimumSize(QSize(100, 0))
-        self.dateEdit_filter_to.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignTrailing|Qt.AlignmentFlag.AlignVCenter)
+        self.dateEdit_filter_to.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTrailing | Qt.AlignmentFlag.AlignVCenter
+        )
         self.dateEdit_filter_to.setCalendarPopup(True)
 
         self.horizontalLayout_filter.addWidget(self.dateEdit_filter_to)
 
         self.checkBox_use_date_filter = QCheckBox(self.groupBox_filter)
-        self.checkBox_use_date_filter.setObjectName(u"checkBox_use_date_filter")
+        self.checkBox_use_date_filter.setObjectName("checkBox_use_date_filter")
 
         self.horizontalLayout_filter.addWidget(self.checkBox_use_date_filter)
 
         self.pushButton_clear_filter = QPushButton(self.groupBox_filter)
-        self.pushButton_clear_filter.setObjectName(u"pushButton_clear_filter")
+        self.pushButton_clear_filter.setObjectName("pushButton_clear_filter")
         sizePolicy2 = QSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         sizePolicy2.setHorizontalStretch(0)
         sizePolicy2.setVerticalStretch(0)
@@ -494,11 +566,10 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_filter.addWidget(self.pushButton_clear_filter)
 
-
         self.verticalLayout_food_log.addWidget(self.groupBox_filter)
 
         self.tableView_food_log = QTableView(self.widget_food_log)
-        self.tableView_food_log.setObjectName(u"tableView_food_log")
+        self.tableView_food_log.setObjectName("tableView_food_log")
 
         self.verticalLayout_food_log.addWidget(self.tableView_food_log)
 
@@ -508,92 +579,92 @@ class Ui_MainWindow(object):
 
         self.tabWidget.addTab(self.tab_food, "")
         self.tab_food_stats = QWidget()
-        self.tab_food_stats.setObjectName(u"tab_food_stats")
+        self.tab_food_stats.setObjectName("tab_food_stats")
         self.verticalLayout_food_stats_page = QVBoxLayout(self.tab_food_stats)
-        self.verticalLayout_food_stats_page.setObjectName(u"verticalLayout_food_stats_page")
+        self.verticalLayout_food_stats_page.setObjectName("verticalLayout_food_stats_page")
         self.verticalLayout_food_stats_page.setContentsMargins(0, 0, 0, 0)
         self.splitter_food_stats = QSplitter(self.tab_food_stats)
-        self.splitter_food_stats.setObjectName(u"splitter_food_stats")
+        self.splitter_food_stats.setObjectName("splitter_food_stats")
         self.splitter_food_stats.setOrientation(Qt.Orientation.Horizontal)
         self.splitter_food_stats.setChildrenCollapsible(False)
         self.frame = QFrame(self.splitter_food_stats)
-        self.frame.setObjectName(u"frame")
+        self.frame.setObjectName("frame")
         self.frame.setMinimumSize(QSize(480, 0))
-        self.frame.setStyleSheet(u"QFrame#frame { border: none; }")
+        self.frame.setStyleSheet("QFrame#frame { border: none; }")
         self.frame.setFrameShape(QFrame.Shape.NoFrame)
         self.frame.setFrameShadow(QFrame.Shadow.Plain)
         self.verticalLayout_3 = QVBoxLayout(self.frame)
-        self.verticalLayout_3.setObjectName(u"verticalLayout_3")
+        self.verticalLayout_3.setObjectName("verticalLayout_3")
         self.label = QLabel(self.frame)
-        self.label.setObjectName(u"label")
+        self.label.setObjectName("label")
 
         self.verticalLayout_3.addWidget(self.label)
 
         self.tableView_kcal_per_day = QTableView(self.frame)
-        self.tableView_kcal_per_day.setObjectName(u"tableView_kcal_per_day")
+        self.tableView_kcal_per_day.setObjectName("tableView_kcal_per_day")
 
         self.verticalLayout_3.addWidget(self.tableView_kcal_per_day)
 
         self.splitter_food_stats.addWidget(self.frame)
         self.widget_food_stats_chart = QWidget(self.splitter_food_stats)
-        self.widget_food_stats_chart.setObjectName(u"widget_food_stats_chart")
+        self.widget_food_stats_chart.setObjectName("widget_food_stats_chart")
         self.verticalLayout_4 = QVBoxLayout(self.widget_food_stats_chart)
-        self.verticalLayout_4.setObjectName(u"verticalLayout_4")
+        self.verticalLayout_4.setObjectName("verticalLayout_4")
         self.verticalLayout_4.setContentsMargins(0, 0, 0, 0)
         self.frame_food_stats_controls = QFrame(self.widget_food_stats_chart)
-        self.frame_food_stats_controls.setObjectName(u"frame_food_stats_controls")
-        self.frame_food_stats_controls.setStyleSheet(u"QFrame#frame_food_stats_controls { border: none; }")
+        self.frame_food_stats_controls.setObjectName("frame_food_stats_controls")
+        self.frame_food_stats_controls.setStyleSheet("QFrame#frame_food_stats_controls { border: none; }")
         self.frame_food_stats_controls.setFrameShape(QFrame.Shape.NoFrame)
         self.frame_food_stats_controls.setFrameShadow(QFrame.Shadow.Plain)
         self.verticalLayout_food_stats_controls = QVBoxLayout(self.frame_food_stats_controls)
         self.verticalLayout_food_stats_controls.setSpacing(4)
-        self.verticalLayout_food_stats_controls.setObjectName(u"verticalLayout_food_stats_controls")
+        self.verticalLayout_food_stats_controls.setObjectName("verticalLayout_food_stats_controls")
         self.horizontalLayout_food_stats_period = QHBoxLayout()
-        self.horizontalLayout_food_stats_period.setObjectName(u"horizontalLayout_food_stats_period")
+        self.horizontalLayout_food_stats_period.setObjectName("horizontalLayout_food_stats_period")
         self.label_food_stats_from = QLabel(self.frame_food_stats_controls)
-        self.label_food_stats_from.setObjectName(u"label_food_stats_from")
+        self.label_food_stats_from.setObjectName("label_food_stats_from")
 
         self.horizontalLayout_food_stats_period.addWidget(self.label_food_stats_from)
 
         self.dateEdit_food_stats_from = QDateEdit(self.frame_food_stats_controls)
-        self.dateEdit_food_stats_from.setObjectName(u"dateEdit_food_stats_from")
+        self.dateEdit_food_stats_from.setObjectName("dateEdit_food_stats_from")
         self.dateEdit_food_stats_from.setCalendarPopup(True)
 
         self.horizontalLayout_food_stats_period.addWidget(self.dateEdit_food_stats_from)
 
         self.label_food_stats_to = QLabel(self.frame_food_stats_controls)
-        self.label_food_stats_to.setObjectName(u"label_food_stats_to")
+        self.label_food_stats_to.setObjectName("label_food_stats_to")
 
         self.horizontalLayout_food_stats_period.addWidget(self.label_food_stats_to)
 
         self.dateEdit_food_stats_to = QDateEdit(self.frame_food_stats_controls)
-        self.dateEdit_food_stats_to.setObjectName(u"dateEdit_food_stats_to")
+        self.dateEdit_food_stats_to.setObjectName("dateEdit_food_stats_to")
         self.dateEdit_food_stats_to.setCalendarPopup(True)
 
         self.horizontalLayout_food_stats_period.addWidget(self.dateEdit_food_stats_to)
 
         self.pushButton_food_stats_last_week = QPushButton(self.frame_food_stats_controls)
-        self.pushButton_food_stats_last_week.setObjectName(u"pushButton_food_stats_last_week")
+        self.pushButton_food_stats_last_week.setObjectName("pushButton_food_stats_last_week")
 
         self.horizontalLayout_food_stats_period.addWidget(self.pushButton_food_stats_last_week)
 
         self.pushButton_food_stats_last_month = QPushButton(self.frame_food_stats_controls)
-        self.pushButton_food_stats_last_month.setObjectName(u"pushButton_food_stats_last_month")
+        self.pushButton_food_stats_last_month.setObjectName("pushButton_food_stats_last_month")
 
         self.horizontalLayout_food_stats_period.addWidget(self.pushButton_food_stats_last_month)
 
         self.pushButton_food_stats_last_year = QPushButton(self.frame_food_stats_controls)
-        self.pushButton_food_stats_last_year.setObjectName(u"pushButton_food_stats_last_year")
+        self.pushButton_food_stats_last_year.setObjectName("pushButton_food_stats_last_year")
 
         self.horizontalLayout_food_stats_period.addWidget(self.pushButton_food_stats_last_year)
 
         self.pushButton_food_stats_all_time = QPushButton(self.frame_food_stats_controls)
-        self.pushButton_food_stats_all_time.setObjectName(u"pushButton_food_stats_all_time")
+        self.pushButton_food_stats_all_time.setObjectName("pushButton_food_stats_all_time")
 
         self.horizontalLayout_food_stats_period.addWidget(self.pushButton_food_stats_all_time)
 
         self.pushButton_food_stats_update = QPushButton(self.frame_food_stats_controls)
-        self.pushButton_food_stats_update.setObjectName(u"pushButton_food_stats_update")
+        self.pushButton_food_stats_update.setObjectName("pushButton_food_stats_update")
 
         self.horizontalLayout_food_stats_period.addWidget(self.pushButton_food_stats_update)
 
@@ -601,47 +672,48 @@ class Ui_MainWindow(object):
         self.comboBox_food_stats_period.addItem("")
         self.comboBox_food_stats_period.addItem("")
         self.comboBox_food_stats_period.addItem("")
-        self.comboBox_food_stats_period.setObjectName(u"comboBox_food_stats_period")
+        self.comboBox_food_stats_period.setObjectName("comboBox_food_stats_period")
 
         self.horizontalLayout_food_stats_period.addWidget(self.comboBox_food_stats_period)
 
-        self.horizontalSpacer_food_stats_period = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.horizontalSpacer_food_stats_period = QSpacerItem(
+            40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum
+        )
 
         self.horizontalLayout_food_stats_period.addItem(self.horizontalSpacer_food_stats_period)
-
 
         self.verticalLayout_food_stats_controls.addLayout(self.horizontalLayout_food_stats_period)
 
         self.horizontalLayout_food_stats_charts = QHBoxLayout()
-        self.horizontalLayout_food_stats_charts.setObjectName(u"horizontalLayout_food_stats_charts")
+        self.horizontalLayout_food_stats_charts.setObjectName("horizontalLayout_food_stats_charts")
         self.pushButton_food_stats_food_weight = QPushButton(self.frame_food_stats_controls)
-        self.pushButton_food_stats_food_weight.setObjectName(u"pushButton_food_stats_food_weight")
+        self.pushButton_food_stats_food_weight.setObjectName("pushButton_food_stats_food_weight")
 
         self.horizontalLayout_food_stats_charts.addWidget(self.pushButton_food_stats_food_weight)
 
         self.pushButton_food_stats_drink = QPushButton(self.frame_food_stats_controls)
-        self.pushButton_food_stats_drink.setObjectName(u"pushButton_food_stats_drink")
+        self.pushButton_food_stats_drink.setObjectName("pushButton_food_stats_drink")
 
         self.horizontalLayout_food_stats_charts.addWidget(self.pushButton_food_stats_drink)
 
-        self.horizontalSpacer_food_stats_charts = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.horizontalSpacer_food_stats_charts = QSpacerItem(
+            40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum
+        )
 
         self.horizontalLayout_food_stats_charts.addItem(self.horizontalSpacer_food_stats_charts)
 
-
         self.verticalLayout_food_stats_controls.addLayout(self.horizontalLayout_food_stats_charts)
-
 
         self.verticalLayout_4.addWidget(self.frame_food_stats_controls)
 
         self.scrollArea_food_stats = QScrollArea(self.widget_food_stats_chart)
-        self.scrollArea_food_stats.setObjectName(u"scrollArea_food_stats")
+        self.scrollArea_food_stats.setObjectName("scrollArea_food_stats")
         self.scrollArea_food_stats.setWidgetResizable(True)
         self.scrollAreaWidgetContents_food_stats = QWidget()
-        self.scrollAreaWidgetContents_food_stats.setObjectName(u"scrollAreaWidgetContents_food_stats")
+        self.scrollAreaWidgetContents_food_stats.setObjectName("scrollAreaWidgetContents_food_stats")
         self.scrollAreaWidgetContents_food_stats.setGeometry(QRect(0, 0, 845, 791))
         self.verticalLayout_food_stats_content = QVBoxLayout(self.scrollAreaWidgetContents_food_stats)
-        self.verticalLayout_food_stats_content.setObjectName(u"verticalLayout_food_stats_content")
+        self.verticalLayout_food_stats_content.setObjectName("verticalLayout_food_stats_content")
         self.scrollArea_food_stats.setWidget(self.scrollAreaWidgetContents_food_stats)
 
         self.verticalLayout_4.addWidget(self.scrollArea_food_stats)
@@ -656,14 +728,14 @@ class Ui_MainWindow(object):
 
         MainWindow.setCentralWidget(self.centralWidget)
         self.menuBar = QMenuBar(MainWindow)
-        self.menuBar.setObjectName(u"menuBar")
+        self.menuBar.setObjectName("menuBar")
         self.menuBar.setGeometry(QRect(0, 0, 1354, 33))
         self.menuCommands = QMenu(self.menuBar)
-        self.menuCommands.setObjectName(u"menuCommands")
+        self.menuCommands.setObjectName("menuCommands")
         self.menuFile = QMenu(self.menuBar)
-        self.menuFile.setObjectName(u"menuFile")
+        self.menuFile.setObjectName("menuFile")
         self.menuHelp = QMenu(self.menuBar)
-        self.menuHelp.setObjectName(u"menuHelp")
+        self.menuHelp.setObjectName("menuHelp")
         MainWindow.setMenuBar(self.menuBar)
 
         self.menuBar.addAction(self.menuFile.menuAction())
@@ -685,6 +757,4 @@ class Ui_MainWindow(object):
 
         self.tabWidget.setCurrentIndex(0)
 
-
         QMetaObject.connectSlotsByName(MainWindow)
-

@@ -209,7 +209,7 @@ class FluentContentDialog(QWidget)
 
 In-window modal: dims the host window with a smoke layer and shows a dialog card.
 
-Unlike [`FluentDialog`](dialog_base.g.md#%EF%B8%8F-class-fluentdialog) it has no OS frame, which matches WinUI `ContentDialog`
+Unlike `FluentDialog` it has no OS frame, which matches WinUI `ContentDialog`
 and PyQt-Fluent-Widgets `MessageBox`.
 
 <details>
@@ -237,7 +237,7 @@ class FluentContentDialog(QWidget):
         self._host = window
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, on=True)
         self.card = QFrame(self)
-        self.card.setObjectName("FluentContentDialogCard")
+        self.card.setObjectName("fluent_content_dialog_card")
         card_layout = QVBoxLayout(self.card)
         card_layout.setContentsMargins(0, 0, 0, 0)
         self._body = FluentDialogBody(title, content, self.card)
@@ -300,7 +300,7 @@ class FluentContentDialog(QWidget):
         palette = palette_for(self)
         fill = palette.solid_tertiary_bg if palette.dark else palette.solid_quarternary_bg
         self.card.setStyleSheet(
-            f"QFrame#FluentContentDialogCard {{ background: {css(fill)};"
+            f"QFrame#fluent_content_dialog_card {{ background: {css(fill)};"
             f" border: 1px solid {css(palette.popup_stroke)}; border-radius: {RADIUS_OVERLAY}px; }}",
         )
         self.update()
@@ -355,7 +355,7 @@ def __init__(
         self._host = window
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, on=True)
         self.card = QFrame(self)
-        self.card.setObjectName("FluentContentDialogCard")
+        self.card.setObjectName("fluent_content_dialog_card")
         card_layout = QVBoxLayout(self.card)
         card_layout.setContentsMargins(0, 0, 0, 0)
         self._body = FluentDialogBody(title, content, self.card)
@@ -488,7 +488,7 @@ def refresh_theme(self) -> None:
         palette = palette_for(self)
         fill = palette.solid_tertiary_bg if palette.dark else palette.solid_quarternary_bg
         self.card.setStyleSheet(
-            f"QFrame#FluentContentDialogCard {{ background: {css(fill)};"
+            f"QFrame#fluent_content_dialog_card {{ background: {css(fill)};"
             f" border: 1px solid {css(palette.popup_stroke)}; border-radius: {RADIUS_OVERLAY}px; }}",
         )
         self.update()

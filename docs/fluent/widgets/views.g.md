@@ -775,7 +775,7 @@ class FluentListView(QListView):
         super().__init__(parent)
         self._transparent = transparent
         self._compact = compact
-        self.setObjectName(self.objectName() or "FluentListView")
+        self.setObjectName(self.objectName() or "fluent_list_view")
         _init_fluent_view(self, smooth=smooth)
         if self.iconSize().width() <= ICON_SIZE:
             self.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
@@ -823,7 +823,7 @@ def __init__(
         super().__init__(parent)
         self._transparent = transparent
         self._compact = compact
-        self.setObjectName(self.objectName() or "FluentListView")
+        self.setObjectName(self.objectName() or "fluent_list_view")
         _init_fluent_view(self, smooth=smooth)
         if self.iconSize().width() <= ICON_SIZE:
             self.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
@@ -902,7 +902,7 @@ class FluentListWidget(QListWidget):
         super().__init__(parent)
         self._transparent = transparent
         self._compact = compact
-        self.setObjectName(self.objectName() or "FluentListWidget")
+        self.setObjectName(self.objectName() or "fluent_list_widget")
         _init_fluent_view(self, smooth=smooth)
         # Menu actions often carry 32px icons; without a fixed size rows balloon.
         if self.iconSize().width() <= ICON_SIZE:
@@ -951,7 +951,7 @@ def __init__(
         super().__init__(parent)
         self._transparent = transparent
         self._compact = compact
-        self.setObjectName(self.objectName() or "FluentListWidget")
+        self.setObjectName(self.objectName() or "fluent_list_widget")
         _init_fluent_view(self, smooth=smooth)
         # Menu actions often carry 32px icons; without a fixed size rows balloon.
         if self.iconSize().width() <= ICON_SIZE:
@@ -1312,7 +1312,7 @@ class FluentScrollArea(QScrollArea):
         super().__init__(parent)
         self.setWidgetResizable(True)
         _prepare_scroll_area(self, smooth=smooth)
-        self.setObjectName(self.objectName() or "FluentScrollArea")
+        self.setObjectName(self.objectName() or "fluent_scroll_area")
         bind_theme(self, self.refresh_theme)
 
     def refresh_theme(self) -> None:
@@ -1349,7 +1349,7 @@ def __init__(self, parent: QWidget | None = None, *, smooth: bool = True) -> Non
         super().__init__(parent)
         self.setWidgetResizable(True)
         _prepare_scroll_area(self, smooth=smooth)
-        self.setObjectName(self.objectName() or "FluentScrollArea")
+        self.setObjectName(self.objectName() or "fluent_scroll_area")
         bind_theme(self, self.refresh_theme)
 ```
 
@@ -1457,7 +1457,7 @@ class FluentScrollPage(FluentScrollArea):
         """Create a scroll page with an empty content widget."""
         super().__init__(parent)
         self._content = QWidget(self)
-        self._content.setObjectName("FluentScrollPageContent")
+        self._content.setObjectName("fluent_scroll_page_content")
         self.content_layout = QVBoxLayout(self._content)
         self.content_layout.setContentsMargins(36, 20, 36, 36)
         self.content_layout.setSpacing(SPACE_S * 2)
@@ -1497,7 +1497,7 @@ Create a scroll page with an empty content widget.
 def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._content = QWidget(self)
-        self._content.setObjectName("FluentScrollPageContent")
+        self._content.setObjectName("fluent_scroll_page_content")
         self.content_layout = QVBoxLayout(self._content)
         self.content_layout.setContentsMargins(36, 20, 36, 36)
         self.content_layout.setSpacing(SPACE_S * 2)
@@ -1684,7 +1684,7 @@ class FluentTableView(QTableView):
     def __init__(self, parent: QWidget | None = None) -> None:
         """Create a table view."""
         super().__init__(parent)
-        self.setObjectName(self.objectName() or "FluentTableView")
+        self.setObjectName(self.objectName() or "fluent_table_view")
         _setup_table(self)
         _init_fluent_view(self)
         bind_theme(self, self.refresh_theme)
@@ -1710,7 +1710,7 @@ Create a table view.
 ```python
 def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName(self.objectName() or "FluentTableView")
+        self.setObjectName(self.objectName() or "fluent_table_view")
         _setup_table(self)
         _init_fluent_view(self)
         bind_theme(self, self.refresh_theme)
@@ -1753,7 +1753,7 @@ class FluentTableWidget(QTableWidget):
     def __init__(self, rows: int = 0, columns: int = 0, parent: QWidget | None = None) -> None:
         """Create a table widget."""
         super().__init__(rows, columns, parent)
-        self.setObjectName(self.objectName() or "FluentTableWidget")
+        self.setObjectName(self.objectName() or "fluent_table_widget")
         _setup_table(self)
         _init_fluent_view(self)
         bind_theme(self, self.refresh_theme)
@@ -1780,7 +1780,7 @@ Create a table widget.
 ```python
 def __init__(self, rows: int = 0, columns: int = 0, parent: QWidget | None = None) -> None:
         super().__init__(rows, columns, parent)
-        self.setObjectName(self.objectName() or "FluentTableWidget")
+        self.setObjectName(self.objectName() or "fluent_table_widget")
         _setup_table(self)
         _init_fluent_view(self)
         bind_theme(self, self.refresh_theme)
@@ -1824,7 +1824,7 @@ class FluentTreeView(QTreeView):
     def __init__(self, parent: QWidget | None = None) -> None:
         """Create a tree view."""
         super().__init__(parent)
-        self.setObjectName(self.objectName() or "FluentTreeView")
+        self.setObjectName(self.objectName() or "fluent_tree_view")
         self.setAnimated(True)
         self.setIndentation(20)
         _init_fluent_view(self)
@@ -1851,7 +1851,7 @@ Create a tree view.
 ```python
 def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName(self.objectName() or "FluentTreeView")
+        self.setObjectName(self.objectName() or "fluent_tree_view")
         self.setAnimated(True)
         self.setIndentation(20)
         _init_fluent_view(self)
@@ -1895,7 +1895,7 @@ class FluentTreeWidget(QTreeWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         """Create a tree widget."""
         super().__init__(parent)
-        self.setObjectName(self.objectName() or "FluentTreeWidget")
+        self.setObjectName(self.objectName() or "fluent_tree_widget")
         self.setAnimated(True)
         self.setIndentation(20)
         _init_fluent_view(self)
@@ -1922,7 +1922,7 @@ Create a tree widget.
 ```python
 def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName(self.objectName() or "FluentTreeWidget")
+        self.setObjectName(self.objectName() or "fluent_tree_widget")
         self.setAnimated(True)
         self.setIndentation(20)
         _init_fluent_view(self)

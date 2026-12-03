@@ -471,7 +471,7 @@ def _paint_canvas(widget: QWidget, palette: FluentPalette) -> None:
     """Let the window gradient show through a structural panel that used to be flat white."""
     name = widget.objectName()
     if not name:
-        name = f"hskCanvas{id(widget)}"
+        name = f"hsk_canvas_{id(widget)}"
         widget.setObjectName(name)
     text = css(mix(palette.window_bg, palette.text_primary))
     _set_sheet(widget, f"QWidget#{name} {{ background: transparent; color: {text}; border: none; }}")
@@ -566,6 +566,8 @@ def _restyle_inputs(root: QWidget, palette: FluentPalette) -> None:
             install_line_edit_clear_button(edit)
         _set_sheet(edit, line)
         _lock_control_height(edit)
+    from harrix_swiss_knife.qt_object_names import name_spinbox_line_edit  # noqa: PLC0415
+
     for box in root.findChildren(QAbstractSpinBox):
         if isinstance(box, QDateEdit):
             continue
@@ -573,6 +575,7 @@ def _restyle_inputs(root: QWidget, palette: FluentPalette) -> None:
         # still keeps its narrow button geometry via QProxyStyle.
         _set_sheet(box, spin)
         _lock_control_height(box)
+        name_spinbox_line_edit(box)
     for box in root.findChildren(QComboBox):
         _set_sheet(box, combo)
         _lock_control_height(box)
@@ -582,6 +585,7 @@ def _restyle_inputs(root: QWidget, palette: FluentPalette) -> None:
         _set_sheet(box, date)
         _lock_control_height(box)
         ensure_date_edit_text_fits(box)
+        name_spinbox_line_edit(box)
     plain = text_edit_qss(palette, "QPlainTextEdit")
     for edit in root.findChildren(QPlainTextEdit):
         _set_sheet(edit, plain)

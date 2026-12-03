@@ -921,7 +921,7 @@ class FluentUploadArea(QWidget):
         self._caption = caption
         self._hint = hint
         self._focused = False
-        self.setObjectName("FluentUploadArea")
+        self.setObjectName("fluent_upload_area")
         self.setAcceptDrops(True)
         self.setMinimumHeight(_UPLOAD_MIN_HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -975,7 +975,7 @@ class FluentUploadArea(QWidget):
     def refresh_theme(self) -> None:
         """Re-apply the dashed drop-zone chrome."""
         self.setStyleSheet(
-            drop_zone_qss(palette_for(self), "QWidget#FluentUploadArea", focused=self._focused, padding="0px"),
+            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=self._focused, padding="0px"),
         )
 ```
 
@@ -1004,7 +1004,7 @@ def __init__(
         self._caption = caption
         self._hint = hint
         self._focused = False
-        self.setObjectName("FluentUploadArea")
+        self.setObjectName("fluent_upload_area")
         self.setAcceptDrops(True)
         self.setMinimumHeight(_UPLOAD_MIN_HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1128,7 +1128,7 @@ Re-apply the dashed drop-zone chrome.
 ```python
 def refresh_theme(self) -> None:
         self.setStyleSheet(
-            drop_zone_qss(palette_for(self), "QWidget#FluentUploadArea", focused=self._focused, padding="0px"),
+            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=self._focused, padding="0px"),
         )
 ```
 

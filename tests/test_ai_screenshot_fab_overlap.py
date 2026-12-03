@@ -42,8 +42,8 @@ def test_ai_screenshot_fabs_label_and_stack_when_both_visible(qapp: QApplication
             food.show_for_food()
         assert finance.isVisible()
         assert food.isVisible()
-        finance_button = finance.findChild(QPushButton, "financeAiScreenshotFabButton")
-        food_button = food.findChild(QPushButton, "foodAiScreenshotFabButton")
+        finance_button = finance.findChild(QPushButton, "finance_ai_screenshot_fab_button")
+        food_button = food.findChild(QPushButton, "food_ai_screenshot_fab_button")
         assert finance_button is not None
         assert food_button is not None
         assert finance_button.text() == "Finance"

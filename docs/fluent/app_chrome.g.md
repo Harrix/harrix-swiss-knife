@@ -67,7 +67,7 @@ Opt `window` into Fluent theme and standardized control chrome.
 
 Restyles the window once now and again only when the resolved theme changes.
 Call it after the layout is complete; [`prepare_fluent_app_window`](#-function-prepare_fluent_app_window) alone is
-enough for code that only needs [`is_fluent_themed`](theme.g.md#-function-is_fluent_themed) (for example the caption).
+enough for code that only needs `is_fluent_themed` (for example the caption).
 
 <details>
 <summary>Code:</summary>
@@ -208,7 +208,7 @@ def style_fluent_table(table: QTableView, palette: FluentPalette | None = None) 
 Apply Fluent table chrome, day-band header palette, and row band refresh.
 
 Call again after replacing the horizontal header (for example with
-[`WordWrapHeaderView`](../apps/common/word_wrap_header.g.md#%EF%B8%8F-class-wordwrapheaderview)): a new header starts on the system light palette.
+`WordWrapHeaderView`): a new header starts on the system light palette.
 
 <details>
 <summary>Code:</summary>

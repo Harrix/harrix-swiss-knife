@@ -13,6 +13,7 @@ lang: en
 
 - [🏛️ Class `DaySummaryCard`](#%EF%B8%8F-class-daysummarycard)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
+  - [⚙️ Method `apply_object_names`](#%EF%B8%8F-method-apply_object_names)
   - [⚙️ Method `set_summary`](#%EF%B8%8F-method-set_summary)
 - [🔧 Function `clear_layout`](#-function-clear_layout)
 - [🔧 Function `mount_day_summary_card`](#-function-mount_day_summary_card)
@@ -65,7 +66,18 @@ class DaySummaryCard(FluentCard):
         self._bar.setFixedHeight(8)
         self._bar.hide()
         root.addWidget(self._bar)
+        self.apply_object_names("day_summary_card")
         bind_theme(self, self._refresh_chrome)
+
+    def apply_object_names(self, prefix: str) -> None:
+        """Assign lowercase object names for the card and its child controls."""
+        base = prefix.strip() or "day_summary_card"
+        self.setObjectName(base)
+        self._icon.setObjectName(f"{base}_icon")
+        self._caption.setObjectName(f"{base}_caption")
+        self._value.setObjectName(f"{base}_value")
+        self._detail.setObjectName(f"{base}_detail")
+        self._bar.setObjectName(f"{base}_bar")
 
     def set_summary(
         self,
@@ -162,7 +174,32 @@ def __init__(self, parent: QWidget | None = None) -> None:
         self._bar.setFixedHeight(8)
         self._bar.hide()
         root.addWidget(self._bar)
+        self.apply_object_names("day_summary_card")
         bind_theme(self, self._refresh_chrome)
+```
+
+</details>
+
+### ⚙️ Method `apply_object_names`
+
+```python
+def apply_object_names(self, prefix: str) -> None
+```
+
+Assign lowercase object names for the card and its child controls.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def apply_object_names(self, prefix: str) -> None:
+        base = prefix.strip() or "day_summary_card"
+        self.setObjectName(base)
+        self._icon.setObjectName(f"{base}_icon")
+        self._caption.setObjectName(f"{base}_caption")
+        self._value.setObjectName(f"{base}_value")
+        self._detail.setObjectName(f"{base}_detail")
+        self._bar.setObjectName(f"{base}_bar")
 ```
 
 </details>
@@ -245,7 +282,7 @@ def clear_layout(layout: QLayout | None) -> None:
 ## 🔧 Function `mount_day_summary_card`
 
 ```python
-def mount_day_summary_card(group: QGroupBox) -> DaySummaryCard
+def mount_day_summary_card(group: QGroupBox, *, object_name: str = 'day_summary_card') -> DaySummaryCard
 ```
 
 Replace a quiet titled group box with one day-summary card.
@@ -254,12 +291,17 @@ Replace a quiet titled group box with one day-summary card.
 <summary>Code:</summary>
 
 ```python
-def mount_day_summary_card(group: QGroupBox) -> DaySummaryCard:
+def mount_day_summary_card(
+    group: QGroupBox,
+    *,
+    object_name: str = "day_summary_card",
+) -> DaySummaryCard:
     group.setTitle("")
     quiet_group_box(group, untitled=True)
     layout = _content_vbox(group)
     layout.setSpacing(0)
     card = DaySummaryCard(group)
+    card.apply_object_names(object_name)
     layout.addWidget(card)
     return card
 ```
@@ -269,7 +311,7 @@ def mount_day_summary_card(group: QGroupBox) -> DaySummaryCard:
 ## 🔧 Function `mount_day_summary_stack`
 
 ```python
-def mount_day_summary_stack(group: QGroupBox, *, count: int = 2) -> list[DaySummaryCard]
+def mount_day_summary_stack(group: QGroupBox, *, count: int = 2, object_names: tuple[str, ...] | None = None) -> list[DaySummaryCard]
 ```
 
 Replace a quiet group box with a vertical stack of day-summary cards.
@@ -278,13 +320,23 @@ Replace a quiet group box with a vertical stack of day-summary cards.
 <summary>Code:</summary>
 
 ```python
-def mount_day_summary_stack(group: QGroupBox, *, count: int = 2) -> list[DaySummaryCard]:
+def mount_day_summary_stack(
+    group: QGroupBox,
+    *,
+    count: int = 2,
+    object_names: tuple[str, ...] | None = None,
+) -> list[DaySummaryCard]:
     group.setTitle("")
     quiet_group_box(group, untitled=True)
     layout = _content_vbox(group)
     cards: list[DaySummaryCard] = []
-    for _ in range(max(1, count)):
+    total = max(1, count)
+    for index in range(total):
         card = DaySummaryCard(group)
+        if object_names is not None and index < len(object_names):
+            card.apply_object_names(object_names[index])
+        else:
+            card.apply_object_names(f"day_summary_card_{index + 1}")
         layout.addWidget(card)
         cards.append(card)
     return cards

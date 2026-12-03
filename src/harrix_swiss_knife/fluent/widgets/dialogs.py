@@ -141,7 +141,7 @@ class FluentContentDialog(QWidget):
         self._host = window
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, on=True)
         self.card = QFrame(self)
-        self.card.setObjectName("FluentContentDialogCard")
+        self.card.setObjectName("fluent_content_dialog_card")
         card_layout = QVBoxLayout(self.card)
         card_layout.setContentsMargins(0, 0, 0, 0)
         self._body = FluentDialogBody(title, content, self.card)
@@ -204,7 +204,7 @@ class FluentContentDialog(QWidget):
         palette = palette_for(self)
         fill = palette.solid_tertiary_bg if palette.dark else palette.solid_quarternary_bg
         self.card.setStyleSheet(
-            f"QFrame#FluentContentDialogCard {{ background: {css(fill)};"
+            f"QFrame#fluent_content_dialog_card {{ background: {css(fill)};"
             f" border: 1px solid {css(palette.popup_stroke)}; border-radius: {RADIUS_OVERLAY}px; }}",
         )
         self.update()

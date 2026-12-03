@@ -54,7 +54,7 @@ class DirtyReposCommitWindow(QDialog):
 
         """
         super().__init__(parent)
-        self.setObjectName("dirtyReposCommitWindow")
+        self.setObjectName("dirty_repos_commit_window")
         self.setWindowTitle("Git commit")
         self.setModal(False)
         self.setWindowModality(Qt.WindowModality.NonModal)
@@ -94,7 +94,7 @@ class DirtyReposCommitWindow(QDialog):
         self.tabWidget.setDocumentMode(True)
 
         body = QWidget(self.tabWidget)
-        body.setObjectName("dirtyReposCommitBody")
+        body.setObjectName("dirty_repos_commit_body")
         body_layout = QVBoxLayout(body)
         # Tight top/gap so the toolbar row sits close to the tab bar and splitter.
         body_layout.setContentsMargins(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_XL)
@@ -435,7 +435,11 @@ class DirtyReposCommitWindow(QDialog):
             "Commits created today and yesterday on local branches. Public and private are GitHub repositories.",
         )
         self.groupBox_commits = group
-        today_card, yesterday_card = mount_day_summary_stack(group, count=2)
+        today_card, yesterday_card = mount_day_summary_stack(
+            group,
+            count=2,
+            object_names=("card_commit_today", "card_commit_yesterday"),
+        )
         self.commit_today_card = today_card
         self.commit_yesterday_card = yesterday_card
         bind_theme(group, self._polish_commit_summary)
@@ -1561,7 +1565,7 @@ def __init__(
         on_line: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setObjectName("dirtyReposCommitWindow")
+        self.setObjectName("dirty_repos_commit_window")
         self.setWindowTitle("Git commit")
         self.setModal(False)
         self.setWindowModality(Qt.WindowModality.NonModal)
@@ -1601,7 +1605,7 @@ def __init__(
         self.tabWidget.setDocumentMode(True)
 
         body = QWidget(self.tabWidget)
-        body.setObjectName("dirtyReposCommitBody")
+        body.setObjectName("dirty_repos_commit_body")
         body_layout = QVBoxLayout(body)
         # Tight top/gap so the toolbar row sits close to the tab bar and splitter.
         body_layout.setContentsMargins(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_XL)

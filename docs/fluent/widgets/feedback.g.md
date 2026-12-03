@@ -1263,7 +1263,7 @@ class FluentSpotlight(QWidget):
         self._steps = steps
         self._index = 0
         self._card = QFrame(self)
-        self._card.setObjectName("FluentSpotlightCard")
+        self._card.setObjectName("fluent_spotlight_card")
         layout = QVBoxLayout(self._card)
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         self._title = FluentText("", self._card, style=TextStyle.BODY_STRONG)
@@ -1331,7 +1331,7 @@ class FluentSpotlight(QWidget):
         palette = palette_for(self)
         fill = palette.solid_tertiary_bg if palette.dark else palette.solid_quarternary_bg
         self._card.setStyleSheet(
-            f"QFrame#FluentSpotlightCard {{ background: {css(fill)}; border: 1px solid {css(palette.popup_stroke)};"
+            f"QFrame#fluent_spotlight_card {{ background: {css(fill)}; border: 1px solid {css(palette.popup_stroke)};"
             f" border-radius: {RADIUS_OVERLAY}px; }}",
         )
 
@@ -1381,7 +1381,7 @@ def __init__(self, host: QWidget, steps: list[SpotlightStep]) -> None:
         self._steps = steps
         self._index = 0
         self._card = QFrame(self)
-        self._card.setObjectName("FluentSpotlightCard")
+        self._card.setObjectName("fluent_spotlight_card")
         layout = QVBoxLayout(self._card)
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         self._title = FluentText("", self._card, style=TextStyle.BODY_STRONG)

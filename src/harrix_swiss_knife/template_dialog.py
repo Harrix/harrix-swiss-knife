@@ -103,7 +103,7 @@ _EMPTY_DATE = EMPTY_TEMPLATE_DATE
 _MIN_CHROME_HEIGHT_HINT = 80
 _DEFAULT_CHROME_HEIGHT = 120
 _COORDINATES_UPDATE_OFFER_STYLE = (
-    "QFrame#CoordinatesUpdateOffer { background: #FFF8E1; border: 1px solid #FFB74D; border-radius: 6px;}"
+    "QFrame#coordinates_update_offer { background: #FFF8E1; border: 1px solid #FFB74D; border-radius: 6px;}"
 )
 
 
@@ -480,7 +480,7 @@ class TemplateDialog(QDialog):
         row_layout.addWidget(extract_button)
 
         offer_frame = QFrame()
-        offer_frame.setObjectName("CoordinatesUpdateOffer")
+        offer_frame.setObjectName("coordinates_update_offer")
         offer_frame.setStyleSheet(_COORDINATES_UPDATE_OFFER_STYLE)
         offer_layout = QHBoxLayout(offer_frame)
         offer_layout.setContentsMargins(8, 6, 8, 6)

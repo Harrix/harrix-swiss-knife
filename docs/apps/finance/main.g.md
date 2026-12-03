@@ -3406,7 +3406,7 @@ class MainWindow(
         if self.lineEdit_tag.property("hskTagPickerInstalled") is True:
             return
         action = QAction(self.lineEdit_tag)
-        action.setObjectName("hskTagPickerAction")
+        action.setObjectName("hsk_tag_picker_action")
         action.setIcon(create_lucide_icon("tags", 16, color=SELECTION_BORDER))
         action.setToolTip("Choose tags")
         action.triggered.connect(self._open_tag_picker_for_entry)

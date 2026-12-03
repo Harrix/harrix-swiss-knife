@@ -8196,7 +8196,7 @@ class MainWindow(
         if menu_file is None:
             return
         action = QAction("Open exercise images folder", self)
-        action.setObjectName("actionOpenExerciseImagesFolder")
+        action.setObjectName("action_open_exercise_images_folder")
         action.triggered.connect(self.on_open_exercise_images_folder)
         menu_file.insertAction(self.actionExit, action)
         set_action_text_with_lucide_icon(action, "📂 Open exercise images folder")
@@ -8207,7 +8207,7 @@ class MainWindow(
         if menu is None:
             return
         action = QAction(LABEL_OPEN_LIGHTBOX, self)
-        action.setObjectName("actionOpenExerciseImageLightbox")
+        action.setObjectName("action_open_exercise_image_lightbox")
         action.triggered.connect(self.on_open_exercise_image_lightbox)
         menu.addAction(action)
         set_action_text_with_lucide_icon(action, action.text(), ICON_OPEN_LIGHTBOX)
@@ -8273,10 +8273,10 @@ class MainWindow(
         if menu is None:
             return
         sync_action = QAction("🏋️ Sync dumbbell weight types", self)
-        sync_action.setObjectName("actionSyncDumbbellWeightTypes")
+        sync_action.setObjectName("action_sync_dumbbell_weight_types")
         sync_action.triggered.connect(self.on_sync_dumbbell_weight_types)
         edit_action = QAction("🏋️ Edit dumbbell weights", self)
-        edit_action.setObjectName("actionEditDumbbellWeights")
+        edit_action.setObjectName("action_edit_dumbbell_weights")
         edit_action.triggered.connect(self.on_edit_dumbbell_weights)
         menu.addSeparator()
         menu.addAction(sync_action)

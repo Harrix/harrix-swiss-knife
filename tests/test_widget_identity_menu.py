@@ -64,7 +64,7 @@ def test_filter_auto_names_on_polish(qapp: QApplication) -> None:
     button = QPushButton("Print")
     assert button.objectName() == ""
     event_filter.eventFilter(button, QEvent(QEvent.Type.Polish))
-    assert button.objectName() == "QPushButton_Print"
+    assert button.objectName() == "q_push_button_print"
 
 
 def test_filter_handles_middle_click_on_label(qapp: QApplication) -> None:
@@ -180,8 +180,8 @@ def test_truncate_text_preview_flattens_whitespace() -> None:
 
 def test_widget_object_name_auto_assigns_from_text(qapp: QApplication) -> None:  # noqa: ARG001
     widget = QPushButton("Select exercise")
-    assert widget_object_name_for_copy(widget) == "QPushButton_Select_exercise"
-    assert widget.objectName() == "QPushButton_Select_exercise"
+    assert widget_object_name_for_copy(widget) == "q_push_button_select_exercise"
+    assert widget.objectName() == "q_push_button_select_exercise"
     assert widget_class_name_for_copy(widget) == "QPushButton"
 
 
@@ -195,8 +195,8 @@ def test_widget_object_name_preserves_explicit_name(qapp: QApplication) -> None:
 def test_widget_object_name_suffixes_duplicates(qapp: QApplication) -> None:  # noqa: ARG001
     first = QPushButton("OK")
     second = QPushButton("OK")
-    assert widget_object_name_for_copy(first) == "QPushButton_OK"
-    assert widget_object_name_for_copy(second) == "QPushButton_OK_2"
+    assert widget_object_name_for_copy(first) == "q_push_button_ok"
+    assert widget_object_name_for_copy(second) == "q_push_button_ok_2"
 
 
 def test_widget_text_for_copy_reads_label_and_edit(qapp: QApplication) -> None:  # noqa: ARG001

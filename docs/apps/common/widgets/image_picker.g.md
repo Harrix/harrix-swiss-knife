@@ -138,7 +138,7 @@ class ImagePicker(QWidget):
         # Compact AI rows use a soft Fluent strip (hairline + fill), not a dashed card.
         self._quiet_idle = mode == ImagePickerMode.COMPACT
 
-        self.setObjectName("ImagePicker")
+        self.setObjectName("image_picker")
         if mode == ImagePickerMode.COMPACT:
             self._setup_compact_ui()
         else:
@@ -807,16 +807,16 @@ class ImagePicker(QWidget):
 
     def _quiet_idle_drop_qss(self) -> str:
         if is_fluent_themed(self):
-            return fluent_soft_drop_zone_qss(palette_for(self), "#ImagePickerDropArea")
+            return fluent_soft_drop_zone_qss(palette_for(self), "#image_picker_drop_area")
         muted = "#888"
         return f"""
-#ImagePickerDropArea {{
+#image_picker_drop_area {{
     border: 1px solid #dbdbdb;
     border-radius: {RADIUS_CONTROL}px;
     padding: 0px;
     background-color: #fafafa;
 }}
-#ImagePickerDropArea QLabel {{
+#image_picker_drop_area QLabel {{
     border: none;
     background: transparent;
     color: {muted};
@@ -833,7 +833,7 @@ class ImagePicker(QWidget):
         elif is_fluent_themed(self):
             sheet = fluent_drop_zone_qss(
                 palette_for(self),
-                "#ImagePickerDropArea",
+                "#image_picker_drop_area",
                 selected=selected,
                 focused=active,
             )
@@ -967,7 +967,7 @@ class ImagePicker(QWidget):
         layout.setSpacing(0)
 
         self._drop_area = QFrame()
-        self._drop_area.setObjectName("ImagePickerDropArea")
+        self._drop_area.setObjectName("image_picker_drop_area")
         self._drop_area.setFrameShape(QFrame.Shape.NoFrame)
         self._drop_area.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, on=True)
         self._drop_area.setMinimumHeight(48)
@@ -996,7 +996,7 @@ class ImagePicker(QWidget):
             layout.addWidget(QLabel(self._label_text))
 
         self._drop_area = QFrame()
-        self._drop_area.setObjectName("ImagePickerDropArea")
+        self._drop_area.setObjectName("image_picker_drop_area")
         self._drop_area.setFrameShape(QFrame.Shape.NoFrame)
         self._drop_area.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, on=True)
         self._drop_area.setMinimumHeight(100 if self._mode == ImagePickerMode.SINGLE else 120)
@@ -1160,7 +1160,7 @@ def __init__(
         # Compact AI rows use a soft Fluent strip (hairline + fill), not a dashed card.
         self._quiet_idle = mode == ImagePickerMode.COMPACT
 
-        self.setObjectName("ImagePicker")
+        self.setObjectName("image_picker")
         if mode == ImagePickerMode.COMPACT:
             self._setup_compact_ui()
         else:

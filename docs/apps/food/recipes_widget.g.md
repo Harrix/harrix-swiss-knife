@@ -147,7 +147,7 @@ class RecipesWidget(QWidget):
         totals_font.setBold(True)
 
         controls = QFrame()
-        controls.setObjectName("recipesControlsPanel")
+        controls.setObjectName("recipes_controls_panel")
         controls.setMinimumWidth(_CONTROLS_MIN_WIDTH)
         controls.setFrameShape(QFrame.Shape.NoFrame)
         self._controls_panel = controls
@@ -208,7 +208,7 @@ class RecipesWidget(QWidget):
         controls_layout.addStretch()
 
         middle = QWidget()
-        middle.setObjectName("recipesListPanel")
+        middle.setObjectName("recipes_list_panel")
         self._list_panel = middle
         middle_layout = QVBoxLayout(middle)
         middle_layout.setContentsMargins(8, 8, 8, 8)
@@ -233,7 +233,7 @@ class RecipesWidget(QWidget):
         splitter.addWidget(controls)
 
         right = QWidget()
-        right.setObjectName("recipesEditorPanel")
+        right.setObjectName("recipes_editor_panel")
         self._editor_panel = right
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(8, 8, 8, 8)
@@ -248,7 +248,7 @@ class RecipesWidget(QWidget):
         right_layout.addLayout(form)
 
         self.table_ingredients = QTableWidget(0, _INGREDIENT_COLUMN_COUNT)
-        self.table_ingredients.setObjectName("recipesIngredientsTable")
+        self.table_ingredients.setObjectName("recipes_ingredients_table")
         self.table_ingredients.setHorizontalHeaderLabels(
             ["Name", "Weight", "kcal/100g", "Portion kcal", "Calculated", "Drink"]
         )

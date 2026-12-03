@@ -482,7 +482,11 @@ def _polish_form_column(host: Any) -> None:
     host.verticalLayout_2.setSpacing(SPACE_XS)
 
     if hasattr(host, "groupBox_expenses") and getattr(host, "expense_today_card", None) is None:
-        today_card, yesterday_card = mount_day_summary_stack(host.groupBox_expenses, count=2)
+        today_card, yesterday_card = mount_day_summary_stack(
+            host.groupBox_expenses,
+            count=2,
+            object_names=("card_expense_today", "card_expense_yesterday"),
+        )
         host.expense_today_card = today_card
         host.expense_yesterday_card = yesterday_card
         apply_expense_day_summary_card(today_card, "0.00 ₽", today=True)

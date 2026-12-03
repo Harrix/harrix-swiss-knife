@@ -234,7 +234,7 @@ class ShutterPanel(QWidget):
 
         """
         super().__init__(parent)
-        self.setObjectName("ShutterPanelRoot")
+        self.setObjectName("shutter_panel_root")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAutoFillBackground(False)
         self.setCursor(Qt.CursorShape.OpenHandCursor)

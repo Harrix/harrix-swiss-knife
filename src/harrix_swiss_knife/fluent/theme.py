@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget
 
 FLUENT_THEMED_PROPERTY = "hskFluentThemed"
-_REFRESHER_NAME = "hskFluentThemeRefresher"
+_REFRESHER_NAME = "hsk_fluent_theme_refresher"
 
 
 class FluentTheme(QObject):

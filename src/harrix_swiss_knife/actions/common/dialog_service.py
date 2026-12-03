@@ -238,7 +238,7 @@ class ActionDialogService:
             left.addWidget(all_cb)
 
             rel_cb = QCheckBox("Release")
-            rel_cb.setObjectName("QCheckBox_Release")
+            rel_cb.setObjectName("check_box_release")
             with QSignalBlocker(rel_cb):
                 rel_cb.setChecked(release_default)
             if on_release_changed is not None:

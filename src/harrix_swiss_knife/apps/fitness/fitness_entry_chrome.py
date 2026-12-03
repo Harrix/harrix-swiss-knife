@@ -380,7 +380,10 @@ def _polish_form_column(host: Any) -> None:
     quiet_group_box(host.groupBox)
     if hasattr(host, "groupBox_9"):
         if getattr(host, "card_sets_today", None) is None:
-            host.card_sets_today = mount_day_summary_card(host.groupBox_9)
+            host.card_sets_today = mount_day_summary_card(
+                host.groupBox_9,
+                object_name="card_sets_today",
+            )
             apply_sets_day_summary_card(host.card_sets_today, 0)
         else:
             quiet_group_box(host.groupBox_9, untitled=True)

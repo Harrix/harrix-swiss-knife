@@ -135,20 +135,35 @@ def add_widget_identity_actions(
 def ensure_widget_object_name(widget: QWidget) -> str
 ```
 
-Set a stable object name when missing; return the name used for copy.
+Set a stable lowercase object name when missing; return the name used for copy.
+
+Qt-internal placeholders such as `qt_spinbox_lineedit` are replaced. Spin and
+date boxes also rename their inner line edit from the parent object name.
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def ensure_widget_object_name(widget: QWidget) -> str:
+    if isinstance(widget, QAbstractSpinBox):
+        name_spinbox_line_edit(widget)
     existing = widget.objectName().strip()
-    if existing:
+    if not is_blank_or_internal_object_name(existing):
         return existing
     if _is_menu_chrome(widget):
-        return type(widget).__name__
+        return pascal_to_snake(type(widget).__name__)
+    if isinstance(widget, QLineEdit):
+        parent = widget.parentWidget()
+        if isinstance(parent, QAbstractSpinBox):
+            parent_name = parent.objectName().strip()
+            if not is_blank_or_internal_object_name(parent_name):
+                name = line_edit_object_name_for_spinbox(parent_name)
+                widget.setObjectName(name)
+                return name
     name = _allocate_object_name(_compose_object_name_base(widget))
     widget.setObjectName(name)
+    if isinstance(widget, QAbstractSpinBox):
+        name_spinbox_line_edit(widget)
     return name
 ```
 

@@ -104,14 +104,14 @@ class DescribedChoiceCard(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         tip_parts = [part for part in (self._section, title, description) if part]
         self.setToolTip("\n".join(tip_parts))
-        self.setObjectName("DescribedChoiceCard")
+        self.setObjectName("described_choice_card")
         self.setStyleSheet(
-            "#DescribedChoiceCard {"
+            "#described_choice_card {"
             " background: palette(base);"
             " border: 1px solid palette(mid);"
             " border-radius: 8px;"
             "}"
-            "#DescribedChoiceCard:hover {"
+            "#described_choice_card:hover {"
             " background: palette(alternate-base);"
             "}"
         )
@@ -259,14 +259,14 @@ def __init__(
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         tip_parts = [part for part in (self._section, title, description) if part]
         self.setToolTip("\n".join(tip_parts))
-        self.setObjectName("DescribedChoiceCard")
+        self.setObjectName("described_choice_card")
         self.setStyleSheet(
-            "#DescribedChoiceCard {"
+            "#described_choice_card {"
             " background: palette(base);"
             " border: 1px solid palette(mid);"
             " border-radius: 8px;"
             "}"
-            "#DescribedChoiceCard:hover {"
+            "#described_choice_card:hover {"
             " background: palette(alternate-base);"
             "}"
         )

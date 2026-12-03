@@ -193,7 +193,7 @@ class FluentRollerPicker(FluentPushButton):
             self, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint
         )
         self._popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, on=True)
-        self._popup.setObjectName("FluentRollerPopup")
+        self._popup.setObjectName("fluent_roller_popup")
         outer = QVBoxLayout(self._popup)
         outer.setContentsMargins(SPACE_XS, SPACE_XS, SPACE_XS, SPACE_XS)
         row = QHBoxLayout()
@@ -242,6 +242,6 @@ class FluentRollerPicker(FluentPushButton):
         palette = palette_for(self)
         surface = palette.solid_tertiary_bg if palette.dark else palette.solid_quarternary_bg
         self._popup.setStyleSheet(
-            f"QFrame#FluentRollerPopup {{ background: {css(surface)}; border: 1px solid {css(palette.popup_stroke)};"
+            f"QFrame#fluent_roller_popup {{ background: {css(surface)}; border: 1px solid {css(palette.popup_stroke)};"
             f" border-radius: {RADIUS_OVERLAY}px; }}\n{scroll_bar_qss(palette)}",
         )

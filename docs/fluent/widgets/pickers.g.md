@@ -54,7 +54,7 @@ class FluentCalendar(SoftCalendarWidget):
     ) -> None:
         """Create a SoftCalendar-based Fluent calendar."""
         super().__init__(parent, first_day_of_week=first_day_of_week)
-        self.setObjectName("FluentCalendar")
+        self.setObjectName("fluent_calendar")
 ```
 
 </details>
@@ -78,7 +78,7 @@ def __init__(
         first_day_of_week: Qt.DayOfWeek = Qt.DayOfWeek.Monday,
     ) -> None:
         super().__init__(parent, first_day_of_week=first_day_of_week)
-        self.setObjectName("FluentCalendar")
+        self.setObjectName("fluent_calendar")
 ```
 
 </details>
@@ -445,7 +445,7 @@ class FluentEmojiPicker(FluentPushButton):
             Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint,
         )
         self._popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, on=True)
-        self._popup.setObjectName("FluentEmojiPopup")
+        self._popup.setObjectName("fluent_emoji_popup")
         outer = QVBoxLayout(self._popup)
         outer.setContentsMargins(SPACE_XS, SPACE_XS, SPACE_XS, SPACE_XS)
         host = QWidget(self._popup)
@@ -481,7 +481,7 @@ class FluentEmojiPicker(FluentPushButton):
         palette = palette_for(self)
         self._popup.setStyleSheet(
             f"""
-QFrame#FluentEmojiPopup {{
+QFrame#fluent_emoji_popup {{
     background: {css(palette.popup_bg)};
     border: 1px solid {css(palette.popup_stroke)};
     border-radius: {RADIUS_OVERLAY}px;
@@ -519,7 +519,7 @@ def __init__(
             Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint,
         )
         self._popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, on=True)
-        self._popup.setObjectName("FluentEmojiPopup")
+        self._popup.setObjectName("fluent_emoji_popup")
         outer = QVBoxLayout(self._popup)
         outer.setContentsMargins(SPACE_XS, SPACE_XS, SPACE_XS, SPACE_XS)
         host = QWidget(self._popup)

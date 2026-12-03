@@ -67,14 +67,14 @@ class AiScreenshotFab(QWidget):
         self._drag_offset = QPoint()
         self._press_global = QPoint()
 
-        self.setObjectName(f"{object_prefix}AiScreenshotFab")
+        self.setObjectName(f"{object_prefix}_ai_screenshot_fab")
         self.setWindowFlags(frameless_stay_on_top_flags())
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, on=True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, on=True)
         self.setFixedSize(FAB_SIZE, FAB_SIZE)
 
         button = QPushButton(self)
-        button.setObjectName(f"{object_prefix}AiScreenshotFabButton")
+        button.setObjectName(f"{object_prefix}_ai_screenshot_fab_button")
         button.setFixedSize(FAB_SIZE, FAB_SIZE)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -211,7 +211,7 @@ class AiScreenshotFab(QWidget):
     def _fab_button_qss(self) -> str:
         """Return QSS for a round or pill secondary plate with the camera icon."""
         radius = max(PANEL_RADIUS, FAB_SIZE // 2)
-        button_id = f"{self._object_prefix}AiScreenshotFabButton"
+        button_id = f"{self._object_prefix}_ai_screenshot_fab_button"
         h_pad = _LABELED_H_PAD_PX if self._labeled else 0
         return (
             f"QPushButton#{button_id} {{"
@@ -337,14 +337,14 @@ def __init__(
         self._drag_offset = QPoint()
         self._press_global = QPoint()
 
-        self.setObjectName(f"{object_prefix}AiScreenshotFab")
+        self.setObjectName(f"{object_prefix}_ai_screenshot_fab")
         self.setWindowFlags(frameless_stay_on_top_flags())
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, on=True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, on=True)
         self.setFixedSize(FAB_SIZE, FAB_SIZE)
 
         button = QPushButton(self)
-        button.setObjectName(f"{object_prefix}AiScreenshotFabButton")
+        button.setObjectName(f"{object_prefix}_ai_screenshot_fab_button")
         button.setFixedSize(FAB_SIZE, FAB_SIZE)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)

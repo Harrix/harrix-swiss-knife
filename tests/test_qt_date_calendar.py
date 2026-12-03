@@ -89,7 +89,7 @@ def test_fluent_calendar_uses_soft_calendar_chrome(qapp: QApplication) -> None:
     calendar.show()
     qapp.processEvents()
     assert isinstance(calendar, SoftCalendarWidget)
-    assert calendar.objectName() == "FluentCalendar"
+    assert calendar.objectName() == "fluent_calendar"
     nav = calendar.findChild(QWidget, "qt_calendar_navigationbar")
     assert nav is None or not nav.isVisible()
     assert calendar.findChild(QWidget, "hskCalendarHeader") is not None

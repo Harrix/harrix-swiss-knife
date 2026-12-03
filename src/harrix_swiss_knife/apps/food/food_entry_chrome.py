@@ -478,12 +478,18 @@ def _polish_form_column(host: Any) -> None:
 
     thresholds = calorie_thresholds_from_config(getattr(host, "_app_config", None))
     if getattr(host, "card_food_today", None) is None:
-        host.card_food_today = mount_day_summary_card(host.groupBox_food_today)
+        host.card_food_today = mount_day_summary_card(
+            host.groupBox_food_today,
+            object_name="card_food_today",
+        )
         apply_food_day_summary_card(host.card_food_today, 0.0, 0, today=True, thresholds=thresholds)
     else:
         quiet_group_box(host.groupBox_food_today, untitled=True)
     if getattr(host, "card_food_yesterday", None) is None:
-        host.card_food_yesterday = mount_day_summary_card(host.groupBox_food_yesterday)
+        host.card_food_yesterday = mount_day_summary_card(
+            host.groupBox_food_yesterday,
+            object_name="card_food_yesterday",
+        )
         apply_food_day_summary_card(
             host.card_food_yesterday,
             0.0,

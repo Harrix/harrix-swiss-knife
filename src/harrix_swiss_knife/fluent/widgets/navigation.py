@@ -795,8 +795,8 @@ class FluentTabWidget(QWidget):
 
     def refresh_theme(self) -> None:
         """Keep the page stack borderless; the tab bar already shows the underline."""
-        self.stack.setObjectName("FluentTabStack")
-        self.stack.setStyleSheet("QStackedWidget#FluentTabStack { background: transparent; border: none; }")
+        self.stack.setObjectName("fluent_tab_stack")
+        self.stack.setStyleSheet("QStackedWidget#fluent_tab_stack { background: transparent; border: none; }")
 
     def remove_tab(self, index: int) -> None:
         """Close the page at `index`."""

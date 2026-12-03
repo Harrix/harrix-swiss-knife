@@ -238,7 +238,7 @@ Switch the theme and notify every bound widget.
 
 Args:
 
-- `mode` (`ThemeMode | str`): `light` or `dark`.
+- [`mode`](#%EF%B8%8F-method-mode) (`ThemeMode | str`): `light` or `dark`.
 - `persist` (`bool`): Also write `ui_theme` to `config.json`. Defaults to `False`.
 
 <details>
@@ -328,7 +328,7 @@ def bind_theme(widget: QWidget, refresh: Callable[[], None]) -> None:
 def css(color: QColor) -> str
 ```
 
-Return [`color`](widgets/dialogs.g.md#%EF%B8%8F-method-color) as a QSS `rgba(...)` value (keeps alpha).
+Return `color` as a QSS `rgba(...)` value (keeps alpha).
 
 <details>
 <summary>Code:</summary>

@@ -9,7 +9,7 @@ action copy menu; this filter skips those targets so both do not fire.
 
 Widgets without an `objectName` get one automatically on polish/show (and again
 when the identity menu opens). Existing names — Designer ids, Fluent QSS hooks
-like `FluentListView` — are never overwritten.
+like `fluent_list_view` — are never overwritten. Auto names are lowercase.
 
 """
 
@@ -20,11 +20,17 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QClipboard, QGuiApplication, QMouseEvent
-from PySide6.QtWidgets import QApplication, QMenu, QMenuBar, QWidget
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QMenu, QMenuBar, QWidget
 
 from harrix_swiss_knife.fluent.widgets.card_base import FluentInteractiveCard
 from harrix_swiss_knife.fluent.widgets.menus import FluentMenu
 from harrix_swiss_knife.qt_lucide_icon import apply_leading_chrome_icons
+from harrix_swiss_knife.qt_object_names import (
+    is_blank_or_internal_object_name,
+    line_edit_object_name_for_spinbox,
+    name_spinbox_line_edit,
+    pascal_to_snake,
+)
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QPoint
@@ -36,6 +42,7 @@ _COPY_TEXT_PREFIX = "📋 Copy text: "
 _COPY_TEXT_PREVIEW_MAX_LEN = 40
 _ELLIPSIS = "…"
 _AUTO_NAME_COUNTS: dict[str, int] = {}
+_NUMERIC_NOISE_MAX_LETTERS = 4
 _SLUG_RE = re.compile(r"[^\w]+", re.UNICODE)
 _WHITESPACE_RE = re.compile(r"\s+")
 # Prefer content APIs first; `text()` covers labels, buttons, line edits, spin boxes.
@@ -91,14 +98,31 @@ def add_widget_identity_actions(
 
 
 def ensure_widget_object_name(widget: QWidget) -> str:
-    """Set a stable object name when missing; return the name used for copy."""
+    """Set a stable lowercase object name when missing; return the name used for copy.
+
+    Qt-internal placeholders such as `qt_spinbox_lineedit` are replaced. Spin and
+    date boxes also rename their inner line edit from the parent object name.
+
+    """
+    if isinstance(widget, QAbstractSpinBox):
+        name_spinbox_line_edit(widget)
     existing = widget.objectName().strip()
-    if existing:
+    if not is_blank_or_internal_object_name(existing):
         return existing
     if _is_menu_chrome(widget):
-        return type(widget).__name__
+        return pascal_to_snake(type(widget).__name__)
+    if isinstance(widget, QLineEdit):
+        parent = widget.parentWidget()
+        if isinstance(parent, QAbstractSpinBox):
+            parent_name = parent.objectName().strip()
+            if not is_blank_or_internal_object_name(parent_name):
+                name = line_edit_object_name_for_spinbox(parent_name)
+                widget.setObjectName(name)
+                return name
     name = _allocate_object_name(_compose_object_name_base(widget))
     widget.setObjectName(name)
+    if isinstance(widget, QAbstractSpinBox):
+        name_spinbox_line_edit(widget)
     return name
 
 
@@ -206,9 +230,18 @@ def _allocate_object_name(base: str) -> str:
 
 
 def _compose_object_name_base(widget: QWidget) -> str:
-    class_name = type(widget).__name__
-    slug = _slugify(_label_for_widget(widget))
-    return f"{class_name}_{slug}" if slug else class_name
+    class_snake = pascal_to_snake(type(widget).__name__)
+    slug = _slugify(_label_for_widget(widget)).lower()
+    parent = widget.parentWidget()
+    parent_name = parent.objectName().strip() if parent is not None else ""
+    if parent is not None and not is_blank_or_internal_object_name(parent_name):
+        parent_snake = pascal_to_snake(parent_name)
+        if slug and not _slug_is_numeric_noise(slug):
+            return f"{parent_snake}_{slug}"
+        return f"{parent_snake}_{class_snake}"
+    if slug and not _slug_is_numeric_noise(slug):
+        return f"{class_snake}_{slug}"
+    return class_snake
 
 
 def _copy_text(text: str) -> None:
@@ -248,6 +281,13 @@ def _owns_middle_click_menu(widget: QWidget) -> bool:
             return True
         current = current.parentWidget()
     return False
+
+
+def _slug_is_numeric_noise(slug: str) -> bool:
+    """Return whether slug looks like numeric noise such as `00_kcal`."""
+    letters = sum(1 for char in slug if char.isalpha())
+    digits = sum(1 for char in slug if char.isdigit())
+    return digits > 0 and letters <= _NUMERIC_NOISE_MAX_LETTERS
 
 
 def _slugify(text: str) -> str:
