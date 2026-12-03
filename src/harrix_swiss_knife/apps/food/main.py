@@ -64,6 +64,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from harrix_swiss_knife import (
     qt_modality,
@@ -1706,8 +1707,8 @@ class MainWindow(
         names_for_ai: list[str],
     ) -> None:
         """Parse silent icon assignments, save them, refresh the list, continue if needed."""
-        if self._is_closing or self.db_manager is None:
-            self._clear_background_food_icons_status()
+        if not isValid(self) or self._is_closing or self.db_manager is None:
+            # Window may already be torn down; never touch statusBar after close.
             return
         assignments = {
             name: icon for name, icon in parse_food_icon_assignments(response_text).items() if name in set(names_for_ai)
@@ -1733,8 +1734,8 @@ class MainWindow(
         names_for_ai: list[str],
     ) -> None:
         """Parse a silent BotHub response, commit matches, then continue or stop."""
-        if self._is_closing or self.db_manager is None:
-            self._clear_background_food_translate_status()
+        if not isValid(self) or self._is_closing or self.db_manager is None:
+            # Window may already be torn down; never touch statusBar after close.
             return
 
         translations = filter_food_translate_for_names(
@@ -1869,7 +1870,7 @@ class MainWindow(
 
     def _arm_background_food_translate_timer(self) -> None:
         """Start or restart the 1-minute debounce before another silent translate pass."""
-        if self._is_closing:
+        if not isValid(self) or self._is_closing:
             return
         self._bg_food_translate_timer.start(_BACKGROUND_FOOD_TRANSLATE_INTERVAL_MS)
 
@@ -1895,12 +1896,16 @@ class MainWindow(
 
     def _clear_background_food_icons_status(self) -> None:
         """Clear the silent food-icon status bar message when it is ours."""
+        if not isValid(self):
+            return
         status_bar = self.statusBar()
         if is_owned_status_message(status_bar.currentMessage(), _BACKGROUND_FOOD_ICONS_STATUS):
             status_bar.clearMessage()
 
     def _clear_background_food_translate_status(self) -> None:
         """Clear the silent-translate status bar message when it is ours."""
+        if not isValid(self):
+            return
         status_bar = self.statusBar()
         if is_owned_status_message(status_bar.currentMessage(), _BACKGROUND_FOOD_TRANSLATE_STATUS):
             status_bar.clearMessage()
@@ -3578,11 +3583,15 @@ class MainWindow(
 
     def _on_background_food_icons_failed(self) -> None:
         """Stop silent icon assignment after an AI/parse/config failure."""
+        if not isValid(self):
+            return
         self._clear_background_food_icons_status()
         logger.info("Background food icon assignment stopped after a silent failure")
 
     def _on_background_food_translate_failed(self) -> None:
         """Stop the silent translate timer after an AI/parse/config failure (no user dialog)."""
+        if not isValid(self):
+            return
         self._clear_background_food_translate_status()
         self._stop_background_food_translate_timer()
         logger.info("Background food name translation stopped after a silent failure")
@@ -3590,6 +3599,8 @@ class MainWindow(
 
     def _on_background_food_translate_timer(self) -> None:
         """Run a silent translate pass after the debounce interval."""
+        if not isValid(self) or self._is_closing:
+            return
         self._run_background_food_translate()
 
     def _on_food_add_with_ai_paths_dropped(self, paths: list[str]) -> None:
@@ -4456,7 +4467,7 @@ class MainWindow(
 
     def _run_background_food_icons(self) -> None:
         """Assign missing `food_items.icon_lucide` values in the background."""
-        if self._is_closing or self.db_manager is None:
+        if not isValid(self) or self._is_closing or self.db_manager is None:
             return
         if self._bg_food_icons_state.worker is not None:
             return
@@ -4483,6 +4494,8 @@ class MainWindow(
             self._on_background_food_icons_failed()
             return
 
+        if not isValid(self) or self._is_closing:
+            return
         icons_status = format_translate_progress_status(
             _BACKGROUND_FOOD_ICONS_STATUS,
             len(names_for_ai),
@@ -4491,7 +4504,19 @@ class MainWindow(
         self.statusBar().showMessage(icons_status)
 
         def on_success(response_text: str) -> None:
+            if not isValid(self):
+                return
             self._apply_background_food_icons_response(response_text, names_for_ai)
+
+        def on_error(_message: str) -> None:
+            if not isValid(self):
+                return
+            self._on_background_food_icons_failed()
+
+        def on_cancelled() -> None:
+            if not isValid(self):
+                return
+            self._on_background_food_icons_failed()
 
         started = run_bothub_request(
             self,
@@ -4499,10 +4524,10 @@ class MainWindow(
             prompt_text,
             on_success,
             toast_message=icons_status,
-            is_busy=lambda: self._bg_food_icons_state.worker is not None,
+            is_busy=lambda: isValid(self) and self._bg_food_icons_state.worker is not None,
             state=self._bg_food_icons_state,
-            on_error=lambda _message: self._on_background_food_icons_failed(),
-            on_cancelled=self._on_background_food_icons_failed,
+            on_error=on_error,
+            on_cancelled=on_cancelled,
             offer_retry=False,
             owner_modal=False,
             show_toast=False,
@@ -4513,7 +4538,7 @@ class MainWindow(
 
     def _run_background_food_translate(self) -> None:
         """Fill missing food_log name_en values in the background without dialogs or toasts."""
-        if self._is_closing or self.db_manager is None:
+        if not isValid(self) or self._is_closing or self.db_manager is None:
             return
         if self._bg_food_translate_state.worker is not None:
             return
@@ -4549,6 +4574,8 @@ class MainWindow(
             self._on_background_food_translate_failed()
             return
 
+        if not isValid(self) or self._is_closing:
+            return
         remaining = self.db_manager.count_food_log_rows_missing_name_en()
         translate_status = format_translate_progress_status(
             _BACKGROUND_FOOD_TRANSLATE_STATUS,
@@ -4558,7 +4585,19 @@ class MainWindow(
         self.statusBar().showMessage(translate_status)
 
         def on_success(response_text: str) -> None:
+            if not isValid(self):
+                return
             self._apply_background_food_translate_response(response_text, names_for_ai)
+
+        def on_error(_message: str) -> None:
+            if not isValid(self):
+                return
+            self._on_background_food_translate_failed()
+
+        def on_cancelled() -> None:
+            if not isValid(self):
+                return
+            self._on_background_food_translate_failed()
 
         started = run_bothub_request(
             self,
@@ -4566,10 +4605,10 @@ class MainWindow(
             prompt_text,
             on_success,
             toast_message=translate_status,
-            is_busy=lambda: self._bg_food_translate_state.worker is not None,
+            is_busy=lambda: isValid(self) and self._bg_food_translate_state.worker is not None,
             state=self._bg_food_translate_state,
-            on_error=lambda _message: self._on_background_food_translate_failed(),
-            on_cancelled=self._on_background_food_translate_failed,
+            on_error=on_error,
+            on_cancelled=on_cancelled,
             offer_retry=False,
             owner_modal=False,
             show_toast=False,
