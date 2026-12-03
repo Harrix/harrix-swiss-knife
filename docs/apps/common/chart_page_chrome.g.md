@@ -468,6 +468,10 @@ class ChartToolbar:
         _set_visible(self.combo_month, visible=show_month)
         self._apply_year_button_chrome(compact=is_heatmap)
         self._arrange()
+        if self.frame is not None:
+            row2_used = show_dates or show_presets or show_spin or show_month
+            # Single-row modes (refresh_only / heatmap / labels) should not keep empty row height.
+            self.frame.setMaximumHeight(CONTROL_HEIGHT + SPACE_S * 2 if not row2_used else 120)
 
     def set_period_choices(self, choices: Sequence[tuple[str, object]], *, current: str | None = None) -> None:
         """Replace period-combo entries. Heatmap uses Last 365 days and calendar years."""
@@ -1284,6 +1288,10 @@ def set_mode(
         _set_visible(self.combo_month, visible=show_month)
         self._apply_year_button_chrome(compact=is_heatmap)
         self._arrange()
+        if self.frame is not None:
+            row2_used = show_dates or show_presets or show_spin or show_month
+            # Single-row modes (refresh_only / heatmap / labels) should not keep empty row height.
+            self.frame.setMaximumHeight(CONTROL_HEIGHT + SPACE_S * 2 if not row2_used else 120)
 ```
 
 </details>

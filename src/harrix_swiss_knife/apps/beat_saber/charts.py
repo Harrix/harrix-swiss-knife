@@ -107,6 +107,25 @@ class BeatSaberChartsPanel(QWidget):
         polish_chart_type_group(group)
         quiet_group_box(group)
         left_layout.addWidget(group)
+
+        self._toolbar = ChartToolbar()
+        toolbar_frame = self._toolbar.build(left)
+        toolbar_frame.setObjectName("frame_charts_controls_refresh")
+        toolbar_frame.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        left_layout.addWidget(toolbar_frame)
+        self._toolbar.polish()
+        self._toolbar.connect_refresh(self.refresh)
+        self._toolbar.connect_presets(
+            prev_year=self._on_heatmap_prev_year,
+            next_year=self._on_heatmap_next_year,
+        )
+        if self._toolbar.refresh_button is not None:
+            self._toolbar.refresh_button.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Fixed,
+            )
+        self._toolbar.set_mode("refresh_only")
+
         left_layout.addStretch(1)
         left.setFixedWidth(200)
         self._radios = radios
@@ -116,17 +135,6 @@ class BeatSaberChartsPanel(QWidget):
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(SPACE_S)
-
-        self._toolbar = ChartToolbar()
-        toolbar_frame = self._toolbar.build(right)
-        right_layout.addWidget(toolbar_frame)
-        self._toolbar.polish()
-        self._toolbar.connect_refresh(self.refresh)
-        self._toolbar.connect_presets(
-            prev_year=self._on_heatmap_prev_year,
-            next_year=self._on_heatmap_next_year,
-        )
-        self._toolbar.set_mode("refresh_only")
 
         self._goal_caption = CaptionLabel("", right)
         self._goal_caption.setWordWrap(True)
@@ -222,6 +230,11 @@ class BeatSaberChartsPanel(QWidget):
         self._metrics.setVisible(is_heatmap)
         if is_heatmap:
             self._toolbar.set_mode("heatmap")
+            # Year nav only — Beat Saber heatmap does not use the Period combo.
+            if self._toolbar.label_period is not None:
+                self._toolbar.label_period.hide()
+            if self._toolbar.combo_period is not None:
+                self._toolbar.combo_period.hide()
         else:
             self._toolbar.set_mode("refresh_only")
 
