@@ -401,22 +401,34 @@
   </action>
   <action name="action_export_pc">
    <property name="text">
-    <string>Export PC</string>
+    <string>Export from PC…</string>
+   </property>
+   <property name="toolTip">
+    <string>Backup PC save files into a ZIP (does not write to the game). Also updates the tracker. Sync from PC only reads PlayerData into the tracker, without a ZIP.</string>
    </property>
   </action>
   <action name="action_export_quest">
    <property name="text">
-    <string>Export Quest</string>
+    <string>Export from Quest…</string>
+   </property>
+   <property name="toolTip">
+    <string>Pull Quest save files into a ZIP via adb (does not write to the headset). Also updates the tracker. Sync from Quest only reads PlayerData into the tracker, without a ZIP.</string>
    </property>
   </action>
   <action name="action_import_pc">
    <property name="text">
-    <string>Import PC</string>
+    <string>Import to PC…</string>
+   </property>
+   <property name="toolTip">
+    <string>Overwrite PC Beat Saber saves from a ZIP backup.</string>
    </property>
   </action>
   <action name="action_import_quest">
    <property name="text">
-    <string>Import Quest</string>
+    <string>Import to Quest…</string>
+   </property>
+   <property name="toolTip">
+    <string>Push a ZIP backup onto Quest over adb (overwrites headset saves).</string>
    </property>
   </action>
   <action name="action_backup_db">

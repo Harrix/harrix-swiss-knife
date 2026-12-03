@@ -469,6 +469,21 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if self.db_manager is None or not self._ensure_idle():
             return
         zip_path = default_export_zip_path(self._app_config)
+        platform = "PC" if source == "pc" else "Quest"
+        proceed = message_box.question(
+            self,
+            f"Export from {platform}",
+            (
+                f"Backup Beat Saber saves from {platform} into a ZIP?\n"
+                "This does not write to the game — it only copies saves out.\n"
+                "The tracker will also update from that backup.\n\n"
+                f"Save as:\n{zip_path}"
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if proceed != QMessageBox.StandardButton.Yes:
+            return
         db_path = self.db_manager.db_path
         cancel_event = threading.Event()
         if source == "pc":
@@ -506,7 +521,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         text = result.message
         if result.lines:
             text += "\n\n" + "\n".join(result.lines)
-        message_box.information_scrollable(self, f"Export {source.upper()}", text)
+        message_box.information_scrollable(self, f"Export from {platform}", text)
         if result.ok:
             self._refresh_all_views()
             self._start_cover_fetch()
@@ -560,14 +575,15 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if self.db_manager is None or not self._ensure_idle():
             return
         folder = beat_saber_backup_root(self._app_config)
-        chosen, _ = QFileDialog.getOpenFileName(self, f"Import ZIP to {source.upper()}", str(folder), "ZIP (*.zip)")
+        platform = "PC" if source == "pc" else "Quest"
+        chosen, _ = QFileDialog.getOpenFileName(self, f"Import ZIP to {platform}", str(folder), "ZIP (*.zip)")
         if not chosen:
             return
         zip_path = Path(chosen)
         proceed = message_box.question(
             self,
-            f"Import {source.upper()}",
-            f"Overwrite Beat Saber saves on {source.upper()} with `{zip_path.name}`?\nQuit Beat Saber first.",
+            f"Import to {platform}",
+            f"Overwrite Beat Saber saves on {platform} with `{zip_path.name}`?\nQuit Beat Saber first.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -596,7 +612,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 return result
 
             result = self._run_with_toast("Importing Beat Saber ZIP to Quest…", _work_quest)
-        message_box.information(self, f"Import {source.upper()}", result.message)
+        message_box.information(self, f"Import to {platform}", result.message)
         self._refresh_all_views()
         self._start_cover_fetch()
 

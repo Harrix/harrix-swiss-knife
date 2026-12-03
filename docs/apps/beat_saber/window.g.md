@@ -59,10 +59,40 @@ class Ui_MainWindow(object):
         )
         # endif // QT_CONFIG(tooltip)
         self.action_refresh_views.setText(QCoreApplication.translate("MainWindow", "Refresh views", None))
-        self.action_export_pc.setText(QCoreApplication.translate("MainWindow", "Export PC", None))
-        self.action_export_quest.setText(QCoreApplication.translate("MainWindow", "Export Quest", None))
-        self.action_import_pc.setText(QCoreApplication.translate("MainWindow", "Import PC", None))
-        self.action_import_quest.setText(QCoreApplication.translate("MainWindow", "Import Quest", None))
+        self.action_export_pc.setText(QCoreApplication.translate("MainWindow", "Export from PC\u2026", None))
+        # if QT_CONFIG(tooltip)
+        self.action_export_pc.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Backup PC save files into a ZIP (does not write to the game). Also updates the tracker. Sync from PC only reads PlayerData into the tracker, without a ZIP.",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.action_export_quest.setText(QCoreApplication.translate("MainWindow", "Export from Quest\u2026", None))
+        # if QT_CONFIG(tooltip)
+        self.action_export_quest.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Pull Quest save files into a ZIP via adb (does not write to the headset). Also updates the tracker. Sync from Quest only reads PlayerData into the tracker, without a ZIP.",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.action_import_pc.setText(QCoreApplication.translate("MainWindow", "Import to PC\u2026", None))
+        # if QT_CONFIG(tooltip)
+        self.action_import_pc.setToolTip(
+            QCoreApplication.translate("MainWindow", "Overwrite PC Beat Saber saves from a ZIP backup.", None)
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.action_import_quest.setText(QCoreApplication.translate("MainWindow", "Import to Quest\u2026", None))
+        # if QT_CONFIG(tooltip)
+        self.action_import_quest.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Push a ZIP backup onto Quest over adb (overwrites headset saves).", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
         self.action_backup_db.setText(QCoreApplication.translate("MainWindow", "Backup DB", None))
         self.actionExit.setText(QCoreApplication.translate("MainWindow", "Exit", None))
         self.actionAbout.setText(QCoreApplication.translate("MainWindow", "About", None))
@@ -375,10 +405,40 @@ def retranslateUi(self, MainWindow):
         )
         # endif // QT_CONFIG(tooltip)
         self.action_refresh_views.setText(QCoreApplication.translate("MainWindow", "Refresh views", None))
-        self.action_export_pc.setText(QCoreApplication.translate("MainWindow", "Export PC", None))
-        self.action_export_quest.setText(QCoreApplication.translate("MainWindow", "Export Quest", None))
-        self.action_import_pc.setText(QCoreApplication.translate("MainWindow", "Import PC", None))
-        self.action_import_quest.setText(QCoreApplication.translate("MainWindow", "Import Quest", None))
+        self.action_export_pc.setText(QCoreApplication.translate("MainWindow", "Export from PC\u2026", None))
+        # if QT_CONFIG(tooltip)
+        self.action_export_pc.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Backup PC save files into a ZIP (does not write to the game). Also updates the tracker. Sync from PC only reads PlayerData into the tracker, without a ZIP.",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.action_export_quest.setText(QCoreApplication.translate("MainWindow", "Export from Quest\u2026", None))
+        # if QT_CONFIG(tooltip)
+        self.action_export_quest.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Pull Quest save files into a ZIP via adb (does not write to the headset). Also updates the tracker. Sync from Quest only reads PlayerData into the tracker, without a ZIP.",
+                None,
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.action_import_pc.setText(QCoreApplication.translate("MainWindow", "Import to PC\u2026", None))
+        # if QT_CONFIG(tooltip)
+        self.action_import_pc.setToolTip(
+            QCoreApplication.translate("MainWindow", "Overwrite PC Beat Saber saves from a ZIP backup.", None)
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.action_import_quest.setText(QCoreApplication.translate("MainWindow", "Import to Quest\u2026", None))
+        # if QT_CONFIG(tooltip)
+        self.action_import_quest.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Push a ZIP backup onto Quest over adb (overwrites headset saves).", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
         self.action_backup_db.setText(QCoreApplication.translate("MainWindow", "Backup DB", None))
         self.actionExit.setText(QCoreApplication.translate("MainWindow", "Exit", None))
         self.actionAbout.setText(QCoreApplication.translate("MainWindow", "About", None))
