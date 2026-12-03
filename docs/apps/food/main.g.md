@@ -4949,9 +4949,9 @@ class MainWindow(
         self._update_add_button_appearance()
 
         QWidget.setTabOrder(self.lineEdit_food_manual_name, self.spinBox_food_weight)
-        QWidget.setTabOrder(self.spinBox_food_weight, self.doubleSpinBox_food_calories)
-        QWidget.setTabOrder(self.doubleSpinBox_food_calories, self.checkBox_food_is_drink)
-        QWidget.setTabOrder(self.checkBox_food_is_drink, self.pushButton_portion_calories)
+        QWidget.setTabOrder(self.spinBox_food_weight, self.checkBox_food_is_drink)
+        QWidget.setTabOrder(self.checkBox_food_is_drink, self.doubleSpinBox_food_calories)
+        QWidget.setTabOrder(self.doubleSpinBox_food_calories, self.pushButton_portion_calories)
         QWidget.setTabOrder(self.pushButton_portion_calories, self.dateEdit_food)
         QWidget.setTabOrder(self.dateEdit_food, self.pushButton_food_add)
         install_shrinkable_tab_scroll(self, self.tabWidget)

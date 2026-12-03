@@ -634,11 +634,12 @@ def _restructure_food_form(host: Any) -> None:
 
     weight_index = vlayout.indexOf(weight_row)
     if weight_index >= 0:
-        vlayout.insertLayout(weight_index + 1, kcal_row)
-        vlayout.insertLayout(weight_index + 2, drink_row)
+        # Weight → Drink → Calories so Tab matches the form top-to-bottom.
+        vlayout.insertLayout(weight_index + 1, drink_row)
+        vlayout.insertLayout(weight_index + 2, kcal_row)
     else:
-        vlayout.addLayout(kcal_row)
         vlayout.addLayout(drink_row)
+        vlayout.addLayout(kcal_row)
 
     date_index = vlayout.indexOf(date_row)
     if date_index >= 0:
