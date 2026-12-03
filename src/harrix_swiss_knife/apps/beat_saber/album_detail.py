@@ -17,9 +17,10 @@ from PySide6.QtWidgets import (
 
 from harrix_swiss_knife.apps.beat_saber import covers
 from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import (
+    cover_icon_with_badge_slot,
     new_clear_tooltip,
+    notification_badge_pad,
     square_cover_pixmap,
-    with_notification_dot,
 )
 from harrix_swiss_knife.apps.common.ui_chrome import (
     BRAND_INK,
@@ -54,7 +55,9 @@ if TYPE_CHECKING:
     )
 
 _COVER_EDGE = 72
+_COVER_SLOT = _COVER_EDGE + notification_badge_pad(_COVER_EDGE)
 _PACK_COVER_EDGE = 96
+_PACK_COVER_SLOT = _PACK_COVER_EDGE + notification_badge_pad(_PACK_COVER_EDGE)
 _CARD_MIN_HEIGHT = 96
 _CAUTION = "#c47d1a"
 # Shared grid mins so PC / Quest columns line up across song cards.
@@ -95,7 +98,7 @@ class AlbumDetailPanel(QWidget):
         header = QHBoxLayout()
         header.setSpacing(SPACE_M)
         self._pack_cover = QLabel(self._content)
-        self._pack_cover.setFixedSize(_PACK_COVER_EDGE, _PACK_COVER_EDGE)
+        self._pack_cover.setFixedSize(_PACK_COVER_SLOT, _PACK_COVER_SLOT)
         self._pack_cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.addWidget(self._pack_cover)
         meta = QVBoxLayout()
@@ -161,9 +164,10 @@ class AlbumDetailPanel(QWidget):
             pack,
             [song.level_id for song in songs],
         )
-        pack_cover = _cover_pixmap(cover_path, _PACK_COVER_EDGE)
-        if new_count:
-            pack_cover = with_notification_dot(pack_cover)
+        pack_cover = cover_icon_with_badge_slot(
+            _cover_pixmap(cover_path, _PACK_COVER_EDGE),
+            show_badge=bool(new_count),
+        )
         self._pack_cover.setPixmap(pack_cover)
         self._pack_cover.setToolTip(new_clear_tooltip() if new_count else "")
         self._clear_song_cards()
@@ -205,12 +209,14 @@ class AlbumSongCard(FluentInteractiveCard):
         root.setSpacing(SPACE_M)
 
         cover = QLabel(self)
-        cover.setFixedSize(_COVER_EDGE, _COVER_EDGE)
+        cover.setFixedSize(_COVER_SLOT, _COVER_SLOT)
         cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
         cover_path = covers.resolve_cached_song_cover(db_path, song.level_id)
-        cover_pixmap = _rounded_cover(cover_path, _COVER_EDGE)
+        cover_pixmap = cover_icon_with_badge_slot(
+            _rounded_cover(cover_path, _COVER_EDGE),
+            show_badge=song.is_new,
+        )
         if song.is_new:
-            cover_pixmap = with_notification_dot(cover_pixmap)
             cover.setToolTip(new_clear_tooltip())
         cover.setPixmap(cover_pixmap)
         cover.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)

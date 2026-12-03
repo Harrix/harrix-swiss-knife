@@ -14,6 +14,45 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _NEW_CLEAR_TOOLTIP = "New clears on latest sync"
+_BADGE_RING = 2.0
+
+
+def cover_icon_with_badge_slot(
+    pixmap: QPixmap,
+    *,
+    show_badge: bool = False,
+    color: str = SELECTION_BORDER,
+    diameter: int | None = None,
+) -> QPixmap:
+    """Keep cover full size; add a top/right margin for an optional overhanging badge.
+
+    Always expands by the same pad so badged and plain icons stay the same slot size.
+
+    """
+    if pixmap.isNull():
+        return pixmap
+    width = pixmap.width()
+    height = pixmap.height()
+    edge = min(width, height)
+    if edge <= 0:
+        return pixmap
+    pad = notification_badge_pad(edge, diameter=diameter)
+    out = QPixmap(width + pad, height + pad)
+    out.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    # Cover stays full size; badge overhangs into the transparent margin.
+    painter.drawPixmap(0, pad, pixmap)
+    if show_badge:
+        dot = _badge_diameter(edge, diameter)
+        center = QPointF(width, pad)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawEllipse(center, (dot / 2) + _BADGE_RING, (dot / 2) + _BADGE_RING)
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(center, dot / 2, dot / 2)
+    painter.end()
+    return out
 
 
 def crop_to_square(pixmap: QPixmap, edge: int) -> QPixmap:
@@ -38,6 +77,13 @@ def new_clear_tooltip() -> str:
     return _NEW_CLEAR_TOOLTIP
 
 
+def notification_badge_pad(edge: int, *, diameter: int | None = None) -> int:
+    """Return transparent margin needed so a corner badge is not clipped."""
+    if edge <= 0:
+        return 0
+    return max(4, int((_badge_diameter(edge, diameter) / 2) + _BADGE_RING + 1))
+
+
 def square_cover_pixmap(
     path: Path | None,
     edge: int,
@@ -59,37 +105,10 @@ def with_notification_dot(
     diameter: int | None = None,
 ) -> QPixmap:
     """Return a copy of `pixmap` with a top-right unread badge that overhangs the cover."""
-    if pixmap.isNull():
-        return pixmap
-    width = pixmap.width()
-    height = pixmap.height()
-    edge = min(width, height)
-    if edge <= 0:
-        return pixmap
-    # Keep the outer size stable for list icons; inset the cover so the badge
-    # can sit on the corner and stick out into the transparent margin.
-    # Pad must fit the full badge (fill + white ring) or QPainter clips it.
-    ring = 2.0
-    dot = float(diameter if diameter is not None else max(8, round(edge * 0.18)))
-    pad = max(4, int((dot / 2) + ring + 1))
-    cover_w = max(1, width - pad)
-    cover_h = max(1, height - pad)
-    cover = pixmap.scaled(
-        cover_w,
-        cover_h,
-        Qt.AspectRatioMode.IgnoreAspectRatio,
-        Qt.TransformationMode.SmoothTransformation,
-    )
-    out = QPixmap(width, height)
-    out.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(out)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.drawPixmap(0, pad, cover)
-    center = QPointF(cover_w, pad)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#ffffff"))
-    painter.drawEllipse(center, (dot / 2) + ring, (dot / 2) + ring)
-    painter.setBrush(QColor(color))
-    painter.drawEllipse(center, dot / 2, dot / 2)
-    painter.end()
-    return out
+    return cover_icon_with_badge_slot(pixmap, show_badge=True, color=color, diameter=diameter)
+
+
+def _badge_diameter(edge: int, diameter: int | None) -> float:
+    if diameter is not None:
+        return float(diameter)
+    return float(max(8, round(edge * 0.18)))

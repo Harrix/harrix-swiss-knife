@@ -101,7 +101,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         for column in (0, 1):
             table.setItemDelegateForColumn(column, self._scores_default_delegate)
         if mode == "compare":
-            table.setIconSize(QSize(_SCORE_COVER_COMPARE, _SCORE_COVER_COMPARE))
+            table.setIconSize(QSize(_SCORE_COVER_COMPARE_SLOT, _SCORE_COVER_COMPARE_SLOT))
             if self._scores_cover_delegate is None:
                 self._scores_cover_delegate = SongCompareCoverDelegate(
                     table,
@@ -110,7 +110,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 )
             table.setItemDelegateForColumn(song_column, self._scores_cover_delegate)
             return
-        table.setIconSize(QSize(_SCORE_COVER, _SCORE_COVER))
+        table.setIconSize(QSize(_SCORE_COVER_SLOT, _SCORE_COVER_SLOT))
 
     def _cancel_cover_fetch(self) -> None:
         """Request cancellation of the active background cover fetch."""
@@ -661,16 +661,16 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
     def _pack_cover_pixmap(self, pack: PackSummary) -> QPixmap:
         if self.db_manager is None:
-            return square_cover_pixmap(None, _ALBUM_ICON)
+            return cover_icon_with_badge_slot(square_cover_pixmap(None, _ALBUM_ICON))
         path = covers.resolve_cached_pack_cover(
             self.db_manager.db_path,
             pack.pack,
             list(pack.song_level_ids),
         )
-        pixmap = square_cover_pixmap(path, _ALBUM_ICON)
-        if pack.is_new:
-            return with_notification_dot(pixmap)
-        return pixmap
+        return cover_icon_with_badge_slot(
+            square_cover_pixmap(path, _ALBUM_ICON),
+            show_badge=pack.is_new,
+        )
 
     def _pack_scores_header_controls(self) -> None:
         """Group Scores filters into one host so Albums can hide them without leftover gaps."""
@@ -871,9 +871,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 if column == song_column:
                     icon = cover_icons.get(row.level_id)
                     if icon is None:
-                        cover = self._song_cover_pixmap(row.level_id, edge=cover_edge)
-                        if row.level_id in new_levels:
-                            cover = with_notification_dot(cover)
+                        cover = cover_icon_with_badge_slot(
+                            self._song_cover_pixmap(row.level_id, edge=cover_edge),
+                            show_badge=row.level_id in new_levels,
+                        )
                         icon = QIcon(cover)
                         cover_icons[row.level_id] = icon
                     item.setIcon(icon)
@@ -1028,7 +1029,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.list_albums.setUniformItemSizes(True)
         self.list_albums.setWordWrap(True)
         self.list_albums.setTextElideMode(Qt.TextElideMode.ElideNone)
-        self.list_albums.setIconSize(QSize(_ALBUM_ICON, _ALBUM_ICON))
+        self.list_albums.setIconSize(QSize(_ALBUM_ICON_SLOT, _ALBUM_ICON_SLOT))
         self.list_albums.setGridSize(QSize(_ALBUM_CARD_WIDTH + _ALBUM_GRID_GAP, _ALBUM_CARD_HEIGHT + _ALBUM_GRID_GAP))
         self.list_albums.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list_albums.setViewportMargins(0, 0, 0, 0)
@@ -1081,9 +1082,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSortingEnabled(True)
-        table.setIconSize(QSize(_SCORE_COVER, _SCORE_COVER))
+        table.setIconSize(QSize(_SCORE_COVER_SLOT, _SCORE_COVER_SLOT))
         table.verticalHeader().setVisible(False)
-        table.verticalHeader().setDefaultSectionSize(max(28, _SCORE_COVER + 8))
+        table.verticalHeader().setDefaultSectionSize(max(28, _SCORE_COVER_SLOT + 8))
         table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         table.customContextMenuRequested.connect(self._on_scores_context_menu)
         table.doubleClicked.connect(self._on_scores_double_clicked)
@@ -1425,20 +1426,21 @@ class SongCompareCoverDelegate(QStyledItemDelegate):
             span = last - first + 1
             row_height = max(1, option.rect.height())
             group_height = span * row_height
-            cover = min(self._cover_size, max(24, group_height - 2 * self._pad))
+            content = min(self._cover_size, max(24, group_height - 2 * self._pad))
+            slot = content + notification_badge_pad(content)
             group_top = option.rect.top() - (row - first) * row_height
             cover_left = option.rect.left() + self._pad
-            cover_top = group_top + max(0, (group_height - cover) // 2)
-            cover_rect = QRect(cover_left, cover_top, cover, cover)
+            cover_top = group_top + max(0, (group_height - slot) // 2)
+            cover_rect = QRect(cover_left, cover_top, slot, slot)
 
             painter.setClipRect(option.rect)
             icon = model.index(first, column).data(Qt.ItemDataRole.DecorationRole)
             if isinstance(icon, QIcon) and not icon.isNull():
-                painter.drawPixmap(cover_rect, icon.pixmap(QSize(cover, cover)))
+                painter.drawPixmap(cover_rect, icon.pixmap(QSize(slot, slot)))
 
             title = model.index(first, column).data(Qt.ItemDataRole.DisplayRole)
             if isinstance(title, str) and title:
-                text_left = cover_left + cover + self._pad
+                text_left = cover_left + slot + self._pad
                 text_rect = QRect(
                     text_left,
                     group_top,
@@ -1535,20 +1537,21 @@ def paint(
             span = last - first + 1
             row_height = max(1, option.rect.height())
             group_height = span * row_height
-            cover = min(self._cover_size, max(24, group_height - 2 * self._pad))
+            content = min(self._cover_size, max(24, group_height - 2 * self._pad))
+            slot = content + notification_badge_pad(content)
             group_top = option.rect.top() - (row - first) * row_height
             cover_left = option.rect.left() + self._pad
-            cover_top = group_top + max(0, (group_height - cover) // 2)
-            cover_rect = QRect(cover_left, cover_top, cover, cover)
+            cover_top = group_top + max(0, (group_height - slot) // 2)
+            cover_rect = QRect(cover_left, cover_top, slot, slot)
 
             painter.setClipRect(option.rect)
             icon = model.index(first, column).data(Qt.ItemDataRole.DecorationRole)
             if isinstance(icon, QIcon) and not icon.isNull():
-                painter.drawPixmap(cover_rect, icon.pixmap(QSize(cover, cover)))
+                painter.drawPixmap(cover_rect, icon.pixmap(QSize(slot, slot)))
 
             title = model.index(first, column).data(Qt.ItemDataRole.DisplayRole)
             if isinstance(title, str) and title:
-                text_left = cover_left + cover + self._pad
+                text_left = cover_left + slot + self._pad
                 text_rect = QRect(
                     text_left,
                     group_top,
