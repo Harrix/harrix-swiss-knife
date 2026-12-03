@@ -31,7 +31,6 @@ from harrix_swiss_knife.apps.common.tracker_layout_chrome import polish_left_fie
 from harrix_swiss_knife.apps.common.ui_chrome import (
     SELECTION_BG,
     SELECTION_TEXT,
-    apply_soft_form_spin_fills,
     button_cta_cyan_qss,
     button_idle_qss,
     muted_caption_qss,
@@ -495,7 +494,6 @@ def _polish_form_column(host: Any) -> None:
     else:
         quiet_group_box(host.groupBox_food_yesterday, untitled=True)
 
-    apply_soft_form_spin_fills(host, ("spinBox_food_weight", "doubleSpinBox_food_calories"))
     _expand_food_form_value_fields(host)
     refresh_food_item_state_label(host, host.lineEdit_food_manual_name.text() or None)
 
