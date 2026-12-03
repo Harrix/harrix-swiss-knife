@@ -126,7 +126,7 @@ class BeatSaberChartsPanel(QWidget):
             prev_year=self._on_heatmap_prev_year,
             next_year=self._on_heatmap_next_year,
         )
-        self._toolbar.set_mode("labels_only")
+        self._toolbar.set_mode("refresh_only")
 
         self._goal_caption = CaptionLabel("", right)
         self._goal_caption.setWordWrap(True)
@@ -223,7 +223,7 @@ class BeatSaberChartsPanel(QWidget):
         if is_heatmap:
             self._toolbar.set_mode("heatmap")
         else:
-            self._toolbar.set_mode("labels_only")
+            self._toolbar.set_mode("refresh_only")
 
     def _clear_heatmap_layout(self) -> None:
         while self._heatmap_layout.count():

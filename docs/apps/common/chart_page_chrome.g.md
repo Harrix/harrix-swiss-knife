@@ -424,7 +424,7 @@ class ChartToolbar:
         is_heatmap = mode == "heatmap"
 
         show_period = is_range or is_heatmap
-        show_labels = mode != "heatmap"
+        show_labels = mode not in {"heatmap", "refresh_only"}
         show_dates = is_range
         show_presets = is_range
         show_year_nav = is_heatmap
@@ -1240,7 +1240,7 @@ def set_mode(
         is_heatmap = mode == "heatmap"
 
         show_period = is_range or is_heatmap
-        show_labels = mode != "heatmap"
+        show_labels = mode not in {"heatmap", "refresh_only"}
         show_dates = is_range
         show_presets = is_range
         show_year_nav = is_heatmap

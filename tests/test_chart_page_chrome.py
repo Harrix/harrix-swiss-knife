@@ -9,41 +9,6 @@ from harrix_swiss_knife.apps.common.chart_page_chrome import ChartToolbar
 _APP: QApplication | None = None
 
 
-def _ensure_app() -> QApplication:
-    global _APP  # noqa: PLW0603
-    existing = QApplication.instance()
-    if isinstance(existing, QApplication):
-        return existing
-    _APP = QApplication([])
-    return _APP
-
-
-def _shown_toolbar() -> ChartToolbar:
-    _ensure_app()
-    toolbar = ChartToolbar()
-    frame = toolbar.build()
-    frame.show()
-    return toolbar
-
-
-def test_chart_toolbar_range_mode_shows_dates_hides_count() -> None:
-    toolbar = _shown_toolbar()
-    toolbar.set_mode("range")
-    assert toolbar.combo_period is not None
-    assert not toolbar.combo_period.isHidden()
-    assert toolbar.date_from is not None
-    assert not toolbar.date_from.isHidden()
-    assert toolbar.button_last_week is not None
-    assert not toolbar.button_last_week.isHidden()
-    assert toolbar.spin_count is not None
-    assert toolbar.spin_count.isHidden()
-    assert toolbar.spin_count.suffix() == ""
-    assert toolbar.combo_month is not None
-    assert toolbar.combo_month.isHidden()
-    assert toolbar.button_prev_year is not None
-    assert toolbar.button_prev_year.isHidden()
-
-
 def test_chart_toolbar_compare_last_uses_months_suffix() -> None:
     toolbar = _shown_toolbar()
     toolbar.set_mode("compare_last")
@@ -85,6 +50,35 @@ def test_chart_toolbar_heatmap_shows_year_nav() -> None:
     assert toolbar.button_last_month.isHidden()
 
 
+def test_chart_toolbar_labels_only_hides_count() -> None:
+    toolbar = _shown_toolbar()
+    toolbar.set_mode("labels_only", show_count=False)
+    assert toolbar.combo_labels is not None
+    assert not toolbar.combo_labels.isHidden()
+    assert toolbar.spin_count is not None
+    assert toolbar.spin_count.isHidden()
+    assert toolbar.date_from is not None
+    assert toolbar.date_from.isHidden()
+
+
+def test_chart_toolbar_range_mode_shows_dates_hides_count() -> None:
+    toolbar = _shown_toolbar()
+    toolbar.set_mode("range")
+    assert toolbar.combo_period is not None
+    assert not toolbar.combo_period.isHidden()
+    assert toolbar.date_from is not None
+    assert not toolbar.date_from.isHidden()
+    assert toolbar.button_last_week is not None
+    assert not toolbar.button_last_week.isHidden()
+    assert toolbar.spin_count is not None
+    assert toolbar.spin_count.isHidden()
+    assert toolbar.spin_count.suffix() == ""
+    assert toolbar.combo_month is not None
+    assert toolbar.combo_month.isHidden()
+    assert toolbar.button_prev_year is not None
+    assert toolbar.button_prev_year.isHidden()
+
+
 def test_chart_toolbar_refresh_is_on_the_right() -> None:
     """Period and Labels come first; Refresh is the last control on row 1."""
     toolbar = _shown_toolbar()
@@ -100,12 +94,27 @@ def test_chart_toolbar_refresh_is_on_the_right() -> None:
     assert toolbar.row1.spacing() == 8
 
 
-def test_chart_toolbar_labels_only_hides_count() -> None:
+def test_chart_toolbar_refresh_only_hides_labels() -> None:
     toolbar = _shown_toolbar()
-    toolbar.set_mode("labels_only", show_count=False)
+    toolbar.set_mode("refresh_only")
     assert toolbar.combo_labels is not None
-    assert not toolbar.combo_labels.isHidden()
-    assert toolbar.spin_count is not None
-    assert toolbar.spin_count.isHidden()
-    assert toolbar.date_from is not None
-    assert toolbar.date_from.isHidden()
+    assert toolbar.combo_labels.isHidden()
+    assert toolbar.refresh_button is not None
+    assert not toolbar.refresh_button.isHidden()
+
+
+def _ensure_app() -> QApplication:
+    global _APP  # noqa: PLW0603
+    existing = QApplication.instance()
+    if isinstance(existing, QApplication):
+        return existing
+    _APP = QApplication([])
+    return _APP
+
+
+def _shown_toolbar() -> ChartToolbar:
+    _ensure_app()
+    toolbar = ChartToolbar()
+    frame = toolbar.build()
+    frame.show()
+    return toolbar
