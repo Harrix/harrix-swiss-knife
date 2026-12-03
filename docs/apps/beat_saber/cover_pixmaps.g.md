@@ -72,7 +72,7 @@ def cover_icon_with_badge_slot(
 ## 🔧 Function `crop_to_square`
 
 ```python
-def crop_to_square(pixmap: QPixmap, edge: int) -> QPixmap
+def crop_to_square(pixmap: QPixmap, edge: int, *, smooth: bool = True) -> QPixmap
 ```
 
 Scale with cover-fit, then center-crop to an exact square.
@@ -81,16 +81,17 @@ Scale with cover-fit, then center-crop to an exact square.
 <summary>Code:</summary>
 
 ```python
-def crop_to_square(pixmap: QPixmap, edge: int) -> QPixmap:
+def crop_to_square(pixmap: QPixmap, edge: int, *, smooth: bool = True) -> QPixmap:
     if edge <= 0 or pixmap.isNull():
         return QPixmap()
     if pixmap.width() == edge and pixmap.height() == edge:
         return pixmap
+    transform = Qt.TransformationMode.SmoothTransformation if smooth else Qt.TransformationMode.FastTransformation
     scaled = pixmap.scaled(
         edge,
         edge,
         Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-        Qt.TransformationMode.SmoothTransformation,
+        transform,
     )
     x = max(0, (scaled.width() - edge) // 2)
     y = max(0, (scaled.height() - edge) // 2)
@@ -140,7 +141,7 @@ def notification_badge_pad(edge: int, *, diameter: int | None = None) -> int:
 ## 🔧 Function `square_cover_pixmap`
 
 ```python
-def square_cover_pixmap(path: Path | None, edge: int, *, fallback_icon: str = 'disc-3') -> QPixmap
+def square_cover_pixmap(path: Path | None, edge: int, *, fallback_icon: str = 'disc-3', smooth: bool = True) -> QPixmap
 ```
 
 Load `path` and return an exact `edge`x`edge` pixmap (center-cropped).
@@ -154,11 +155,12 @@ def square_cover_pixmap(
     edge: int,
     *,
     fallback_icon: str = "disc-3",
+    smooth: bool = True,
 ) -> QPixmap:
     if path is not None and path.is_file():
         pixmap = QPixmap(str(path))
         if not pixmap.isNull():
-            return crop_to_square(pixmap, edge)
+            return crop_to_square(pixmap, edge, smooth=smooth)
     return create_lucide_icon(fallback_icon, edge, color=SELECTION_BORDER).pixmap(QSize(edge, edge))
 ```
 

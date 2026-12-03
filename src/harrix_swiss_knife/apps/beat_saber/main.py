@@ -108,6 +108,7 @@ _SCORE_COVER = 28
 _SCORE_COVER_SLOT = _SCORE_COVER + notification_badge_pad(_SCORE_COVER)
 _SCORE_COVER_COMPARE = 80
 _SCORE_COVER_COMPARE_SLOT = _SCORE_COVER_COMPARE + notification_badge_pad(_SCORE_COVER_COMPARE)
+_SCORES_BUILD_PUMP_EVERY = 250
 _MODE_CAPTIONS = {
     "history": "History: recent clear events from sync and import.",
     "missing": "Missing: charts below the Clear goal from Settings; goal-met rows stay pale.",
@@ -135,6 +136,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._scores_proxy: SongMergeProxyModel | None = None
         self._scores_cover_delegate: SongCompareCoverDelegate | None = None
         self._scores_default_delegate: QStyledItemDelegate | None = None
+        self._song_cover_cache: dict[tuple[str, int], QPixmap] = {}
         self._charts_panel: BeatSaberChartsPanel | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
@@ -469,6 +471,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._cover_last_progress = None
         self.statusBar().showMessage(result.message)
         message_box.information(self, "Download song covers", result.message)
+        self._song_cover_cache.clear()
         self._refresh_all_views()
         if not result.cancelled and result.cached < result.total_songs:
             # Keep quiet background retry for remaining temporary failures.
@@ -819,6 +822,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if self.tabWidget.currentWidget() is self.tab_albums:
             self._refresh_albums()
         elif self.tabWidget.currentWidget() is self.tab_scores:
+            self._song_cover_cache.clear()
             self._refresh_scores_table()
 
     def _refresh_album_icons(self) -> None:
@@ -914,69 +918,99 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if self.db_manager is None:
             return
         mode = self._selected_mode()
-        headers, rows = self.db_manager.list_score_rows(
-            mode=mode,
-            source=self._selected_source(),
-            difficulty=self._selected_difficulty(),
-            require_fc=self.check_require_fc.isChecked(),
-            search=self.line_search.text(),
-            clear_goal=self._clear_goal(),
-        )
-        # Song is column 1 in History (after Observed), else column 0.
-        song_column = 1 if mode == "history" else 0
-        cover_edge = _SCORE_COVER_COMPARE if mode in {"compare", "missing"} else _SCORE_COVER
+        source = self._selected_source()
+        difficulty = self._selected_difficulty()
+        require_fc = self.check_require_fc.isChecked()
+        search = self.line_search.text()
+        clear_goal = self._clear_goal()
+        db = self.db_manager
 
-        model = QStandardItemModel(self)
-        model.setHorizontalHeaderLabels(list(headers))
-        muted = QColor(MUTED_TEXT)
-        pale_bg = QColor(SELECTION_BG)
-        pale_bg.setAlpha(110)
-        band_a = QColor("#f7fafc")
-        band_b = QColor("#eef3f8")
-        previous_level = ""
-        band_toggle = False
-        cover_icons: dict[str, QIcon] = {}
-        new_levels = {row.level_id for row in rows if row.is_new}
+        toast = ToastCountdownNotification("Loading scores…", parent=self)
+        toast.start_countdown(activate=False)
+        table = self.tableView_scores
+        table.setUpdatesEnabled(False)
+        try:
 
-        for row in rows:
-            if row.level_id != previous_level:
-                band_toggle = not band_toggle
-                previous_level = row.level_id
-            band = band_a if band_toggle else band_b
-            items: list[QStandardItem] = []
-            for column, value in enumerate(row.cells):
-                item = QStandardItem(str(value))
-                item.setEditable(False)
-                item.setData(row.level_id, _ROLE_LEVEL_ID)
-                if column == song_column:
-                    icon = cover_icons.get(row.level_id)
-                    if icon is None:
-                        cover = cover_icon_with_badge_slot(
-                            self._song_cover_pixmap(row.level_id, edge=cover_edge),
-                            show_badge=row.level_id in new_levels,
-                        )
-                        icon = QIcon(cover)
-                        cover_icons[row.level_id] = icon
-                    item.setIcon(icon)
-                    if row.level_id in new_levels:
-                        item.setToolTip(new_clear_tooltip())
-                if row.is_pale:
-                    item.setForeground(QBrush(muted))
-                    item.setBackground(QBrush(pale_bg))
-                else:
-                    item.setBackground(QBrush(band))
-                    item.setForeground(QBrush(QColor(SELECTION_TEXT)))
-                items.append(item)
-            model.appendRow(items)
+            def _query() -> tuple[list[str], list[database_manager.ScoreTableRow]]:
+                return db.list_score_rows(
+                    mode=mode,
+                    source=source,
+                    difficulty=difficulty,
+                    require_fc=require_fc,
+                    search=search,
+                    clear_goal=clear_goal,
+                )
 
-        proxy = SongMergeProxyModel(self)
-        proxy.set_song_column(song_column)
-        proxy.setSourceModel(model)
-        self._scores_proxy = proxy
-        self.tableView_scores.setModel(proxy)
-        self._apply_scores_song_cover_chrome(mode=mode, song_column=song_column)
-        apply_stored_table_header_sort(self.tableView_scores)
-        make_table_columns_resizable(self.tableView_scores, stretch_last=True, force_reinit=True)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(_query)
+                while not future.done():
+                    toast.pump_events()
+                    sleep(0.05)
+                headers, rows = future.result()
+
+            # Song is column 1 in History (after Observed), else column 0.
+            song_column = 1 if mode == "history" else 0
+            cover_edge = _SCORE_COVER_COMPARE if mode in {"compare", "missing"} else _SCORE_COVER
+            merge_icons = mode in {"compare", "missing"}
+
+            model = QStandardItemModel(self)
+            model.setHorizontalHeaderLabels(list(headers))
+            muted = QColor(MUTED_TEXT)
+            pale_bg = QColor(SELECTION_BG)
+            pale_bg.setAlpha(110)
+            band_a = QColor("#f7fafc")
+            band_b = QColor("#eef3f8")
+            previous_level = ""
+            band_toggle = False
+            cover_icons: dict[str, QIcon] = {}
+            new_levels = {row.level_id for row in rows if row.is_new}
+
+            for row_index, row in enumerate(rows):
+                song_start = row.level_id != previous_level
+                if song_start:
+                    band_toggle = not band_toggle
+                    previous_level = row.level_id
+                band = band_a if band_toggle else band_b
+                items: list[QStandardItem] = []
+                for column, value in enumerate(row.cells):
+                    item = QStandardItem(str(value))
+                    item.setEditable(False)
+                    item.setData(row.level_id, _ROLE_LEVEL_ID)
+                    if column == song_column and (song_start or not merge_icons):
+                        icon = cover_icons.get(row.level_id)
+                        if icon is None:
+                            cover = cover_icon_with_badge_slot(
+                                self._song_cover_pixmap(row.level_id, edge=cover_edge),
+                                show_badge=row.level_id in new_levels,
+                            )
+                            icon = QIcon(cover)
+                            cover_icons[row.level_id] = icon
+                        item.setIcon(icon)
+                        if row.level_id in new_levels:
+                            item.setToolTip(new_clear_tooltip())
+                    if row.is_pale:
+                        item.setForeground(QBrush(muted))
+                        item.setBackground(QBrush(pale_bg))
+                    else:
+                        item.setBackground(QBrush(band))
+                        item.setForeground(QBrush(QColor(SELECTION_TEXT)))
+                    items.append(item)
+                model.appendRow(items)
+                if row_index > 0 and row_index % _SCORES_BUILD_PUMP_EVERY == 0:
+                    toast.set_message(f"Loading scores… {row_index}/{len(rows)}")
+                    toast.pump_events()
+
+            proxy = SongMergeProxyModel(self)
+            proxy.set_song_column(song_column)
+            proxy.setSourceModel(model)
+            self._scores_proxy = proxy
+            table.setModel(proxy)
+            self._apply_scores_song_cover_chrome(mode=mode, song_column=song_column)
+            apply_stored_table_header_sort(table)
+            make_table_columns_resizable(table, stretch_last=True, force_reinit=True)
+        finally:
+            table.setUpdatesEnabled(True)
+            toast.close()
 
     def _run_with_toast(
         self,
@@ -1219,11 +1253,17 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._connect_exit_about_actions()
 
     def _song_cover_pixmap(self, level_id: str, *, edge: int = _SCORE_COVER) -> QPixmap:
-        """Return a square song cover for Scores table rows."""
+        """Return a square song cover for Scores table rows (cached per level/edge)."""
+        cached = self._song_cover_cache.get((level_id, edge))
+        if cached is not None:
+            return cached
         if self.db_manager is None:
-            return square_cover_pixmap(None, edge)
-        path = covers.resolve_cached_song_cover(self.db_manager.db_path, level_id)
-        return square_cover_pixmap(path, edge)
+            pixmap = square_cover_pixmap(None, edge, smooth=False)
+        else:
+            path = covers.resolve_cached_song_cover(self.db_manager.db_path, level_id)
+            pixmap = square_cover_pixmap(path, edge, smooth=False)
+        self._song_cover_cache[(level_id, edge)] = pixmap
+        return pixmap
 
     def _start_cover_fetch(self, *, retry_misses: bool = False) -> None:
         """Fetch missing BeatLeader covers in the background."""
