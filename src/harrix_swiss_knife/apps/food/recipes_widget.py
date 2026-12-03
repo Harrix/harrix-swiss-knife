@@ -618,7 +618,7 @@ class RecipesWidget(QWidget):
         try:
             log_names = self._db.get_recent_food_names_for_autocomplete(500)
             item_names = self._db.get_food_item_names_for_autocomplete()
-            merged = merge_food_autocomplete_entries(log_names, item_names)
+            merged = merge_food_autocomplete_entries(item_names, log_names)
             for entry in merged:
                 self._completer_source.appendRow(make_food_autocomplete_item(entry))
             self._completer_proxy.invalidateFilter()

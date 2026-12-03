@@ -1631,19 +1631,26 @@ def merge_food_autocomplete_entries(
 ) -> list[FoodAutocompleteEntry]:
     """Merge autocomplete entries, keeping primary order and filling empty English names.
 
-    Later lists override `is_recipe` / `calories_per_100g` when the same name appears
-    again (so recipe entries can decorate an existing catalog/log name).
-    `is_food_item` and `is_drink` are combined with OR.
+    Names are matched case-insensitively so a catalog item and a log row with the
+    same spelling share one dropdown row. Catalog (`is_food_item`) spelling and
+    Lucide icon win over a log-only row. Later lists can still set `is_recipe` /
+    recipe calories. `is_food_item` and `is_drink` are combined with OR.
 
     """
     merged: dict[str, FoodAutocompleteEntry] = {}
     for group in (primary, secondary, *extra):
         for entry in group:
-            existing = merged.get(entry.name)
+            key = entry.name.casefold()
+            existing = merged.get(key)
             if existing is None:
-                merged[entry.name] = entry
+                merged[key] = entry
                 continue
-            name_en = existing.name_en if existing.name_en is not None else entry.name_en
+            # Prefer the catalog name when a food-items row meets a log-only row.
+            canonical_name = entry.name if entry.is_food_item and not existing.is_food_item else existing.name
+            if entry.is_food_item and entry.name_en is not None:
+                name_en = entry.name_en
+            else:
+                name_en = existing.name_en if existing.name_en is not None else entry.name_en
             is_recipe = existing.is_recipe or entry.is_recipe
             calories = entry.calories_per_100g if entry.is_recipe else existing.calories_per_100g
             if entry.is_recipe and entry.calories_per_100g is not None:
@@ -1653,8 +1660,8 @@ def merge_food_autocomplete_entries(
             icon_lucide = existing.icon_lucide or entry.icon_lucide
             if entry.is_food_item and entry.icon_lucide:
                 icon_lucide = entry.icon_lucide
-            merged[entry.name] = FoodAutocompleteEntry(
-                name=entry.name,
+            merged[key] = FoodAutocompleteEntry(
+                name=canonical_name,
                 name_en=name_en,
                 is_recipe=is_recipe,
                 is_food_item=existing.is_food_item or entry.is_food_item,

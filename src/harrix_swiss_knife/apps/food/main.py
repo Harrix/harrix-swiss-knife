@@ -5875,9 +5875,10 @@ class MainWindow(
             log_names = self.db_manager.get_recent_food_names_for_autocomplete(self.name_autocomplete_log_limit)
             item_names = self.db_manager.get_food_item_names_for_autocomplete()
             recipe_names = self.db_manager.get_recipe_names_for_autocomplete()
+            # Catalog first so same-name log rows (e.g. half portion) keep the food-items entry.
             merged_entries = database_manager.merge_food_autocomplete_entries(
-                log_names,
                 item_names,
+                log_names,
                 recipe_names,
             )
 

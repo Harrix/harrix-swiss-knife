@@ -347,15 +347,7 @@ class FoodNameAutocompleteProxyModel(QSortFilterProxyModel):
             return False
 
         if not self.filter_text:
-            left_data = source_model.data(source_left, Qt.ItemDataRole.DisplayRole)
-            right_data = source_model.data(source_right, Qt.ItemDataRole.DisplayRole)
-            if left_data is None or right_data is None:
-                return False
-            left_lower = str(left_data).lower()
-            right_lower = str(right_data).lower()
-            if left_lower != right_lower:
-                return left_lower < right_lower
-            return source_left.row() < source_right.row()
+            return _autocomplete_name_less_than(source_model, source_left, source_right)
 
         left_tier = _row_match_tier(source_model, source_left, self.filter_text)
         right_tier = _row_match_tier(source_model, source_right, self.filter_text)
@@ -365,17 +357,7 @@ class FoodNameAutocompleteProxyModel(QSortFilterProxyModel):
         if left_rank != right_rank:
             return left_rank < right_rank
 
-        left_data = source_model.data(source_left, Qt.ItemDataRole.DisplayRole)
-        right_data = source_model.data(source_right, Qt.ItemDataRole.DisplayRole)
-        if left_data is None or right_data is None:
-            return False
-
-        left_lower = str(left_data).lower()
-        right_lower = str(right_data).lower()
-        if left_lower != right_lower:
-            return left_lower < right_lower
-
-        return source_left.row() < source_right.row()
+        return _autocomplete_name_less_than(source_model, source_left, source_right)
 
     def set_filter_text(self, text: str) -> None:
         """Set the filter text and trigger re-filtering and sorting."""
@@ -455,15 +437,7 @@ def lessThan(  # noqa: N802
             return False
 
         if not self.filter_text:
-            left_data = source_model.data(source_left, Qt.ItemDataRole.DisplayRole)
-            right_data = source_model.data(source_right, Qt.ItemDataRole.DisplayRole)
-            if left_data is None or right_data is None:
-                return False
-            left_lower = str(left_data).lower()
-            right_lower = str(right_data).lower()
-            if left_lower != right_lower:
-                return left_lower < right_lower
-            return source_left.row() < source_right.row()
+            return _autocomplete_name_less_than(source_model, source_left, source_right)
 
         left_tier = _row_match_tier(source_model, source_left, self.filter_text)
         right_tier = _row_match_tier(source_model, source_right, self.filter_text)
@@ -473,17 +447,7 @@ def lessThan(  # noqa: N802
         if left_rank != right_rank:
             return left_rank < right_rank
 
-        left_data = source_model.data(source_left, Qt.ItemDataRole.DisplayRole)
-        right_data = source_model.data(source_right, Qt.ItemDataRole.DisplayRole)
-        if left_data is None or right_data is None:
-            return False
-
-        left_lower = str(left_data).lower()
-        right_lower = str(right_data).lower()
-        if left_lower != right_lower:
-            return left_lower < right_lower
-
-        return source_left.row() < source_right.row()
+        return _autocomplete_name_less_than(source_model, source_left, source_right)
 ```
 
 </details>
@@ -581,6 +545,7 @@ def make_food_autocomplete_item(entry: FoodAutocompleteEntry) -> QStandardItem:
     item = QStandardItem(display if entry.is_recipe else entry.name)
     item.setData(entry.name, Qt.ItemDataRole.EditRole)
     item.setData(entry.name_en or "", Qt.ItemDataRole.UserRole)
+    item.setData(entry.is_food_item, FOOD_AUTOCOMPLETE_IS_FOOD_ITEM_ROLE)
     icon = food_autocomplete_row_icon(entry)
     if not icon.isNull():
         item.setIcon(icon)
