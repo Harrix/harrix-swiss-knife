@@ -275,6 +275,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(songs)")}
             if "cover_url" not in cols:
                 conn.execute("ALTER TABLE songs ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''")
+            _repair_clears_current_sync_run_ids(conn)
             conn.commit()
 
     def is_empty_tracker(self) -> bool:
@@ -420,7 +421,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
     def list_packs(self) -> list[PackSummary]:
         """Return official packs with clear progress and New badge state."""
-        latest = self.latest_sync_run_id()
+        latest_by_source = self.latest_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             songs = conn.execute(
                 """
@@ -440,9 +441,10 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
         cleared_keys: set[tuple[str, int]] = set()
         new_levels: set[str] = set()
-        for level_id, difficulty, _source, sync_run_id in clears:
+        for level_id, difficulty, source, sync_run_id in clears:
             cleared_keys.add((str(level_id), int(difficulty)))
-            if latest is not None and sync_run_id is not None and int(sync_run_id) == latest:
+            sync_i = int(sync_run_id) if sync_run_id is not None else None
+            if _is_new_for_source(str(source), sync_i, latest_by_source):
                 new_levels.add(str(level_id))
 
         by_pack: dict[str, list[tuple[str, str]]] = {}
@@ -1020,6 +1022,7 @@ def ensure_schema(self) -> None:
             cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(songs)")}
             if "cover_url" not in cols:
                 conn.execute("ALTER TABLE songs ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''")
+            _repair_clears_current_sync_run_ids(conn)
             conn.commit()
 ```
 
@@ -1277,7 +1280,7 @@ Return official packs with clear progress and New badge state.
 
 ```python
 def list_packs(self) -> list[PackSummary]:
-        latest = self.latest_sync_run_id()
+        latest_by_source = self.latest_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             songs = conn.execute(
                 """
@@ -1297,9 +1300,10 @@ def list_packs(self) -> list[PackSummary]:
 
         cleared_keys: set[tuple[str, int]] = set()
         new_levels: set[str] = set()
-        for level_id, difficulty, _source, sync_run_id in clears:
+        for level_id, difficulty, source, sync_run_id in clears:
             cleared_keys.add((str(level_id), int(difficulty)))
-            if latest is not None and sync_run_id is not None and int(sync_run_id) == latest:
+            sync_i = int(sync_run_id) if sync_run_id is not None else None
+            if _is_new_for_source(str(source), sync_i, latest_by_source):
                 new_levels.add(str(level_id))
 
         by_pack: dict[str, list[tuple[str, str]]] = {}

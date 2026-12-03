@@ -79,6 +79,34 @@ def test_ingest_creates_history_and_missing(tmp_path: Path) -> None:
     assert current == ("S", 0)
     assert missing_expert_plus is not None
 
+    with sqlite3.connect(db_path) as conn:
+        sync_after_change = conn.execute(
+            "SELECT sync_run_id FROM clears_current WHERE level_id = ? AND difficulty = 2 AND source = 'pc'",
+            ("EnterSandman",),
+        ).fetchone()
+    assert sync_after_change is not None
+
+    third = ingest_player_data(
+        db_path,
+        player,
+        source="pc",
+        observed_at="2026-11-27T10:00:00+03:00",
+        seed_catalog=False,
+    )
+    assert third.ok
+    assert third.clears_updated == 0
+    assert third.history_rows == 0
+
+    with sqlite3.connect(db_path) as conn:
+        sync_after_noop = conn.execute(
+            "SELECT sync_run_id FROM clears_current WHERE level_id = ? AND difficulty = 2 AND source = 'pc'",
+            ("EnterSandman",),
+        ).fetchone()
+        sync_runs = conn.execute("SELECT COUNT(*) FROM sync_runs").fetchone()
+    assert sync_after_noop == sync_after_change
+    assert sync_runs is not None
+    assert int(sync_runs[0]) == 3
+
 
 def _create_db(tmp_path: Path) -> Path:
     recover = Path("src/harrix_swiss_knife/apps/beat_saber/recover.sql")

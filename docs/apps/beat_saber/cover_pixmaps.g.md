@@ -99,7 +99,7 @@ def square_cover_pixmap(
 def with_notification_dot(pixmap: QPixmap, *, color: str = SELECTION_BORDER, diameter: int | None = None) -> QPixmap
 ```
 
-Return a copy of `pixmap` with a top-right unread-style notification dot.
+Return a copy of `pixmap` with a top-right unread badge that overhangs the cover.
 
 <details>
 <summary>Code:</summary>
@@ -113,23 +113,34 @@ def with_notification_dot(
 ) -> QPixmap:
     if pixmap.isNull():
         return pixmap
-    edge = min(pixmap.width(), pixmap.height())
+    width = pixmap.width()
+    height = pixmap.height()
+    edge = min(width, height)
     if edge <= 0:
         return pixmap
-    out = QPixmap(pixmap.size())
+    # Keep the outer size stable for list icons; inset the cover so the badge
+    # can sit on the corner and stick out into the transparent margin.
+    pad = max(3, round(edge * 0.08))
+    cover_w = max(1, width - pad)
+    cover_h = max(1, height - pad)
+    cover = pixmap.scaled(
+        cover_w,
+        cover_h,
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    out = QPixmap(width, height)
     out.fill(Qt.GlobalColor.transparent)
     painter = QPainter(out)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.drawPixmap(0, 0, pixmap)
-    dot = diameter if diameter is not None else max(6, round(edge * 0.16))
-    margin = max(1, round(edge * 0.06))
-    x = pixmap.width() - margin - dot
-    y = margin
+    painter.drawPixmap(0, pad, cover)
+    dot = diameter if diameter is not None else max(8, round(edge * 0.18))
+    center = QPointF(cover_w, pad)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor("#ffffff"))
-    painter.drawEllipse(x - 1, y - 1, dot + 2, dot + 2)
+    painter.drawEllipse(center, (dot / 2) + 1.5, (dot / 2) + 1.5)
     painter.setBrush(QColor(color))
-    painter.drawEllipse(x, y, dot, dot)
+    painter.drawEllipse(center, dot / 2, dot / 2)
     painter.end()
     return out
 ```

@@ -213,6 +213,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(songs)")}
             if "cover_url" not in cols:
                 conn.execute("ALTER TABLE songs ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''")
+            _repair_clears_current_sync_run_ids(conn)
             conn.commit()
 
     def is_empty_tracker(self) -> bool:
@@ -358,7 +359,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
     def list_packs(self) -> list[PackSummary]:
         """Return official packs with clear progress and New badge state."""
-        latest = self.latest_sync_run_id()
+        latest_by_source = self.latest_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             songs = conn.execute(
                 """
@@ -378,9 +379,10 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
         cleared_keys: set[tuple[str, int]] = set()
         new_levels: set[str] = set()
-        for level_id, difficulty, _source, sync_run_id in clears:
+        for level_id, difficulty, source, sync_run_id in clears:
             cleared_keys.add((str(level_id), int(difficulty)))
-            if latest is not None and sync_run_id is not None and int(sync_run_id) == latest:
+            sync_i = int(sync_run_id) if sync_run_id is not None else None
+            if _is_new_for_source(str(source), sync_i, latest_by_source):
                 new_levels.add(str(level_id))
 
         by_pack: dict[str, list[tuple[str, str]]] = {}
@@ -1057,6 +1059,42 @@ def _observed_day(observed_at: str) -> date | None:
             except ValueError:
                 return None
         return None
+
+
+def _repair_clears_current_sync_run_ids(conn: sqlite3.Connection) -> None:
+    """Rewind `clears_current.sync_run_id` to the last real change in history.
+
+    Older syncs stamped every scanned clear with the latest run ID. New badges
+    should only follow charts that actually changed.
+
+    """
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'clears_history'").fetchone():
+        return
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'clears_current'").fetchone():
+        return
+    conn.execute(
+        """
+        UPDATE clears_current
+        SET sync_run_id = (
+            SELECT h.sync_run_id
+            FROM clears_history AS h
+            WHERE h.level_id = clears_current.level_id
+              AND h.characteristic = clears_current.characteristic
+              AND h.difficulty = clears_current.difficulty
+              AND h.source = clears_current.source
+            ORDER BY h._id DESC
+            LIMIT 1
+        )
+        WHERE EXISTS (
+            SELECT 1
+            FROM clears_history AS h
+            WHERE h.level_id = clears_current.level_id
+              AND h.characteristic = clears_current.characteristic
+              AND h.difficulty = clears_current.difficulty
+              AND h.source = clears_current.source
+        )
+        """
+    )
 
 
 def _source_clear_state(raw: tuple[str, bool, int, bool] | None) -> SourceClearState | None:

@@ -230,30 +230,34 @@ def _apply_clears(
             or int(previous[2]) != clear.high_score
             or int(previous[3]) != clear.play_count
         )
-        if changed:
-            conn.execute(
-                """
-                INSERT INTO clears_history (
-                    level_id, characteristic, difficulty, source,
-                    max_rank, rank_name, full_combo, high_score, play_count,
-                    observed_at, sync_run_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    clear.level_id,
-                    clear.characteristic,
-                    clear.difficulty,
-                    source,
-                    clear.max_rank,
-                    clear.rank_name,
-                    int(clear.full_combo),
-                    clear.high_score,
-                    clear.play_count,
-                    observed_at,
-                    sync_run_id,
-                ),
-            )
-            result.history_rows += 1
+        # Unchanged clears keep their previous sync_run_id so "new" badges
+        # only mark charts that actually changed in this sync.
+        if not changed:
+            continue
+
+        conn.execute(
+            """
+            INSERT INTO clears_history (
+                level_id, characteristic, difficulty, source,
+                max_rank, rank_name, full_combo, high_score, play_count,
+                observed_at, sync_run_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                clear.level_id,
+                clear.characteristic,
+                clear.difficulty,
+                source,
+                clear.max_rank,
+                clear.rank_name,
+                int(clear.full_combo),
+                clear.high_score,
+                clear.play_count,
+                observed_at,
+                sync_run_id,
+            ),
+        )
+        result.history_rows += 1
 
         conn.execute(
             """
@@ -287,7 +291,7 @@ def _apply_clears(
         )
         if previous is None:
             result.clears_inserted += 1
-        elif changed:
+        else:
             result.clears_updated += 1
     return result
 

@@ -26,7 +26,6 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     BUTTON_DANGER_BG,
     BUTTON_SUCCESS_BG,
     MUTED_TEXT,
-    SELECTION_BORDER,
 )
 from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_DEFAULT, clear_status_kind
 from harrix_swiss_knife.fluent.theme import bind_theme, fluent_font
@@ -226,11 +225,6 @@ class AlbumSongCard(FluentInteractiveCard):
         title.setFont(fluent_font(self.font(), TYPE_BODY, weight=QFont.Weight.DemiBold))
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         title_row.addWidget(title, stretch=1)
-        if song.is_new:
-            title_row.addWidget(
-                _notification_dot(self),
-                alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight,
-            )
         body.addLayout(title_row)
         body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
         root.addLayout(body, stretch=1)
@@ -312,24 +306,6 @@ class _ChartProgressGrid(QWidget):
 
 def _cover_pixmap(path: Path | None, edge: int) -> QPixmap:
     return square_cover_pixmap(path, edge)
-
-
-def _notification_dot(parent: QWidget) -> QLabel:
-    """Small unread-style marker for a song title row."""
-    label = QLabel(parent)
-    label.setFixedSize(10, 10)
-    label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-    label.setToolTip(new_clear_tooltip())
-    label.setStyleSheet(
-        f"""
-        QLabel {{
-            background-color: {SELECTION_BORDER};
-            border: 1px solid #ffffff;
-            border-radius: 5px;
-        }}
-        """
-    )
-    return label
 
 
 def _rounded_cover(path: Path | None, edge: int) -> QPixmap:

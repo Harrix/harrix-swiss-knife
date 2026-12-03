@@ -385,11 +385,6 @@ class AlbumSongCard(FluentInteractiveCard):
         title.setFont(fluent_font(self.font(), TYPE_BODY, weight=QFont.Weight.DemiBold))
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         title_row.addWidget(title, stretch=1)
-        if song.is_new:
-            title_row.addWidget(
-                _notification_dot(self),
-                alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight,
-            )
         body.addLayout(title_row)
         body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
         root.addLayout(body, stretch=1)
@@ -459,11 +454,6 @@ def __init__(
         title.setFont(fluent_font(self.font(), TYPE_BODY, weight=QFont.Weight.DemiBold))
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         title_row.addWidget(title, stretch=1)
-        if song.is_new:
-            title_row.addWidget(
-                _notification_dot(self),
-                alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight,
-            )
         body.addLayout(title_row)
         body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
         root.addLayout(body, stretch=1)
