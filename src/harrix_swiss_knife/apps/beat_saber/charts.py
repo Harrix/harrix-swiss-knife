@@ -6,12 +6,12 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QProgressBar,
     QRadioButton,
     QScrollArea,
     QSizePolicy,
@@ -394,17 +394,14 @@ class _BreakdownRow(QWidget):
         self._name = FluentText("", self, style=TextStyle.BODY_STRONG)
         self._name.setMinimumWidth(120)
         layout.addWidget(self._name, stretch=2)
-        self._cells: dict[str, tuple[CaptionLabel, QProgressBar, FluentText]] = {}
+        self._cells: dict[str, tuple[CaptionLabel, _RoundedBar, FluentText]] = {}
         for key in _COLUMN_KEYS:
             cell = QWidget(self)
             cell_layout = QVBoxLayout(cell)
             cell_layout.setContentsMargins(0, 0, 0, 0)
             cell_layout.setSpacing(2)
             caption = CaptionLabel(_COLUMN_LABELS[key], cell)
-            bar = QProgressBar(cell)
-            bar.setRange(0, 100)
-            bar.setTextVisible(False)
-            bar.setFixedHeight(8)
+            bar = _RoundedBar(cell)
             value = FluentText("", cell, style=TextStyle.BODY_STRONG)
             cell_layout.addWidget(caption)
             cell_layout.addWidget(bar)
@@ -419,20 +416,7 @@ class _BreakdownRow(QWidget):
             stat = stats[key]
             color = _percent_color(stat.percent)
             caption.setText(_COLUMN_LABELS[key])
-            bar.setValue(round(stat.percent))
-            bar.setStyleSheet(
-                f"""
-                QProgressBar {{
-                    border: none;
-                    background: {HAIRLINE};
-                    border-radius: 4px;
-                }}
-                QProgressBar::chunk {{
-                    background: {color};
-                    border-radius: 4px;
-                }}
-                """
-            )
+            bar.set_progress(round(stat.percent), color)
             value.setText(f"{_format_percent(stat)}  ·  {_format_fraction(stat)}")
             value.setStyleSheet(f"color: {color}; background: transparent;")
 
@@ -463,10 +447,7 @@ class _PlatformCard(FluentCard):
         self._charts = CaptionLabel("", self)
         root.addWidget(self._songs)
         root.addWidget(self._charts)
-        self._bar = QProgressBar(self)
-        self._bar.setRange(0, 100)
-        self._bar.setTextVisible(False)
-        self._bar.setFixedHeight(8)
+        self._bar = _RoundedBar(self)
         root.addWidget(self._bar)
 
     def set_platform(
@@ -487,20 +468,42 @@ class _PlatformCard(FluentCard):
         self._percent.setStyleSheet(f"color: {color}; background: transparent;")
         self._songs.setText(f"Songs {_format_fraction(songs)}")
         self._charts.setText(f"Charts {_format_fraction(charts)}")
-        self._bar.setValue(round(songs.percent))
-        self._bar.setStyleSheet(
-            f"""
-            QProgressBar {{
-                border: none;
-                background: {HAIRLINE};
-                border-radius: 4px;
-            }}
-            QProgressBar::chunk {{
-                background: {color};
-                border-radius: 4px;
-            }}
-            """
-        )
+        self._bar.set_progress(round(songs.percent), color)
+
+
+class _RoundedBar(QWidget):
+    """Capsule progress track; keeps rounding when the fill is only a few pixels wide."""
+
+    def __init__(self, parent: QWidget | None = None, *, height: int = 8) -> None:
+        """Create an empty bar with a fixed height."""
+        super().__init__(parent)
+        self._value = 0
+        self._fill = MUTED_TEXT
+        self.setFixedHeight(height)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802
+        """Draw the track and a width-aware rounded fill."""
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        track = self.rect()
+        track_radius = track.height() / 2
+        painter.setBrush(QColor(HAIRLINE))
+        painter.drawRoundedRect(track, track_radius, track_radius)
+        if self._value <= 0 or track.width() <= 0:
+            return
+        fill_width = max(1, round(track.width() * self._value / 100))
+        fill_width = min(fill_width, track.width())
+        fill_radius = min(track_radius, fill_width / 2)
+        painter.setBrush(QColor(self._fill))
+        painter.drawRoundedRect(0, 0, fill_width, track.height(), fill_radius, fill_radius)
+
+    def set_progress(self, value: int, color: str) -> None:
+        """Set 0-100 progress and fill color."""
+        self._value = max(0, min(100, value))
+        self._fill = color
+        self.update()
 
 
 class _SectionCard(FluentCard):
