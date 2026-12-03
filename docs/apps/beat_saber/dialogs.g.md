@@ -325,7 +325,7 @@ def __init__(
 class SongDetailDialog(QDialog)
 ```
 
-Modal dialog with cover and PC/Quest clears matrix.
+Modal dialog with cover, clears matrix, and per-chart score history.
 
 <details>
 <summary>Code:</summary>
@@ -357,9 +357,12 @@ class SongDetailDialog(QDialog):
             apply_lucide_dialog_buttons(buttons)
             return
 
+        self._history = db_manager.list_song_clear_history(level_id)
+        self._selected_chart: tuple[str, int] | None = None
+
         self.setWindowTitle(detail.title)
-        self.setMinimumSize(720, 560)
-        self.resize(820, 720)
+        self.setMinimumSize(960, 560)
+        self.resize(1120, 680)
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
@@ -419,29 +422,110 @@ class SongDetailDialog(QDialog):
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        progress = _progress_table(self, detail.charts, clear_goal=goal)
-        root.addWidget(progress, stretch=1)
+        body = QHBoxLayout()
+        body.setSpacing(16)
 
-        history_title = QLabel("Score history", self)
-        history_title_font = history_title.font()
+        self._progress = _progress_table(self, detail.charts, clear_goal=goal)
+        body.addWidget(self._progress, stretch=3)
+
+        history_column = QVBoxLayout()
+        history_column.setSpacing(8)
+        self._history_title = QLabel("Score history", self)
+        history_title_font = self._history_title.font()
         history_title_font.setBold(True)
-        history_title.setFont(history_title_font)
-        root.addWidget(history_title)
+        self._history_title.setFont(history_title_font)
+        history_column.addWidget(self._history_title)
         history_caption = QLabel(
-            "Snapshots from sync when the clear changed (not every in-game attempt).",
+            "Click a chart cell. Lines show PC / Quest score snapshots from sync.",
             self,
         )
         history_caption.setWordWrap(True)
         history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
-        root.addWidget(history_caption)
-        history_rows = db_manager.list_song_clear_history(level_id)
-        root.addWidget(_score_history_table(self, history_rows), stretch=1)
+        history_column.addWidget(history_caption)
+
+        self._chart_host = QWidget(self)
+        self._chart_host.setMinimumHeight(_HISTORY_CHART_MIN_HEIGHT)
+        self._chart_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._chart_layout = QVBoxLayout(self._chart_host)
+        self._chart_layout.setContentsMargins(0, 0, 0, 0)
+        self._chart_layout.setSpacing(0)
+        history_column.addWidget(self._chart_host, stretch=2)
+
+        self._history_host = QWidget(self)
+        self._history_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._history_layout = QVBoxLayout(self._history_host)
+        self._history_layout.setContentsMargins(0, 0, 0, 0)
+        self._history_layout.setSpacing(0)
+        history_column.addWidget(self._history_host, stretch=3)
+
+        body.addLayout(history_column, stretch=4)
+        root.addLayout(body, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         root.addWidget(buttons)
         apply_lucide_dialog_buttons(buttons)
+
+        self._progress.itemSelectionChanged.connect(self._on_progress_selection_changed)
+        if detail.charts:
+            self._progress.selectRow(0)
+        else:
+            self._show_selected_chart(None)
+
+    def _clear_layout(self, layout: QVBoxLayout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget() if item is not None else None
+            if widget is None:
+                continue
+            if isinstance(widget, FigureCanvas) and hasattr(widget, "figure"):
+                plt.close(widget.figure)
+            widget.deleteLater()
+
+    def _on_progress_selection_changed(self) -> None:
+        model = self._progress.selectionModel()
+        if model is None:
+            return
+        rows = model.selectedRows()
+        if not rows:
+            return
+        item = self._progress.item(rows[0].row(), 0)
+        if item is None:
+            return
+        key = item.data(_ROLE_CHART_KEY)
+        if not isinstance(key, tuple) or len(key) != _CHART_KEY_PARTS:
+            return
+        characteristic, difficulty = key
+        if not isinstance(characteristic, str) or not isinstance(difficulty, int):
+            return
+        selected = (characteristic, difficulty)
+        if selected == self._selected_chart:
+            return
+        self._show_selected_chart(selected)
+
+    def _show_selected_chart(self, chart_key: tuple[str, int] | None) -> None:
+        self._selected_chart = chart_key
+        if chart_key is None:
+            self._history_title.setText("Score history")
+            rows: list[ClearHistorySnapshot] = []
+        else:
+            characteristic, difficulty = chart_key
+            rows = [
+                snap
+                for snap in self._history
+                if snap.characteristic == characteristic and snap.difficulty == difficulty
+            ]
+            label = rows[0].chart_label if rows else None
+            if label is None:
+                chart_item = self._progress.item(self._progress.currentRow(), 0)
+                label = chart_item.text() if chart_item is not None else "Chart"
+            self._history_title.setText(f"Score history · {label}")
+
+        self._clear_layout(self._chart_layout)
+        self._clear_layout(self._history_layout)
+        self._chart_layout.addWidget(_score_history_chart(self._chart_host, rows))
+        self._history_layout.addWidget(_score_history_table(self._history_host, rows))
 ```
 
 </details>
@@ -481,9 +565,12 @@ def __init__(
             apply_lucide_dialog_buttons(buttons)
             return
 
+        self._history = db_manager.list_song_clear_history(level_id)
+        self._selected_chart: tuple[str, int] | None = None
+
         self.setWindowTitle(detail.title)
-        self.setMinimumSize(720, 560)
-        self.resize(820, 720)
+        self.setMinimumSize(960, 560)
+        self.resize(1120, 680)
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
@@ -543,29 +630,56 @@ def __init__(
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        progress = _progress_table(self, detail.charts, clear_goal=goal)
-        root.addWidget(progress, stretch=1)
+        body = QHBoxLayout()
+        body.setSpacing(16)
 
-        history_title = QLabel("Score history", self)
-        history_title_font = history_title.font()
+        self._progress = _progress_table(self, detail.charts, clear_goal=goal)
+        body.addWidget(self._progress, stretch=3)
+
+        history_column = QVBoxLayout()
+        history_column.setSpacing(8)
+        self._history_title = QLabel("Score history", self)
+        history_title_font = self._history_title.font()
         history_title_font.setBold(True)
-        history_title.setFont(history_title_font)
-        root.addWidget(history_title)
+        self._history_title.setFont(history_title_font)
+        history_column.addWidget(self._history_title)
         history_caption = QLabel(
-            "Snapshots from sync when the clear changed (not every in-game attempt).",
+            "Click a chart cell. Lines show PC / Quest score snapshots from sync.",
             self,
         )
         history_caption.setWordWrap(True)
         history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
-        root.addWidget(history_caption)
-        history_rows = db_manager.list_song_clear_history(level_id)
-        root.addWidget(_score_history_table(self, history_rows), stretch=1)
+        history_column.addWidget(history_caption)
+
+        self._chart_host = QWidget(self)
+        self._chart_host.setMinimumHeight(_HISTORY_CHART_MIN_HEIGHT)
+        self._chart_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._chart_layout = QVBoxLayout(self._chart_host)
+        self._chart_layout.setContentsMargins(0, 0, 0, 0)
+        self._chart_layout.setSpacing(0)
+        history_column.addWidget(self._chart_host, stretch=2)
+
+        self._history_host = QWidget(self)
+        self._history_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._history_layout = QVBoxLayout(self._history_host)
+        self._history_layout.setContentsMargins(0, 0, 0, 0)
+        self._history_layout.setSpacing(0)
+        history_column.addWidget(self._history_host, stretch=3)
+
+        body.addLayout(history_column, stretch=4)
+        root.addLayout(body, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         root.addWidget(buttons)
         apply_lucide_dialog_buttons(buttons)
+
+        self._progress.itemSelectionChanged.connect(self._on_progress_selection_changed)
+        if detail.charts:
+            self._progress.selectRow(0)
+        else:
+            self._show_selected_chart(None)
 ```
 
 </details>

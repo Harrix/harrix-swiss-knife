@@ -5,6 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (
@@ -26,6 +29,15 @@ from PySide6.QtWidgets import (
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.beat_saber import covers
 from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import new_clear_tooltip, square_cover_pixmap
+from harrix_swiss_knife.apps.common.chart_hover import create_chart_canvas
+from harrix_swiss_knife.apps.common.chart_theme import (
+    CHART_LINEWIDTH,
+    CHART_MARKERSIZE,
+    apply_theme,
+    finish_chart_layout,
+    themed_axes,
+    themed_figure,
+)
 from harrix_swiss_knife.apps.common.ui_chrome import (
     BRAND_INK,
     BUTTON_DANGER_BG,
@@ -51,11 +63,16 @@ if TYPE_CHECKING:
     )
 
 _ROLE_LEVEL_ID = Qt.ItemDataRole.UserRole
+_ROLE_CHART_KEY = Qt.ItemDataRole.UserRole
 _COVER_EDGE = 160
 _THUMB_EDGE = 56
 _CAUTION = "#c47d1a"
 _PROGRESS_PC_COLUMN = 1
 _PROGRESS_QUEST_COLUMN = 2
+_HISTORY_CHART_MIN_HEIGHT = 180
+_CHART_KEY_PARTS = 2
+_PC_LINE_COLOR = SELECTION_BORDER
+_QUEST_LINE_COLOR = BUTTON_DANGER_BG
 
 
 class AlbumSongsDialog(QDialog):
@@ -200,7 +217,7 @@ class MissingSongCoversDialog(QDialog):
 
 
 class SongDetailDialog(QDialog):
-    """Modal dialog with cover and PC/Quest clears matrix."""
+    """Modal dialog with cover, clears matrix, and per-chart score history."""
 
     def __init__(
         self,
@@ -226,9 +243,12 @@ class SongDetailDialog(QDialog):
             apply_lucide_dialog_buttons(buttons)
             return
 
+        self._history = db_manager.list_song_clear_history(level_id)
+        self._selected_chart: tuple[str, int] | None = None
+
         self.setWindowTitle(detail.title)
-        self.setMinimumSize(720, 560)
-        self.resize(820, 720)
+        self.setMinimumSize(960, 560)
+        self.resize(1120, 680)
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
@@ -288,29 +308,110 @@ class SongDetailDialog(QDialog):
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        progress = _progress_table(self, detail.charts, clear_goal=goal)
-        root.addWidget(progress, stretch=1)
+        body = QHBoxLayout()
+        body.setSpacing(16)
 
-        history_title = QLabel("Score history", self)
-        history_title_font = history_title.font()
+        self._progress = _progress_table(self, detail.charts, clear_goal=goal)
+        body.addWidget(self._progress, stretch=3)
+
+        history_column = QVBoxLayout()
+        history_column.setSpacing(8)
+        self._history_title = QLabel("Score history", self)
+        history_title_font = self._history_title.font()
         history_title_font.setBold(True)
-        history_title.setFont(history_title_font)
-        root.addWidget(history_title)
+        self._history_title.setFont(history_title_font)
+        history_column.addWidget(self._history_title)
         history_caption = QLabel(
-            "Snapshots from sync when the clear changed (not every in-game attempt).",
+            "Click a chart cell. Lines show PC / Quest score snapshots from sync.",
             self,
         )
         history_caption.setWordWrap(True)
         history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
-        root.addWidget(history_caption)
-        history_rows = db_manager.list_song_clear_history(level_id)
-        root.addWidget(_score_history_table(self, history_rows), stretch=1)
+        history_column.addWidget(history_caption)
+
+        self._chart_host = QWidget(self)
+        self._chart_host.setMinimumHeight(_HISTORY_CHART_MIN_HEIGHT)
+        self._chart_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._chart_layout = QVBoxLayout(self._chart_host)
+        self._chart_layout.setContentsMargins(0, 0, 0, 0)
+        self._chart_layout.setSpacing(0)
+        history_column.addWidget(self._chart_host, stretch=2)
+
+        self._history_host = QWidget(self)
+        self._history_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._history_layout = QVBoxLayout(self._history_host)
+        self._history_layout.setContentsMargins(0, 0, 0, 0)
+        self._history_layout.setSpacing(0)
+        history_column.addWidget(self._history_host, stretch=3)
+
+        body.addLayout(history_column, stretch=4)
+        root.addLayout(body, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         root.addWidget(buttons)
         apply_lucide_dialog_buttons(buttons)
+
+        self._progress.itemSelectionChanged.connect(self._on_progress_selection_changed)
+        if detail.charts:
+            self._progress.selectRow(0)
+        else:
+            self._show_selected_chart(None)
+
+    def _clear_layout(self, layout: QVBoxLayout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget() if item is not None else None
+            if widget is None:
+                continue
+            if isinstance(widget, FigureCanvas) and hasattr(widget, "figure"):
+                plt.close(widget.figure)
+            widget.deleteLater()
+
+    def _on_progress_selection_changed(self) -> None:
+        model = self._progress.selectionModel()
+        if model is None:
+            return
+        rows = model.selectedRows()
+        if not rows:
+            return
+        item = self._progress.item(rows[0].row(), 0)
+        if item is None:
+            return
+        key = item.data(_ROLE_CHART_KEY)
+        if not isinstance(key, tuple) or len(key) != _CHART_KEY_PARTS:
+            return
+        characteristic, difficulty = key
+        if not isinstance(characteristic, str) or not isinstance(difficulty, int):
+            return
+        selected = (characteristic, difficulty)
+        if selected == self._selected_chart:
+            return
+        self._show_selected_chart(selected)
+
+    def _show_selected_chart(self, chart_key: tuple[str, int] | None) -> None:
+        self._selected_chart = chart_key
+        if chart_key is None:
+            self._history_title.setText("Score history")
+            rows: list[ClearHistorySnapshot] = []
+        else:
+            characteristic, difficulty = chart_key
+            rows = [
+                snap
+                for snap in self._history
+                if snap.characteristic == characteristic and snap.difficulty == difficulty
+            ]
+            label = rows[0].chart_label if rows else None
+            if label is None:
+                chart_item = self._progress.item(self._progress.currentRow(), 0)
+                label = chart_item.text() if chart_item is not None else "Chart"
+            self._history_title.setText(f"Score history · {label}")
+
+        self._clear_layout(self._chart_layout)
+        self._clear_layout(self._history_layout)
+        self._chart_layout.addWidget(_score_history_chart(self._chart_host, rows))
+        self._history_layout.addWidget(_score_history_table(self._history_host, rows))
 
 
 def _clear_result_text(state: SourceClearState | None, *, with_score: bool = False) -> str:
@@ -344,16 +445,10 @@ def _configure_table(table: QTableWidget, *, stretch_columns: tuple[int, ...]) -
 
 def _format_history_observed_at(value: str) -> str:
     """Format an ISO timestamp as `DD.MM.YYYY HH:MM`."""
-    text = value.strip()
-    if not text:
-        return "—"
-    normalized = text.replace("Z", "+00:00")
-    try:
-        when = datetime.fromisoformat(normalized)
-    except ValueError:
-        if "T" in text:
-            return text.replace("T", " ", 1)[:16]
-        return text
+    when = _parse_observed_at(value)
+    if when is None:
+        text = value.strip()
+        return text or "—"
     return when.strftime("%d.%m.%Y %H:%M")
 
 
@@ -361,8 +456,35 @@ def _format_score(score: int) -> str:
     return f"{score:,}"
 
 
+def _history_series(
+    rows: list[ClearHistorySnapshot],
+    source: str,
+) -> tuple[list[datetime], list[float]]:
+    points: list[tuple[datetime, float]] = []
+    for snap in rows:
+        if snap.source != source or snap.high_score <= 0:
+            continue
+        when = _parse_observed_at(snap.observed_at)
+        if when is None:
+            continue
+        points.append((when, float(snap.high_score)))
+    points.sort(key=lambda item: item[0])
+    return [when for when, _score in points], [score for _when, score in points]
+
+
 def _load_cover_pixmap(path: Path | None, edge: int) -> QPixmap:
     return square_cover_pixmap(path, edge)
+
+
+def _parse_observed_at(value: str) -> datetime | None:
+    text = value.strip()
+    if not text:
+        return None
+    normalized = text.replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
 
 
 def _progress_table(
@@ -394,6 +516,8 @@ def _progress_table(
         )
         for column, value in enumerate(values):
             item = QTableWidgetItem(value)
+            if column == 0:
+                item.setData(_ROLE_CHART_KEY, (chart.characteristic, chart.difficulty))
             if column == _PROGRESS_PC_COLUMN:
                 _style_result_item(item, chart.pc, difficulty=chart.difficulty, clear_goal=clear_goal)
             elif column == _PROGRESS_QUEST_COLUMN:
@@ -402,8 +526,54 @@ def _progress_table(
     return table
 
 
+def _score_history_chart(parent: QWidget, rows: list[ClearHistorySnapshot]) -> QWidget:
+    """Build a PC / Quest score-over-time chart for one chart key."""
+    pc_x, pc_y = _history_series(rows, "pc")
+    quest_x, quest_y = _history_series(rows, "quest")
+    if not pc_x and not quest_x:
+        empty = QLabel("No score snapshots for this chart yet.", parent)
+        empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty.setStyleSheet(f"color: {MUTED_TEXT};")
+        empty.setWordWrap(True)
+        empty.setMinimumHeight(_HISTORY_CHART_MIN_HEIGHT)
+        return empty
+
+    fig = themed_figure(figsize=(5.0, 2.4), layout="constrained")
+    ax = themed_axes(fig, 111)
+    series = (
+        ("PC", pc_x, pc_y, _PC_LINE_COLOR),
+        ("Quest", quest_x, quest_y, _QUEST_LINE_COLOR),
+    )
+    for label, xs, ys, color in series:
+        if not xs:
+            continue
+        ax.plot(
+            mdates.date2num(xs),
+            ys,
+            color=color,
+            marker="o",
+            linestyle="-",
+            linewidth=CHART_LINEWIDTH,
+            markersize=CHART_MARKERSIZE,
+            markerfacecolor=color,
+            markeredgecolor=color,
+            label=label,
+            alpha=0.95,
+        )
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%d.%m.%Y"))
+    ax.tick_params(axis="x", labelrotation=25)
+    ax.set_ylabel("Score")
+    if sum(1 for _label, xs, _ys, _color in series if xs) > 1:
+        ax.legend(loc="best")
+    apply_theme(fig, ax)
+    finish_chart_layout(fig)
+    canvas = create_chart_canvas(fig)
+    canvas.setParent(parent)
+    return canvas
+
+
 def _score_history_table(parent: QWidget, rows: list[ClearHistorySnapshot]) -> QWidget:
-    """Build a read-only table of sync snapshots for one song."""
+    """Build a read-only table of sync snapshots for one chart."""
     if not rows:
         empty = QLabel("No score history yet — sync after a clear improves.", parent)
         empty.setStyleSheet(f"color: {MUTED_TEXT};")
@@ -411,16 +581,15 @@ def _score_history_table(parent: QWidget, rows: list[ClearHistorySnapshot]) -> Q
         return empty
 
     table = QTableWidget(parent)
-    headers = ["Observed", "Source", "Chart", "Rank", "Full Combo", "Score", "Plays"]
+    headers = ["Observed", "Source", "Rank", "Full Combo", "Score", "Plays"]
     table.setColumnCount(len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.setRowCount(len(rows))
-    _configure_table(table, stretch_columns=(2,))
+    _configure_table(table, stretch_columns=(0,))
     for row_index, snap in enumerate(rows):
         values = (
             _format_history_observed_at(snap.observed_at),
             snap.source.upper() if snap.source in {"pc", "quest"} else snap.source,
-            snap.chart_label,
             snap.rank_name,
             "Full Combo" if snap.full_combo else "—",
             _format_score(snap.high_score) if snap.high_score > 0 else "—",
@@ -428,7 +597,7 @@ def _score_history_table(parent: QWidget, rows: list[ClearHistorySnapshot]) -> Q
         )
         for column, value in enumerate(values):
             item = QTableWidgetItem(value)
-            if value == "—" or column in {0, 1, 6}:
+            if value == "—" or column in {0, 1, 5}:
                 item.setForeground(QColor(MUTED_TEXT))
             else:
                 item.setForeground(QColor(SELECTION_TEXT))
