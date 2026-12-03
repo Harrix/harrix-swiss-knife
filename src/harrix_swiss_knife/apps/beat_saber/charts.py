@@ -358,7 +358,7 @@ class BeatSaberChartsPanel(QWidget):
         start = bands[-1][1]
         end = bands[0][2]
         first_day = min(self._activity)
-        tokens, marks, legend, bin_count = habit_calendar_model(
+        tokens, _marks, legend, bin_count = habit_calendar_model(
             self._activity,
             start,
             end,
@@ -367,8 +367,9 @@ class BeatSaberChartsPanel(QWidget):
             today=today,
         )
         colors = {cell: habit_token_color(state, bin_count=bin_count) for cell, state in tokens.items()}
+        # Counts stay in tooltips only — 4-digit sync dumps do not fit in cells.
         tips = {cell: f"{cell.isoformat()}\nClears observed: {self._activity.get(cell, 0)}" for cell in tokens}
-        title = QLabel(f"Clear activity · {focus_year}")
+        title = QLabel(f"Clear activity · {focus_year}  ·  hover a day for count")
         title.setStyleSheet(f"color: {MUTED_TEXT};")
         self._heatmap_layout.addWidget(title)
         stack = YearHeatmapStack()
@@ -376,7 +377,7 @@ class BeatSaberChartsPanel(QWidget):
             bands,
             colors,
             legend=habit_legend_colors(legend, bin_count=bin_count),
-            marks=marks,
+            marks=None,
             tooltips=tips,
         )
         stack.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
