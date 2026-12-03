@@ -90,8 +90,8 @@ class BeatSaberChartsPanel(QWidget):
         self._activity: dict[date, int] = {}
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
-        root.setSpacing(SPACE_M)
+        root.setContentsMargins(SPACE_S, SPACE_S, SPACE_S, SPACE_S)
+        root.setSpacing(SPACE_S)
 
         left = QWidget(self)
         left_layout = QVBoxLayout(left)
@@ -107,25 +107,6 @@ class BeatSaberChartsPanel(QWidget):
         polish_chart_type_group(group)
         quiet_group_box(group)
         left_layout.addWidget(group)
-
-        self._toolbar = ChartToolbar()
-        toolbar_frame = self._toolbar.build(left)
-        toolbar_frame.setObjectName("frame_charts_controls_refresh")
-        toolbar_frame.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        left_layout.addWidget(toolbar_frame)
-        self._toolbar.polish()
-        self._toolbar.connect_refresh(self.refresh)
-        self._toolbar.connect_presets(
-            prev_year=self._on_heatmap_prev_year,
-            next_year=self._on_heatmap_next_year,
-        )
-        if self._toolbar.refresh_button is not None:
-            self._toolbar.refresh_button.setSizePolicy(
-                QSizePolicy.Policy.Expanding,
-                QSizePolicy.Policy.Fixed,
-            )
-        self._toolbar.set_mode("refresh_only")
-
         left_layout.addStretch(1)
         left.setFixedWidth(200)
         self._radios = radios
@@ -134,11 +115,29 @@ class BeatSaberChartsPanel(QWidget):
         right = QWidget(self)
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(SPACE_S)
+        right_layout.setSpacing(SPACE_XS)
 
+        # Goal caption + Refresh / year nav share one row (toolbar back on the right).
+        top_row = QHBoxLayout()
+        top_row.setSpacing(SPACE_S)
+        top_row.setAlignment(Qt.AlignmentFlag.AlignTop)
         self._goal_caption = CaptionLabel("", right)
         self._goal_caption.setWordWrap(True)
-        right_layout.addWidget(self._goal_caption)
+        top_row.addWidget(self._goal_caption, stretch=1)
+
+        self._toolbar = ChartToolbar()
+        toolbar_frame = self._toolbar.build(right)
+        toolbar_frame.setObjectName("frame_charts_controls_refresh")
+        toolbar_frame.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        top_row.addWidget(toolbar_frame, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+        self._toolbar.polish()
+        self._toolbar.connect_refresh(self.refresh)
+        self._toolbar.connect_presets(
+            prev_year=self._on_heatmap_prev_year,
+            next_year=self._on_heatmap_next_year,
+        )
+        self._toolbar.set_mode("refresh_only")
+        right_layout.addLayout(top_row)
 
         self._metrics = MetricStrip(right)
         right_layout.addWidget(self._metrics)
@@ -150,14 +149,14 @@ class BeatSaberChartsPanel(QWidget):
         self._report_body = QWidget(self._report_host)
         self._report_layout = QVBoxLayout(self._report_body)
         self._report_layout.setContentsMargins(0, 0, SPACE_S, 0)
-        self._report_layout.setSpacing(SPACE_M)
+        self._report_layout.setSpacing(SPACE_S)
         self._kpi_row = KpiRow(self._report_body)
         self._report_layout.addWidget(self._kpi_row)
 
         self._platform_row = QWidget(self._report_body)
         self._platform_layout = QHBoxLayout(self._platform_row)
         self._platform_layout.setContentsMargins(0, 0, 0, 0)
-        self._platform_layout.setSpacing(SPACE_M)
+        self._platform_layout.setSpacing(SPACE_S)
         self._platform_cards: dict[str, _PlatformCard] = {}
         for key in _COLUMN_KEYS:
             card = _PlatformCard(self._platform_row)
@@ -402,8 +401,8 @@ class _BreakdownRow(QWidget):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, SPACE_XS, 0, SPACE_XS)
-        layout.setSpacing(SPACE_M)
+        layout.setContentsMargins(0, 2, 0, 2)
+        layout.setSpacing(SPACE_S)
         self._name = FluentText("", self, style=TextStyle.BODY_STRONG)
         self._name.setMinimumWidth(120)
         layout.addWidget(self._name, stretch=2)
@@ -442,7 +441,7 @@ class _PlatformCard(FluentCard):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         root = QVBoxLayout(self)
-        root.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
+        root.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
         root.setSpacing(SPACE_XS)
 
         header = QHBoxLayout()
@@ -526,8 +525,8 @@ class _SectionCard(FluentCard):
         """Create a section card with a bold title."""
         super().__init__(parent)
         root = QVBoxLayout(self)
-        root.setContentsMargins(SPACE_M, SPACE_M, SPACE_M, SPACE_M)
-        root.setSpacing(SPACE_S)
+        root.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
+        root.setSpacing(SPACE_XS)
         header = QHBoxLayout()
         header.setSpacing(SPACE_S)
         self._icon = QLabel(self)
@@ -538,7 +537,7 @@ class _SectionCard(FluentCard):
         root.addLayout(header)
         self._body = QVBoxLayout()
         self._body.setContentsMargins(0, 0, 0, 0)
-        self._body.setSpacing(SPACE_XS)
+        self._body.setSpacing(0)
         root.addLayout(self._body)
 
     def set_icon(self, name: str) -> None:
