@@ -864,9 +864,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         finally:
             self.list_albums.setUpdatesEnabled(True)
         if selected_row < 0 and self.list_albums.count() > 0:
-            selected_row = 0
-            first = self.list_albums.item(0)
-            pack_name = first.data(_ROLE_PACK) if first is not None else None
+            selected_row = next(
+                (index for index, pack in enumerate(packs) if pack.is_new),
+                0,
+            )
+            chosen = self.list_albums.item(selected_row)
+            pack_name = chosen.data(_ROLE_PACK) if chosen is not None else None
             selected_pack = pack_name if isinstance(pack_name, str) else ""
         if selected_row >= 0 and selected_pack:
             self.list_albums.setCurrentRow(selected_row)
