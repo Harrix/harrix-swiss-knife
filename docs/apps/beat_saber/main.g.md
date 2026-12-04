@@ -183,6 +183,16 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             missing_table_label="songs/clears_current",
         )
 
+    def _mark_seen_if_needed(self, *, remote_name: str, remote_size: int, place_id: int | None) -> None:
+        if self.db_manager is None or not remote_name:
+            return
+        self.db_manager.mark_place_screenshot_seen(
+            remote_name=remote_name,
+            remote_size=remote_size,
+            imported_at=datetime.now().astimezone().isoformat(timespec="seconds"),
+            place_id=place_id,
+        )
+
     def _maybe_seed_from_backups(self) -> None:
         """On empty DB, load catalog and ingest BeatSaber backup ZIPs."""
         if self.db_manager is None or self.presentation_mode:
@@ -508,6 +518,60 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._refresh_all_views()
         self._start_cover_fetch()
 
+    def _on_import_pc_places(self) -> None:
+        """Import local leaderboard screenshots and store place history."""
+        if self.db_manager is None or not self._ensure_idle():
+            return
+        dialog = dialogs.PcPlaceImportDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        selected = dialog.selected_paths()
+        if not selected:
+            message_box.information(self, "Import PC places", "No screenshots selected.")
+            return
+        staged = [places.copy_pc_screenshot_to_inbox(self.db_manager.db_path, path) for path in selected]
+        staged_rows: list[tuple[Path, str, str, str, int]] = [
+            (path, "pc", places.observed_at_from_path(path), "", 0) for path in staged
+        ]
+        imported, skipped, cancelled = self._process_staged_place_batch(
+            staged_rows,
+        )
+        self._show_place_import_result("Import PC places", imported=imported, skipped=skipped, cancelled=cancelled)
+
+    def _on_import_quest_places(self) -> None:
+        """Pull new headset screenshots, parse them, and store place history."""
+        if self.db_manager is None or not self._ensure_idle():
+            return
+        device = self._pick_quest_device()
+        if device is None:
+            return
+        adb, serial = device
+        seen_names = self.db_manager.seen_place_screenshot_names()
+        db_path = self.db_manager.db_path
+
+        def _work() -> list[tuple[Path, str, str, str, int]]:
+            staged_rows: list[tuple[Path, str, str, str, int]] = []
+            screenshots = places.list_new_quest_screenshots(adb, serial, seen_names)
+            for screenshot in screenshots:
+                local_path = places.pull_quest_screenshot(db_path, adb, serial, screenshot)
+                staged_rows.append(
+                    (
+                        local_path,
+                        "quest",
+                        screenshot.observed_at,
+                        screenshot.remote_name,
+                        screenshot.remote_size,
+                    )
+                )
+            return staged_rows
+
+        staged = self._run_with_toast("Importing Beat Saber Quest places…", _work)
+        if not staged:
+            message_box.information(self, "Import Quest places", "No new Beat Saber screenshots found on Quest.")
+            return
+        imported, skipped, cancelled = self._process_staged_place_batch(staged)
+        self._show_place_import_result("Import Quest places", imported=imported, skipped=skipped, cancelled=cancelled)
+
     def _on_import_save(self, source: str) -> None:
         if self.db_manager is None or not self._ensure_idle():
             return
@@ -759,6 +823,104 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             self._song_cover_cache.clear()
             self._refresh_scores_table()
 
+    def _process_one_staged_place(
+        self,
+        *,
+        staged_path: Path,
+        source: str,
+        observed_at: str,
+        remote_name: str,
+        remote_size: int,
+    ) -> str:
+        """Process one staged screenshot and return `imported`, `skipped`, or `cancelled`."""
+        if self.db_manager is None:
+            return "cancelled"
+        catalog = [
+            places.OfficialSongCatalogEntry(level_id=level_id, title=title, pack=pack)
+            for level_id, title, pack in self.db_manager.official_song_catalog()
+        ]
+        parsed: places.ParsedLeaderboardPlace | None
+        try:
+            parsed = places.parse_leaderboard_place_with_ai(
+                self,
+                app_config=self._app_config,
+                screenshot_path=staged_path,
+                catalog=catalog,
+                source=source,
+                observed_at=observed_at,
+            )
+        except ValueError as exc:
+            message_box.warning(self, "Beat Saber places", str(exc))
+            parsed = None
+
+        if parsed is None or not parsed.confident or not parsed.level_id or parsed.place <= 0:
+            review = dialogs.PlaceScreenshotReviewDialog(
+                self,
+                db_manager=self.db_manager,
+                screenshot_path=staged_path,
+                parsed=parsed,
+            )
+            result_code = review.exec()
+            if review.was_skipped:
+                self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=None)
+                staged_path.unlink(missing_ok=True)
+                return "skipped"
+            if result_code != QDialog.DialogCode.Accepted:
+                return "cancelled"
+            parsed = review.result_place()
+            if parsed is None:
+                return "cancelled"
+
+        archived = places.archive_place_screenshot(
+            self.db_manager.db_path,
+            staged_path=staged_path,
+            pack=parsed.pack,
+            title=parsed.song_title,
+            source=parsed.source,
+            difficulty=parsed.difficulty,
+            observed_at=parsed.observed_at,
+        )
+        relpath = archived.relative_to(self.db_manager.db_path.parent).as_posix()
+        place_id = self.db_manager.insert_leaderboard_place(
+            level_id=parsed.level_id,
+            characteristic=parsed.characteristic,
+            difficulty=parsed.difficulty,
+            source=parsed.source,
+            place=parsed.place,
+            score=parsed.score,
+            observed_at=parsed.observed_at,
+            screenshot_relpath=relpath,
+            parse_mode=parsed.parse_mode,
+        )
+        self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=place_id)
+        self._refresh_all_views()
+        return "imported"
+
+    def _process_staged_place_batch(
+        self,
+        staged: list[tuple[Path, str, str, str, int]],
+    ) -> tuple[int, int, bool]:
+        """Parse or manually confirm staged screenshots; return `(imported, skipped, cancelled)`."""
+        if self.db_manager is None:
+            return 0, 0, False
+        imported = 0
+        skipped = 0
+        for staged_path, source, observed_at, remote_name, remote_size in staged:
+            outcome = self._process_one_staged_place(
+                staged_path=staged_path,
+                source=source,
+                observed_at=observed_at,
+                remote_name=remote_name,
+                remote_size=remote_size,
+            )
+            if outcome == "cancelled":
+                return imported, skipped, True
+            if outcome == "skipped":
+                skipped += 1
+            elif outcome == "imported":
+                imported += 1
+        return imported, skipped, False
+
     def _refresh_album_icons(self) -> None:
         """Update pack cover icons without rebuilding the list (keeps scroll)."""
         if self.db_manager is None:
@@ -866,6 +1028,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         try:
 
             def _query() -> tuple[list[str], list[database_manager.ScoreTableRow]]:
+                if mode == "places":
+                    return db.list_place_rows(
+                        source=source,
+                        difficulty=difficulty,
+                        search=search,
+                        sort_by=self._selected_place_sort(),
+                    )
                 return db.list_score_rows(
                     mode=mode,
                     source=source,
@@ -884,8 +1053,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
             # Song is column 1 in History (after Observed), else column 0.
             song_column = 1 if mode == "history" else 0
-            cover_edge = _SCORE_COVER_COMPARE if mode in {"compare", "missing"} else _SCORE_COVER
-            merge_icons = mode in {"compare", "missing"}
+            cover_edge = _SCORE_COVER_COMPARE if mode in {"compare", "missing", "places"} else _SCORE_COVER
+            merge_icons = mode in {"compare", "missing", "places"}
 
             model = QStandardItemModel(self)
             model.setHorizontalHeaderLabels(list(headers))
@@ -988,7 +1157,17 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return "missing"
         if self.radio_compare.isChecked():
             return "compare"
+        if self.radio_places.isChecked():
+            return "places"
         return "history"
+
+    def _selected_place_sort(self) -> str:
+        text = self.combo_place_sort.currentText().casefold()
+        if "newest" in text:
+            return "newest"
+        if "stale" in text:
+            return "stale_first"
+        return "best_place"
 
     def _selected_score_level_id(self) -> str | None:
         indexes = (
@@ -1148,6 +1327,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
         self.action_sync_pc.triggered.connect(self._on_sync_pc)
         self.action_sync_quest.triggered.connect(self._on_sync_quest)
+        self.action_import_pc_places.triggered.connect(self._on_import_pc_places)
+        self.action_import_quest_places.triggered.connect(self._on_import_quest_places)
         self.action_import_backups.triggered.connect(self._on_import_backups)
         self.action_refresh_catalog.triggered.connect(self._on_refresh_catalog)
         self.action_download_covers.triggered.connect(self._on_download_covers)
@@ -1166,6 +1347,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             "Missing mode override: require SS Full Combo for every difficulty, ignoring the Clear goal from Settings."
         )
         self.check_require_fc.stateChanged.connect(self._refresh_all_views)
+        self.combo_place_sort.currentIndexChanged.connect(self._refresh_all_views)
         self.line_search.setMinimumWidth(220)
         self.line_search.setClearButtonEnabled(True)
         self.line_search.setPlaceholderText("Search song or pack…")
@@ -1175,6 +1357,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.radio_history.toggled.connect(self._on_mode_changed)
         self.radio_missing.toggled.connect(self._on_mode_changed)
         self.radio_compare.toggled.connect(self._on_mode_changed)
+        self.radio_places.toggled.connect(self._on_mode_changed)
         self.tabWidget.currentChanged.connect(self._on_tab_changed)
         self.label_mode_caption.setStyleSheet(muted_caption_qss())
 
@@ -1190,6 +1373,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.statusBar().installEventFilter(self._cover_status_click)
         self._setup_window_size_and_position()
         self._connect_exit_about_actions()
+
+    def _show_place_import_result(self, title: str, *, imported: int, skipped: int, cancelled: bool) -> None:
+        parts = [f"Imported: {imported}", f"Skipped: {skipped}"]
+        if cancelled:
+            parts.append("Batch cancelled before all screenshots were processed.")
+        message_box.information(self, title, "\n".join(parts))
+        self._refresh_all_views()
 
     def _song_cover_pixmap(self, level_id: str, *, edge: int = _SCORE_COVER) -> QPixmap:
         """Return a square song cover for Scores table rows (cached per level/edge)."""
@@ -1310,6 +1500,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 header.addWidget(host)
             host.setVisible(True)
             self.line_search.setPlaceholderText("Search song or pack…")
+            on_places = self._selected_mode() == "places"
+            self.combo_place_sort.setVisible(on_places)
+            self.check_require_fc.setVisible(not on_places)
         else:
             host.setVisible(False)
             if header.indexOf(host) >= 0:

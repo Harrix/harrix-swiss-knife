@@ -35,6 +35,10 @@ from harrix_swiss_knife.integrations.bothub.image_ocr_translate import (
     build_image_ocr_translate_prompt,
     get_image_ocr_translate_prompt_template,
 )
+from harrix_swiss_knife.integrations.bothub.image_place import (
+    build_image_place_prompt,
+    get_image_place_prompt_template,
+)
 from harrix_swiss_knife.integrations.bothub.image_table import (
     build_image_table_prompt,
     get_image_table_model,
@@ -97,6 +101,7 @@ __all__ = [
     "build_image_ask_prompt",
     "build_image_ocr_prompt",
     "build_image_ocr_translate_prompt",
+    "build_image_place_prompt",
     "build_image_table_prompt",
     "build_prompt",
     "build_russian_word_forms_prompt",
@@ -112,6 +117,7 @@ __all__ = [
     "get_image_ask_prompt_template",
     "get_image_ocr_prompt_template",
     "get_image_ocr_translate_prompt_template",
+    "get_image_place_prompt_template",
     "get_image_table_model",
     "get_image_table_prompt_template",
     "get_max_image_side",

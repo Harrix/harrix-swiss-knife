@@ -15,8 +15,16 @@ lang: en
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
 - [🏛️ Class `MissingSongCoversDialog`](#%EF%B8%8F-class-missingsongcoversdialog)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-1)
-- [🏛️ Class `SongDetailDialog`](#%EF%B8%8F-class-songdetaildialog)
+- [🏛️ Class `PcPlaceImportDialog`](#%EF%B8%8F-class-pcplaceimportdialog)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-2)
+  - [⚙️ Method `selected_paths`](#%EF%B8%8F-method-selected_paths)
+- [🏛️ Class `PlaceScreenshotReviewDialog`](#%EF%B8%8F-class-placescreenshotreviewdialog)
+  - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-3)
+  - [⚙️ Method `accept`](#%EF%B8%8F-method-accept)
+  - [⚙️ Method `result_place`](#%EF%B8%8F-method-result_place)
+  - [⚙️ Method `was_skipped (property)`](#%EF%B8%8F-method-was_skipped-property)
+- [🏛️ Class `SongDetailDialog`](#%EF%B8%8F-class-songdetaildialog)
+  - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-4)
 
 </details>
 
@@ -319,6 +327,506 @@ def __init__(
 
 </details>
 
+## 🏛️ Class `PcPlaceImportDialog`
+
+```python
+class PcPlaceImportDialog(QDialog)
+```
+
+Pick or drop local leaderboard screenshots for later import.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class PcPlaceImportDialog(QDialog):
+
+    _IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Build the PC screenshot picker with drag-and-drop support."""
+        super().__init__(parent)
+        qt_modality.set_owner_window_modal(self)
+        self.setWindowTitle("Import PC places")
+        self.resize(760, 420)
+
+        root = QVBoxLayout(self)
+        caption = QLabel(
+            "Add Beat Saber leaderboard screenshots from PC. These files will be parsed and stored as place history.",
+            self,
+        )
+        caption.setWordWrap(True)
+        caption.setStyleSheet(f"color: {MUTED_TEXT};")
+        root.addWidget(caption)
+
+        self._files = FilesListWidget(self)
+        self._files.list_widget.setAcceptDrops(True)
+        root.addWidget(self._files, stretch=1)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            self,
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Import")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+        apply_lucide_dialog_buttons(buttons)
+
+    def selected_paths(self) -> list[Path]:
+        """Return selected image paths filtered to screenshot-like files."""
+        return [
+            Path(path)
+            for path in self._files.get_file_paths()
+            if Path(path).suffix.lower() in self._IMAGE_EXTS and Path(path).is_file()
+        ]
+```
+
+</details>
+
+### ⚙️ Method `__init__`
+
+```python
+def __init__(self, parent: QWidget | None = None) -> None
+```
+
+Build the PC screenshot picker with drag-and-drop support.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        qt_modality.set_owner_window_modal(self)
+        self.setWindowTitle("Import PC places")
+        self.resize(760, 420)
+
+        root = QVBoxLayout(self)
+        caption = QLabel(
+            "Add Beat Saber leaderboard screenshots from PC. These files will be parsed and stored as place history.",
+            self,
+        )
+        caption.setWordWrap(True)
+        caption.setStyleSheet(f"color: {MUTED_TEXT};")
+        root.addWidget(caption)
+
+        self._files = FilesListWidget(self)
+        self._files.list_widget.setAcceptDrops(True)
+        root.addWidget(self._files, stretch=1)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            self,
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Import")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+        apply_lucide_dialog_buttons(buttons)
+```
+
+</details>
+
+### ⚙️ Method `selected_paths`
+
+```python
+def selected_paths(self) -> list[Path]
+```
+
+Return selected image paths filtered to screenshot-like files.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def selected_paths(self) -> list[Path]:
+        return [
+            Path(path)
+            for path in self._files.get_file_paths()
+            if Path(path).suffix.lower() in self._IMAGE_EXTS and Path(path).is_file()
+        ]
+```
+
+</details>
+
+## 🏛️ Class `PlaceScreenshotReviewDialog`
+
+```python
+class PlaceScreenshotReviewDialog(QDialog)
+```
+
+Review or manually fill one leaderboard screenshot parse result.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class PlaceScreenshotReviewDialog(QDialog):
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        *,
+        db_manager: DatabaseManager,
+        screenshot_path: Path,
+        parsed: ParsedLeaderboardPlace | None = None,
+    ) -> None:
+        """Build the manual-review dialog for one screenshot."""
+        super().__init__(parent)
+        qt_modality.set_owner_window_modal(self)
+        self._db_manager = db_manager
+        self._screenshot_path = screenshot_path
+        self._result: ParsedLeaderboardPlace | None = None
+        self._skipped = False
+
+        self.setWindowTitle("Review leaderboard screenshot")
+        self.resize(1080, 720)
+
+        root = QHBoxLayout(self)
+        root.setSpacing(16)
+
+        preview = QLabel(self)
+        preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview.setMinimumSize(420, 540)
+        preview.setPixmap(_load_preview_pixmap(screenshot_path, 520))
+        root.addWidget(preview, stretch=1)
+
+        right = QVBoxLayout()
+        right.setSpacing(12)
+        root.addLayout(right, stretch=1)
+
+        intro = QLabel(
+            "Confirm the song, mode, difficulty, leaderboard place, and the score shown on the screenshot.",
+            self,
+        )
+        intro.setWordWrap(True)
+        intro.setStyleSheet(f"color: {MUTED_TEXT};")
+        right.addWidget(intro)
+
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+
+        self._song_combo = QComboBox(self)
+        self._song_combo.setEditable(True)
+        self._song_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._song_rows = list(db_manager.official_song_catalog())
+        for level_id, title, pack in self._song_rows:
+            self._song_combo.addItem(f"{title} — {pack}", (level_id, title, pack))
+        completer = self._song_combo.completer()
+        if completer is not None:
+            completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+            completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+            completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        form.addRow("Song", self._song_combo)
+
+        self._characteristic = QComboBox(self)
+        for value in ("Standard", "OneSaber", "NoArrows", "90Degree", "360Degree"):
+            self._characteristic.addItem(value, value)
+        form.addRow("Mode", self._characteristic)
+
+        self._difficulty = QComboBox(self)
+        for index, name in enumerate(DIFFICULTY_NAMES):
+            self._difficulty.addItem(name, index)
+        form.addRow("Difficulty", self._difficulty)
+
+        self._source = QComboBox(self)
+        self._source.addItem("Quest", "quest")
+        self._source.addItem("PC", "pc")
+        form.addRow("Source", self._source)
+
+        self._observed = QDateTimeEdit(self)
+        self._observed.setCalendarPopup(True)
+        self._observed.setDisplayFormat("dd.MM.yyyy HH:mm:ss")
+        form.addRow("Observed", self._observed)
+
+        self._place = QSpinBox(self)
+        self._place.setRange(1, 50_000_000)
+        self._place.setGroupSeparatorShown(True)
+        form.addRow("Place", self._place)
+
+        self._score = QSpinBox(self)
+        self._score.setRange(0, 2_147_483_647)
+        self._score.setGroupSeparatorShown(True)
+        form.addRow("Leaderboard score", self._score)
+
+        right.addLayout(form)
+        right.addStretch(1)
+
+        buttons = QDialogButtonBox(self)
+        save_button = buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole)
+        skip_button = buttons.addButton("Skip screenshot", QDialogButtonBox.ButtonRole.DestructiveRole)
+        cancel_button = buttons.addButton("Cancel batch", QDialogButtonBox.ButtonRole.RejectRole)
+        save_button.clicked.connect(self.accept)
+        skip_button.clicked.connect(self._skip)
+        cancel_button.clicked.connect(self.reject)
+        right.addWidget(buttons)
+        apply_lucide_dialog_buttons(buttons)
+
+        self._apply_prefill(parsed)
+
+    def accept(self) -> None:
+        """Validate the form and return one manual place snapshot."""
+        data = self._song_combo.currentData()
+        if not isinstance(data, tuple) or len(data) != _SONG_DATA_PARTS:
+            return
+        level_id, title, pack = (str(data[0]), str(data[1]), str(data[2]))
+        observed_at = self._observed.dateTime().toPython().astimezone().isoformat(timespec="seconds")
+        self._result = places.ParsedLeaderboardPlace(
+            level_id=level_id,
+            song_title=title,
+            pack=pack,
+            characteristic=str(self._characteristic.currentData() or "Standard"),
+            difficulty=int(self._difficulty.currentData() or 0),
+            source=str(self._source.currentData() or "quest"),
+            place=int(self._place.value()),
+            score=int(self._score.value()),
+            observed_at=observed_at,
+            screenshot_path=self._screenshot_path,
+            confident=True,
+            parse_mode="manual",
+        )
+        super().accept()
+
+    def result_place(self) -> ParsedLeaderboardPlace | None:
+        """Return the reviewed place data after `accept()`."""
+        return self._result
+
+    @property
+    def was_skipped(self) -> bool:
+        """Return whether the user explicitly skipped this screenshot."""
+        return self._skipped
+
+    def _apply_prefill(self, parsed: ParsedLeaderboardPlace | None) -> None:
+        observed_at = places.observed_at_from_path(self._screenshot_path)
+        song_index = 0
+        source = "quest"
+        characteristic = "Standard"
+        difficulty = 0
+        place_value = 1
+        score_value = 0
+        if parsed is not None:
+            observed_at = parsed.observed_at or observed_at
+            source = parsed.source or source
+            characteristic = parsed.characteristic or characteristic
+            difficulty = parsed.difficulty
+            place_value = max(1, parsed.place)
+            score_value = max(0, parsed.score)
+            for index in range(self._song_combo.count()):
+                data = self._song_combo.itemData(index)
+                if isinstance(data, tuple) and len(data) == _SONG_DATA_PARTS and str(data[0]) == parsed.level_id:
+                    song_index = index
+                    break
+        self._song_combo.setCurrentIndex(song_index)
+        self._set_combo_by_data(self._characteristic, characteristic)
+        self._set_combo_by_data(self._difficulty, difficulty)
+        self._set_combo_by_data(self._source, source)
+        when = _parse_observed_at(observed_at) or datetime.now().astimezone()
+        self._observed.setDateTime(QDateTime(when))
+        self._place.setValue(place_value)
+        self._score.setValue(score_value)
+
+    def _set_combo_by_data(self, combo: QComboBox, wanted: object) -> None:
+        for index in range(combo.count()):
+            if combo.itemData(index) == wanted:
+                combo.setCurrentIndex(index)
+                return
+
+    def _skip(self) -> None:
+        self._skipped = True
+        self.done(2)
+```
+
+</details>
+
+### ⚙️ Method `__init__`
+
+```python
+def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, screenshot_path: Path, parsed: ParsedLeaderboardPlace | None = None) -> None
+```
+
+Build the manual-review dialog for one screenshot.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def __init__(
+        self,
+        parent: QWidget | None,
+        *,
+        db_manager: DatabaseManager,
+        screenshot_path: Path,
+        parsed: ParsedLeaderboardPlace | None = None,
+    ) -> None:
+        super().__init__(parent)
+        qt_modality.set_owner_window_modal(self)
+        self._db_manager = db_manager
+        self._screenshot_path = screenshot_path
+        self._result: ParsedLeaderboardPlace | None = None
+        self._skipped = False
+
+        self.setWindowTitle("Review leaderboard screenshot")
+        self.resize(1080, 720)
+
+        root = QHBoxLayout(self)
+        root.setSpacing(16)
+
+        preview = QLabel(self)
+        preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview.setMinimumSize(420, 540)
+        preview.setPixmap(_load_preview_pixmap(screenshot_path, 520))
+        root.addWidget(preview, stretch=1)
+
+        right = QVBoxLayout()
+        right.setSpacing(12)
+        root.addLayout(right, stretch=1)
+
+        intro = QLabel(
+            "Confirm the song, mode, difficulty, leaderboard place, and the score shown on the screenshot.",
+            self,
+        )
+        intro.setWordWrap(True)
+        intro.setStyleSheet(f"color: {MUTED_TEXT};")
+        right.addWidget(intro)
+
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+
+        self._song_combo = QComboBox(self)
+        self._song_combo.setEditable(True)
+        self._song_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._song_rows = list(db_manager.official_song_catalog())
+        for level_id, title, pack in self._song_rows:
+            self._song_combo.addItem(f"{title} — {pack}", (level_id, title, pack))
+        completer = self._song_combo.completer()
+        if completer is not None:
+            completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+            completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+            completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        form.addRow("Song", self._song_combo)
+
+        self._characteristic = QComboBox(self)
+        for value in ("Standard", "OneSaber", "NoArrows", "90Degree", "360Degree"):
+            self._characteristic.addItem(value, value)
+        form.addRow("Mode", self._characteristic)
+
+        self._difficulty = QComboBox(self)
+        for index, name in enumerate(DIFFICULTY_NAMES):
+            self._difficulty.addItem(name, index)
+        form.addRow("Difficulty", self._difficulty)
+
+        self._source = QComboBox(self)
+        self._source.addItem("Quest", "quest")
+        self._source.addItem("PC", "pc")
+        form.addRow("Source", self._source)
+
+        self._observed = QDateTimeEdit(self)
+        self._observed.setCalendarPopup(True)
+        self._observed.setDisplayFormat("dd.MM.yyyy HH:mm:ss")
+        form.addRow("Observed", self._observed)
+
+        self._place = QSpinBox(self)
+        self._place.setRange(1, 50_000_000)
+        self._place.setGroupSeparatorShown(True)
+        form.addRow("Place", self._place)
+
+        self._score = QSpinBox(self)
+        self._score.setRange(0, 2_147_483_647)
+        self._score.setGroupSeparatorShown(True)
+        form.addRow("Leaderboard score", self._score)
+
+        right.addLayout(form)
+        right.addStretch(1)
+
+        buttons = QDialogButtonBox(self)
+        save_button = buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole)
+        skip_button = buttons.addButton("Skip screenshot", QDialogButtonBox.ButtonRole.DestructiveRole)
+        cancel_button = buttons.addButton("Cancel batch", QDialogButtonBox.ButtonRole.RejectRole)
+        save_button.clicked.connect(self.accept)
+        skip_button.clicked.connect(self._skip)
+        cancel_button.clicked.connect(self.reject)
+        right.addWidget(buttons)
+        apply_lucide_dialog_buttons(buttons)
+
+        self._apply_prefill(parsed)
+```
+
+</details>
+
+### ⚙️ Method `accept`
+
+```python
+def accept(self) -> None
+```
+
+Validate the form and return one manual place snapshot.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def accept(self) -> None:
+        data = self._song_combo.currentData()
+        if not isinstance(data, tuple) or len(data) != _SONG_DATA_PARTS:
+            return
+        level_id, title, pack = (str(data[0]), str(data[1]), str(data[2]))
+        observed_at = self._observed.dateTime().toPython().astimezone().isoformat(timespec="seconds")
+        self._result = places.ParsedLeaderboardPlace(
+            level_id=level_id,
+            song_title=title,
+            pack=pack,
+            characteristic=str(self._characteristic.currentData() or "Standard"),
+            difficulty=int(self._difficulty.currentData() or 0),
+            source=str(self._source.currentData() or "quest"),
+            place=int(self._place.value()),
+            score=int(self._score.value()),
+            observed_at=observed_at,
+            screenshot_path=self._screenshot_path,
+            confident=True,
+            parse_mode="manual",
+        )
+        super().accept()
+```
+
+</details>
+
+### ⚙️ Method `result_place`
+
+```python
+def result_place(self) -> ParsedLeaderboardPlace | None
+```
+
+Return the reviewed place data after `accept()`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def result_place(self) -> ParsedLeaderboardPlace | None:
+        return self._result
+```
+
+</details>
+
+### ⚙️ Method `was_skipped (property)`
+
+```python
+def was_skipped(self) -> bool
+```
+
+Return whether the user explicitly skipped this screenshot.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def was_skipped(self) -> bool:
+        return self._skipped
+```
+
+</details>
+
 ## 🏛️ Class `SongDetailDialog`
 
 ```python
@@ -358,6 +866,7 @@ class SongDetailDialog(QDialog):
             return
 
         self._history = db_manager.list_song_clear_history(level_id)
+        self._place_history = db_manager.list_song_place_history(level_id)
         self._selected_chart: tuple[str, int] | None = None
 
         self.setWindowTitle(detail.title)
@@ -443,21 +952,53 @@ class SongDetailDialog(QDialog):
         history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
         history_column.addWidget(history_caption)
 
-        self._chart_host = QWidget(self)
+        self._place_summary = QLabel("Select a chart to view leaderboard places from screenshots.", self)
+        self._place_summary.setWordWrap(True)
+        self._place_summary.setStyleSheet(f"color: {MUTED_TEXT};")
+        history_column.addWidget(self._place_summary)
+
+        self._tabs = QTabWidget(self)
+        self._score_tab = QWidget(self._tabs)
+        self._place_tab = QWidget(self._tabs)
+        self._tabs.addTab(self._score_tab, "Score history")
+        self._tabs.addTab(self._place_tab, "Place history")
+
+        score_layout = QVBoxLayout(self._score_tab)
+        score_layout.setContentsMargins(0, 0, 0, 0)
+        score_layout.setSpacing(8)
+        self._chart_host = QWidget(self._score_tab)
         self._chart_host.setMinimumHeight(_HISTORY_CHART_MIN_HEIGHT)
         self._chart_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._chart_layout = QVBoxLayout(self._chart_host)
         self._chart_layout.setContentsMargins(0, 0, 0, 0)
         self._chart_layout.setSpacing(0)
-        history_column.addWidget(self._chart_host, stretch=2)
+        score_layout.addWidget(self._chart_host, stretch=2)
 
-        self._history_host = QWidget(self)
+        self._history_host = QWidget(self._score_tab)
         self._history_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._history_layout = QVBoxLayout(self._history_host)
         self._history_layout.setContentsMargins(0, 0, 0, 0)
         self._history_layout.setSpacing(0)
-        history_column.addWidget(self._history_host, stretch=3)
+        score_layout.addWidget(self._history_host, stretch=3)
 
+        place_layout = QVBoxLayout(self._place_tab)
+        place_layout.setContentsMargins(0, 0, 0, 0)
+        place_layout.setSpacing(8)
+        self._place_chart_host = QWidget(self._place_tab)
+        self._place_chart_host.setMinimumHeight(_HISTORY_CHART_MIN_HEIGHT)
+        self._place_chart_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._place_chart_layout = QVBoxLayout(self._place_chart_host)
+        self._place_chart_layout.setContentsMargins(0, 0, 0, 0)
+        self._place_chart_layout.setSpacing(0)
+        place_layout.addWidget(self._place_chart_host, stretch=2)
+
+        self._place_table_host = QWidget(self._place_tab)
+        self._place_table_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._place_table_layout = QVBoxLayout(self._place_table_host)
+        self._place_table_layout.setContentsMargins(0, 0, 0, 0)
+        self._place_table_layout.setSpacing(0)
+        place_layout.addWidget(self._place_table_host, stretch=3)
+        history_column.addWidget(self._tabs, stretch=1)
         body.addLayout(history_column, stretch=4)
         root.addLayout(body, stretch=1)
 
@@ -507,8 +1048,10 @@ class SongDetailDialog(QDialog):
     def _show_selected_chart(self, chart_key: tuple[str, int] | None) -> None:
         self._selected_chart = chart_key
         if chart_key is None:
-            self._history_title.setText("Score history")
+            self._history_title.setText("History")
             rows: list[ClearHistorySnapshot] = []
+            place_rows: list[LeaderboardPlaceSnapshot] = []
+            label = None
         else:
             characteristic, difficulty = chart_key
             rows = [
@@ -516,16 +1059,40 @@ class SongDetailDialog(QDialog):
                 for snap in self._history
                 if snap.characteristic == characteristic and snap.difficulty == difficulty
             ]
+            place_rows = [
+                snap
+                for snap in self._place_history
+                if snap.characteristic == characteristic and snap.difficulty == difficulty
+            ]
             label = rows[0].chart_label if rows else None
+            if label is None and place_rows:
+                label = place_rows[0].chart_label
             if label is None:
                 chart_item = self._progress.item(self._progress.currentRow(), 0)
                 label = chart_item.text() if chart_item is not None else "Chart"
-            self._history_title.setText(f"Score history · {label}")
+            self._history_title.setText(f"History · {label}")
 
         self._clear_layout(self._chart_layout)
         self._clear_layout(self._history_layout)
+        self._clear_layout(self._place_chart_layout)
+        self._clear_layout(self._place_table_layout)
         self._chart_layout.addWidget(_score_history_chart(self._chart_host, rows))
         self._history_layout.addWidget(_score_history_table(self._history_host, rows))
+        self._place_summary.setText(_format_place_summary(place_rows))
+
+        distinct_places = {row.place for row in place_rows if row.place > 0}
+        place_tab_index = self._tabs.indexOf(self._place_tab)
+        if len(distinct_places) >= _MIN_DISTINCT_PLACE_HISTORY:
+            self._place_chart_layout.addWidget(_place_history_chart(self._place_chart_host, place_rows))
+            self._place_table_layout.addWidget(_place_history_table(self._place_table_host, place_rows))
+            place_tab_visible = True
+            self._tabs.setTabVisible(place_tab_index, place_tab_visible)
+        else:
+            self._place_chart_layout.addWidget(_place_history_chart(self._place_chart_host, place_rows))
+            self._place_table_layout.addWidget(_place_history_table(self._place_table_host, place_rows))
+            place_tab_visible = False
+            self._tabs.setTabVisible(place_tab_index, place_tab_visible)
+            self._tabs.setCurrentWidget(self._score_tab)
 ```
 
 </details>
@@ -566,6 +1133,7 @@ def __init__(
             return
 
         self._history = db_manager.list_song_clear_history(level_id)
+        self._place_history = db_manager.list_song_place_history(level_id)
         self._selected_chart: tuple[str, int] | None = None
 
         self.setWindowTitle(detail.title)
@@ -651,21 +1219,53 @@ def __init__(
         history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
         history_column.addWidget(history_caption)
 
-        self._chart_host = QWidget(self)
+        self._place_summary = QLabel("Select a chart to view leaderboard places from screenshots.", self)
+        self._place_summary.setWordWrap(True)
+        self._place_summary.setStyleSheet(f"color: {MUTED_TEXT};")
+        history_column.addWidget(self._place_summary)
+
+        self._tabs = QTabWidget(self)
+        self._score_tab = QWidget(self._tabs)
+        self._place_tab = QWidget(self._tabs)
+        self._tabs.addTab(self._score_tab, "Score history")
+        self._tabs.addTab(self._place_tab, "Place history")
+
+        score_layout = QVBoxLayout(self._score_tab)
+        score_layout.setContentsMargins(0, 0, 0, 0)
+        score_layout.setSpacing(8)
+        self._chart_host = QWidget(self._score_tab)
         self._chart_host.setMinimumHeight(_HISTORY_CHART_MIN_HEIGHT)
         self._chart_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._chart_layout = QVBoxLayout(self._chart_host)
         self._chart_layout.setContentsMargins(0, 0, 0, 0)
         self._chart_layout.setSpacing(0)
-        history_column.addWidget(self._chart_host, stretch=2)
+        score_layout.addWidget(self._chart_host, stretch=2)
 
-        self._history_host = QWidget(self)
+        self._history_host = QWidget(self._score_tab)
         self._history_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._history_layout = QVBoxLayout(self._history_host)
         self._history_layout.setContentsMargins(0, 0, 0, 0)
         self._history_layout.setSpacing(0)
-        history_column.addWidget(self._history_host, stretch=3)
+        score_layout.addWidget(self._history_host, stretch=3)
 
+        place_layout = QVBoxLayout(self._place_tab)
+        place_layout.setContentsMargins(0, 0, 0, 0)
+        place_layout.setSpacing(8)
+        self._place_chart_host = QWidget(self._place_tab)
+        self._place_chart_host.setMinimumHeight(_HISTORY_CHART_MIN_HEIGHT)
+        self._place_chart_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._place_chart_layout = QVBoxLayout(self._place_chart_host)
+        self._place_chart_layout.setContentsMargins(0, 0, 0, 0)
+        self._place_chart_layout.setSpacing(0)
+        place_layout.addWidget(self._place_chart_host, stretch=2)
+
+        self._place_table_host = QWidget(self._place_tab)
+        self._place_table_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self._place_table_layout = QVBoxLayout(self._place_table_host)
+        self._place_table_layout.setContentsMargins(0, 0, 0, 0)
+        self._place_table_layout.setSpacing(0)
+        place_layout.addWidget(self._place_table_host, stretch=3)
+        history_column.addWidget(self._tabs, stretch=1)
         body.addLayout(history_column, stretch=4)
         root.addLayout(body, stretch=1)
 

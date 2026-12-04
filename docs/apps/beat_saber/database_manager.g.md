@@ -22,20 +22,32 @@ lang: en
   - [⚙️ Method `clear_goal_report`](#%EF%B8%8F-method-clear_goal_report)
   - [⚙️ Method `db_path (property)`](#%EF%B8%8F-method-db_path-property)
   - [⚙️ Method `ensure_schema`](#%EF%B8%8F-method-ensure_schema)
+  - [⚙️ Method `insert_leaderboard_place`](#%EF%B8%8F-method-insert_leaderboard_place)
   - [⚙️ Method `is_empty_tracker`](#%EF%B8%8F-method-is_empty_tracker)
   - [⚙️ Method `latest_sync_run_id`](#%EF%B8%8F-method-latest_sync_run_id)
   - [⚙️ Method `latest_sync_run_ids_by_source`](#%EF%B8%8F-method-latest_sync_run_ids_by_source)
   - [⚙️ Method `list_compare`](#%EF%B8%8F-method-list_compare)
   - [⚙️ Method `list_history`](#%EF%B8%8F-method-list_history)
+  - [⚙️ Method `list_latest_leaderboard_places`](#%EF%B8%8F-method-list_latest_leaderboard_places)
   - [⚙️ Method `list_missing`](#%EF%B8%8F-method-list_missing)
   - [⚙️ Method `list_pack_songs`](#%EF%B8%8F-method-list_pack_songs)
   - [⚙️ Method `list_packs`](#%EF%B8%8F-method-list_packs)
+  - [⚙️ Method `list_place_rows`](#%EF%B8%8F-method-list_place_rows)
   - [⚙️ Method `list_score_rows`](#%EF%B8%8F-method-list_score_rows)
   - [⚙️ Method `list_song_clear_history`](#%EF%B8%8F-method-list_song_clear_history)
+  - [⚙️ Method `list_song_place_history`](#%EF%B8%8F-method-list_song_place_history)
+  - [⚙️ Method `mark_place_screenshot_seen`](#%EF%B8%8F-method-mark_place_screenshot_seen)
   - [⚙️ Method `needs_first_run_seed`](#%EF%B8%8F-method-needs_first_run_seed)
   - [⚙️ Method `official_level_ids`](#%EF%B8%8F-method-official_level_ids)
+  - [⚙️ Method `official_song_catalog`](#%EF%B8%8F-method-official_song_catalog)
+  - [⚙️ Method `seen_place_screenshot_names`](#%EF%B8%8F-method-seen_place_screenshot_names)
   - [⚙️ Method `song_detail`](#%EF%B8%8F-method-song_detail)
   - [⚙️ Method `summary_stats`](#%EF%B8%8F-method-summary_stats)
+- [🏛️ Class `LeaderboardPlaceSnapshot`](#%EF%B8%8F-class-leaderboardplacesnapshot)
+  - [⚙️ Method `chart_label (property)`](#%EF%B8%8F-method-chart_label-property-1)
+- [🏛️ Class `LeaderboardPlaceSummary`](#%EF%B8%8F-class-leaderboardplacesummary)
+  - [⚙️ Method `chart_label (property)`](#%EF%B8%8F-method-chart_label-property-2)
+  - [⚙️ Method `status (property)`](#%EF%B8%8F-method-status-property)
 - [🏛️ Class `PackSongSummary`](#%EF%B8%8F-class-packsongsummary)
   - [⚙️ Method `summary (property)`](#%EF%B8%8F-method-summary-property)
 - [🏛️ Class `PackSummary`](#%EF%B8%8F-class-packsummary)
@@ -333,8 +345,84 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(songs)")}
             if "cover_url" not in cols:
                 conn.execute("ALTER TABLE songs ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''")
+            if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'leaderboard_places'"
+            ).fetchone():
+                conn.execute(
+                    """
+                    CREATE TABLE leaderboard_places (
+                        _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                        level_id TEXT NOT NULL,
+                        characteristic TEXT NOT NULL DEFAULT 'Standard',
+                        difficulty INTEGER NOT NULL,
+                        source TEXT NOT NULL,
+                        place INTEGER NOT NULL,
+                        score INTEGER NOT NULL DEFAULT 0,
+                        observed_at TEXT NOT NULL,
+                        screenshot_relpath TEXT NOT NULL DEFAULT '',
+                        parse_mode TEXT NOT NULL DEFAULT 'ai'
+                    )
+                    """
+                )
+            if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'place_screenshot_seen'"
+            ).fetchone():
+                conn.execute(
+                    """
+                    CREATE TABLE place_screenshot_seen (
+                        remote_name TEXT NOT NULL PRIMARY KEY,
+                        remote_size INTEGER NOT NULL DEFAULT 0,
+                        imported_at TEXT NOT NULL,
+                        place_id INTEGER
+                    )
+                    """
+                )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_leaderboard_places_chart
+                ON leaderboard_places (level_id, characteristic, difficulty, source, observed_at)
+                """
+            )
             _repair_clears_current_sync_run_ids(conn)
             conn.commit()
+
+    def insert_leaderboard_place(
+        self,
+        *,
+        level_id: str,
+        characteristic: str,
+        difficulty: int,
+        source: str,
+        place: int,
+        score: int,
+        observed_at: str,
+        screenshot_relpath: str,
+        parse_mode: str,
+    ) -> int:
+        """Insert one screenshot-derived leaderboard-place snapshot and return its row ID."""
+        with sqlite3.connect(self.db_path) as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO leaderboard_places (
+                    level_id, characteristic, difficulty, source, place, score,
+                    observed_at, screenshot_relpath, parse_mode
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    level_id,
+                    characteristic,
+                    int(difficulty),
+                    source,
+                    int(place),
+                    int(score),
+                    observed_at,
+                    screenshot_relpath,
+                    parse_mode,
+                ),
+            )
+            conn.commit()
+        lastrowid = cur.lastrowid
+        return int(lastrowid) if lastrowid is not None else 0
 
     def is_empty_tracker(self) -> bool:
         """Return `True` when catalog and clears are empty (first-run seed needed)."""
@@ -366,6 +454,116 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         """Return recent history rows (legacy helper)."""
         _headers, rows = self._score_history(search=search, limit=limit)
         return [row.cells for row in rows]
+
+    def list_latest_leaderboard_places(
+        self,
+        *,
+        source: str = "best",
+        difficulty: int | None = None,
+        search: str = "",
+        sort_by: str = "best_place",
+    ) -> list[LeaderboardPlaceSummary]:
+        """Return one latest row per chart/source from screenshot-imported places."""
+        needle = search.strip().casefold()
+        with sqlite3.connect(self.db_path) as conn:
+            raw = conn.execute(
+                """
+                WITH ranked AS (
+                    SELECT
+                        lp._id,
+                        lp.level_id,
+                        lp.characteristic,
+                        lp.difficulty,
+                        lp.source,
+                        lp.place,
+                        lp.score,
+                        lp.observed_at,
+                        lp.screenshot_relpath,
+                        lp.parse_mode,
+                        COALESCE(s.title, lp.level_id) AS title,
+                        COALESCE(s.pack, '') AS pack,
+                        COALESCE(c.high_score, 0) AS dat_score,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY lp.level_id, lp.characteristic, lp.difficulty, lp.source
+                            ORDER BY lp.observed_at DESC, lp._id DESC
+                        ) AS latest_rank,
+                        MIN(lp.place) OVER (
+                            PARTITION BY lp.level_id, lp.characteristic, lp.difficulty, lp.source
+                        ) AS best_place
+                    FROM leaderboard_places lp
+                    LEFT JOIN songs s ON s.level_id = lp.level_id
+                    LEFT JOIN clears_current c
+                      ON c.level_id = lp.level_id
+                     AND c.characteristic = lp.characteristic
+                     AND c.difficulty = lp.difficulty
+                     AND c.source = lp.source
+                )
+                SELECT
+                    level_id, title, pack, characteristic, difficulty, source,
+                    place, best_place, score, dat_score, observed_at, screenshot_relpath, parse_mode
+                FROM ranked
+                WHERE latest_rank = 1
+                """
+            ).fetchall()
+
+        rows: list[LeaderboardPlaceSummary] = []
+        for (
+            level_id,
+            title,
+            pack,
+            characteristic,
+            difficulty_value,
+            row_source,
+            place,
+            best_place,
+            score,
+            dat_score,
+            observed_at,
+            screenshot_relpath,
+            parse_mode,
+        ) in raw:
+            title_s = str(title)
+            pack_s = str(pack)
+            source_s = str(row_source)
+            if source in {"pc", "quest"} and source_s != source:
+                continue
+            diff_i = int(difficulty_value)
+            if difficulty is not None and diff_i != int(difficulty):
+                continue
+            if needle and needle not in title_s.casefold() and needle not in pack_s.casefold():
+                continue
+            rows.append(
+                LeaderboardPlaceSummary(
+                    level_id=str(level_id),
+                    title=title_s,
+                    pack=pack_s,
+                    characteristic=str(characteristic),
+                    difficulty=diff_i,
+                    source=source_s,
+                    latest_place=int(place),
+                    best_place=int(best_place),
+                    latest_score=int(score),
+                    dat_score=int(dat_score),
+                    observed_at=str(observed_at),
+                    screenshot_relpath=str(screenshot_relpath),
+                    parse_mode=str(parse_mode),
+                )
+            )
+
+        if sort_by == "newest":
+            rows.sort(key=lambda row: (row.observed_at, -row.latest_score), reverse=True)
+        elif sort_by == "stale_first":
+            rows.sort(
+                key=lambda row: (
+                    0 if row.status == "Stale (Dat higher)" else 1,
+                    row.latest_place,
+                    -row.latest_score,
+                    row.observed_at,
+                )
+            )
+        else:
+            rows.sort(key=lambda row: (row.best_place, row.latest_place, -row.latest_score, row.observed_at))
+        return rows
 
     def list_missing(
         self,
@@ -531,6 +729,42 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             )
         return rows
 
+    def list_place_rows(
+        self,
+        *,
+        source: str,
+        difficulty: int | None,
+        search: str,
+        sort_by: str = "best_place",
+    ) -> tuple[list[str], list[ScoreTableRow]]:
+        """Return rows for the screenshot-derived Places mode."""
+        headers = ["Song", "Pack", "Diff", "Source", "Place", "Best place", "LB Score", "Dat Score", "Date", "Status"]
+        rows = self.list_latest_leaderboard_places(
+            source=source,
+            difficulty=difficulty,
+            search=search,
+            sort_by=sort_by,
+        )
+        return headers, [
+            ScoreTableRow(
+                level_id=row.level_id,
+                cells=(
+                    row.title,
+                    row.pack,
+                    row.chart_label,
+                    row.source,
+                    f"#{row.latest_place}",
+                    f"#{row.best_place}",
+                    str(row.latest_score),
+                    str(row.dat_score) if row.dat_score > 0 else "—",
+                    _format_observed_at(row.observed_at),
+                    row.status,
+                ),
+                is_pale=False,
+            )
+            for row in rows
+        ]
+
     def list_score_rows(
         self,
         *,
@@ -546,6 +780,8 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             return self._score_history(search=search)
         if mode == "compare":
             return self._score_compare(difficulty=difficulty, search=search)
+        if mode == "places":
+            return self.list_place_rows(source=source, difficulty=difficulty, search=search)
         return self._score_missing(
             source=source,
             difficulty=difficulty,
@@ -590,6 +826,67 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             ) in rows
         ]
 
+    def list_song_place_history(self, level_id: str) -> list[LeaderboardPlaceSnapshot]:
+        """Return screenshot-derived leaderboard-place history for `level_id`."""
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty, source, place, score,
+                       observed_at, screenshot_relpath, parse_mode
+                FROM leaderboard_places
+                WHERE level_id = ?
+                ORDER BY observed_at DESC, _id DESC
+                """,
+                (level_id,),
+            ).fetchall()
+        return [
+            LeaderboardPlaceSnapshot(
+                level_id=str(raw_level_id),
+                characteristic=str(characteristic),
+                difficulty=int(difficulty),
+                source=str(source),
+                place=int(place),
+                score=int(score),
+                observed_at=str(observed_at),
+                screenshot_relpath=str(screenshot_relpath),
+                parse_mode=str(parse_mode),
+            )
+            for (
+                raw_level_id,
+                characteristic,
+                difficulty,
+                source,
+                place,
+                score,
+                observed_at,
+                screenshot_relpath,
+                parse_mode,
+            ) in rows
+        ]
+
+    def mark_place_screenshot_seen(
+        self,
+        *,
+        remote_name: str,
+        remote_size: int,
+        imported_at: str,
+        place_id: int | None,
+    ) -> None:
+        """Remember that a Quest screenshot has already been processed."""
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                """
+                INSERT INTO place_screenshot_seen (remote_name, remote_size, imported_at, place_id)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(remote_name) DO UPDATE SET
+                    remote_size = excluded.remote_size,
+                    imported_at = excluded.imported_at,
+                    place_id = excluded.place_id
+                """,
+                (remote_name, int(remote_size), imported_at, place_id),
+            )
+            conn.commit()
+
     def needs_first_run_seed(self) -> bool:
         """Return `True` when no sync has completed yet (retry seed after a failed first open)."""
         with sqlite3.connect(self.db_path) as conn:
@@ -603,6 +900,16 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 "SELECT level_id FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
             ).fetchall()
         return [str(level_id) for (level_id,) in rows]
+
+    def official_song_catalog(self) -> list[tuple[str, str, str]]:
+        """Return official `(level_id, title, pack)` rows in album order."""
+        return self._load_official_songs()
+
+    def seen_place_screenshot_names(self) -> set[str]:
+        """Return Quest screenshot basenames already processed."""
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute("SELECT remote_name FROM place_screenshot_seen").fetchall()
+        return {str(name) for (name,) in rows}
 
     def song_detail(self, level_id: str) -> SongDetail | None:
         """Return song metadata and current PC/Quest clears for `level_id`."""
@@ -1123,8 +1430,98 @@ def ensure_schema(self) -> None:
             cols = {str(row[1]) for row in conn.execute("PRAGMA table_info(songs)")}
             if "cover_url" not in cols:
                 conn.execute("ALTER TABLE songs ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''")
+            if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'leaderboard_places'"
+            ).fetchone():
+                conn.execute(
+                    """
+                    CREATE TABLE leaderboard_places (
+                        _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                        level_id TEXT NOT NULL,
+                        characteristic TEXT NOT NULL DEFAULT 'Standard',
+                        difficulty INTEGER NOT NULL,
+                        source TEXT NOT NULL,
+                        place INTEGER NOT NULL,
+                        score INTEGER NOT NULL DEFAULT 0,
+                        observed_at TEXT NOT NULL,
+                        screenshot_relpath TEXT NOT NULL DEFAULT '',
+                        parse_mode TEXT NOT NULL DEFAULT 'ai'
+                    )
+                    """
+                )
+            if not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'place_screenshot_seen'"
+            ).fetchone():
+                conn.execute(
+                    """
+                    CREATE TABLE place_screenshot_seen (
+                        remote_name TEXT NOT NULL PRIMARY KEY,
+                        remote_size INTEGER NOT NULL DEFAULT 0,
+                        imported_at TEXT NOT NULL,
+                        place_id INTEGER
+                    )
+                    """
+                )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_leaderboard_places_chart
+                ON leaderboard_places (level_id, characteristic, difficulty, source, observed_at)
+                """
+            )
             _repair_clears_current_sync_run_ids(conn)
             conn.commit()
+```
+
+</details>
+
+### ⚙️ Method `insert_leaderboard_place`
+
+```python
+def insert_leaderboard_place(self, *, level_id: str, characteristic: str, difficulty: int, source: str, place: int, score: int, observed_at: str, screenshot_relpath: str, parse_mode: str) -> int
+```
+
+Insert one screenshot-derived leaderboard-place snapshot and return its row ID.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def insert_leaderboard_place(
+        self,
+        *,
+        level_id: str,
+        characteristic: str,
+        difficulty: int,
+        source: str,
+        place: int,
+        score: int,
+        observed_at: str,
+        screenshot_relpath: str,
+        parse_mode: str,
+    ) -> int:
+        with sqlite3.connect(self.db_path) as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO leaderboard_places (
+                    level_id, characteristic, difficulty, source, place, score,
+                    observed_at, screenshot_relpath, parse_mode
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    level_id,
+                    characteristic,
+                    int(difficulty),
+                    source,
+                    int(place),
+                    int(score),
+                    observed_at,
+                    screenshot_relpath,
+                    parse_mode,
+                ),
+            )
+            conn.commit()
+        lastrowid = cur.lastrowid
+        return int(lastrowid) if lastrowid is not None else 0
 ```
 
 </details>
@@ -1226,6 +1623,130 @@ Return recent history rows (legacy helper).
 def list_history(self, *, search: str, limit: int = 500) -> list[tuple[str, ...]]:
         _headers, rows = self._score_history(search=search, limit=limit)
         return [row.cells for row in rows]
+```
+
+</details>
+
+### ⚙️ Method `list_latest_leaderboard_places`
+
+```python
+def list_latest_leaderboard_places(self, *, source: str = 'best', difficulty: int | None = None, search: str = '', sort_by: str = 'best_place') -> list[LeaderboardPlaceSummary]
+```
+
+Return one latest row per chart/source from screenshot-imported places.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def list_latest_leaderboard_places(
+        self,
+        *,
+        source: str = "best",
+        difficulty: int | None = None,
+        search: str = "",
+        sort_by: str = "best_place",
+    ) -> list[LeaderboardPlaceSummary]:
+        needle = search.strip().casefold()
+        with sqlite3.connect(self.db_path) as conn:
+            raw = conn.execute(
+                """
+                WITH ranked AS (
+                    SELECT
+                        lp._id,
+                        lp.level_id,
+                        lp.characteristic,
+                        lp.difficulty,
+                        lp.source,
+                        lp.place,
+                        lp.score,
+                        lp.observed_at,
+                        lp.screenshot_relpath,
+                        lp.parse_mode,
+                        COALESCE(s.title, lp.level_id) AS title,
+                        COALESCE(s.pack, '') AS pack,
+                        COALESCE(c.high_score, 0) AS dat_score,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY lp.level_id, lp.characteristic, lp.difficulty, lp.source
+                            ORDER BY lp.observed_at DESC, lp._id DESC
+                        ) AS latest_rank,
+                        MIN(lp.place) OVER (
+                            PARTITION BY lp.level_id, lp.characteristic, lp.difficulty, lp.source
+                        ) AS best_place
+                    FROM leaderboard_places lp
+                    LEFT JOIN songs s ON s.level_id = lp.level_id
+                    LEFT JOIN clears_current c
+                      ON c.level_id = lp.level_id
+                     AND c.characteristic = lp.characteristic
+                     AND c.difficulty = lp.difficulty
+                     AND c.source = lp.source
+                )
+                SELECT
+                    level_id, title, pack, characteristic, difficulty, source,
+                    place, best_place, score, dat_score, observed_at, screenshot_relpath, parse_mode
+                FROM ranked
+                WHERE latest_rank = 1
+                """
+            ).fetchall()
+
+        rows: list[LeaderboardPlaceSummary] = []
+        for (
+            level_id,
+            title,
+            pack,
+            characteristic,
+            difficulty_value,
+            row_source,
+            place,
+            best_place,
+            score,
+            dat_score,
+            observed_at,
+            screenshot_relpath,
+            parse_mode,
+        ) in raw:
+            title_s = str(title)
+            pack_s = str(pack)
+            source_s = str(row_source)
+            if source in {"pc", "quest"} and source_s != source:
+                continue
+            diff_i = int(difficulty_value)
+            if difficulty is not None and diff_i != int(difficulty):
+                continue
+            if needle and needle not in title_s.casefold() and needle not in pack_s.casefold():
+                continue
+            rows.append(
+                LeaderboardPlaceSummary(
+                    level_id=str(level_id),
+                    title=title_s,
+                    pack=pack_s,
+                    characteristic=str(characteristic),
+                    difficulty=diff_i,
+                    source=source_s,
+                    latest_place=int(place),
+                    best_place=int(best_place),
+                    latest_score=int(score),
+                    dat_score=int(dat_score),
+                    observed_at=str(observed_at),
+                    screenshot_relpath=str(screenshot_relpath),
+                    parse_mode=str(parse_mode),
+                )
+            )
+
+        if sort_by == "newest":
+            rows.sort(key=lambda row: (row.observed_at, -row.latest_score), reverse=True)
+        elif sort_by == "stale_first":
+            rows.sort(
+                key=lambda row: (
+                    0 if row.status == "Stale (Dat higher)" else 1,
+                    row.latest_place,
+                    -row.latest_score,
+                    row.observed_at,
+                )
+            )
+        else:
+            rows.sort(key=lambda row: (row.best_place, row.latest_place, -row.latest_score, row.observed_at))
+        return rows
 ```
 
 </details>
@@ -1436,6 +1957,56 @@ def list_packs(self) -> list[PackSummary]:
 
 </details>
 
+### ⚙️ Method `list_place_rows`
+
+```python
+def list_place_rows(self, *, source: str, difficulty: int | None, search: str, sort_by: str = 'best_place') -> tuple[list[str], list[ScoreTableRow]]
+```
+
+Return rows for the screenshot-derived Places mode.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def list_place_rows(
+        self,
+        *,
+        source: str,
+        difficulty: int | None,
+        search: str,
+        sort_by: str = "best_place",
+    ) -> tuple[list[str], list[ScoreTableRow]]:
+        headers = ["Song", "Pack", "Diff", "Source", "Place", "Best place", "LB Score", "Dat Score", "Date", "Status"]
+        rows = self.list_latest_leaderboard_places(
+            source=source,
+            difficulty=difficulty,
+            search=search,
+            sort_by=sort_by,
+        )
+        return headers, [
+            ScoreTableRow(
+                level_id=row.level_id,
+                cells=(
+                    row.title,
+                    row.pack,
+                    row.chart_label,
+                    row.source,
+                    f"#{row.latest_place}",
+                    f"#{row.best_place}",
+                    str(row.latest_score),
+                    str(row.dat_score) if row.dat_score > 0 else "—",
+                    _format_observed_at(row.observed_at),
+                    row.status,
+                ),
+                is_pale=False,
+            )
+            for row in rows
+        ]
+```
+
+</details>
+
 ### ⚙️ Method `list_score_rows`
 
 ```python
@@ -1462,6 +2033,8 @@ def list_score_rows(
             return self._score_history(search=search)
         if mode == "compare":
             return self._score_compare(difficulty=difficulty, search=search)
+        if mode == "places":
+            return self.list_place_rows(source=source, difficulty=difficulty, search=search)
         return self._score_missing(
             source=source,
             difficulty=difficulty,
@@ -1523,6 +2096,95 @@ def list_song_clear_history(self, level_id: str) -> list[ClearHistorySnapshot]:
 
 </details>
 
+### ⚙️ Method `list_song_place_history`
+
+```python
+def list_song_place_history(self, level_id: str) -> list[LeaderboardPlaceSnapshot]
+```
+
+Return screenshot-derived leaderboard-place history for `level_id`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def list_song_place_history(self, level_id: str) -> list[LeaderboardPlaceSnapshot]:
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty, source, place, score,
+                       observed_at, screenshot_relpath, parse_mode
+                FROM leaderboard_places
+                WHERE level_id = ?
+                ORDER BY observed_at DESC, _id DESC
+                """,
+                (level_id,),
+            ).fetchall()
+        return [
+            LeaderboardPlaceSnapshot(
+                level_id=str(raw_level_id),
+                characteristic=str(characteristic),
+                difficulty=int(difficulty),
+                source=str(source),
+                place=int(place),
+                score=int(score),
+                observed_at=str(observed_at),
+                screenshot_relpath=str(screenshot_relpath),
+                parse_mode=str(parse_mode),
+            )
+            for (
+                raw_level_id,
+                characteristic,
+                difficulty,
+                source,
+                place,
+                score,
+                observed_at,
+                screenshot_relpath,
+                parse_mode,
+            ) in rows
+        ]
+```
+
+</details>
+
+### ⚙️ Method `mark_place_screenshot_seen`
+
+```python
+def mark_place_screenshot_seen(self, *, remote_name: str, remote_size: int, imported_at: str, place_id: int | None) -> None
+```
+
+Remember that a Quest screenshot has already been processed.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def mark_place_screenshot_seen(
+        self,
+        *,
+        remote_name: str,
+        remote_size: int,
+        imported_at: str,
+        place_id: int | None,
+    ) -> None:
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                """
+                INSERT INTO place_screenshot_seen (remote_name, remote_size, imported_at, place_id)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(remote_name) DO UPDATE SET
+                    remote_size = excluded.remote_size,
+                    imported_at = excluded.imported_at,
+                    place_id = excluded.place_id
+                """,
+                (remote_name, int(remote_size), imported_at, place_id),
+            )
+            conn.commit()
+```
+
+</details>
+
 ### ⚙️ Method `needs_first_run_seed`
 
 ```python
@@ -1561,6 +2223,44 @@ def official_level_ids(self) -> list[str]:
                 "SELECT level_id FROM songs WHERE is_official = 1 ORDER BY title COLLATE NOCASE"
             ).fetchall()
         return [str(level_id) for (level_id,) in rows]
+```
+
+</details>
+
+### ⚙️ Method `official_song_catalog`
+
+```python
+def official_song_catalog(self) -> list[tuple[str, str, str]]
+```
+
+Return official `(level_id, title, pack)` rows in album order.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def official_song_catalog(self) -> list[tuple[str, str, str]]:
+        return self._load_official_songs()
+```
+
+</details>
+
+### ⚙️ Method `seen_place_screenshot_names`
+
+```python
+def seen_place_screenshot_names(self) -> set[str]
+```
+
+Return Quest screenshot basenames already processed.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def seen_place_screenshot_names(self) -> set[str]:
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute("SELECT remote_name FROM place_screenshot_seen").fetchall()
+        return {str(name) for (name,) in rows}
 ```
 
 </details>
@@ -1684,6 +2384,141 @@ def summary_stats(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> SummaryStats
             missing_standard=missing,
             sync_runs=int(sync_runs[0] if sync_runs else 0),
         )
+```
+
+</details>
+
+## 🏛️ Class `LeaderboardPlaceSnapshot`
+
+```python
+class LeaderboardPlaceSnapshot
+```
+
+One leaderboard-place observation from a screenshot.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class LeaderboardPlaceSnapshot:
+
+    level_id: str
+    characteristic: str
+    difficulty: int
+    source: str
+    place: int
+    score: int
+    observed_at: str
+    screenshot_relpath: str
+    parse_mode: str
+
+    @property
+    def chart_label(self) -> str:
+        """Return Mode + difficulty label for tables."""
+        return chart_label(self.characteristic, self.difficulty)
+```
+
+</details>
+
+### ⚙️ Method `chart_label (property)`
+
+```python
+def chart_label(self) -> str
+```
+
+Return Mode + difficulty label for tables.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def chart_label(self) -> str:
+        return chart_label(self.characteristic, self.difficulty)
+```
+
+</details>
+
+## 🏛️ Class `LeaderboardPlaceSummary`
+
+```python
+class LeaderboardPlaceSummary
+```
+
+Latest and best screenshot-derived place for one chart/source.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class LeaderboardPlaceSummary:
+
+    level_id: str
+    title: str
+    pack: str
+    characteristic: str
+    difficulty: int
+    source: str
+    latest_place: int
+    best_place: int
+    latest_score: int
+    dat_score: int
+    observed_at: str
+    screenshot_relpath: str
+    parse_mode: str
+
+    @property
+    def chart_label(self) -> str:
+        """Return Mode + difficulty label for tables."""
+        return chart_label(self.characteristic, self.difficulty)
+
+    @property
+    def status(self) -> str:
+        """Return freshness status versus current `.dat` score."""
+        if self.dat_score == self.latest_score:
+            return "Actual"
+        if self.dat_score > self.latest_score:
+            return "Stale (Dat higher)"
+        return "LB higher than Dat"
+```
+
+</details>
+
+### ⚙️ Method `chart_label (property)`
+
+```python
+def chart_label(self) -> str
+```
+
+Return Mode + difficulty label for tables.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def chart_label(self) -> str:
+        return chart_label(self.characteristic, self.difficulty)
+```
+
+</details>
+
+### ⚙️ Method `status (property)`
+
+```python
+def status(self) -> str
+```
+
+Return freshness status versus current `.dat` score.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def status(self) -> str:
+        if self.dat_score == self.latest_score:
+            return "Actual"
+        if self.dat_score > self.latest_score:
+            return "Stale (Dat higher)"
+        return "LB higher than Dat"
 ```
 
 </details>

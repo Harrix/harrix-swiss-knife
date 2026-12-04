@@ -73,6 +73,10 @@ class Ui_MainWindow(object):
         self.action_sync_pc.setText(QCoreApplication.translate("MainWindow", "Sync from PC", None))
         self.action_sync_quest.setText(QCoreApplication.translate("MainWindow", "Sync from Quest", None))
         self.action_import_backups.setText(QCoreApplication.translate("MainWindow", "Import backups\u2026", None))
+        self.action_import_pc_places.setText(QCoreApplication.translate("MainWindow", "Import PC places\u2026", None))
+        self.action_import_quest_places.setText(
+            QCoreApplication.translate("MainWindow", "Import Quest places\u2026", None)
+        )
         self.action_refresh_catalog.setText(QCoreApplication.translate("MainWindow", "Refresh catalog", None))
         self.action_download_covers.setText(
             QCoreApplication.translate("MainWindow", "Download song covers\u2026", None)
@@ -148,6 +152,9 @@ class Ui_MainWindow(object):
 
         self.line_search.setPlaceholderText(QCoreApplication.translate("MainWindow", "Search song or pack\u2026", None))
         self.check_require_fc.setText(QCoreApplication.translate("MainWindow", "Require full combo", None))
+        self.combo_place_sort.setItemText(0, QCoreApplication.translate("MainWindow", "Best place", None))
+        self.combo_place_sort.setItemText(1, QCoreApplication.translate("MainWindow", "Newest screenshot", None))
+        self.combo_place_sort.setItemText(2, QCoreApplication.translate("MainWindow", "Stale first", None))
         self.radio_history.setText(QCoreApplication.translate("MainWindow", "History", None))
         # if QT_CONFIG(tooltip)
         self.radio_history.setToolTip(
@@ -167,6 +174,16 @@ class Ui_MainWindow(object):
         self.radio_compare.setToolTip(
             QCoreApplication.translate(
                 "MainWindow", "Compare PC and Quest ranks; charts with no clear on either stay pale.", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
+        self.radio_places.setText(QCoreApplication.translate("MainWindow", "Places", None))
+        # if QT_CONFIG(tooltip)
+        self.radio_places.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow",
+                "Leaderboard places imported from screenshots, with freshness against local dat scores.",
+                None,
             )
         )
         # endif // QT_CONFIG(tooltip)
@@ -197,6 +214,10 @@ class Ui_MainWindow(object):
         self.action_sync_quest.setObjectName("action_sync_quest")
         self.action_import_backups = QAction(MainWindow)
         self.action_import_backups.setObjectName("action_import_backups")
+        self.action_import_pc_places = QAction(MainWindow)
+        self.action_import_pc_places.setObjectName("action_import_pc_places")
+        self.action_import_quest_places = QAction(MainWindow)
+        self.action_import_quest_places.setObjectName("action_import_quest_places")
         self.action_refresh_catalog = QAction(MainWindow)
         self.action_refresh_catalog.setObjectName("action_refresh_catalog")
         self.action_download_covers = QAction(MainWindow)
@@ -285,6 +306,14 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_filters.addWidget(self.check_require_fc)
 
+        self.combo_place_sort = QComboBox(self.frame_header)
+        self.combo_place_sort.addItem("")
+        self.combo_place_sort.addItem("")
+        self.combo_place_sort.addItem("")
+        self.combo_place_sort.setObjectName("combo_place_sort")
+
+        self.horizontalLayout_filters.addWidget(self.combo_place_sort)
+
         self.horizontalSpacer_filters = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
         self.horizontalLayout_filters.addItem(self.horizontalSpacer_filters)
@@ -308,6 +337,11 @@ class Ui_MainWindow(object):
         self.radio_compare.setObjectName("radio_compare")
 
         self.horizontalLayout_modes.addWidget(self.radio_compare)
+
+        self.radio_places = QRadioButton(self.frame_header)
+        self.radio_places.setObjectName("radio_places")
+
+        self.horizontalLayout_modes.addWidget(self.radio_places)
 
         self.horizontalSpacer_modes = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
@@ -381,6 +415,8 @@ class Ui_MainWindow(object):
         self.menuFile.addAction(self.actionExit)
         self.menuSync.addAction(self.action_sync_pc)
         self.menuSync.addAction(self.action_sync_quest)
+        self.menuSync.addAction(self.action_import_pc_places)
+        self.menuSync.addAction(self.action_import_quest_places)
         self.menuSync.addAction(self.action_import_backups)
         self.menuSync.addAction(self.action_refresh_catalog)
         self.menuSync.addAction(self.action_download_covers)

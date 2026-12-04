@@ -164,6 +164,25 @@
               </widget>
              </item>
              <item>
+              <widget class="QComboBox" name="combo_place_sort">
+               <item>
+                <property name="text">
+                 <string>Best place</string>
+                </property>
+               </item>
+               <item>
+                <property name="text">
+                 <string>Newest screenshot</string>
+                </property>
+               </item>
+               <item>
+                <property name="text">
+                 <string>Stale first</string>
+                </property>
+               </item>
+              </widget>
+             </item>
+             <item>
               <spacer name="horizontalSpacer_filters">
                <property name="orientation">
                 <enum>Qt::Orientation::Horizontal</enum>
@@ -213,6 +232,16 @@
                </property>
                <property name="toolTip">
                 <string>Compare PC and Quest ranks; charts with no clear on either stay pale.</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QRadioButton" name="radio_places">
+               <property name="text">
+                <string>Places</string>
+               </property>
+               <property name="toolTip">
+                <string>Leaderboard places imported from screenshots, with freshness against local dat scores.</string>
                </property>
               </widget>
              </item>
@@ -331,6 +360,8 @@
     </property>
     <addaction name="action_sync_pc"/>
     <addaction name="action_sync_quest"/>
+    <addaction name="action_import_pc_places"/>
+    <addaction name="action_import_quest_places"/>
     <addaction name="action_import_backups"/>
     <addaction name="action_refresh_catalog"/>
     <addaction name="action_download_covers"/>
@@ -371,6 +402,16 @@
   <action name="action_import_backups">
    <property name="text">
     <string>Import backups…</string>
+   </property>
+  </action>
+  <action name="action_import_pc_places">
+   <property name="text">
+    <string>Import PC places…</string>
+   </property>
+  </action>
+  <action name="action_import_quest_places">
+   <property name="text">
+    <string>Import Quest places…</string>
    </property>
   </action>
   <action name="action_refresh_catalog">
