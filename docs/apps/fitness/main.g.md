@@ -169,6 +169,7 @@ class MainWindow(
         self._fitness_context_status_label: QLabel | None = None
         self._sets_today_count: int = 0
         self.exercises_list_model: QStandardItemModel | None = None
+        self.exercises_list_proxy: ExercisesListFilterProxy | None = None
         initial_count, load_more_count = get_apps_list_limits(self._app_config)
         self.count_records_to_show: int = initial_count
         self.process_load_more_count: int = load_more_count
@@ -4293,6 +4294,9 @@ class MainWindow(
         if self.exercises_list_model is None:
             return
 
+        # The list identifies exercises by name. Duplicate catalog names would
+        # reuse a row while still advancing the insertion index past the model.
+        exercise_names = list(dict.fromkeys(exercise_names))
         model = self.exercises_list_model
         name_locals = self.db_manager.get_exercise_name_local_map() if self.db_manager else {}
         favorite_names = self.db_manager.get_favorite_exercise_names() if self.db_manager else set()
@@ -5194,9 +5198,12 @@ class MainWindow(
 
         # list-view
         self.listView_exercises.setModel(None)
+        if self.exercises_list_proxy is not None:
+            self.exercises_list_proxy.deleteLater()
+            self.exercises_list_proxy = None
         if self.exercises_list_model is not None:
             self.exercises_list_model.deleteLater()
-        self.exercises_list_model = None
+            self.exercises_list_model = None
 
     def _draw_weight_compare_last_months(self) -> None:
         """Plot raw body weight by day of month for the last N months."""
@@ -5421,6 +5428,20 @@ class MainWindow(
             self._table_exercise_name_column(table_name),
         )
 
+    def _exercises_list_proxy_index(self, source_index: QModelIndex) -> QModelIndex:
+        """Map a source-model index to the exercises list proxy index."""
+        if self.exercises_list_proxy is None or not source_index.isValid():
+            return source_index
+        return self.exercises_list_proxy.mapFromSource(source_index)
+
+    def _exercises_list_source_index(self, view_index: QModelIndex) -> QModelIndex:
+        """Map a `listView_exercises` index to the source exercises model."""
+        if self.exercises_list_proxy is None or not view_index.isValid():
+            return view_index
+        if view_index.model() is self.exercises_list_proxy:
+            return self.exercises_list_proxy.mapToSource(view_index)
+        return view_index
+
     def _export_named_table(self, table_key: str, *, prefer: Literal["csv", "xlsx"]) -> None:
         """Export a named table as CSV or Excel."""
         export_table_via_dialog(
@@ -5469,32 +5490,27 @@ class MainWindow(
         return self.db_manager.get_limited_process_records(limit, offset)
 
     def _filter_exercises_list(self, text: str = "") -> None:
-        """Hide exercises in `listView_exercises` that do not match the filter text.
+        """Filter `listView_exercises` to English/local names matching the query.
 
-        Matches English name (`UserRole`) and optional local name (`NAME_LOCAL_ROLE`),
-        including EN/RU keyboard-layout mistakes.
+        Uses a `QSortFilterProxyModel` (not `setRowHidden`) so rare catalog hits such as
+        never-used `Stepper` stay in the viewport instead of disappearing into blank
+        space below hidden rows.
 
         Args:
 
         - `text` (`str`): Filter query. Defaults to `""`.
 
         """
-        if self.exercises_list_model is None:
+        if self.exercises_list_proxy is None:
             return
-
         query = text.strip()
-        for row in range(self.exercises_list_model.rowCount()):
-            item = self.exercises_list_model.item(row)
-            if item is None:
-                continue
-            name = item.data(Qt.ItemDataRole.UserRole)
-            name_text = str(name) if name else item.text()
-            name_local = item.data(NAME_LOCAL_ROLE)
-            name_local_text = str(name_local).strip() if name_local else ""
-            matches = (not query) or text_matches_autocomplete(name_text, query)
-            if not matches and name_local_text:
-                matches = text_matches_autocomplete(name_local_text, query)
-            self.listView_exercises.setRowHidden(row, not matches)
+        self.exercises_list_proxy.set_query(query)
+        if not query or self.exercises_list_proxy.rowCount() <= 0:
+            return
+        index = self.exercises_list_proxy.index(0, 0)
+        self.listView_exercises.setCurrentIndex(index)
+        self.listView_exercises.scrollTo(index, QAbstractItemView.ScrollHint.PositionAtTop)
+        self.listView_exercises.verticalScrollBar().setValue(0)
 
     def _filter_process_by_date(self, date_value: str) -> None:
         """Apply process table filter for a single date from a table row."""
@@ -5736,11 +5752,11 @@ class MainWindow(
         current_index = selection_model.currentIndex()
         if not current_index.isValid():
             return None
-
-        item = self.exercises_list_model.itemFromIndex(current_index)
+        source_index = self._exercises_list_source_index(current_index)
+        item = self.exercises_list_model.itemFromIndex(source_index)
         if item:
             # Try to get original exercise name from UserRole first
-            original_name = item.data(Qt.UserRole)
+            original_name = item.data(Qt.ItemDataRole.UserRole)
             if original_name:
                 return original_name
             # Fallback to display text
@@ -6240,7 +6256,9 @@ class MainWindow(
     def _init_exercises_list(self) -> None:
         """Initialize the exercises list view with a model and connect signals."""
         self.exercises_list_model = QStandardItemModel()
-        self.listView_exercises.setModel(self.exercises_list_model)
+        self.exercises_list_proxy = ExercisesListFilterProxy(self)
+        self.exercises_list_proxy.setSourceModel(self.exercises_list_model)
+        self.listView_exercises.setModel(self.exercises_list_proxy)
         self.listView_exercises.setIconSize(QSize(EXERCISE_LIST_ICON_SIZE, EXERCISE_LIST_ICON_SIZE))
         self.listView_exercises.setItemDelegate(
             NameLocalListDelegate(self.listView_exercises, layout=NameLocalLayout.LIST)
@@ -6853,7 +6871,7 @@ class MainWindow(
         if not index.isValid() or not self.exercises_list_model:
             return
 
-        item = self.exercises_list_model.itemFromIndex(index)
+        item = self.exercises_list_model.itemFromIndex(self._exercises_list_source_index(index))
         if not item:
             return
 
@@ -8007,11 +8025,11 @@ class MainWindow(
             item = self.exercises_list_model.item(row)
             if item:
                 # Check UserRole first (original name), then fallback to text
-                original_name = item.data(Qt.UserRole)
+                original_name = item.data(Qt.ItemDataRole.UserRole)
                 item_name = original_name or item.text()
 
                 if item_name == exercise_name:
-                    index = self.exercises_list_model.indexFromItem(item)
+                    index = self._exercises_list_proxy_index(self.exercises_list_model.indexFromItem(item))
                     selection_model = self.listView_exercises.selectionModel()
                     if selection_model:
                         selection_model.setCurrentIndex(index, selection_model.SelectionFlag.ClearAndSelect)
@@ -9450,6 +9468,7 @@ def __init__(self, *, hide_on_close: bool = False, presentation_mode: bool = Fal
         self._fitness_context_status_label: QLabel | None = None
         self._sets_today_count: int = 0
         self.exercises_list_model: QStandardItemModel | None = None
+        self.exercises_list_proxy: ExercisesListFilterProxy | None = None
         initial_count, load_more_count = get_apps_list_limits(self._app_config)
         self.count_records_to_show: int = initial_count
         self.process_load_more_count: int = load_more_count
