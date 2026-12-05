@@ -243,6 +243,8 @@ class MainWindow(
 
         # Flag to prevent recursive selection changes between list views
         self._syncing_selection = False
+        # Filter-driven list selection must not steal focus from lineEdit_exercises_filter
+        self._suppress_exercise_count_focus = False
 
         # Table configuration mapping
         self.table_config: dict[str, tuple[QTableView, str, list[str]]] = {
@@ -1614,8 +1616,9 @@ class MainWindow(
             # Sync selection across widgets
             self._sync_exercise_selection(exercise, source="list")
 
-            # Move focus to spinBox_count and select all text
-            QTimer.singleShot(0, self._focus_and_select_spinbox_count)
+            # Move focus to spinBox_count and select all text (not while typing a filter)
+            if not self._suppress_exercise_count_focus:
+                QTimer.singleShot(0, self._focus_and_select_spinbox_count)
 
     def on_exercise_type_changed(self, _index: int = -1) -> None:
         """Handle exercise type combobox selection change and sync with statistics.
@@ -5508,9 +5511,14 @@ class MainWindow(
         if not query or self.exercises_list_proxy.rowCount() <= 0:
             return
         index = self.exercises_list_proxy.index(0, 0)
-        self.listView_exercises.setCurrentIndex(index)
-        self.listView_exercises.scrollTo(index, QAbstractItemView.ScrollHint.PositionAtTop)
-        self.listView_exercises.verticalScrollBar().setValue(0)
+        # Keep caret/selection in the filter field; only highlight the first match.
+        self._suppress_exercise_count_focus = True
+        try:
+            self.listView_exercises.setCurrentIndex(index)
+            self.listView_exercises.scrollTo(index, QAbstractItemView.ScrollHint.PositionAtTop)
+            self.listView_exercises.verticalScrollBar().setValue(0)
+        finally:
+            self._suppress_exercise_count_focus = False
 
     def _filter_process_by_date(self, date_value: str) -> None:
         """Apply process table filter for a single date from a table row."""
@@ -5731,6 +5739,10 @@ class MainWindow(
 
         """
         try:
+            if self.lineEdit_exercises_filter.hasFocus():
+                return
+            if self._suppress_exercise_count_focus:
+                return
             target = self._count_focus_spinbox()
             target.setFocus()
             target.selectAll()
@@ -9542,6 +9554,8 @@ def __init__(self, *, hide_on_close: bool = False, presentation_mode: bool = Fal
 
         # Flag to prevent recursive selection changes between list views
         self._syncing_selection = False
+        # Filter-driven list selection must not steal focus from lineEdit_exercises_filter
+        self._suppress_exercise_count_focus = False
 
         # Table configuration mapping
         self.table_config: dict[str, tuple[QTableView, str, list[str]]] = {
@@ -11231,8 +11245,9 @@ def on_exercise_selection_changed_list(self) -> None:
             # Sync selection across widgets
             self._sync_exercise_selection(exercise, source="list")
 
-            # Move focus to spinBox_count and select all text
-            QTimer.singleShot(0, self._focus_and_select_spinbox_count)
+            # Move focus to spinBox_count and select all text (not while typing a filter)
+            if not self._suppress_exercise_count_focus:
+                QTimer.singleShot(0, self._focus_and_select_spinbox_count)
 ```
 
 </details>
