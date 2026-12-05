@@ -93,6 +93,10 @@ class VisitedPlacesDatabase(
             VisitedPlacesPhotoScan.createScannedTable(db)
             VisitedPlacesPhotoScan.backfillScannedFromHits(db)
         }
+        // v10: indexes for period filters on photo_hit.
+        if (oldVersion < 10) {
+            VisitedPlacesPhotoHits.ensureTakenIndexes(db)
+        }
     }
 
     override fun onOpen(db: SQLiteDatabase) {
@@ -373,6 +377,17 @@ class VisitedPlacesDatabase(
 
     fun listLiveHits(cellId: String): List<LiveHit> = VisitedPlacesLiveHits.listForCell(readableDatabase, cellId)
 
+    fun listLiveHitsInPeriod(
+        cellId: String,
+        startMs: Long,
+        endExclusiveMs: Long,
+    ): List<LiveHit> = VisitedPlacesLiveHits.listForCellInPeriod(
+        readableDatabase,
+        cellId,
+        startMs,
+        endExclusiveMs,
+    )
+
     fun listLiveDaySummaries(): List<LiveDaySummary> = VisitedPlacesLiveHits.listDaySummaries(readableDatabase)
 
     /**
@@ -386,29 +401,38 @@ class VisitedPlacesDatabase(
         dayEndMs: Long,
     ): List<VisitedCell> = VisitedPlacesLiveHits.listCellsForDay(readableDatabase, dayStartMs, dayEndMs)
 
-    fun listPhotoHits(cellId: String): List<PhotoHit> {
-        readableDatabase
-            .query(
-                "photo_hit",
-                arrayOf("media_id", "cell_id", "taken_ms"),
-                "cell_id = ?",
-                arrayOf(cellId),
-                null,
-                null,
-                "taken_ms DESC",
-            ).use { cursor ->
-                val out = mutableListOf<PhotoHit>()
-                while (cursor.moveToNext()) {
-                    out +=
-                        PhotoHit(
-                            mediaId = cursor.getLong(cursor.getColumnIndexOrThrow("media_id")),
-                            cellId = cursor.getString(cursor.getColumnIndexOrThrow("cell_id")),
-                            takenMs = cursor.getLong(cursor.getColumnIndexOrThrow("taken_ms")),
-                        )
-                }
-                return out
-            }
-    }
+    fun listLiveCellsForPeriod(
+        startMs: Long,
+        endExclusiveMs: Long,
+    ): List<VisitedCell> = VisitedPlacesLiveHits.listCellsForPeriod(
+        readableDatabase,
+        startMs,
+        endExclusiveMs,
+    )
+
+    fun listPhotoHits(cellId: String): List<PhotoHit> = VisitedPlacesPhotoHits.listForCell(readableDatabase, cellId)
+
+    fun listPhotoHitsInPeriod(
+        cellId: String,
+        startMs: Long,
+        endExclusiveMs: Long,
+    ): List<PhotoHit> = VisitedPlacesPhotoHits.listForCellInPeriod(
+        readableDatabase,
+        cellId,
+        startMs,
+        endExclusiveMs,
+    )
+
+    fun listPhotoCellsForPeriod(
+        startMs: Long,
+        endExclusiveMs: Long,
+    ): List<VisitedCell> = VisitedPlacesPhotoHits.listCellsForPeriod(
+        readableDatabase,
+        startMs,
+        endExclusiveMs,
+    )
+
+    fun listPhotoDaySummaries(): List<PhotoDaySummary> = VisitedPlacesPhotoHits.listDaySummaries(readableDatabase)
 
     fun beginImportRun(source: VisitSource): Long {
         val values =
@@ -580,6 +604,7 @@ class VisitedPlacesDatabase(
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_photo_hit_cell ON photo_hit(cell_id, taken_ms DESC)",
         )
+        VisitedPlacesPhotoHits.ensureTakenIndexes(db)
     }
 
     private fun createSuppressedCellTable(db: SQLiteDatabase) {
@@ -644,7 +669,7 @@ class VisitedPlacesDatabase(
 
     companion object {
         private const val DB_NAME = "visited_places.db"
-        private const val DB_VERSION = 9
+        private const val DB_VERSION = 10
         private const val META_LIVE_TRAIL_THINNED = "live_trail_thinned_v7"
     }
 }

@@ -1,0 +1,72 @@
+package dev.harrix.hsk.visitedplaces
+
+/** Builds the map cell list and period-scoped hit lists for Visited Places. */
+class VisitedPlacesMapQuery(
+    private val database: VisitedPlacesDatabase,
+) {
+    fun cells(
+        layerLive: Boolean,
+        layerPhotos: Boolean,
+        layerGoogle: Boolean,
+        period: VisitPeriod,
+        photosMode: PhotosPeriodMode,
+    ): List<VisitedCell> {
+        val out = mutableListOf<VisitedCell>()
+        if (layerLive) {
+            out += liveCells(period)
+        }
+        if (layerPhotos) {
+            out += photoCells(period, photosMode)
+        }
+        if (layerGoogle) {
+            out += database.listCells(setOf(VisitSource.Google))
+        }
+        return out
+    }
+
+    fun liveHits(
+        cellId: String,
+        period: VisitPeriod,
+    ): List<LiveHit> {
+        val bounds = period.bounds()
+        return if (bounds == null) {
+            database.listLiveHits(cellId)
+        } else {
+            database.listLiveHitsInPeriod(cellId, bounds.first, bounds.second)
+        }
+    }
+
+    fun photoHits(
+        cellId: String,
+        period: VisitPeriod,
+        photosMode: PhotosPeriodMode,
+    ): List<PhotoHit> {
+        val bounds = period.bounds()
+        return if (photosMode == PhotosPeriodMode.FilteredByPeriod && bounds != null) {
+            database.listPhotoHitsInPeriod(cellId, bounds.first, bounds.second)
+        } else {
+            database.listPhotoHits(cellId)
+        }
+    }
+
+    private fun liveCells(period: VisitPeriod): List<VisitedCell> {
+        val bounds = period.bounds()
+        return if (bounds == null) {
+            database.listCells(setOf(VisitSource.Live))
+        } else {
+            database.listLiveCellsForPeriod(bounds.first, bounds.second)
+        }
+    }
+
+    private fun photoCells(
+        period: VisitPeriod,
+        photosMode: PhotosPeriodMode,
+    ): List<VisitedCell> {
+        val bounds = period.bounds()
+        return if (photosMode == PhotosPeriodMode.FilteredByPeriod && bounds != null) {
+            database.listPhotoCellsForPeriod(bounds.first, bounds.second)
+        } else {
+            database.listCells(setOf(VisitSource.Photos))
+        }
+    }
+}

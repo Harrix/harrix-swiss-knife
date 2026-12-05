@@ -32,6 +32,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +49,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -74,10 +79,12 @@ import dev.harrix.hsk.ui.theme.hskScaffoldContainerColor
 import dev.harrix.hsk.ui.theme.hskScaffoldContentWindowInsets
 import dev.harrix.hsk.ui.theme.hskTopAppBarColors
 import dev.harrix.hsk.ui.theme.hskTopAppBarWindowInsets
-import dev.harrix.hsk.visitedplaces.LiveDaySummary
 import dev.harrix.hsk.visitedplaces.LiveHit
 import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
+import dev.harrix.hsk.visitedplaces.PhotosPeriodMode
+import dev.harrix.hsk.visitedplaces.VisitDay
+import dev.harrix.hsk.visitedplaces.VisitPeriod
 import dev.harrix.hsk.visitedplaces.VisitSource
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -295,43 +302,15 @@ fun VisitedPlacesScreen(
                 )
             }
 
-            if (viewModel.layerLive) {
-                val dayFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
-                Row(
-                    modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilterChip(
-                        selected = viewModel.selectedLiveDayStartMs != null,
-                        onClick = viewModel::openLiveDayPicker,
-                        label = {
-                            val selected = viewModel.selectedLiveDayStartMs
-                            Text(
-                                if (selected != null) {
-                                    dayFormat.format(Date(selected))
-                                } else {
-                                    stringResource(R.string.visited_places_live_day_all)
-                                },
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = LucideIcons.DateRange,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                    )
-                    if (viewModel.selectedLiveDayStartMs != null) {
-                        TextButton(onClick = { viewModel.selectLiveDay(null) }) {
-                            Text(stringResource(R.string.visited_places_live_day_clear))
-                        }
-                    }
-                }
+            if (viewModel.layerLive || viewModel.layerPhotos) {
+                PeriodFilterRow(
+                    period = viewModel.visitPeriod,
+                    photosMode = viewModel.photosPeriodMode,
+                    showPhotosMode = viewModel.layerPhotos && viewModel.visitPeriod !is VisitPeriod.All,
+                    onOpenPicker = viewModel::openPeriodPicker,
+                    onClear = { viewModel.selectVisitPeriod(VisitPeriod.All) },
+                    onPhotosModeChange = viewModel::updatePhotosPeriodMode,
+                )
             }
 
             statusText(viewModel)?.let { message ->
@@ -361,6 +340,7 @@ fun VisitedPlacesScreen(
                     cameraLng = viewModel.cameraLng,
                     cameraMoveToken = viewModel.cameraMoveToken,
                     pickMode = viewModel.pickMode,
+                    showLiveTrail = viewModel.showLiveTrail,
                     onMapClick = viewModel::onMapClick,
                     onCellClick = viewModel::onCellClick,
                     modifier = Modifier.fillMaxSize(),
@@ -486,16 +466,21 @@ fun VisitedPlacesScreen(
         }
     }
 
-    if (viewModel.showLiveDayPicker) {
+    if (viewModel.showPeriodPicker) {
         ModalBottomSheet(
-            onDismissRequest = viewModel::dismissLiveDayPicker,
+            onDismissRequest = viewModel::dismissPeriodPicker,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
-            LiveDayPickerSheetContent(
-                days = viewModel.liveDaySummaries,
-                selectedDayStartMs = viewModel.selectedLiveDayStartMs,
-                onSelectAll = { viewModel.selectLiveDay(null) },
-                onSelectDay = viewModel::selectLiveDay,
+            PeriodPickerSheetContent(
+                period = viewModel.visitPeriod,
+                onSelectAll = { viewModel.selectVisitPeriod(VisitPeriod.All) },
+                onSelectDay = { dayMs ->
+                    viewModel.selectVisitPeriod(VisitPeriod.day(dayMs))
+                },
+                onSelectRange = { startMs, endInclusiveMs ->
+                    viewModel.selectVisitPeriod(VisitPeriod.range(startMs, endInclusiveMs))
+                },
+                onDismiss = viewModel::dismissPeriodPicker,
             )
         }
     }
@@ -752,96 +737,234 @@ private fun DeleteCellSheetContent(
 }
 
 @Composable
-private fun LiveDayPickerSheetContent(
-    days: List<LiveDaySummary>,
-    selectedDayStartMs: Long?,
+private fun PeriodFilterRow(
+    period: VisitPeriod,
+    photosMode: PhotosPeriodMode,
+    showPhotosMode: Boolean,
+    onOpenPicker: () -> Unit,
+    onClear: () -> Unit,
+    onPhotosModeChange: (PhotosPeriodMode) -> Unit,
+) {
+    val dayFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    Column(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = period !is VisitPeriod.All,
+                onClick = onOpenPicker,
+                label = {
+                    Text(periodChipLabel(period, dayFormat))
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = LucideIcons.DateRange,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            )
+            if (period !is VisitPeriod.All) {
+                TextButton(onClick = onClear) {
+                    Text(stringResource(R.string.visited_places_period_clear))
+                }
+            }
+        }
+        if (showPhotosMode) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = photosMode == PhotosPeriodMode.AllGrouped,
+                    onClick = { onPhotosModeChange(PhotosPeriodMode.AllGrouped) },
+                    label = { Text(stringResource(R.string.visited_places_photos_mode_all)) },
+                )
+                FilterChip(
+                    selected = photosMode == PhotosPeriodMode.FilteredByPeriod,
+                    onClick = { onPhotosModeChange(PhotosPeriodMode.FilteredByPeriod) },
+                    label = { Text(stringResource(R.string.visited_places_photos_mode_period)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun periodChipLabel(
+    period: VisitPeriod,
+    dayFormat: DateFormat,
+): String = when (period) {
+    VisitPeriod.All -> stringResource(R.string.visited_places_period_all)
+
+    is VisitPeriod.SingleDay ->
+        stringResource(
+            R.string.visited_places_period_day_label,
+            dayFormat.format(Date(period.startMs)),
+        )
+
+    is VisitPeriod.DateRange ->
+        stringResource(
+            R.string.visited_places_period_range_label,
+            dayFormat.format(Date(period.startMs)),
+            dayFormat.format(Date(period.endExclusiveMs - 1L)),
+        )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PeriodPickerSheetContent(
+    period: VisitPeriod,
     onSelectAll: () -> Unit,
     onSelectDay: (Long) -> Unit,
+    onSelectRange: (Long, Long) -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    val dayFormat = remember { DateFormat.getDateInstance(DateFormat.FULL) }
+    var showDayPicker by remember { mutableStateOf(false) }
+    var showRangePicker by remember { mutableStateOf(false) }
+    val dayFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+
     Column(
         modifier =
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = stringResource(R.string.visited_places_live_day_picker_title),
+            text = stringResource(R.string.visited_places_period_picker_title),
             style = MaterialTheme.typography.titleMedium,
         )
         Text(
-            text = stringResource(R.string.visited_places_live_day_picker_hint),
+            text = stringResource(R.string.visited_places_period_picker_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
         )
-        TextButton(
+        Text(
+            text = periodChipLabel(period, dayFormat),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Button(
             onClick = onSelectAll,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(
-                text = stringResource(R.string.visited_places_live_day_all),
-                color =
-                if (selectedDayStartMs == null) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-            )
+            Text(stringResource(R.string.visited_places_period_all))
         }
-        HorizontalDivider()
-        if (days.isEmpty()) {
-            Text(
-                text = stringResource(R.string.visited_places_live_day_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 16.dp),
+        OutlinedButton(
+            onClick = { showDayPicker = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.visited_places_period_pick_day))
+        }
+        OutlinedButton(
+            onClick = { showRangePicker = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.visited_places_period_pick_range))
+        }
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.align(Alignment.End),
+        ) {
+            Text(stringResource(R.string.visited_places_period_cancel))
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (showDayPicker) {
+        val initial =
+            when (period) {
+                is VisitPeriod.SingleDay -> period.startMs
+                is VisitPeriod.DateRange -> period.startMs
+                VisitPeriod.All -> System.currentTimeMillis()
+            }
+        val datePickerState =
+            rememberDatePickerState(
+                initialSelectedDateMillis = VisitDay.toUtcPickerMillis(initial),
             )
-        } else {
-            LazyColumn(
+        DatePickerDialog(
+            onDismissRequest = { showDayPicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val selected = datePickerState.selectedDateMillis
+                        if (selected != null) {
+                            onSelectDay(VisitDay.fromUtcPickerMillis(selected))
+                        }
+                        showDayPicker = false
+                    },
+                ) {
+                    Text(stringResource(R.string.visited_places_period_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDayPicker = false }) {
+                    Text(stringResource(R.string.visited_places_period_cancel))
+                }
+            },
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showRangePicker) {
+        val (initialStart, initialEnd) =
+            when (period) {
+                is VisitPeriod.DateRange -> period.startMs to (period.endExclusiveMs - 1L)
+
+                is VisitPeriod.SingleDay -> period.startMs to period.startMs
+
+                VisitPeriod.All -> {
+                    val now = System.currentTimeMillis()
+                    now to now
+                }
+            }
+        val rangePickerState =
+            rememberDateRangePickerState(
+                initialSelectedStartDateMillis = VisitDay.toUtcPickerMillis(initialStart),
+                initialSelectedEndDateMillis = VisitDay.toUtcPickerMillis(initialEnd),
+            )
+        DatePickerDialog(
+            onDismissRequest = { showRangePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val start = rangePickerState.selectedStartDateMillis
+                        val end = rangePickerState.selectedEndDateMillis
+                        if (start != null && end != null) {
+                            onSelectRange(
+                                VisitDay.fromUtcPickerMillis(start),
+                                VisitDay.fromUtcPickerMillis(end),
+                            )
+                        }
+                        showRangePicker = false
+                    },
+                    enabled =
+                    rangePickerState.selectedStartDateMillis != null &&
+                        rangePickerState.selectedEndDateMillis != null,
+                ) {
+                    Text(stringResource(R.string.visited_places_period_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRangePicker = false }) {
+                    Text(stringResource(R.string.visited_places_period_cancel))
+                }
+            },
+        ) {
+            DateRangePicker(
+                state = rangePickerState,
                 modifier =
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp),
-            ) {
-                items(days, key = { it.dayStartMs }) { day ->
-                    val selected = day.dayStartMs == selectedDayStartMs
-                    Row(
-                        modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectDay(day.dayStartMs) }
-                            .padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = dayFormat.format(Date(day.dayStartMs)),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color =
-                                if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                            Text(
-                                text =
-                                stringResource(
-                                    R.string.visited_places_live_day_stats,
-                                    day.hitCount,
-                                    day.cellCount,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    HorizontalDivider()
-                }
-            }
+                    .heightIn(max = 520.dp),
+            )
         }
-        Spacer(modifier = Modifier.height(24.dp))
     }
 }
 

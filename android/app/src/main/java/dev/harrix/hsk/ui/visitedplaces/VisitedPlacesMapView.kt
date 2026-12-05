@@ -43,6 +43,7 @@ fun VisitedPlacesMapView(
     cameraLng: Double?,
     cameraMoveToken: Int,
     pickMode: Boolean,
+    showLiveTrail: Boolean,
     onMapClick: (lat: Double, lng: Double) -> Unit,
     onCellClick: (cellId: String, source: VisitSource) -> Unit,
     modifier: Modifier = Modifier,
@@ -71,7 +72,7 @@ fun VisitedPlacesMapView(
                 }
                 ensureLivePathLayer(style)
                 styleReady = true
-                applyAllCells(style, cells)
+                applyAllCells(style, cells, showLiveTrail)
             }
             map.addOnMapClickListener { latLng ->
                 if (pickModeState.value) {
@@ -118,12 +119,12 @@ fun VisitedPlacesMapView(
         }
     }
 
-    LaunchedEffect(cells, styleReady) {
+    LaunchedEffect(cells, showLiveTrail, styleReady) {
         if (!styleReady) {
             return@LaunchedEffect
         }
         mapView.getMapAsync { map ->
-            map.style?.let { applyAllCells(it, cells) }
+            map.style?.let { applyAllCells(it, cells, showLiveTrail) }
         }
     }
 
@@ -197,6 +198,7 @@ private fun ensureLivePathLayer(style: Style) {
 private fun applyAllCells(
     style: Style,
     cells: List<VisitedCell>,
+    showLiveTrail: Boolean,
 ) {
     VisitSource.entries.forEach { source ->
         val features =
@@ -211,15 +213,22 @@ private fun applyAllCells(
         val geoSource = style.getSourceAs<GeoJsonSource>(sourceId(source))
         geoSource?.setGeoJson(FeatureCollection.fromFeatures(features))
     }
-    applyLivePath(style, cells)
+    applyLivePath(style, cells, showLiveTrail)
 }
 
 private fun applyLivePath(
     style: Style,
     cells: List<VisitedCell>,
+    showLiveTrail: Boolean,
 ) {
+    val features =
+        if (showLiveTrail) {
+            livePathFeatures(cells)
+        } else {
+            emptyArray()
+        }
     style.getSourceAs<GeoJsonSource>(LIVE_PATH_SOURCE_ID)?.setGeoJson(
-        FeatureCollection.fromFeatures(livePathFeatures(cells)),
+        FeatureCollection.fromFeatures(features),
     )
 }
 

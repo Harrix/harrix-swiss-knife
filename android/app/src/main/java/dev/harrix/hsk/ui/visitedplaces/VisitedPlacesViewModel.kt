@@ -23,13 +23,16 @@ import dev.harrix.hsk.visitedplaces.ImportRun
 import dev.harrix.hsk.visitedplaces.LiveDaySummary
 import dev.harrix.hsk.visitedplaces.LiveHit
 import dev.harrix.hsk.visitedplaces.LiveVisitIngest
+import dev.harrix.hsk.visitedplaces.PhotoDaySummary
 import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
-import dev.harrix.hsk.visitedplaces.VisitDay
+import dev.harrix.hsk.visitedplaces.PhotosPeriodMode
+import dev.harrix.hsk.visitedplaces.VisitPeriod
 import dev.harrix.hsk.visitedplaces.VisitSource
 import dev.harrix.hsk.visitedplaces.VisitedCell
 import dev.harrix.hsk.visitedplaces.VisitedPlacesDatabase
 import dev.harrix.hsk.visitedplaces.VisitedPlacesLocationService
+import dev.harrix.hsk.visitedplaces.VisitedPlacesMapQuery
 import dev.harrix.hsk.visitedplaces.VisitedPlacesPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,6 +50,7 @@ class VisitedPlacesViewModel(
 ) : AndroidViewModel(application) {
     private val preferences = VisitedPlacesPreferences(application)
     private val database = VisitedPlacesDatabase(application)
+    private val mapQuery = VisitedPlacesMapQuery(database)
     private val ingest = LiveVisitIngest(database, preferences)
     private val photoImporter = PhotoVisitImporter(application, database, preferences)
     private val googleImporter = GoogleTimelineImporter(database)
@@ -117,13 +121,26 @@ class VisitedPlacesViewModel(
     var liveHitsCellId by mutableStateOf<String?>(null)
         private set
 
-    /** Local day start ms for Live map filter; `null` = all days. */
-    var selectedLiveDayStartMs by mutableStateOf<Long?>(null)
+    /** Shared date filter for Live and Photos layers. */
+    var visitPeriod by mutableStateOf<VisitPeriod>(VisitPeriod.All)
+        private set
+
+    /**
+     * When [PhotosPeriodMode.FilteredByPeriod] and [visitPeriod] is not [VisitPeriod.All],
+     * Photos show only cells with hits in that period.
+     */
+    var photosPeriodMode by mutableStateOf(PhotosPeriodMode.AllGrouped)
         private set
     var liveDaySummaries by mutableStateOf<List<LiveDaySummary>>(emptyList())
         private set
-    var showLiveDayPicker by mutableStateOf(false)
+    var photoDaySummaries by mutableStateOf<List<PhotoDaySummary>>(emptyList())
         private set
+    var showPeriodPicker by mutableStateOf(false)
+        private set
+
+    /** Live path line is drawn only for a single selected day. */
+    val showLiveTrail: Boolean
+        get() = layerLive && visitPeriod.showsLiveTrail
 
     init {
         refreshFromUi()
@@ -140,28 +157,14 @@ class VisitedPlacesViewModel(
     }
 
     fun refreshCells() {
-        val out = mutableListOf<VisitedCell>()
-        if (layerLive) {
-            val dayStart = selectedLiveDayStartMs
-            if (dayStart != null) {
-                out +=
-                    database.listLiveCellsForDay(
-                        dayStartMs = dayStart,
-                        dayEndMs = VisitDay.endOfDay(dayStart),
-                    )
-            } else {
-                out += database.listCells(setOf(VisitSource.Live))
-            }
-        }
-        val otherSources =
-            buildSet {
-                if (layerPhotos) add(VisitSource.Photos)
-                if (layerGoogle) add(VisitSource.Google)
-            }
-        if (otherSources.isNotEmpty()) {
-            out += database.listCells(otherSources)
-        }
-        cells = out
+        cells =
+            mapQuery.cells(
+                layerLive = layerLive,
+                layerPhotos = layerPhotos,
+                layerGoogle = layerGoogle,
+                period = visitPeriod,
+                photosMode = photosPeriodMode,
+            )
     }
 
     private fun refreshStats() {
@@ -171,10 +174,7 @@ class VisitedPlacesViewModel(
         lastPhotoImport = database.lastImportRun(VisitSource.Photos)
         lastGoogleImport = database.lastImportRun(VisitSource.Google)
         liveDaySummaries = database.listLiveDaySummaries()
-        val selected = selectedLiveDayStartMs
-        if (selected != null && liveDaySummaries.none { it.dayStartMs == selected }) {
-            selectedLiveDayStartMs = null
-        }
+        photoDaySummaries = database.listPhotoDaySummaries()
     }
 
     fun updateTrackingEnabled(enabled: Boolean) {
@@ -365,7 +365,7 @@ class VisitedPlacesViewModel(
                 viewModelScope.launch {
                     val hits =
                         withContext(Dispatchers.IO) {
-                            database.listPhotoHits(cellId)
+                            mapQuery.photoHits(cellId, visitPeriod, photosPeriodMode)
                         }
                     photoOpenError = null
                     if (hits.isNotEmpty()) {
@@ -388,7 +388,7 @@ class VisitedPlacesViewModel(
                 viewModelScope.launch {
                     val hits =
                         withContext(Dispatchers.IO) {
-                            database.listLiveHits(cellId)
+                            mapQuery.liveHits(cellId, visitPeriod)
                         }
                     if (hits.isNotEmpty()) {
                         liveHitsCellId = cellId
@@ -423,18 +423,27 @@ class VisitedPlacesViewModel(
         liveHitsCellId = null
     }
 
-    fun openLiveDayPicker() {
+    fun openPeriodPicker() {
         liveDaySummaries = database.listLiveDaySummaries()
-        showLiveDayPicker = true
+        photoDaySummaries = database.listPhotoDaySummaries()
+        showPeriodPicker = true
     }
 
-    fun dismissLiveDayPicker() {
-        showLiveDayPicker = false
+    fun dismissPeriodPicker() {
+        showPeriodPicker = false
     }
 
-    fun selectLiveDay(dayStartMs: Long?) {
-        selectedLiveDayStartMs = dayStartMs?.let(VisitDay::startOfDay)
-        showLiveDayPicker = false
+    fun selectVisitPeriod(period: VisitPeriod) {
+        visitPeriod = period
+        if (period is VisitPeriod.All) {
+            photosPeriodMode = PhotosPeriodMode.AllGrouped
+        }
+        showPeriodPicker = false
+        refreshCells()
+    }
+
+    fun updatePhotosPeriodMode(mode: PhotosPeriodMode) {
+        photosPeriodMode = mode
         refreshCells()
     }
 

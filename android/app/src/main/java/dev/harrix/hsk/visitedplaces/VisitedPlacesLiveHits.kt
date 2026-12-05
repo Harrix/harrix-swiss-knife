@@ -120,6 +120,18 @@ internal object VisitedPlacesLiveHits {
         db: SQLiteDatabase,
         dayStartMs: Long,
         dayEndMs: Long,
+    ): List<VisitedCell> = listCellsForPeriod(db, dayStartMs, dayEndMs)
+
+    /**
+     * Live cells that have at least one hit in `[startMs, endExclusiveMs)`.
+     *
+     * `firstSeenMs` / `lastSeenMs` / `visitCount` are scoped to that period so a single-day
+     * trail order matches the walk that day.
+     */
+    fun listCellsForPeriod(
+        db: SQLiteDatabase,
+        startMs: Long,
+        endExclusiveMs: Long,
     ): List<VisitedCell> {
         db
             .rawQuery(
@@ -129,21 +141,21 @@ internal object VisitedPlacesLiveHits {
                   c.lat,
                   c.lng,
                   c.manual,
-                  MIN(h.time_ms) AS day_first,
-                  MAX(h.time_ms) AS day_last,
-                  COUNT(h.id) AS day_count
+                  MIN(h.time_ms) AS period_first,
+                  MAX(h.time_ms) AS period_last,
+                  COUNT(h.id) AS period_count
                 FROM visited_cell c
                 INNER JOIN live_hit h ON h.cell_id = c.cell_id
                 WHERE c.source = ?
                   AND h.time_ms >= ?
                   AND h.time_ms < ?
                 GROUP BY c.cell_id
-                ORDER BY day_first ASC
+                ORDER BY period_first ASC
                 """.trimIndent(),
                 arrayOf(
                     VisitSource.Live.storageKey,
-                    dayStartMs.toString(),
-                    dayEndMs.toString(),
+                    startMs.toString(),
+                    endExclusiveMs.toString(),
                 ),
             ).use { cursor ->
                 val out = mutableListOf<VisitedCell>()
@@ -154,10 +166,40 @@ internal object VisitedPlacesLiveHits {
                             source = VisitSource.Live,
                             lat = cursor.getDouble(cursor.getColumnIndexOrThrow("lat")),
                             lng = cursor.getDouble(cursor.getColumnIndexOrThrow("lng")),
-                            visitCount = cursor.getInt(cursor.getColumnIndexOrThrow("day_count")),
+                            visitCount = cursor.getInt(cursor.getColumnIndexOrThrow("period_count")),
                             totalDwellMs = 0L,
-                            firstSeenMs = cursor.getLong(cursor.getColumnIndexOrThrow("day_first")),
-                            lastSeenMs = cursor.getLong(cursor.getColumnIndexOrThrow("day_last")),
+                            firstSeenMs = cursor.getLong(cursor.getColumnIndexOrThrow("period_first")),
+                            lastSeenMs = cursor.getLong(cursor.getColumnIndexOrThrow("period_last")),
+                            manual = cursor.getInt(cursor.getColumnIndexOrThrow("manual")) != 0,
+                        )
+                }
+                return out
+            }
+    }
+
+    fun listForCellInPeriod(
+        db: SQLiteDatabase,
+        cellId: String,
+        startMs: Long,
+        endExclusiveMs: Long,
+    ): List<LiveHit> {
+        db
+            .query(
+                "live_hit",
+                arrayOf("id", "cell_id", "time_ms", "manual"),
+                "cell_id = ? AND time_ms >= ? AND time_ms < ?",
+                arrayOf(cellId, startMs.toString(), endExclusiveMs.toString()),
+                null,
+                null,
+                "time_ms DESC",
+            ).use { cursor ->
+                val out = mutableListOf<LiveHit>()
+                while (cursor.moveToNext()) {
+                    out +=
+                        LiveHit(
+                            id = cursor.getLong(cursor.getColumnIndexOrThrow("id")),
+                            cellId = cursor.getString(cursor.getColumnIndexOrThrow("cell_id")),
+                            timeMs = cursor.getLong(cursor.getColumnIndexOrThrow("time_ms")),
                             manual = cursor.getInt(cursor.getColumnIndexOrThrow("manual")) != 0,
                         )
                 }
