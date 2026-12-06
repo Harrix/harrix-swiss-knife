@@ -1600,12 +1600,22 @@ class MainWindow(
             self._day_macros_dialog = None
 
     def _clear_food_log_table_filter(self) -> None:
-        """Clear client-side filter on the food log table proxy."""
+        """Clear client-side filter on the food log sort proxy.
+
+        `models["food_log"]` may be a `FoodDayHeaderProxy` wrapping the
+        `QSortFilterProxyModel`; only the sort proxy has filter APIs.
+
+        """
         proxy = self.models.get("food_log")
         if proxy is None:
             return
-        proxy.setFilterRegularExpression(QRegularExpression())
-        proxy.setFilterKeyColumn(-1)
+        sort_proxy: QAbstractItemModel | None = proxy
+        if isinstance(proxy, FoodDayHeaderProxy):
+            sort_proxy = proxy.sourceModel()
+        if not isinstance(sort_proxy, QSortFilterProxyModel):
+            return
+        sort_proxy.setFilterRegularExpression(QRegularExpression())
+        sort_proxy.setFilterKeyColumn(-1)
 
     def _clear_range_macros_dialog(self, dialog: RangeMacrosDialog) -> None:
         """Drop the open range dialog reference when it closes."""
