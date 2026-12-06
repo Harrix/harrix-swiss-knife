@@ -34,6 +34,13 @@ class LiveVisitIngest(
             }
         if (filter is LocationFilterResult.Reject) {
             preferences.saveLastReject(filter.reason, timeMs)
+            database.insertLiveReject(
+                latitude = latitude,
+                longitude = longitude,
+                accuracyMeters = accuracyMeters,
+                timeMs = timeMs,
+                reason = filter.reason,
+            )
             Log.d(TAG, "reject ${filter.reason} acc=$accuracyMeters t=$timeMs")
             return false
         }
@@ -68,6 +75,39 @@ class LiveVisitIngest(
         )
         preferences.clearLastReject()
         return true
+    }
+
+    /**
+     * Promotes restorable rejects (`accuracy` / `jump` / `speed`) in the period onto the Live
+     * trail, bypassing the filter, then deletes those reject rows.
+     */
+    fun restoreRejectsInPeriod(
+        startMs: Long,
+        endExclusiveMs: Long,
+    ): Int {
+        val rejects = database.listRestorableLiveRejects(startMs, endExclusiveMs)
+        if (rejects.isEmpty()) {
+            return 0
+        }
+        for (reject in rejects) {
+            val cellId = Geohash.encode(reject.latitude, reject.longitude)
+            database.upsertVisit(
+                source = VisitSource.Live,
+                latitude = reject.latitude,
+                longitude = reject.longitude,
+                timeMs = reject.timeMs,
+                dwellMs = 0L,
+                visitIncrement = 1,
+                manual = false,
+            )
+            database.insertLiveHit(
+                cellId = cellId,
+                timeMs = reject.timeMs,
+                manual = false,
+            )
+        }
+        database.deleteLiveRejects(rejects.map { it.id })
+        return rejects.size
     }
 
     companion object {

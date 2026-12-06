@@ -182,6 +182,13 @@
     <string name="visited_places_scan_cancel">Отменить скан</string>
     <string name="visited_places_import_google">Импорт Google Timeline…</string>
     <string name="visited_places_import_google_hint">Используйте Timeline.json из Google Карт или Records.json / Semantic Location History из Google Takeout.</string>
+    <string name="visited_places_live_reject_stats_title">Статистика фильтра Live</string>
+    <string name="visited_places_live_reject_stats_today">Сегодня: принято %1$d · отклонено %2$d (%3$d%%)</string>
+    <string name="visited_places_live_reject_stats_period">За период: принято %1$d · отклонено %2$d (%3$d%%)</string>
+    <string name="visited_places_live_reject_stats_empty">Пока нет Live-сэмплов за этот период.</string>
+    <string name="visited_places_live_reject_reasons">Отказы: %1$s</string>
+    <string name="visited_places_live_reject_restore">Восстановить отклонённые</string>
+    <string name="visited_places_live_reject_restore_hint">Добавляет на трейл Live отказы accuracy / jump / speed за выбранный фильтр дат (или за сегодня). Намеренное прореживание too-close не трогает.</string>
     <string name="visited_places_open_app_settings">Открыть настройки приложения</string>
     <string name="visited_places_notification_channel">Трекинг Visited Places</string>
     <string name="visited_places_notification_title">Где я был</string>

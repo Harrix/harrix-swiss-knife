@@ -22,16 +22,19 @@ import dev.harrix.hsk.visitedplaces.GoogleTimelineImporter
 import dev.harrix.hsk.visitedplaces.ImportRun
 import dev.harrix.hsk.visitedplaces.LiveDaySummary
 import dev.harrix.hsk.visitedplaces.LiveHit
+import dev.harrix.hsk.visitedplaces.LiveSampleStats
 import dev.harrix.hsk.visitedplaces.LiveVisitIngest
 import dev.harrix.hsk.visitedplaces.LocationSampleFilter
 import dev.harrix.hsk.visitedplaces.PhotoDaySummary
 import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
 import dev.harrix.hsk.visitedplaces.PhotosPeriodMode
+import dev.harrix.hsk.visitedplaces.VisitDay
 import dev.harrix.hsk.visitedplaces.VisitPeriod
 import dev.harrix.hsk.visitedplaces.VisitSource
 import dev.harrix.hsk.visitedplaces.VisitedCell
 import dev.harrix.hsk.visitedplaces.VisitedPlacesDatabase
+import dev.harrix.hsk.visitedplaces.VisitedPlacesLiveRejects
 import dev.harrix.hsk.visitedplaces.VisitedPlacesLocationService
 import dev.harrix.hsk.visitedplaces.VisitedPlacesMapQuery
 import dev.harrix.hsk.visitedplaces.VisitedPlacesPreferences
@@ -46,6 +49,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.abs
 
+@Suppress("LargeClass")
 class VisitedPlacesViewModel(
     application: Application,
 ) : AndroidViewModel(application) {
@@ -138,6 +142,10 @@ class VisitedPlacesViewModel(
         private set
     var showPeriodPicker by mutableStateOf(false)
         private set
+    var liveSampleStats by mutableStateOf(LiveSampleStats(0, 0, emptyMap()))
+        private set
+    var restorableRejectCount by mutableIntStateOf(0)
+        private set
 
     /** Live path line is drawn only for a single selected day. */
     val showLiveTrail: Boolean
@@ -176,6 +184,54 @@ class VisitedPlacesViewModel(
         lastGoogleImport = database.lastImportRun(VisitSource.Google)
         liveDaySummaries = database.listLiveDaySummaries()
         photoDaySummaries = database.listPhotoDaySummaries()
+        val bounds = statsBounds()
+        liveSampleStats =
+            database.liveSampleStats(
+                startMs = bounds?.first,
+                endExclusiveMs = bounds?.second,
+            )
+        restorableRejectCount =
+            if (bounds == null) {
+                0
+            } else {
+                database.listRestorableLiveRejects(bounds.first, bounds.second).size
+            }
+    }
+
+    /** Period for reject stats: active date filter, or today when showing all dates. */
+    private fun statsBounds(): Pair<Long, Long>? {
+        visitPeriod.bounds()?.let { return it }
+        val start = VisitDay.startOfDay(System.currentTimeMillis())
+        return start to VisitDay.endOfDay(start)
+    }
+
+    /**
+     * Promotes filter rejects that may have been false positives (`accuracy` / `jump` / `speed`)
+     * for the active stats period onto the Live trail.
+     */
+    fun restoreRejectedLiveSamples() {
+        if (busy) {
+            return
+        }
+        val bounds = statsBounds() ?: return
+        busy = true
+        statusMessage = null
+        statusMessageKey = null
+        viewModelScope.launch {
+            val restored =
+                withContext(Dispatchers.IO) {
+                    ingest.restoreRejectsInPeriod(bounds.first, bounds.second)
+                }
+            statusMessage =
+                if (restored == 0) {
+                    "No restorable Live rejects in this period"
+                } else {
+                    "Restored $restored Live reject(s): ${VisitedPlacesLiveRejects.RestorableReasons.joinToString()}"
+                }
+            busy = false
+            refreshCells()
+            refreshStats()
+        }
     }
 
     fun updateTrackingEnabled(enabled: Boolean) {

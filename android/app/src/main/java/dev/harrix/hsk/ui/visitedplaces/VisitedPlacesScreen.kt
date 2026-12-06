@@ -80,6 +80,7 @@ import dev.harrix.hsk.ui.theme.hskScaffoldContentWindowInsets
 import dev.harrix.hsk.ui.theme.hskTopAppBarColors
 import dev.harrix.hsk.ui.theme.hskTopAppBarWindowInsets
 import dev.harrix.hsk.visitedplaces.LiveHit
+import dev.harrix.hsk.visitedplaces.LiveSampleStats
 import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
 import dev.harrix.hsk.visitedplaces.PhotosPeriodMode
@@ -540,6 +541,14 @@ fun VisitedPlacesScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                HorizontalDivider()
+                LiveRejectStatsBlock(
+                    stats = viewModel.liveSampleStats,
+                    periodIsAll = viewModel.visitPeriod is VisitPeriod.All,
+                    restorableCount = viewModel.restorableRejectCount,
+                    busy = viewModel.busy,
+                    onRestore = viewModel::restoreRejectedLiveSamples,
+                )
                 if (!hasFineLocation()) {
                     TextButton(
                         onClick = {
@@ -555,6 +564,71 @@ fun VisitedPlacesScreen(
                 }
                 Spacer(modifier = Modifier.height(24.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveRejectStatsBlock(
+    stats: LiveSampleStats,
+    periodIsAll: Boolean,
+    restorableCount: Int,
+    busy: Boolean,
+    onRestore: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.visited_places_live_reject_stats_title),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        if (stats.totalCount == 0) {
+            Text(
+                text = stringResource(R.string.visited_places_live_reject_stats_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            val percent = stats.rejectPercent ?: 0
+            Text(
+                text =
+                stringResource(
+                    if (periodIsAll) {
+                        R.string.visited_places_live_reject_stats_today
+                    } else {
+                        R.string.visited_places_live_reject_stats_period
+                    },
+                    stats.acceptedCount,
+                    stats.rejectedCount,
+                    percent,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (stats.rejectsByReason.isNotEmpty()) {
+                Text(
+                    text =
+                    stringResource(
+                        R.string.visited_places_live_reject_reasons,
+                        stats.rejectsByReason.entries.joinToString { "${it.key} ${it.value}" },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.visited_places_live_reject_restore_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = onRestore,
+            enabled = !busy && restorableCount > 0,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                stringResource(R.string.visited_places_live_reject_restore) +
+                    if (restorableCount > 0) " ($restorableCount)" else "",
+            )
         }
     }
 }
