@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtCore import QDate, QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QDateEdit, QPushButton, QTableView, QWidget
+from PySide6.QtWidgets import QApplication, QDateEdit, QDateTimeEdit, QPushButton, QTableView, QWidget
 
 from harrix_swiss_knife.fluent.widgets import FluentCalendar
 from harrix_swiss_knife.qt_date_calendar import (
@@ -28,6 +28,15 @@ def qapp() -> QApplication:
         msg = "QApplication.instance() returned a non-QApplication object."
         raise TypeError(msg)
     return app
+
+
+def test_apply_date_calendar_popup_covers_datetime_edit(qapp: QApplication) -> None:  # noqa: ARG001
+    """Plain `QDateTimeEdit` (e.g. Beat Saber Observed) gets SoftCalendar too."""
+    date_time = QDateTimeEdit()
+    date_time.setCalendarPopup(True)
+    date_time.setDisplayFormat("dd.MM.yyyy HH:mm:ss")
+    apply_date_calendar_popup(date_time)
+    assert isinstance(date_time.calendarWidget(), SoftCalendarWidget)
 
 
 def test_apply_date_calendar_popup_replaces_widget(qapp: QApplication) -> None:  # noqa: ARG001

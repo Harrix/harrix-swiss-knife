@@ -88,8 +88,9 @@ class SoftCalendarWidget(QCalendarWidget):
         # Own weekday labels — QHeaderView collapses/overlaps after selection on Windows.
         self.setHorizontalHeaderFormat(QCalendarWidget.HorizontalHeaderFormat.NoHorizontalHeader)
         self.setGridVisible(False)
-        self.setFirstDayOfWeek(first_day_of_week)
+        # Locale first: setLocale resets firstDayOfWeek to the locale default (Sunday for en).
         self.setLocale(_UI_LOCALE)
+        self.setFirstDayOfWeek(first_day_of_week)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, on=True)
         fusion = QStyleFactory.create("Fusion")
         if fusion is not None:
@@ -842,8 +843,9 @@ def __init__(
         # Own weekday labels — QHeaderView collapses/overlaps after selection on Windows.
         self.setHorizontalHeaderFormat(QCalendarWidget.HorizontalHeaderFormat.NoHorizontalHeader)
         self.setGridVisible(False)
-        self.setFirstDayOfWeek(first_day_of_week)
+        # Locale first: setLocale resets firstDayOfWeek to the locale default (Sunday for en).
         self.setLocale(_UI_LOCALE)
+        self.setFirstDayOfWeek(first_day_of_week)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, on=True)
         fusion = QStyleFactory.create("Fusion")
         if fusion is not None:
@@ -1118,7 +1120,7 @@ def sizeHint(self) -> QSize:  # noqa: N802
 ## 🔧 Function `apply_date_calendar_popup`
 
 ```python
-def apply_date_calendar_popup(date_edit: QDateEdit) -> None
+def apply_date_calendar_popup(date_edit: QDateTimeEdit) -> None
 ```
 
 Replace the popup calendar on `date_edit` with the soft Ant-like widget.
@@ -1127,7 +1129,7 @@ Replace the popup calendar on `date_edit` with the soft Ant-like widget.
 <summary>Code:</summary>
 
 ```python
-def apply_date_calendar_popup(date_edit: QDateEdit) -> None:
+def apply_date_calendar_popup(date_edit: QDateTimeEdit) -> None:
     if not date_edit.calendarPopup():
         return
     if date_edit.property(_PROP_APPLIED) is not True:
@@ -1186,7 +1188,7 @@ def decade_start(year: int) -> int:
 def install_date_calendar_popups(app: QApplication) -> None
 ```
 
-Style every `QDateEdit` calendar popup that uses `setCalendarPopup(True)`.
+Style every date/datetime calendar popup that uses `setCalendarPopup(True)`.
 
 <details>
 <summary>Code:</summary>
@@ -1199,7 +1201,7 @@ def install_date_calendar_popups(app: QApplication) -> None:
     app.installEventFilter(filtr)
     app.setProperty("_hskDateCalendarFilter", filtr)
     for widget in app.allWidgets():
-        if isinstance(widget, QDateEdit):
+        if isinstance(widget, QDateTimeEdit):
             apply_date_calendar_popup(widget)
 ```
 
@@ -1208,7 +1210,7 @@ def install_date_calendar_popups(app: QApplication) -> None:
 ## 🔧 Function `install_date_edit_double_click_popup`
 
 ```python
-def install_date_edit_double_click_popup(date_edit: QDateEdit) -> None
+def install_date_edit_double_click_popup(date_edit: QDateTimeEdit) -> None
 ```
 
 Open the calendar popup when the user double-clicks `date_edit`.
@@ -1217,7 +1219,7 @@ Open the calendar popup when the user double-clicks `date_edit`.
 <summary>Code:</summary>
 
 ```python
-def install_date_edit_double_click_popup(date_edit: QDateEdit) -> None:
+def install_date_edit_double_click_popup(date_edit: QDateTimeEdit) -> None:
     if date_edit.property(_PROP_OPEN_FILTER) is not None:
         return
     filtr = _DateEditOpenCalendarFilter(date_edit)
@@ -1233,16 +1235,16 @@ def install_date_edit_double_click_popup(date_edit: QDateEdit) -> None:
 ## 🔧 Function `show_date_calendar_popup`
 
 ```python
-def show_date_calendar_popup(date_edit: QDateEdit) -> None
+def show_date_calendar_popup(date_edit: QDateTimeEdit) -> None
 ```
 
-Show the `QDateEdit` calendar popup the same way as the dropdown arrow.
+Show the date/datetime calendar popup the same way as the dropdown arrow.
 
 <details>
 <summary>Code:</summary>
 
 ```python
-def show_date_calendar_popup(date_edit: QDateEdit) -> None:
+def show_date_calendar_popup(date_edit: QDateTimeEdit) -> None:
     apply_date_calendar_popup(date_edit)
     if not date_edit.calendarPopup():
         return

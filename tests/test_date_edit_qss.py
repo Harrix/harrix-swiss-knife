@@ -27,6 +27,7 @@ def test_date_edit_qss_reserves_chevron_gutter(qapp: QApplication) -> None:  # n
     sheet = date_edit_qss(palette_for(QDateEdit()))
     assert "padding: 0px 4px 0px 10px" in sheet
     assert "QDateEdit::drop-down" in sheet
+    assert "QDateTimeEdit::drop-down" in sheet
     assert f"width: {DATE_EDIT_DROP_WIDTH}px" in sheet
     assert "subcontrol-origin: border" in sheet
     # Full drop width as padding-right doubles the gutter and leaves a dead gap.

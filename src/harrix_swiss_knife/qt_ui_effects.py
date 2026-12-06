@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Qt
-from PySide6.QtWidgets import QApplication, QDateEdit
+from PySide6.QtWidgets import QApplication, QDateTimeEdit
 
 from harrix_swiss_knife.qt_date_calendar import install_date_calendar_popups, install_date_edit_double_click_popup
 from harrix_swiss_knife.qt_form_chrome import apply_form_chrome, install_form_chrome
@@ -79,5 +79,5 @@ def _replay_polish_filters(root: QWidget) -> None:
 
     apply_ui_font_scale(root)
     apply_form_chrome(root)
-    for date_edit in root.findChildren(QDateEdit):
+    for date_edit in root.findChildren(QDateTimeEdit):
         install_date_edit_double_click_popup(date_edit)

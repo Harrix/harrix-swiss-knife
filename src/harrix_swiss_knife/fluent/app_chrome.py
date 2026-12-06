@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
     QComboBox,
-    QDateEdit,
+    QDateTimeEdit,
     QFrame,
     QGroupBox,
     QHeaderView,
@@ -137,12 +137,12 @@ _SECONDARY_MARKERS = (
 )
 
 
-def ensure_date_edit_text_fits(box: QDateEdit) -> None:
-    """Keep yyyy-MM-dd clear of the calendar chevron on any DPI / font size.
+def ensure_date_edit_text_fits(box: QDateTimeEdit) -> None:
+    """Keep the display format clear of the calendar chevron on any DPI / font size.
 
-    Do not set line-edit text margins. `QDateEdit` already insets `qt_spinbox_lineedit`
-    for `::drop-down`; a right text margin clips the last digit and leaves a gap.
-    Call again after adding a leading calendar action.
+    Do not set line-edit text margins. `QDateTimeEdit` already insets
+    `qt_spinbox_lineedit` for `::drop-down`; a right text margin clips the last
+    digit and leaves a gap. Call again after adding a leading calendar action.
 
     """
     line = box.lineEdit()
@@ -156,7 +156,8 @@ def ensure_date_edit_text_fits(box: QDateEdit) -> None:
             leading = DATE_EDIT_LEADING_ICON_WIDTH
     else:
         metrics = box.fontMetrics()
-    needed = metrics.horizontalAdvance("8888-88-88") + DATE_EDIT_DROP_WIDTH + DATE_EDIT_CHROME_WIDTH + leading
+    sample = "".join("8" if ch.isalpha() else ch for ch in box.displayFormat()) or "8888-88-88"
+    needed = metrics.horizontalAdvance(sample) + DATE_EDIT_DROP_WIDTH + DATE_EDIT_CHROME_WIDTH + leading
     floor = max(DATE_EDIT_MIN_WIDTH, needed)
     if box.minimumWidth() < floor:
         box.setMinimumWidth(floor)
@@ -295,7 +296,7 @@ def _apply_fluent_surfaces(window: QWidget, palette: FluentPalette) -> None:
         ):
             clear_sheet = True
         # Drop one-off tint fills on inputs (e.g. amount spin soft-blue).
-        if isinstance(child, (QLineEdit, QAbstractSpinBox, QComboBox, QDateEdit)) and (
+        if isinstance(child, (QLineEdit, QAbstractSpinBox, QComboBox, QDateTimeEdit)) and (
             "#e8f4fc" in lowered or "#3aaf9d" in lowered or "background-color: #" in lowered
         ):
             clear_sheet = True
@@ -454,7 +455,7 @@ def _normalize_control_metrics(root: QWidget) -> None:
         name = widget.objectName()
         if name in _KEEP_LARGE_FONT:
             continue
-        if isinstance(widget, (QLineEdit, QAbstractSpinBox, QComboBox, QDateEdit, QPushButton)):
+        if isinstance(widget, (QLineEdit, QAbstractSpinBox, QComboBox, QDateTimeEdit, QPushButton)):
             font = QFont(base_font)
             font.setBold(False)
             widget.setFont(font)
@@ -569,7 +570,7 @@ def _restyle_inputs(root: QWidget, palette: FluentPalette) -> None:
     from harrix_swiss_knife.qt_object_names import name_spinbox_line_edit  # noqa: PLC0415
 
     for box in root.findChildren(QAbstractSpinBox):
-        if isinstance(box, QDateEdit):
+        if isinstance(box, QDateTimeEdit):
             continue
         # Height is locked to CONTROL_HEIGHT so Lucide chevrons fit; CompactSpinBox
         # still keeps its narrow button geometry via QProxyStyle.
@@ -581,7 +582,7 @@ def _restyle_inputs(root: QWidget, palette: FluentPalette) -> None:
         _lock_control_height(box)
         _polish_combo_popup(box, palette)
     date = date_edit_qss(palette, height=CONTROL_HEIGHT)
-    for box in root.findChildren(QDateEdit):
+    for box in root.findChildren(QDateTimeEdit):
         _set_sheet(box, date)
         _lock_control_height(box)
         ensure_date_edit_text_fits(box)

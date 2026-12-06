@@ -140,33 +140,37 @@ QComboBoxPrivateContainer {{
 
 
 def date_edit_qss(palette: FluentPalette, *, height: int = CONTROL_HEIGHT) -> str:
-    """Return a Fluent date field with a flat chevron instead of a beveled arrow."""
+    """Return Fluent date/datetime fields with a flat chevron instead of a beveled arrow."""
     arrow = lucide_qss_url("chevron-down", mix(palette.control_fill, palette.text_primary), 12)
     # Match combo: keep padding-right small. ::drop-down already reserves the chevron
     # gutter; padding-right equal to drop width leaves a dead gap before the arrow.
     drop = DATE_EDIT_DROP_WIDTH
-    return f"""
-{line_edit_qss(palette, "QDateEdit", height=height)}
-QDateEdit {{
+    # `QDateEdit` subclasses `QDateTimeEdit`; style both so Observed-like fields match.
+    return "\n".join(
+        f"""
+{line_edit_qss(palette, kind, height=height)}
+{kind} {{
     padding: 0px 4px 0px 10px;
 }}
-QDateEdit QLineEdit {{
+{kind} QLineEdit {{
     background: transparent;
     border: none;
     padding: 0px;
     margin: 0px;
 }}
-QDateEdit::drop-down {{
+{kind}::drop-down {{
     subcontrol-origin: border;
     subcontrol-position: center right;
     width: {drop}px;
     border: none;
     background: transparent;
 }}
-QDateEdit::down-arrow {{ image: url("{arrow}"); width: 12px; height: 12px; }}
-QDateEdit::up-button, QDateEdit::down-button {{ width: 0px; height: 0px; border: none; }}
-QDateEdit::drop-down:hover {{ background: {css(palette.subtle_hover)}; }}
+{kind}::down-arrow {{ image: url("{arrow}"); width: 12px; height: 12px; }}
+{kind}::up-button, {kind}::down-button {{ width: 0px; height: 0px; border: none; }}
+{kind}::drop-down:hover {{ background: {css(palette.subtle_hover)}; }}
 """
+        for kind in ("QDateEdit", "QDateTimeEdit")
+    )
 
 
 def drop_zone_qss(

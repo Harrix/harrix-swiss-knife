@@ -24,20 +24,20 @@ lang: en
 ## 🔧 Function `ensure_date_edit_text_fits`
 
 ```python
-def ensure_date_edit_text_fits(box: QDateEdit) -> None
+def ensure_date_edit_text_fits(box: QDateTimeEdit) -> None
 ```
 
-Keep yyyy-MM-dd clear of the calendar chevron on any DPI / font size.
+Keep the display format clear of the calendar chevron on any DPI / font size.
 
-Do not set line-edit text margins. `QDateEdit` already insets `qt_spinbox_lineedit`
-for `::drop-down`; a right text margin clips the last digit and leaves a gap.
-Call again after adding a leading calendar action.
+Do not set line-edit text margins. `QDateTimeEdit` already insets
+`qt_spinbox_lineedit` for `::drop-down`; a right text margin clips the last
+digit and leaves a gap. Call again after adding a leading calendar action.
 
 <details>
 <summary>Code:</summary>
 
 ```python
-def ensure_date_edit_text_fits(box: QDateEdit) -> None:
+def ensure_date_edit_text_fits(box: QDateTimeEdit) -> None:
     line = box.lineEdit()
     leading = 0
     if line is not None:
@@ -49,7 +49,8 @@ def ensure_date_edit_text_fits(box: QDateEdit) -> None:
             leading = DATE_EDIT_LEADING_ICON_WIDTH
     else:
         metrics = box.fontMetrics()
-    needed = metrics.horizontalAdvance("8888-88-88") + DATE_EDIT_DROP_WIDTH + DATE_EDIT_CHROME_WIDTH + leading
+    sample = "".join("8" if ch.isalpha() else ch for ch in box.displayFormat()) or "8888-88-88"
+    needed = metrics.horizontalAdvance(sample) + DATE_EDIT_DROP_WIDTH + DATE_EDIT_CHROME_WIDTH + leading
     floor = max(DATE_EDIT_MIN_WIDTH, needed)
     if box.minimumWidth() < floor:
         box.setMinimumWidth(floor)

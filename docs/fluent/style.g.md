@@ -200,7 +200,7 @@ QComboBoxPrivateContainer {{
 def date_edit_qss(palette: FluentPalette, *, height: int = CONTROL_HEIGHT) -> str
 ```
 
-Return a Fluent date field with a flat chevron instead of a beveled arrow.
+Return Fluent date/datetime fields with a flat chevron instead of a beveled arrow.
 
 <details>
 <summary>Code:</summary>
@@ -211,28 +211,32 @@ def date_edit_qss(palette: FluentPalette, *, height: int = CONTROL_HEIGHT) -> st
     # Match combo: keep padding-right small. ::drop-down already reserves the chevron
     # gutter; padding-right equal to drop width leaves a dead gap before the arrow.
     drop = DATE_EDIT_DROP_WIDTH
-    return f"""
-{line_edit_qss(palette, "QDateEdit", height=height)}
-QDateEdit {{
+    # `QDateEdit` subclasses `QDateTimeEdit`; style both so Observed-like fields match.
+    return "\n".join(
+        f"""
+{line_edit_qss(palette, kind, height=height)}
+{kind} {{
     padding: 0px 4px 0px 10px;
 }}
-QDateEdit QLineEdit {{
+{kind} QLineEdit {{
     background: transparent;
     border: none;
     padding: 0px;
     margin: 0px;
 }}
-QDateEdit::drop-down {{
+{kind}::drop-down {{
     subcontrol-origin: border;
     subcontrol-position: center right;
     width: {drop}px;
     border: none;
     background: transparent;
 }}
-QDateEdit::down-arrow {{ image: url("{arrow}"); width: 12px; height: 12px; }}
-QDateEdit::up-button, QDateEdit::down-button {{ width: 0px; height: 0px; border: none; }}
-QDateEdit::drop-down:hover {{ background: {css(palette.subtle_hover)}; }}
+{kind}::down-arrow {{ image: url("{arrow}"); width: 12px; height: 12px; }}
+{kind}::up-button, {kind}::down-button {{ width: 0px; height: 0px; border: none; }}
+{kind}::drop-down:hover {{ background: {css(palette.subtle_hover)}; }}
 """
+        for kind in ("QDateEdit", "QDateTimeEdit")
+    )
 ```
 
 </details>
@@ -902,9 +906,9 @@ Return a Lucide icon in a text token color, flattened onto the window background
 Args:
 
 - `name` (`str`): Lucide icon ID.
-- [`palette`](theme.g.md#%EF%B8%8F-method-palette) ([`FluentPalette`](tokens.g.md#%EF%B8%8F-class-fluentpalette)): Active palette.
-- [`color`](widgets/dialogs.g.md#%EF%B8%8F-method-color) (`QColor | None`): Token color; defaults to `palette.text_primary`.
-- [`size`](../apps/icons/lightbox_cache.g.md#%EF%B8%8F-method-size-property) (`int`): Logical icon size. Defaults to `ICON_SIZE`.
+- `palette` (`FluentPalette`): Active palette.
+- `color` (`QColor | None`): Token color; defaults to `palette.text_primary`.
+- `size` (`int`): Logical icon size. Defaults to `ICON_SIZE`.
 
 <details>
 <summary>Code:</summary>

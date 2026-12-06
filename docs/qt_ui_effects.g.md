@@ -51,16 +51,16 @@ def install_ui_effects(app: QApplication) -> None:
 def suspended_polish_filters(root: QWidget) -> Generator[None]
 ```
 
-Detach the app-wide polish filters while [`root`](apps/habits/habit_comments.g.md#%EF%B8%8F-method-root) is restyled in bulk.
+Detach the app-wide polish filters while `root` is restyled in bulk.
 
 Every `setStyleSheet` on a container re-polishes its whole subtree, and each
 event of each child goes through the Python application filters. Restyling a
 tracker window that way costs seconds. The filters' work is replayed once on
-[`root`](apps/habits/habit_comments.g.md#%EF%B8%8F-method-root) afterwards.
+`root` afterwards.
 
 Args:
 
-- [`root`](apps/habits/habit_comments.g.md#%EF%B8%8F-method-root) (`QWidget`): Window or dialog that is about to be restyled.
+- `root` (`QWidget`): Window or dialog that is about to be restyled.
 
 <details>
 <summary>Code:</summary>

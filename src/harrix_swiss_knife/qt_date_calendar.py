@@ -1,4 +1,4 @@
-"""Ant Design-inspired calendar popup for `QDateEdit`.
+"""Ant Design-inspired calendar popup for `QDateEdit` / `QDateTimeEdit`.
 
 Keeps Qt's native month grid (so columns stay aligned) and restyles the
 navigation chrome, selection painting, and preset footer. Light mode uses
@@ -15,7 +15,7 @@ from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QCalendarWidget,
-    QDateEdit,
+    QDateTimeEdit,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -823,12 +823,13 @@ class _DateEditCalendarFilter(QObject):
     """Swap in `SoftCalendarWidget` right before a date field can open its popup.
 
     Building the calendar costs tens of milliseconds, and tracker Windows have
-    a dozen date fields, so it is not done on polish.
+    a dozen date fields, so it is not done on polish. Covers `QDateEdit` and
+    plain `QDateTimeEdit` (e.g. Beat Saber Observed).
 
     """
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        if not isinstance(watched, QDateEdit):
+        if not isinstance(watched, QDateTimeEdit):
             return False
         event_type = event.type()
         if event_type in _DATE_EDIT_OPEN_EVENTS:
@@ -846,13 +847,13 @@ class _DateEditOpenCalendarFilter(QObject):
             if event.button() != Qt.MouseButton.LeftButton:
                 return super().eventFilter(watched, event)
             date_edit = self.parent()
-            if isinstance(date_edit, QDateEdit):
+            if isinstance(date_edit, QDateTimeEdit):
                 show_date_calendar_popup(date_edit)
                 return True
         return super().eventFilter(watched, event)
 
 
-def apply_date_calendar_popup(date_edit: QDateEdit) -> None:
+def apply_date_calendar_popup(date_edit: QDateTimeEdit) -> None:
     """Replace the popup calendar on `date_edit` with the soft Ant-like widget."""
     if not date_edit.calendarPopup():
         return
@@ -879,18 +880,18 @@ def decade_start(year: int) -> int:
 
 
 def install_date_calendar_popups(app: QApplication) -> None:
-    """Style every `QDateEdit` calendar popup that uses `setCalendarPopup(True)`."""
+    """Style every date/datetime calendar popup that uses `setCalendarPopup(True)`."""
     if app.property("_hskDateCalendarFilter") is not None:
         return
     filtr = _DateEditCalendarFilter(app)
     app.installEventFilter(filtr)
     app.setProperty("_hskDateCalendarFilter", filtr)
     for widget in app.allWidgets():
-        if isinstance(widget, QDateEdit):
+        if isinstance(widget, QDateTimeEdit):
             apply_date_calendar_popup(widget)
 
 
-def install_date_edit_double_click_popup(date_edit: QDateEdit) -> None:
+def install_date_edit_double_click_popup(date_edit: QDateTimeEdit) -> None:
     """Open the calendar popup when the user double-clicks `date_edit`."""
     if date_edit.property(_PROP_OPEN_FILTER) is not None:
         return
@@ -902,8 +903,8 @@ def install_date_edit_double_click_popup(date_edit: QDateEdit) -> None:
     date_edit.setProperty(_PROP_OPEN_FILTER, filtr)
 
 
-def show_date_calendar_popup(date_edit: QDateEdit) -> None:
-    """Show the `QDateEdit` calendar popup the same way as the dropdown arrow."""
+def show_date_calendar_popup(date_edit: QDateTimeEdit) -> None:
+    """Show the date/datetime calendar popup the same way as the dropdown arrow."""
     apply_date_calendar_popup(date_edit)
     if not date_edit.calendarPopup():
         return
