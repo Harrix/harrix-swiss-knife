@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QFont, QMouseEvent
+from PySide6.QtGui import QAction, QFont, QMouseEvent
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QListWidget, QPushButton, QWidget
 
 import harrix_swiss_knife.qt_widget_identity_menu as identity_menu
@@ -14,13 +14,18 @@ from harrix_swiss_knife.fluent.widgets.card_base import FluentInteractiveCard
 from harrix_swiss_knife.fluent.widgets.menus import FluentMenu
 from harrix_swiss_knife.qt_widget_identity_menu import (
     WidgetIdentityEventFilter,
+    action_object_name_for_copy,
+    action_text_for_copy,
+    add_qaction_identity_actions,
     add_widget_identity_actions,
+    ensure_action_object_name,
     ensure_widget_object_name,
     format_copy_class_name_menu_label,
     format_copy_object_name_menu_label,
     format_copy_text_menu_label,
     install_widget_identity_context_menus,
     resolve_identity_widget,
+    resolve_menu_action,
     truncate_text_preview,
     widget_class_name_for_copy,
     widget_object_name_for_copy,
@@ -39,6 +44,19 @@ def qapp() -> QApplication:
     return app
 
 
+def test_add_qaction_identity_actions(qapp: QApplication) -> None:  # noqa: ARG001
+    host = QWidget()
+    action = QAction("&Import PC places…", host)
+    action.setObjectName("action_import_pc_places")
+    menu = FluentMenu("", host)
+    add_qaction_identity_actions(menu, action)
+    labels = [item.text() for item in menu.actions() if not item.isSeparator()]
+    assert labels[0] == "📋 Copy object name (action_import_pc_places)"
+    assert labels[1] == "📋 Copy class name (QAction)"
+    assert labels[2] == "📋 Copy text: Import PC places…"
+    host.close()
+
+
 def test_add_widget_identity_actions_skips_duplicate_text(qapp: QApplication) -> None:  # noqa: ARG001
     host = QPushButton("Quick launcher")
     menu = FluentMenu("", host)
@@ -48,6 +66,14 @@ def test_add_widget_identity_actions_skips_duplicate_text(qapp: QApplication) ->
     assert any("class name" in label for label in labels)
     assert not any("Copy text:" in label for label in labels)
     host.close()
+
+
+def test_ensure_action_object_name_from_text(qapp: QApplication) -> None:  # noqa: ARG001
+    action = QAction("Refresh views", None)
+    assert ensure_action_object_name(action) == "action_refresh_views"
+    assert action.objectName() == "action_refresh_views"
+    assert action_object_name_for_copy(action) == "action_refresh_views"
+    assert action_text_for_copy(action) == "Refresh views"
 
 
 def test_ensure_skips_when_name_already_set(qapp: QApplication) -> None:  # noqa: ARG001
@@ -93,6 +119,59 @@ def test_filter_handles_middle_click_on_line_edit(qapp: QApplication) -> None:
         handled = event_filter.eventFilter(edit, _middle_press(edit))
     assert handled is True
     show_menu.assert_called_once()
+
+
+def test_filter_handles_middle_click_on_menu_action(qapp: QApplication) -> None:
+    install_widget_identity_context_menus(qapp)
+    event_filter = qapp.property("_hskWidgetIdentityFilter")
+    assert isinstance(event_filter, WidgetIdentityEventFilter)
+    menu = FluentMenu("Sync")
+    action = QAction("Import PC places…", menu)
+    action.setObjectName("action_import_pc_places")
+    menu.addAction(action)
+    menu.show()
+    qapp.processEvents()
+    rect = menu.actionGeometry(action)
+    local = QPointF(rect.center())
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        local,
+        menu.mapToGlobal(local.toPoint()),
+        Qt.MouseButton.MiddleButton,
+        Qt.MouseButton.MiddleButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    with patch(
+        "harrix_swiss_knife.qt_widget_identity_menu.show_qaction_identity_context_menu",
+    ) as show_menu:
+        handled = event_filter.eventFilter(menu, press)
+    assert handled is True
+    show_menu.assert_called_once()
+    assert show_menu.call_args.args[0] is action
+    menu.close()
+
+
+def test_filter_ignores_middle_click_on_empty_menu_chrome(qapp: QApplication) -> None:
+    install_widget_identity_context_menus(qapp)
+    event_filter = qapp.property("_hskWidgetIdentityFilter")
+    assert isinstance(event_filter, WidgetIdentityEventFilter)
+    menu = FluentMenu("Sync")
+    menu.addAction("Import PC places…")
+    menu.show()
+    qapp.processEvents()
+    with (
+        patch(
+            "harrix_swiss_knife.qt_widget_identity_menu.resolve_menu_action",
+            return_value=None,
+        ),
+        patch(
+            "harrix_swiss_knife.qt_widget_identity_menu.show_qaction_identity_context_menu",
+        ) as show_menu,
+    ):
+        handled = event_filter.eventFilter(menu, _middle_press(menu))
+    assert handled is False
+    show_menu.assert_not_called()
+    menu.close()
 
 
 def test_filter_ignores_non_mouse_events(qapp: QApplication) -> None:
@@ -171,6 +250,18 @@ def test_resolve_identity_widget_prefers_named_view(qapp: QApplication) -> None:
     assert viewport is not None
     assert resolve_identity_widget(viewport) is view
     assert resolve_identity_widget(view) is view
+
+
+def test_resolve_menu_action_finds_item(qapp: QApplication) -> None:
+    menu = FluentMenu("Sync")
+    action = QAction("Import Quest places…", menu)
+    action.setObjectName("action_import_quest_places")
+    menu.addAction(action)
+    menu.show()
+    qapp.processEvents()
+    center = menu.actionGeometry(action).center()
+    assert resolve_menu_action(menu, center) is action
+    menu.close()
 
 
 def test_truncate_text_preview_flattens_whitespace() -> None:

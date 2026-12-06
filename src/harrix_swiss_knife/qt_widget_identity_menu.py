@@ -4,6 +4,9 @@ Middle-click a widget to open the identity menu. Right-click keeps each control'
 own context menu (editors, tables, habit rows, etc.). When the target exposes
 visible text (label, edit, button, combo, …), the menu also offers Copy text.
 
+Middle-click a `QMenu` / `QMenuBar` item to inspect that `QAction` the same way
+(object name, `QAction`, visible text). Empty menu chrome is ignored.
+
 Command cards and the tray menu handle middle-click themselves for the richer
 action copy menu; this filter skips those targets so both do not fire.
 
@@ -19,7 +22,7 @@ import re
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtGui import QClipboard, QGuiApplication, QMouseEvent
+from PySide6.QtGui import QAction, QClipboard, QGuiApplication, QMouseEvent
 from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QMenu, QMenuBar, QWidget
 
 from harrix_swiss_knife.fluent.widgets.card_base import FluentInteractiveCard
@@ -62,10 +65,43 @@ class WidgetIdentityEventFilter(QObject):
         if event.button() != Qt.MouseButton.MiddleButton:
             return False
         widget = resolve_identity_widget(obj)
-        if widget is None or _is_menu_chrome(widget) or _owns_middle_click_menu(widget):
+        if widget is None or _owns_middle_click_menu(widget):
             return False
-        show_widget_identity_context_menu(widget, event.globalPosition().toPoint())
+        global_pos = event.globalPosition().toPoint()
+        if _is_menu_chrome(widget):
+            action = resolve_menu_action(widget, event.position().toPoint())
+            if action is None:
+                return False
+            show_qaction_identity_context_menu(action, global_pos, parent=widget)
+            return True
+        show_widget_identity_context_menu(widget, global_pos)
         return True
+
+
+def action_object_name_for_copy(action: QAction) -> str:
+    """Return the object name shown and copied for `action`."""
+    return ensure_action_object_name(action)
+
+
+def action_text_for_copy(action: QAction) -> str | None:
+    """Return visible menu text for `action`, or `None` when empty."""
+    text = _action_visible_text(action)
+    return text or None
+
+
+def add_qaction_identity_actions(menu: QMenu, action: QAction) -> None:
+    """Append Copy object name / Copy class name / Copy text actions for `action`."""
+    object_name = action_object_name_for_copy(action)
+    class_name = type(action).__name__
+    copy_name = menu.addAction(format_copy_object_name_menu_label(object_name))
+    copy_name.triggered.connect(lambda *_args, text=object_name: _copy_text(text))
+    copy_class = menu.addAction(format_copy_class_name_menu_label(class_name))
+    copy_class.triggered.connect(lambda *_args, text=class_name: _copy_text(text))
+    action_text = action_text_for_copy(action)
+    if action_text is None:
+        return
+    copy_value = menu.addAction(format_copy_text_menu_label(action_text))
+    copy_value.triggered.connect(lambda *_args, text=action_text: _copy_text(text))
 
 
 def add_widget_identity_actions(
@@ -95,6 +131,16 @@ def add_widget_identity_actions(
         return
     copy_value = menu.addAction(format_copy_text_menu_label(widget_text))
     copy_value.triggered.connect(lambda *_args, text=widget_text: _copy_text(text))
+
+
+def ensure_action_object_name(action: QAction) -> str:
+    """Set a stable lowercase object name on `action` when missing."""
+    existing = action.objectName().strip()
+    if not is_blank_or_internal_object_name(existing):
+        return existing
+    name = _allocate_object_name(_compose_action_object_name_base(action))
+    action.setObjectName(name)
+    return name
 
 
 def ensure_widget_object_name(widget: QWidget) -> str:
@@ -166,6 +212,34 @@ def resolve_identity_widget(obj: QObject | None) -> QWidget | None:
     return widget
 
 
+def resolve_menu_action(widget: QWidget, local_pos: QPoint) -> QAction | None:
+    """Return the non-separator `QAction` under `local_pos` in a menu or menu bar."""
+    host: QWidget | None = widget
+    while host is not None:
+        if isinstance(host, (QMenu, QMenuBar)):
+            point = local_pos if host is widget else host.mapFrom(widget, local_pos)
+            action = host.actionAt(point)
+            if action is None or action.isSeparator():
+                return None
+            return action
+        host = host.parentWidget()
+    return None
+
+
+def show_qaction_identity_context_menu(
+    action: QAction,
+    global_pos: QPoint,
+    *,
+    parent: QWidget | None = None,
+) -> None:
+    """Show Copy object name / Copy class name / Copy text for a menu `action`."""
+    menu = FluentMenu("", parent)
+    add_qaction_identity_actions(menu, action)
+    apply_leading_chrome_icons(menu)
+    menu.refresh_theme()
+    menu.exec(global_pos)
+
+
 def show_widget_identity_context_menu(widget: QWidget, global_pos: QPoint) -> None:
     """Show Copy object name / Copy class name / Copy text for `widget` at `global_pos`."""
     menu = FluentMenu("", widget)
@@ -223,10 +297,23 @@ def widget_text_for_copy(widget: QWidget) -> str | None:
     return None
 
 
+def _action_visible_text(action: QAction) -> str:
+    """Return menu text without Qt mnemonic markers (`&File` → `File`)."""
+    raw = action.text().replace("&&", "\0").replace("&", "").replace("\0", "&")
+    return _WHITESPACE_RE.sub(" ", raw).strip()
+
+
 def _allocate_object_name(base: str) -> str:
     count = _AUTO_NAME_COUNTS.get(base, 0) + 1
     _AUTO_NAME_COUNTS[base] = count
     return base if count == 1 else f"{base}_{count}"
+
+
+def _compose_action_object_name_base(action: QAction) -> str:
+    slug = _slugify(_action_visible_text(action)).lower()
+    if slug and not _slug_is_numeric_noise(slug):
+        return f"action_{slug}"
+    return "action"
 
 
 def _compose_object_name_base(widget: QWidget) -> str:

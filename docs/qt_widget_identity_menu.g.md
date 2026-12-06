@@ -13,13 +13,19 @@ lang: en
 
 - [🏛️ Class `WidgetIdentityEventFilter`](#%EF%B8%8F-class-widgetidentityeventfilter)
   - [⚙️ Method `eventFilter`](#%EF%B8%8F-method-eventfilter)
+- [🔧 Function `action_object_name_for_copy`](#-function-action_object_name_for_copy)
+- [🔧 Function `action_text_for_copy`](#-function-action_text_for_copy)
+- [🔧 Function `add_qaction_identity_actions`](#-function-add_qaction_identity_actions)
 - [🔧 Function `add_widget_identity_actions`](#-function-add_widget_identity_actions)
+- [🔧 Function `ensure_action_object_name`](#-function-ensure_action_object_name)
 - [🔧 Function `ensure_widget_object_name`](#-function-ensure_widget_object_name)
 - [🔧 Function `format_copy_class_name_menu_label`](#-function-format_copy_class_name_menu_label)
 - [🔧 Function `format_copy_object_name_menu_label`](#-function-format_copy_object_name_menu_label)
 - [🔧 Function `format_copy_text_menu_label`](#-function-format_copy_text_menu_label)
 - [🔧 Function `install_widget_identity_context_menus`](#-function-install_widget_identity_context_menus)
 - [🔧 Function `resolve_identity_widget`](#-function-resolve_identity_widget)
+- [🔧 Function `resolve_menu_action`](#-function-resolve_menu_action)
+- [🔧 Function `show_qaction_identity_context_menu`](#-function-show_qaction_identity_context_menu)
 - [🔧 Function `show_widget_identity_context_menu`](#-function-show_widget_identity_context_menu)
 - [🔧 Function `truncate_text_preview`](#-function-truncate_text_preview)
 - [🔧 Function `widget_class_name_for_copy`](#-function-widget_class_name_for_copy)
@@ -52,9 +58,16 @@ class WidgetIdentityEventFilter(QObject):
         if event.button() != Qt.MouseButton.MiddleButton:
             return False
         widget = resolve_identity_widget(obj)
-        if widget is None or _is_menu_chrome(widget) or _owns_middle_click_menu(widget):
+        if widget is None or _owns_middle_click_menu(widget):
             return False
-        show_widget_identity_context_menu(widget, event.globalPosition().toPoint())
+        global_pos = event.globalPosition().toPoint()
+        if _is_menu_chrome(widget):
+            action = resolve_menu_action(widget, event.position().toPoint())
+            if action is None:
+                return False
+            show_qaction_identity_context_menu(action, global_pos, parent=widget)
+            return True
+        show_widget_identity_context_menu(widget, global_pos)
         return True
 ```
 
@@ -81,10 +94,82 @@ def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
         if event.button() != Qt.MouseButton.MiddleButton:
             return False
         widget = resolve_identity_widget(obj)
-        if widget is None or _is_menu_chrome(widget) or _owns_middle_click_menu(widget):
+        if widget is None or _owns_middle_click_menu(widget):
             return False
-        show_widget_identity_context_menu(widget, event.globalPosition().toPoint())
+        global_pos = event.globalPosition().toPoint()
+        if _is_menu_chrome(widget):
+            action = resolve_menu_action(widget, event.position().toPoint())
+            if action is None:
+                return False
+            show_qaction_identity_context_menu(action, global_pos, parent=widget)
+            return True
+        show_widget_identity_context_menu(widget, global_pos)
         return True
+```
+
+</details>
+
+## 🔧 Function `action_object_name_for_copy`
+
+```python
+def action_object_name_for_copy(action: QAction) -> str
+```
+
+Return the object name shown and copied for `action`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def action_object_name_for_copy(action: QAction) -> str:
+    return ensure_action_object_name(action)
+```
+
+</details>
+
+## 🔧 Function `action_text_for_copy`
+
+```python
+def action_text_for_copy(action: QAction) -> str | None
+```
+
+Return visible menu text for `action`, or `None` when empty.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def action_text_for_copy(action: QAction) -> str | None:
+    text = _action_visible_text(action)
+    return text or None
+```
+
+</details>
+
+## 🔧 Function `add_qaction_identity_actions`
+
+```python
+def add_qaction_identity_actions(menu: QMenu, action: QAction) -> None
+```
+
+Append Copy object name / Copy class name / Copy text actions for `action`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def add_qaction_identity_actions(menu: QMenu, action: QAction) -> None:
+    object_name = action_object_name_for_copy(action)
+    class_name = type(action).__name__
+    copy_name = menu.addAction(format_copy_object_name_menu_label(object_name))
+    copy_name.triggered.connect(lambda *_args, text=object_name: _copy_text(text))
+    copy_class = menu.addAction(format_copy_class_name_menu_label(class_name))
+    copy_class.triggered.connect(lambda *_args, text=class_name: _copy_text(text))
+    action_text = action_text_for_copy(action)
+    if action_text is None:
+        return
+    copy_value = menu.addAction(format_copy_text_menu_label(action_text))
+    copy_value.triggered.connect(lambda *_args, text=action_text: _copy_text(text))
 ```
 
 </details>
@@ -125,6 +210,29 @@ def add_widget_identity_actions(
         return
     copy_value = menu.addAction(format_copy_text_menu_label(widget_text))
     copy_value.triggered.connect(lambda *_args, text=widget_text: _copy_text(text))
+```
+
+</details>
+
+## 🔧 Function `ensure_action_object_name`
+
+```python
+def ensure_action_object_name(action: QAction) -> str
+```
+
+Set a stable lowercase object name on `action` when missing.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def ensure_action_object_name(action: QAction) -> str:
+    existing = action.objectName().strip()
+    if not is_blank_or_internal_object_name(existing):
+        return existing
+    name = _allocate_object_name(_compose_action_object_name_base(action))
+    action.setObjectName(name)
+    return name
 ```
 
 </details>
@@ -270,6 +378,60 @@ def resolve_identity_widget(obj: QObject | None) -> QWidget | None:
         if callable(viewport) and viewport() is widget:
             return parent
     return widget
+```
+
+</details>
+
+## 🔧 Function `resolve_menu_action`
+
+```python
+def resolve_menu_action(widget: QWidget, local_pos: QPoint) -> QAction | None
+```
+
+Return the non-separator `QAction` under `local_pos` in a menu or menu bar.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def resolve_menu_action(widget: QWidget, local_pos: QPoint) -> QAction | None:
+    host: QWidget | None = widget
+    while host is not None:
+        if isinstance(host, (QMenu, QMenuBar)):
+            point = local_pos if host is widget else host.mapFrom(widget, local_pos)
+            action = host.actionAt(point)
+            if action is None or action.isSeparator():
+                return None
+            return action
+        host = host.parentWidget()
+    return None
+```
+
+</details>
+
+## 🔧 Function `show_qaction_identity_context_menu`
+
+```python
+def show_qaction_identity_context_menu(action: QAction, global_pos: QPoint, *, parent: QWidget | None = None) -> None
+```
+
+Show Copy object name / Copy class name / Copy text for a menu `action`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def show_qaction_identity_context_menu(
+    action: QAction,
+    global_pos: QPoint,
+    *,
+    parent: QWidget | None = None,
+) -> None:
+    menu = FluentMenu("", parent)
+    add_qaction_identity_actions(menu, action)
+    apply_leading_chrome_icons(menu)
+    menu.refresh_theme()
+    menu.exec(global_pos)
 ```
 
 </details>
