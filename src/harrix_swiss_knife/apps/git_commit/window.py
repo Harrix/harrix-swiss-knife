@@ -224,6 +224,11 @@ class DirtyReposCommitWindow(QDialog):
         self._rescan_button.setToolTip("Scan every repository under paths_git_roots")
         self._rescan_button.clicked.connect(self._rescan_all_repos)
         header.addWidget(self._rescan_button)
+        self._push_all_button = FluentPushButton("Push all repositories", body, icon="arrow-up-from-line")
+        self._push_all_button.setToolTip("Push every listed repository that has commits not on the remote")
+        self._push_all_button.clicked.connect(self._on_push_all_repositories)
+        self._push_all_button.setVisible(False)
+        header.addWidget(self._push_all_button)
         body_layout.addLayout(header)
 
         self._splitter = FluentSplitter(Qt.Orientation.Horizontal, body)
@@ -1094,6 +1099,49 @@ class DirtyReposCommitWindow(QDialog):
 
         self._run_worker(work, done, busy_message=f"Pushing {repo.name}…")
 
+    def _on_push_all_repositories(self) -> None:
+        """Push every listed cloud repository that still has unpushed commits."""
+        if self._busy:
+            return
+        pushable = statuses_needing_push(self._statuses)
+        if not pushable:
+            self._toast("No repositories with unpushed commits")
+            return
+        repos = [status.path for status in pushable]
+        noun = "repository" if len(repos) == 1 else "repositories"
+
+        def work() -> list[tuple[Path, bool, str]]:
+            results: list[tuple[Path, bool, str]] = []
+            for repo in repos:
+                ok, detail = push_current_branch(repo)
+                results.append((repo, ok, detail))
+            return results
+
+        def done(results: list[tuple[Path, bool, str]]) -> None:
+            ok_count = 0
+            for repo, ok, detail in results:
+                if ok:
+                    ok_count += 1
+                    self._emit_line(f"✅ {repo.name}: pushed — {detail}")
+                else:
+                    self._emit_line(f"❌ {repo.name}: {detail}")
+            failed_count = len(results) - ok_count
+            if failed_count == 0:
+                self._toast(f"Pushed {ok_count} {noun}")
+            elif ok_count == 0:
+                self._toast(f"Push failed for {failed_count} {noun}")
+            else:
+                self._toast(f"Pushed {ok_count}; failed {failed_count}")
+            prefer = repos[0] if repos else None
+            self._refresh_known_dirty(prefer=prefer)
+            self._refresh_commit_summary()
+
+        self._run_worker(
+            work,
+            done,
+            busy_message=f"Pushing {len(repos)} {noun}…",
+        )
+
     def _on_repo_changed(
         self,
         current: QListWidgetItem | None,
@@ -1539,6 +1587,7 @@ class DirtyReposCommitWindow(QDialog):
         self._statuses = order_repo_statuses(statuses)
         self._populate_repos()
         self._set_status_text()
+        self._update_commit_enabled()
 
     def _show_diff_text(self, text: str) -> None:
         """Show a textual diff, or an empty hint when there is nothing to display."""
@@ -1642,6 +1691,21 @@ class DirtyReposCommitWindow(QDialog):
         self._check_button.setEnabled(self._current_repo() is not None and not self._busy)
         self._rescan_button.setEnabled(not self._busy)
         self._add_button.setEnabled(not self._busy)
+        pushable = statuses_needing_push(self._statuses)
+        has_pushable = bool(pushable)
+        self._push_all_button.setVisible(has_pushable)
+        self._push_all_button.setEnabled(has_pushable and not self._busy)
+        if has_pushable:
+            repo_noun = "repository" if len(pushable) == 1 else "repositories"
+            commit_total = sum(status.unpushed for status in pushable)
+            commit_noun = "commit" if commit_total == 1 else "commits"
+            self._push_all_button.setToolTip(
+                f"Push {len(pushable)} {repo_noun} ({commit_total} {commit_noun} not on the remote)",
+            )
+        else:
+            self._push_all_button.setToolTip(
+                "Push every listed repository that has commits not on the remote",
+            )
 
 
 class _CheckableFileList(FluentListWidget):
@@ -2036,6 +2100,11 @@ def show_dirty_repos_commit_window(
     window.raise_()
     window.activateWindow()
     return window
+
+
+def statuses_needing_push(statuses: Sequence[DirtyRepoStatus]) -> list[DirtyRepoStatus]:
+    """Return cloud repositories that still have commits not on the remote."""
+    return [status for status in statuses if status.unpushed > 0 and status.access_kind != "local"]
 
 
 def stop_active_git_commit_window() -> None:

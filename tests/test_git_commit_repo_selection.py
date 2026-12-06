@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from harrix_swiss_knife.actions.common.git_dirty_ops import DirtyRepoStatus
-from harrix_swiss_knife.apps.git_commit.window import preferred_repo_after_refresh
+from harrix_swiss_knife.apps.git_commit.window import preferred_repo_after_refresh, statuses_needing_push
 
 
 def test_preferred_repo_defaults_to_first_attention_without_current() -> None:
@@ -46,3 +46,15 @@ def test_preferred_repo_keeps_current_when_still_needs_attention() -> None:
         DirtyRepoStatus(path=next_repo, files=(), unpushed=2, access_kind="public"),
     ]
     assert preferred_repo_after_refresh(statuses, current) == current
+
+
+def test_statuses_needing_push_skips_local_and_clean() -> None:
+    public = Path("/repos/hsk")
+    private = Path("/repos/notes")
+    statuses = [
+        DirtyRepoStatus(path=public, files=(), unpushed=2, access_kind="public"),
+        DirtyRepoStatus(path=private, files=(), unpushed=1, access_kind="private"),
+        DirtyRepoStatus(path=Path("/repos/clean"), files=(), unpushed=0, access_kind="public"),
+        DirtyRepoStatus(path=Path("/repos/local"), files=(), unpushed=0, access_kind="local"),
+    ]
+    assert [status.path for status in statuses_needing_push(statuses)] == [public, private]
