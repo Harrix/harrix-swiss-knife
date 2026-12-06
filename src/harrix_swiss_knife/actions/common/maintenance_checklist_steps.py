@@ -342,6 +342,14 @@ MAINTENANCE_STEP_SPECS: tuple[MaintenanceStepSpec, ...] = (
         include_in_run_all=False,
     ),
     MaintenanceStepSpec(
+        "harrix_swiss_knife.actions.android.quest_screenshots",
+        "OnBackupQuestScreenshots",
+        "Sync",
+        "camera",
+        note="Copy Oculus Quest screenshots into path_backups/Oculus/Screenshots",
+        include_in_run_all=False,
+    ),
+    MaintenanceStepSpec(
         "harrix_swiss_knife.actions.apps.beat_saber",
         "OnBeatSaber",
         "Sync",

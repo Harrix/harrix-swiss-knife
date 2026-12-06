@@ -1,7 +1,8 @@
 """Shared backup root from `config.json` (`path_backups`).
 
 All backup writers (MusicBee, Cursor, bookmarks, Saved Commands, Habits,
-Beat Saber) should use this folder so Dropbox / external drives stay in one place.
+Beat Saber, Oculus Quest screenshots) should use this folder so Dropbox /
+external drives stay in one place.
 
 Resolution order:
 
@@ -30,8 +31,10 @@ _SUBDIR_BROWSER_BOOKMARKS = "browser_bookmarks"
 _SUBDIR_CURSOR = "Cursor"
 _SUBDIR_HABITS = "Habits"
 _SUBDIR_MUSICBEE = "MusicBee"
+_SUBDIR_OCULUS = "Oculus"
 _SUBDIR_SAVE_COMMANDS = "save_commands"
 _SUBDIR_TICKTICK = "TickTick"
+_OCULUS_SCREENSHOTS = "Screenshots"
 
 
 def backup_subdir(name: str, config: dict[str, Any] | None = None, *, config_path: str | None = None) -> Path:
@@ -64,6 +67,13 @@ def habits_backup_root(config: dict[str, Any] | None = None, *, config_path: str
 def musicbee_backup_root(config: dict[str, Any] | None = None, *, config_path: str | None = None) -> Path:
     """Return the shared backups root used by MusicBee (parent of `MusicBee/…`)."""
     return resolve_backup_dir(config, config_path=config_path)
+
+
+def oculus_screenshots_backup_root(config: dict[str, Any] | None = None, *, config_path: str | None = None) -> Path:
+    """Return `{path_backups}/Oculus/Screenshots` for Quest screenshot copies."""
+    path = backup_subdir(_SUBDIR_OCULUS, config, config_path=config_path) / _OCULUS_SCREENSHOTS
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def resolve_backup_dir(config: dict[str, Any] | None = None, *, config_path: str | None = None) -> Path:

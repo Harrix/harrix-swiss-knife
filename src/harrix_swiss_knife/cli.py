@@ -16,6 +16,7 @@ from harrix_swiss_knife.actions.android import (
     OnAndroidCheck,
     OnAndroidFormat,
     OnAndroidSetupSdk,
+    OnBackupQuestScreenshots,
     OnBeatSaberSaves,
 )
 from harrix_swiss_knife.actions.apps import OnGitCommit, OnRunMaintenanceChecklist
@@ -71,7 +72,15 @@ def cli() -> None:
 
 @cli.group("android")
 def android_group() -> None:
-    """Android project build, format, quality checks, SDK setup, and Beat Saber saves."""
+    """Android project build, format, quality checks, SDK setup, and Quest tools."""
+
+
+@android_group.command("backup-quest-screenshots")
+def android_backup_quest_screenshots() -> None:
+    """Copy all Oculus Quest screenshots into `{path_backups}/Oculus/Screenshots`."""
+    action = OnBackupQuestScreenshots()
+    action(noninteractive=True)
+    _finish_timed_action(action)
 
 
 @android_group.command("beat-saber-saves")

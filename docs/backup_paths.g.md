@@ -17,6 +17,7 @@ lang: en
 - [🔧 Function `cursor_backup_root`](#-function-cursor_backup_root)
 - [🔧 Function `habits_backup_root`](#-function-habits_backup_root)
 - [🔧 Function `musicbee_backup_root`](#-function-musicbee_backup_root)
+- [🔧 Function `oculus_screenshots_backup_root`](#-function-oculus_screenshots_backup_root)
 - [🔧 Function `resolve_backup_dir`](#-function-resolve_backup_dir)
 - [🔧 Function `save_commands_backup_root`](#-function-save_commands_backup_root)
 - [🔧 Function `ticktick_backup_root`](#-function-ticktick_backup_root)
@@ -129,6 +130,26 @@ Return the shared backups root used by MusicBee (parent of `MusicBee/…`).
 ```python
 def musicbee_backup_root(config: dict[str, Any] | None = None, *, config_path: str | None = None) -> Path:
     return resolve_backup_dir(config, config_path=config_path)
+```
+
+</details>
+
+## 🔧 Function `oculus_screenshots_backup_root`
+
+```python
+def oculus_screenshots_backup_root(config: dict[str, Any] | None = None, *, config_path: str | None = None) -> Path
+```
+
+Return `{path_backups}/Oculus/Screenshots` for Quest screenshot copies.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def oculus_screenshots_backup_root(config: dict[str, Any] | None = None, *, config_path: str | None = None) -> Path:
+    path = backup_subdir(_SUBDIR_OCULUS, config, config_path=config_path) / _OCULUS_SCREENSHOTS
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 ```
 
 </details>
