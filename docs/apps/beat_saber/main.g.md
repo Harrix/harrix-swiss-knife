@@ -1006,6 +1006,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         """Reload the Charts tab from the current database and Clear goal."""
         if self._charts_panel is None:
             return
+        self._charts_panel.set_app_config(self._app_config)
         self._charts_panel.set_clear_goal(self._clear_goal())
         self._charts_panel.set_database(self.db_manager)
 
@@ -1300,6 +1301,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(0)
         self._charts_panel = BeatSaberChartsPanel(host)
+        self._charts_panel.set_app_config(self._app_config)
         layout.addWidget(self._charts_panel)
 
     def _setup_scores_table(self) -> None:

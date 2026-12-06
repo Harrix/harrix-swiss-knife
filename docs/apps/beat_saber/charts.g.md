@@ -14,6 +14,7 @@ lang: en
 - [🏛️ Class `BeatSaberChartsPanel`](#%EF%B8%8F-class-beatsaberchartspanel)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
   - [⚙️ Method `refresh`](#%EF%B8%8F-method-refresh)
+  - [⚙️ Method `set_app_config`](#%EF%B8%8F-method-set_app_config)
   - [⚙️ Method `set_clear_goal`](#%EF%B8%8F-method-set_clear_goal)
   - [⚙️ Method `set_database`](#%EF%B8%8F-method-set_database)
 
@@ -37,6 +38,7 @@ class BeatSaberChartsPanel(QWidget):
         """Build an empty Charts shell; call `set_database` then `refresh`."""
         super().__init__(parent)
         self._db: DatabaseManager | None = None
+        self._app_config: dict[str, Any] = {}
         self._clear_goal = CLEAR_GOAL_DEFAULT
         self._heatmap_year: int | None = None
         self._activity: dict[date, int] = {}
@@ -147,13 +149,19 @@ class BeatSaberChartsPanel(QWidget):
 
     def refresh(self) -> None:
         """Reload the active chart from the database."""
+        key = self._active_chart_key()
+        if key in _HEATMAP_KEYS:
+            self._render_active_heatmap()
+            return
         if self._db is None:
             return
-        key = self._active_chart_key()
-        if key == "heatmap":
-            self._render_heatmap()
-        else:
-            self._render_clear_goal_report()
+        self._render_clear_goal_report()
+
+    def set_app_config(self, config: dict[str, Any] | None) -> None:
+        """Attach app config used to resolve the Fitness database path."""
+        self._app_config = dict(config or {})
+        if self._active_chart_key() == "calories":
+            self.refresh()
 
     def set_clear_goal(self, goal: str) -> None:
         """Update the Clear-goal setting used by the report."""
@@ -174,7 +182,7 @@ class BeatSaberChartsPanel(QWidget):
 
     def _apply_chart_mode_visibility(self) -> None:
         key = self._active_chart_key()
-        is_heatmap = key == "heatmap"
+        is_heatmap = key in _HEATMAP_KEYS
         self._report_host.setVisible(not is_heatmap)
         self._heatmap_host.setVisible(is_heatmap)
         self._goal_caption.setVisible(True)
@@ -213,7 +221,7 @@ class BeatSaberChartsPanel(QWidget):
         today = datetime.now().astimezone().date()
         year = self._heatmap_year or today.year
         self._heatmap_year = min(year + 1, today.year)
-        self._render_heatmap()
+        self._render_active_heatmap()
 
     def _on_heatmap_prev_year(self) -> None:
         today = datetime.now().astimezone().date()
@@ -221,7 +229,7 @@ class BeatSaberChartsPanel(QWidget):
         years = sorted({day.year for day in self._activity if day.year <= today.year})
         min_year = years[0] if years else today.year
         self._heatmap_year = max(year - 1, min_year)
-        self._render_heatmap()
+        self._render_active_heatmap()
 
     def _populate_dashboard(self, report: ClearGoalReport) -> None:
         combined_songs = report.songs["combined"]
@@ -271,6 +279,37 @@ class BeatSaberChartsPanel(QWidget):
         self._mode_section.set_rows(mode_rows)
         self._mode_section.setVisible(bool(mode_rows))
 
+    def _render_active_heatmap(self) -> None:
+        """Render clears or Fitness calories heatmap for the selected radio."""
+        if self._active_chart_key() == "calories":
+            self._render_calories_heatmap()
+            return
+        self._render_heatmap()
+
+    def _render_calories_heatmap(self) -> None:
+        """Show daily Beat Saber kcal from Fitness as a year heatmap."""
+        fitness_path = resolve_fitness_db_path(self._app_config)
+        self._goal_caption.setText(f"{BEAT_SABER_EXERCISE_NAME} calories by day (from Fitness)")
+        self._goal_caption.setStyleSheet(muted_caption_qss())
+        if fitness_path is None:
+            self._clear_heatmap_layout()
+            self._activity = {}
+            self._render_heatmap_empty(
+                "Fitness database not found. Set sqlite_fitness in config.json.",
+            )
+            return
+        self._activity = beat_saber_kcal_by_day(fitness_path)
+        self._render_year_activity_heatmap(
+            caption=f"{BEAT_SABER_EXERCISE_NAME} calories by day (from Fitness)",
+            title_prefix="Beat Saber kcal",
+            tooltip_label="kcal",
+            metric_days="Days with calories",
+            metric_total="kcal in view",
+            empty_message=(
+                f"No {BEAT_SABER_EXERCISE_NAME} calorie logs in Fitness. Add the exercise and log sessions there."
+            ),
+        )
+
     def _render_clear_goal_report(self) -> None:
         if self._db is None:
             return
@@ -282,18 +321,44 @@ class BeatSaberChartsPanel(QWidget):
 
     def _render_heatmap(self) -> None:
         if self._db is None:
+            self._clear_heatmap_layout()
+            self._activity = {}
+            self._render_heatmap_empty("No new clears to show.")
             return
+        self._activity = self._db.clear_activity_by_day()
+        self._render_year_activity_heatmap(
+            caption="New chart clears by day (first time each chart was cleared)",
+            title_prefix="New clears",
+            tooltip_label="New clears",
+            metric_days="Days with new clears",
+            metric_total="New clears in view",
+            empty_message="No new clears to show.",
+        )
+
+    def _render_heatmap_empty(self, message: str) -> None:
+        empty = FluentText(message, word_wrap=True, role=TextRole.SECONDARY)
+        self._heatmap_layout.addWidget(empty)
+        self._heatmap_layout.addStretch(1)
+        self._metrics.set_metrics([])
+
+    def _render_year_activity_heatmap(
+        self,
+        *,
+        caption: str,
+        title_prefix: str,
+        tooltip_label: str,
+        metric_days: str,
+        metric_total: str,
+        empty_message: str,
+    ) -> None:
+        """Paint `self._activity` as a year heatmap with shared chrome."""
         self._clear_heatmap_layout()
         today = datetime.now().astimezone().date()
-        self._activity = self._db.clear_activity_by_day()
         years = sorted({day.year for day in self._activity if day.year <= today.year}, reverse=True)
-        self._goal_caption.setText("New chart clears by day (first time each chart was cleared)")
+        self._goal_caption.setText(caption)
         self._goal_caption.setStyleSheet(muted_caption_qss())
         if not years:
-            empty = FluentText("No new clears to show.", word_wrap=True, role=TextRole.SECONDARY)
-            self._heatmap_layout.addWidget(empty)
-            self._heatmap_layout.addStretch(1)
-            self._metrics.set_metrics([])
+            self._render_heatmap_empty(empty_message)
             return
 
         focus_year = self._heatmap_year or years[0]
@@ -302,9 +367,7 @@ class BeatSaberChartsPanel(QWidget):
         self._heatmap_year = focus_year
         bands = heatmap_year_bands([focus_year], today=today)
         if not bands:
-            empty = FluentText("No new clears to show.", word_wrap=True, role=TextRole.SECONDARY)
-            self._heatmap_layout.addWidget(empty)
-            self._heatmap_layout.addStretch(1)
+            self._render_heatmap_empty(empty_message)
             return
 
         start = bands[-1][1]
@@ -319,8 +382,8 @@ class BeatSaberChartsPanel(QWidget):
             today=today,
         )
         colors = {cell: habit_token_color(state, bin_count=bin_count) for cell, state in tokens.items()}
-        tips = {cell: f"{cell.isoformat()}\nNew clears: {self._activity.get(cell, 0)}" for cell in tokens}
-        title = QLabel(f"New clears · {focus_year}  ·  hover a day for count")
+        tips = {cell: f"{cell.isoformat()}\n{tooltip_label}: {self._activity.get(cell, 0)}" for cell in tokens}
+        title = QLabel(f"{title_prefix} · {focus_year}  ·  hover a day for count")
         title.setStyleSheet(f"color: {MUTED_TEXT};")
         self._heatmap_layout.addWidget(title)
         stack = YearHeatmapStack()
@@ -337,8 +400,8 @@ class BeatSaberChartsPanel(QWidget):
         best = max((self._activity.get(day, 0) for day in self._activity if start <= day <= end), default=0)
         self._metrics.set_metrics(
             [
-                ("Days with new clears", str(stats.completed)),
-                ("New clears in view", str(int(stats.total))),
+                (metric_days, str(stats.completed)),
+                (metric_total, str(int(stats.total))),
                 ("Best day", str(int(best))),
                 ("Longest streak", str(stats.longest_streak)),
             ]
@@ -362,6 +425,7 @@ Build an empty Charts shell; call [`set_database`](#%EF%B8%8F-method-set_databas
 def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._db: DatabaseManager | None = None
+        self._app_config: dict[str, Any] = {}
         self._clear_goal = CLEAR_GOAL_DEFAULT
         self._heatmap_year: int | None = None
         self._activity: dict[date, int] = {}
@@ -486,13 +550,33 @@ Reload the active chart from the database.
 
 ```python
 def refresh(self) -> None:
+        key = self._active_chart_key()
+        if key in _HEATMAP_KEYS:
+            self._render_active_heatmap()
+            return
         if self._db is None:
             return
-        key = self._active_chart_key()
-        if key == "heatmap":
-            self._render_heatmap()
-        else:
-            self._render_clear_goal_report()
+        self._render_clear_goal_report()
+```
+
+</details>
+
+### ⚙️ Method `set_app_config`
+
+```python
+def set_app_config(self, config: dict[str, Any] | None) -> None
+```
+
+Attach app config used to resolve the Fitness database path.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_app_config(self, config: dict[str, Any] | None) -> None:
+        self._app_config = dict(config or {})
+        if self._active_chart_key() == "calories":
+            self.refresh()
 ```
 
 </details>
