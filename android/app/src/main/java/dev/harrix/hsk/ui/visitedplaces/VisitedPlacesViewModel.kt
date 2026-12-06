@@ -23,6 +23,7 @@ import dev.harrix.hsk.visitedplaces.ImportRun
 import dev.harrix.hsk.visitedplaces.LiveDaySummary
 import dev.harrix.hsk.visitedplaces.LiveHit
 import dev.harrix.hsk.visitedplaces.LiveVisitIngest
+import dev.harrix.hsk.visitedplaces.LocationSampleFilter
 import dev.harrix.hsk.visitedplaces.PhotoDaySummary
 import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
@@ -273,7 +274,7 @@ class VisitedPlacesViewModel(
         val last = preferences.lastAcceptedFix()
         val accuracyBad =
             location.hasAccuracy() &&
-                location.accuracy > 80f
+                location.accuracy > LocationSampleFilter.MaxAccuracyMeters
         val mismatch =
             if (last == null) {
                 false

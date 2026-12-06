@@ -20,7 +20,7 @@ class LocationSampleFilterTest {
     }
 
     @Test
-    fun live_rejectsTeleportJump() {
+    fun live_rejectsShortWindowTeleportJump() {
         val last =
             LocationSampleFilter.AcceptedFix(
                 latitude = 55.0,
@@ -33,11 +33,45 @@ class LocationSampleFilterTest {
                 latitude = 59.9,
                 longitude = 30.3,
                 accuracyMeters = 20f,
-                timeMs = 2_000L,
+                timeMs = 1_000L + 30_000L,
                 lastAccepted = last,
             )
         assertTrue(result is LocationFilterResult.Reject)
         assertEquals("jump", (result as LocationFilterResult.Reject).reason)
+    }
+
+    @Test
+    fun live_acceptsLongGapAfterUrbanGpsOutage() {
+        val last =
+            LocationSampleFilter.AcceptedFix(
+                latitude = 55.70,
+                longitude = 37.55,
+                timeMs = 1_000L,
+                cellId = "ucfv0",
+            )
+        // ~3.5 km away after 40 minutes of rejected downtown fixes — must resume the trail.
+        val result =
+            LocationSampleFilter.evaluateLive(
+                latitude = 55.73,
+                longitude = 37.58,
+                accuracyMeters = 40f,
+                timeMs = 1_000L + 40L * 60_000L,
+                lastAccepted = last,
+            )
+        assertTrue(result is LocationFilterResult.Accept)
+    }
+
+    @Test
+    fun live_acceptsUrbanAccuracyUnder150m() {
+        val result =
+            LocationSampleFilter.evaluateLive(
+                latitude = 55.75,
+                longitude = 37.62,
+                accuracyMeters = 120f,
+                timeMs = 1_000L,
+                lastAccepted = null,
+            )
+        assertTrue(result is LocationFilterResult.Accept)
     }
 
     @Test

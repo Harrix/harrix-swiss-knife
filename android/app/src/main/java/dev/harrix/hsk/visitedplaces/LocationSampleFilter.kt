@@ -10,20 +10,29 @@ sealed class LocationFilterResult {
 }
 
 /**
- * Live-tracking reliability gates: accuracy, min move, implied speed, and hard jump distance.
+ * Live-tracking reliability gates: accuracy, min move, implied speed, and short-window jumps.
  *
  * A small min-move threshold is required so GPS jitter while standing (courtyard / indoors)
  * does not paint a cloud of adjacent geohash-9 cells instead of a walking trail.
+ *
+ * Do **not** use an absolute max-distance cap independent of time: after a stretch of urban
+ * GPS rejects (accuracy), the walker may be kilometres from [AcceptedFix]. A hard 2 km jump
+ * gate then permanently rejects every later fix and leaves only sparse clusters on the map.
+ * Teleports are caught by implied speed; short-window jumps catch instant fused spikes.
  */
 object LocationSampleFilter {
-    const val MaxAccuracyMeters: Float = 80f
+    // Urban canyon fused fixes often report 80–150 m; 80 was rejecting most downtown samples.
+    const val MaxAccuracyMeters: Float = 150f
 
     // ~one geohash-9 step; below this, fused GPS wander fills the map without real movement.
     const val MinMoveMeters: Double = 25.0
 
-    // Allow GPS jitter between short updates; still filters car/teleport spikes.
-    const val MaxSpeedMetersPerSecond: Double = 40.0 * 1000.0 / 3600.0 // 40 km/h
+    // Walking + city transit margin; teleports still fail implied speed.
+    const val MaxSpeedMetersPerSecond: Double = 60.0 * 1000.0 / 3600.0 // 60 km/h
+
+    // Only treat huge distance as a teleport when the gap between accepted fixes is short.
     const val MaxJumpMeters: Double = 2_000.0
+    const val JumpWindowMs: Long = 120_000L
     const val SoftGoogleMaxSpeedMetersPerSecond: Double = 80.0 * 1000.0 / 3600.0 // 80 km/h
     const val SoftGoogleMaxJumpMeters: Double = 50_000.0
     const val DwellSampleCount: Int = 2
@@ -60,7 +69,8 @@ object LocationSampleFilter {
         if (distance < MinMoveMeters) {
             return LocationFilterResult.Reject("too_close")
         }
-        if (distance > MaxJumpMeters) {
+        // Instant fused spikes only — long gaps after poor GPS must be allowed to resume the trail.
+        if (dtMs < JumpWindowMs && distance > MaxJumpMeters) {
             return LocationFilterResult.Reject("jump")
         }
         val speed = distance / (dtMs / 1000.0)
