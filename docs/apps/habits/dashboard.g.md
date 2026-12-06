@@ -120,6 +120,18 @@ class HabitDashboardWidget(QWidget):
         # Parent table reload is heavy; defer so the dashboard paints first.
         QTimer.singleShot(0, self.data_changed.emit)
 
+    def _archive_habit(self, habit_id: int) -> None:
+        """Hide `habit_id` from the active list via `is_archived`."""
+        if self._db is None:
+            return
+        if not self._db.set_habit_archived(habit_id, is_archived=True):
+            QMessageBox.warning(self, "Database Error", "Failed to archive habit.")
+            return
+        if self._selected_habit_id == habit_id:
+            self._selected_habit_id = None
+        self.refresh()
+        self.data_changed.emit()
+
     def _build_empty_state(self) -> QWidget:
         """Build a full-dashboard call-to-action shown when there are no habits."""
         pane = QFrame()
@@ -471,10 +483,7 @@ class HabitDashboardWidget(QWidget):
         elif chosen == act_comments:
             self._show_all_comments()
         elif chosen == act_archive:
-            if self._db.set_habit_archived(habit_id, is_archived=True):
-                self._selected_habit_id = None
-                self.refresh()
-                self.data_changed.emit()
+            self._archive_habit(habit_id)
         elif chosen == act_delete:
             reply = QMessageBox.question(
                 self,
@@ -508,6 +517,7 @@ class HabitDashboardWidget(QWidget):
         menu = QMenu(self)
         act_edit = add_lucide_action(menu, "Edit habit", "pencil")
         act_comments = add_lucide_action(menu, "All comments…", "message-square")
+        act_archive = add_lucide_action(menu, "Archive habit", "archive")
         act_sport = None
         habit_name = self._habit_name(habit_id)
         if habit_name and not habit_names_match(habit_name, get_habits_sport_habit_name(self._app_config)):
@@ -517,6 +527,8 @@ class HabitDashboardWidget(QWidget):
             self._edit_selected_habit()
         elif chosen == act_comments:
             self._show_all_comments()
+        elif chosen == act_archive:
+            self._archive_habit(habit_id)
         elif act_sport is not None and chosen == act_sport:
             self.sport_habit_assign_requested.emit(habit_name)
 
