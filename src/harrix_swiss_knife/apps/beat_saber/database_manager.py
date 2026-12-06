@@ -279,6 +279,57 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             _repair_clears_current_sync_run_ids(conn)
             conn.commit()
 
+    def find_duplicate_leaderboard_place(
+        self,
+        *,
+        level_id: str,
+        characteristic: str,
+        difficulty: int,
+        place: int,
+        score: int,
+    ) -> LeaderboardPlaceSnapshot | None:
+        """Return an existing place row with the same chart/place/score (date ignored)."""
+        with sqlite3.connect(self.db_path) as conn:
+            row = conn.execute(
+                """
+                SELECT level_id, characteristic, difficulty, source, place, score,
+                       observed_at, screenshot_relpath, parse_mode
+                FROM leaderboard_places
+                WHERE level_id = ?
+                  AND characteristic = ?
+                  AND difficulty = ?
+                  AND place = ?
+                  AND score = ?
+                ORDER BY observed_at DESC, _id DESC
+                LIMIT 1
+                """,
+                (level_id, characteristic, int(difficulty), int(place), int(score)),
+            ).fetchone()
+        if row is None:
+            return None
+        (
+            raw_level_id,
+            raw_characteristic,
+            raw_difficulty,
+            raw_source,
+            raw_place,
+            raw_score,
+            observed_at,
+            screenshot_relpath,
+            parse_mode,
+        ) = row
+        return LeaderboardPlaceSnapshot(
+            level_id=str(raw_level_id),
+            characteristic=str(raw_characteristic),
+            difficulty=int(raw_difficulty),
+            source=str(raw_source),
+            place=int(raw_place),
+            score=int(raw_score),
+            observed_at=str(observed_at),
+            screenshot_relpath=str(screenshot_relpath),
+            parse_mode=str(parse_mode),
+        )
+
     def insert_leaderboard_place(
         self,
         *,

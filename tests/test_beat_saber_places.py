@@ -22,6 +22,44 @@ def qapp() -> QApplication:
     return app
 
 
+def test_find_duplicate_leaderboard_place_ignores_observed_at(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001
+    db_path = _create_db(tmp_path)
+    _seed_song(db_path)
+    db = DatabaseManager(str(db_path))
+    db.insert_leaderboard_place(
+        level_id="BeatSaber",
+        characteristic="Standard",
+        difficulty=4,
+        source="quest",
+        place=12,
+        score=520_000,
+        observed_at="2026-12-01T10:00:00+03:00",
+        screenshot_relpath="beat_saber_img/places/old.jpg",
+        parse_mode="ai",
+    )
+    duplicate = db.find_duplicate_leaderboard_place(
+        level_id="BeatSaber",
+        characteristic="Standard",
+        difficulty=4,
+        place=12,
+        score=520_000,
+    )
+    assert duplicate is not None
+    assert duplicate.place == 12
+    assert duplicate.score == 520_000
+    assert (
+        db.find_duplicate_leaderboard_place(
+            level_id="BeatSaber",
+            characteristic="Standard",
+            difficulty=4,
+            place=12,
+            score=521_000,
+        )
+        is None
+    )
+    db.close()
+
+
 def test_format_place_archive_name_uses_pack_song_source_diff_and_stamp() -> None:
     filename = format_place_archive_name(
         pack="OST 1",

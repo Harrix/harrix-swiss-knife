@@ -65,6 +65,7 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     SELECTION_TEXT,
     muted_caption_qss,
 )
+from harrix_swiss_knife.apps.common.widgets.selectable_image_gallery import SelectableGalleryItem
 from harrix_swiss_knife.backup_paths import beat_saber_backup_root
 from harrix_swiss_knife.beat_saber_saves.catalog_sync import sync_and_write_official_songs
 from harrix_swiss_knife.beat_saber_saves.clear_goal import clear_goal_from_config
@@ -617,10 +618,16 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         imported, skipped, cancelled = self._process_staged_place_batch(
             staged_rows,
         )
-        self._show_place_import_result("Import PC places", imported=imported, skipped=skipped, cancelled=cancelled)
+        self._show_place_import_result(
+            "Import PC places",
+            imported=imported,
+            skipped=skipped,
+            rejected=0,
+            cancelled=cancelled,
+        )
 
     def _on_import_quest_places(self) -> None:
-        """Pull new headset screenshots, parse them, and store place history."""
+        """Pull new headset screenshots, let the user pick, then parse place history."""
         if self.db_manager is None or not self._ensure_idle():
             return
         device = self._pick_quest_device()
@@ -650,8 +657,55 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if not staged:
             message_box.information(self, "Import Quest places", "No new Beat Saber screenshots found on Quest.")
             return
-        imported, skipped, cancelled = self._process_staged_place_batch(staged)
-        self._show_place_import_result("Import Quest places", imported=imported, skipped=skipped, cancelled=cancelled)
+
+        gallery_items = [
+            SelectableGalleryItem(
+                path=path,
+                checked=True,
+                caption=Path(remote_name).stem if remote_name else path.name,
+                key=remote_name,
+            )
+            for path, _source, _observed_at, remote_name, _remote_size in staged
+        ]
+        picker = dialogs.QuestPlaceScreenshotGalleryDialog(self, gallery_items)
+        if picker.exec() != QDialog.DialogCode.Accepted:
+            for path, *_rest in staged:
+                path.unlink(missing_ok=True)
+            return
+
+        by_path = {
+            path: (source, observed_at, remote_name, remote_size)
+            for path, source, observed_at, remote_name, remote_size in staged
+        }
+        rejected = 0
+        for item in picker.unchecked_items():
+            meta = by_path.get(item.path)
+            if meta is None:
+                continue
+            _source, _observed_at, remote_name, remote_size = meta
+            self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=None)
+            item.path.unlink(missing_ok=True)
+            rejected += 1
+
+        selected_rows = [(item.path, *by_path[item.path]) for item in picker.checked_items() if item.path in by_path]
+        if not selected_rows:
+            self._show_place_import_result(
+                "Import Quest places",
+                imported=0,
+                skipped=0,
+                rejected=rejected,
+                cancelled=False,
+            )
+            return
+
+        imported, skipped, cancelled = self._process_staged_place_batch(selected_rows)
+        self._show_place_import_result(
+            "Import Quest places",
+            imported=imported,
+            skipped=skipped,
+            rejected=rejected,
+            cancelled=cancelled,
+        )
 
     def _on_import_save(self, source: str) -> None:
         if self.db_manager is None or not self._ensure_idle():
@@ -934,16 +988,36 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             message_box.warning(self, "Beat Saber places", str(exc))
             parsed = None
 
-        if parsed is None or not parsed.confident or not parsed.level_id or parsed.place <= 0:
+        needs_review = parsed is None or not parsed.confident or not parsed.level_id or parsed.place <= 0
+        duplicate_warning = ""
+        if parsed is not None and parsed.level_id and parsed.place > 0:
+            duplicate = self.db_manager.find_duplicate_leaderboard_place(
+                level_id=parsed.level_id,
+                characteristic=parsed.characteristic,
+                difficulty=parsed.difficulty,
+                place=parsed.place,
+                score=parsed.score,
+            )
+            if duplicate is not None:
+                needs_review = True
+                duplicate_warning = (
+                    "Duplicate warning: this chart already has place "
+                    f"#{duplicate.place:,} with score {duplicate.score:,} "
+                    f"(saved {duplicate.observed_at}, source {duplicate.source}). "
+                    "Saving will add another history row."
+                )
+
+        if needs_review:
             review = dialogs.PlaceScreenshotReviewDialog(
                 self,
                 db_manager=self.db_manager,
                 screenshot_path=staged_path,
                 parsed=parsed,
+                duplicate_warning=duplicate_warning,
             )
             result_code = review.exec()
             if review.was_skipped:
-                self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=None)
+                # Skip is temporary: do not mark Quest screenshots as seen.
                 staged_path.unlink(missing_ok=True)
                 return "skipped"
             if result_code != QDialog.DialogCode.Accepted:
@@ -1457,8 +1531,16 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._setup_window_size_and_position()
         self._connect_exit_about_actions()
 
-    def _show_place_import_result(self, title: str, *, imported: int, skipped: int, cancelled: bool) -> None:
-        parts = [f"Imported: {imported}", f"Skipped: {skipped}"]
+    def _show_place_import_result(
+        self,
+        title: str,
+        *,
+        imported: int,
+        skipped: int,
+        rejected: int = 0,
+        cancelled: bool,
+    ) -> None:
+        parts = [f"Imported: {imported}", f"Skipped: {skipped}", f"Rejected: {rejected}"]
         if cancelled:
             parts.append("Batch cancelled before all screenshots were processed.")
         message_box.information(self, title, "\n".join(parts))

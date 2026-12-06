@@ -54,6 +54,10 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     SELECTION_TEXT,
 )
 from harrix_swiss_knife.apps.common.widgets.file_drop_widget import FilesListWidget
+from harrix_swiss_knife.apps.common.widgets.selectable_image_gallery import (
+    CheckedImageGalleryDialog,
+    SelectableGalleryItem,
+)
 from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_DEFAULT, clear_status_kind
 from harrix_swiss_knife.beat_saber_saves.report import DIFFICULTY_NAMES
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons
@@ -282,6 +286,7 @@ class PlaceScreenshotReviewDialog(QDialog):
         db_manager: DatabaseManager,
         screenshot_path: Path,
         parsed: ParsedLeaderboardPlace | None = None,
+        duplicate_warning: str = "",
     ) -> None:
         """Build the manual-review dialog for one screenshot."""
         super().__init__(parent)
@@ -314,6 +319,12 @@ class PlaceScreenshotReviewDialog(QDialog):
         intro.setWordWrap(True)
         intro.setStyleSheet(f"color: {MUTED_TEXT};")
         right.addWidget(intro)
+
+        self._duplicate_label = QLabel(self)
+        self._duplicate_label.setWordWrap(True)
+        self._duplicate_label.setStyleSheet(f"color: {_CAUTION}; font-weight: 600;")
+        self._duplicate_label.setVisible(False)
+        right.addWidget(self._duplicate_label)
 
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
@@ -375,7 +386,18 @@ class PlaceScreenshotReviewDialog(QDialog):
         right.addWidget(buttons)
         apply_lucide_dialog_buttons(buttons)
 
+        self._song_combo.currentIndexChanged.connect(self._refresh_duplicate_warning)
+        self._characteristic.currentIndexChanged.connect(self._refresh_duplicate_warning)
+        self._difficulty.currentIndexChanged.connect(self._refresh_duplicate_warning)
+        self._place.valueChanged.connect(self._refresh_duplicate_warning)
+        self._score.valueChanged.connect(self._refresh_duplicate_warning)
+
         self._apply_prefill(parsed)
+        if duplicate_warning:
+            self._duplicate_label.setText(duplicate_warning)
+            self._duplicate_label.setVisible(True)
+        else:
+            self._refresh_duplicate_warning()
 
     def accept(self) -> None:
         """Validate the form and return one manual place snapshot."""
@@ -438,6 +460,32 @@ class PlaceScreenshotReviewDialog(QDialog):
         self._place.setValue(place_value)
         self._score.setValue(score_value)
 
+    def _refresh_duplicate_warning(self, *_args: object) -> None:
+        data = self._song_combo.currentData()
+        if not isinstance(data, tuple) or len(data) != _SONG_DATA_PARTS:
+            self._duplicate_label.clear()
+            self._duplicate_label.setVisible(False)
+            return
+        level_id = str(data[0])
+        duplicate = self._db_manager.find_duplicate_leaderboard_place(
+            level_id=level_id,
+            characteristic=str(self._characteristic.currentData() or "Standard"),
+            difficulty=int(self._difficulty.currentData() or 0),
+            place=int(self._place.value()),
+            score=int(self._score.value()),
+        )
+        if duplicate is None:
+            self._duplicate_label.clear()
+            self._duplicate_label.setVisible(False)
+            return
+        self._duplicate_label.setText(
+            "Duplicate warning: this chart already has place "
+            f"#{duplicate.place:,} with score {duplicate.score:,} "
+            f"(saved {duplicate.observed_at}, source {duplicate.source}). "
+            "Saving will add another history row."
+        )
+        self._duplicate_label.setVisible(True)
+
     def _set_combo_by_data(self, combo: QComboBox, wanted: object) -> None:
         for index in range(combo.count()):
             if combo.itemData(index) == wanted:
@@ -447,6 +495,25 @@ class PlaceScreenshotReviewDialog(QDialog):
     def _skip(self) -> None:
         self._skipped = True
         self.done(2)
+
+
+class QuestPlaceScreenshotGalleryDialog(CheckedImageGalleryDialog):
+    """Select which newly pulled Quest screenshots to parse; unchecked are rejected."""
+
+    def __init__(self, parent: QWidget | None, items: list[SelectableGalleryItem]) -> None:
+        """Build the Quest places pre-import gallery."""
+        super().__init__(
+            parent,
+            title="Import Quest places",
+            caption=(
+                "Newer screenshots are first. Leave a check on shots to parse. "
+                "Uncheck unrelated screenshots to reject them permanently. "
+                "Double-click a thumbnail to preview fullscreen. "
+                "Skip during review still leaves a shot for the next import."
+            ),
+            items=items,
+            accept_label="Parse selected",
+        )
 
 
 class SongDetailDialog(QDialog):

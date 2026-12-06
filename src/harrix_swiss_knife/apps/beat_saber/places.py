@@ -224,7 +224,7 @@ def list_new_quest_screenshots(adb: Path, serial: str, seen_names: set[str]) -> 
                 observed_at=observed_at,
             )
         )
-    out.sort(key=lambda item: (item.observed_at, item.remote_name))
+    out.sort(key=lambda item: (item.observed_at, item.remote_name), reverse=True)
     return out
 
 

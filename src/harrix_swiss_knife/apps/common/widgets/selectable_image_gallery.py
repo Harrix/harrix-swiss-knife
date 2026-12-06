@@ -1,0 +1,296 @@
+"""Reusable checkbox thumbnail gallery with app-window lightbox preview."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from harrix_swiss_knife import qt_modality
+from harrix_swiss_knife.apps.common.avif_manager import load_image_pixmap
+from harrix_swiss_knife.apps.common.ui_chrome import INPUT_BORDER, MUTED_TEXT, button_idle_qss
+from harrix_swiss_knife.apps.common.widgets.app_window_lightbox import AppWindowLightboxDialog
+from harrix_swiss_knife.qt_flow_layout import FlowLayout
+from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from PySide6.QtGui import QMouseEvent, QResizeEvent
+
+_THUMB_SIDE = 140
+_TILE_PAD = 8
+
+
+class CheckedImageGalleryDialog(QDialog):
+    """Modal picker over image thumbnails with checkboxes and lightbox preview."""
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        *,
+        title: str,
+        caption: str,
+        items: Sequence[SelectableGalleryItem],
+        accept_label: str = "Continue",
+    ) -> None:
+        """Build the gallery dialog for `items`."""
+        super().__init__(parent)
+        qt_modality.set_owner_window_modal(self)
+        self.setWindowTitle(title)
+        self.resize(980, 720)
+
+        root = QVBoxLayout(self)
+        root.setSpacing(12)
+
+        intro = QLabel(caption, self)
+        intro.setWordWrap(True)
+        intro.setStyleSheet(f"color: {MUTED_TEXT};")
+        root.addWidget(intro)
+
+        toolbar = QHBoxLayout()
+        select_all = QPushButton("Select all", self)
+        select_all.setStyleSheet(button_idle_qss())
+        select_all.clicked.connect(lambda: self._gallery.set_all_checked(checked=True))
+        select_none = QPushButton("Select none", self)
+        select_none.setStyleSheet(button_idle_qss())
+        select_none.clicked.connect(lambda: self._gallery.set_all_checked(checked=False))
+        toolbar.addWidget(select_all)
+        toolbar.addWidget(select_none)
+        toolbar.addStretch(1)
+        root.addLayout(toolbar)
+
+        self._gallery = SelectableImageGallery(self)
+        self._gallery.set_items(items)
+        root.addWidget(self._gallery, stretch=1)
+
+        buttons = QDialogButtonBox(self)
+        cancel_button = buttons.addButton("Cancel", QDialogButtonBox.ButtonRole.RejectRole)
+        accept_button = buttons.addButton(accept_label, QDialogButtonBox.ButtonRole.AcceptRole)
+        cancel_button.clicked.connect(self.reject)
+        accept_button.clicked.connect(self.accept)
+        root.addWidget(buttons)
+        apply_lucide_dialog_buttons(buttons)
+
+    def checked_items(self) -> list[SelectableGalleryItem]:
+        """Return items still checked when the dialog was accepted."""
+        return self._gallery.checked_items()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        """Keep the flow layout reflowing with the dialog width."""
+        super().resizeEvent(event)
+        self._gallery.updateGeometry()
+
+    def unchecked_items(self) -> list[SelectableGalleryItem]:
+        """Return items unchecked when the dialog was accepted."""
+        return self._gallery.unchecked_items()
+
+
+class RasterPathLightboxDialog(AppWindowLightboxDialog):
+    """Browse raster image paths inside the owner application window."""
+
+    def __init__(
+        self,
+        paths: Sequence[Path],
+        *,
+        current_index: int = 0,
+        parent: QWidget | None = None,
+    ) -> None:
+        """Build a multi-image lightbox for `paths`."""
+        self._paths = [Path(path) for path in paths]
+        super().__init__(parent, item_count=len(self._paths), current_index=current_index)
+        self._label = QLabel(self)
+        self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._label.setStyleSheet("background: transparent; border: none; color: white;")
+        self.attach_content(self._label)
+        self.finish_setup()
+
+    def show_item(self, index: int) -> None:
+        """Load and fit the image at `index`."""
+        if not self._paths or index < 0 or index >= len(self._paths):
+            self._label.clear()
+            self._label.setText(self.empty_caption())
+            self.set_caption("")
+            return
+        path = self._paths[index]
+        pixmap = load_image_pixmap(path)
+        rect = self.chrome_rect().adjusted(48, 64, -48, -72)
+        max_w = max(100, rect.width())
+        max_h = max(100, rect.height())
+        if pixmap is None or pixmap.isNull():
+            self._label.clear()
+            self._label.setText(f"Could not load image:\n{path}")
+        else:
+            display = pixmap
+            if pixmap.width() > max_w or pixmap.height() > max_h:
+                display = pixmap.scaled(
+                    max_w,
+                    max_h,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            self._label.setPixmap(display)
+        self.set_caption(f"{path.name}  ({index + 1}/{len(self._paths)})")
+
+
+@dataclass(frozen=True, slots=True)
+class SelectableGalleryItem:
+    """One gallery row: local image path plus optional caption and opaque key."""
+
+    path: Path
+    checked: bool = True
+    caption: str = ""
+    key: str = ""
+
+
+class SelectableImageGallery(QWidget):
+    """Scrollable wrapping grid of selectable image thumbnails."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Create an empty gallery; call `set_items` to fill it."""
+        super().__init__(parent)
+        self._tiles: list[SelectableImageTile] = []
+        self._paths: list[Path] = []
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        self._scroll = QScrollArea(self)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self._host = QWidget(self._scroll)
+        self._flow = FlowLayout(self._host, margin=0, h_spacing=12, v_spacing=12)
+        self._scroll.setWidget(self._host)
+        root.addWidget(self._scroll)
+
+    def checked_items(self) -> list[SelectableGalleryItem]:
+        """Return currently checked gallery items."""
+        return [tile.item() for tile in self._tiles if tile.is_checked()]
+
+    def items(self) -> list[SelectableGalleryItem]:
+        """Return all gallery items with current checkbox states."""
+        return [tile.item() for tile in self._tiles]
+
+    def set_all_checked(self, *, checked: bool) -> None:
+        """Check or uncheck every tile."""
+        for tile in self._tiles:
+            tile.set_checked(checked=checked)
+
+    def set_items(self, items: Sequence[SelectableGalleryItem]) -> None:
+        """Replace gallery contents with `items`."""
+        while self._flow.count():
+            taken = self._flow.takeAt(0)
+            widget = taken.widget() if taken is not None else None
+            if widget is not None:
+                widget.deleteLater()
+        self._tiles.clear()
+        self._paths = [item.path for item in items]
+        for item in items:
+            tile = SelectableImageTile(item, self._host)
+            tile.preview_requested.connect(self._on_preview_requested)
+            self._flow.addWidget(tile)
+            self._tiles.append(tile)
+
+    def unchecked_items(self) -> list[SelectableGalleryItem]:
+        """Return currently unchecked gallery items."""
+        return [tile.item() for tile in self._tiles if not tile.is_checked()]
+
+    def _on_preview_requested(self, path: object) -> None:
+        if not isinstance(path, Path):
+            return
+        try:
+            index = self._paths.index(path)
+        except ValueError:
+            index = 0
+        dialog = RasterPathLightboxDialog(self._paths, current_index=index, parent=self.window())
+        dialog.exec()
+
+
+class SelectableImageTile(QWidget):
+    """One checkbox thumbnail; double-click requests a fullscreen preview."""
+
+    preview_requested = Signal(object)
+    checked_changed = Signal()
+
+    def __init__(self, item: SelectableGalleryItem, parent: QWidget | None = None) -> None:
+        """Build a tile for `item`."""
+        super().__init__(parent)
+        self._item = item
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Double-click to preview")
+        self.setStyleSheet(
+            f"SelectableImageTile {{ border: 1px solid {INPUT_BORDER}; border-radius: 8px; background: #ffffff;}}"
+        )
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(_TILE_PAD, _TILE_PAD, _TILE_PAD, _TILE_PAD)
+        root.setSpacing(6)
+
+        self._check = QCheckBox(self)
+        self._check.setChecked(item.checked)
+        self._check.toggled.connect(self._on_toggled)
+        caption = item.caption.strip() or item.path.name
+        self._check.setText(caption)
+        self._check.setStyleSheet(f"color: {MUTED_TEXT};")
+        root.addWidget(self._check)
+
+        self._image = QLabel(self)
+        self._image.setFixedSize(_THUMB_SIDE, _THUMB_SIDE)
+        self._image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._image.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, on=True)
+        pixmap = load_image_pixmap(item.path)
+        if pixmap is not None and not pixmap.isNull():
+            self._image.setPixmap(
+                pixmap.scaled(
+                    QSize(_THUMB_SIDE, _THUMB_SIDE),
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        else:
+            self._image.setText("?")
+            self._image.setStyleSheet(f"color: {MUTED_TEXT};")
+        root.addWidget(self._image, alignment=Qt.AlignmentFlag.AlignCenter)
+
+    def is_checked(self) -> bool:
+        """Return whether the tile checkbox is checked."""
+        return self._check.isChecked()
+
+    def item(self) -> SelectableGalleryItem:
+        """Return the source gallery item with the current checked state."""
+        return SelectableGalleryItem(
+            path=self._item.path,
+            checked=self._check.isChecked(),
+            caption=self._item.caption,
+            key=self._item.key,
+        )
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """Ask the gallery to open a lightbox for this tile."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.preview_requested.emit(self._item.path)
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def set_checked(self, *, checked: bool) -> None:
+        """Set the checkbox without treating it as a user interaction side effect."""
+        self._check.setChecked(checked)
+
+    def _on_toggled(self, *_args: object) -> None:
+        self.checked_changed.emit()
