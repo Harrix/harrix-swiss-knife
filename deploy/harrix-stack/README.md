@@ -1,6 +1,6 @@
 # harrix.dev VPS stack
 
-Docker Compose + Git deploy for <https://harrix.dev> (Time4VPS, Ubuntu 24.04, behind Cloudflare).
+Docker Compose + Git deploy for <https://harrix.dev> (Time4VPS, Ubuntu 24.04; Cloudflare DNS only, traffic direct to the VPS).
 
 <details>
 <summary>📖 Contents ⬇️</summary>
@@ -24,7 +24,7 @@ OnGenerateStaticSite → git push → /var/git/harrix.dev.git → post-receive �
 | Path on VPS               | Role                                                                      |
 | ------------------------- | ------------------------------------------------------------------------- |
 | `/opt/harrix-stack`       | This folder: `docker-compose.yml`, `Caddyfile`, `.env`, `certs/`          |
-| `/opt/harrix-stack/certs` | Cloudflare Origin CA certificate (`origin.pem`, `origin.key`), not in Git |
+| `/opt/harrix-stack/certs` | Unused leftover Cloudflare Origin CA files (optional); live TLS is Let's Encrypt in the Caddy volume |
 | `/var/git/harrix.dev.git` | Bare repo that HSK pushes to                                              |
 | `/var/www/harrix.dev`     | Live HTML, mounted read-only into Caddy                                   |
 
@@ -32,11 +32,11 @@ The site is not baked into an image: a push only replaces files, no rebuild.
 
 ## TLS and Cloudflare
 
-DNS is proxied through Cloudflare. Caddy serves the Cloudflare Origin CA certificate (SSL mode "Full (strict)") and does not request Let's Encrypt certificates. The Caddyfile trusts Cloudflare edge ranges and reads the visitor IP from `CF-Connecting-IP`, so logs and rate limits see real clients.
+Cloudflare holds the domain and DNS only (grey cloud / DNS only). A/AAAA records point at the VPS IP; visitor traffic does not go through the Cloudflare proxy.
 
-Plain HTTP on port 80 serves the site without a redirect, like the previous nginx setup. This keeps the site working if the Cloudflare SSL mode is ever switched to "Flexible" (an origin redirect would loop).
+Caddy obtains and renews Let's Encrypt certificates automatically (HTTP-01 on port 80). Do not point an orange-cloud proxy at this stack unless you switch TLS back to a Cloudflare Origin CA setup.
 
-If Cloudflare publishes new ranges (<https://www.cloudflare.com/ips/>), update `trusted_proxies` in `Caddyfile`.
+CAA at the DNS zone should allow `letsencrypt.org` (already set for `harrix.dev`).
 
 ## Install or update
 

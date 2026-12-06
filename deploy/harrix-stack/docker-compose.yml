@@ -1,6 +1,6 @@
 # Portable stack for harrix.dev (Caddy + static site + optional FastAPI).
 # Site files live on the host at /var/www/harrix.dev (git post-receive checkout).
-# TLS: Cloudflare Origin CA certificate in ./certs (origin.pem / origin.key).
+# TLS: Let's Encrypt via Caddy (automatic). ./certs/ may still hold an old Origin CA unused by Caddy.
 
 services:
   caddy:
