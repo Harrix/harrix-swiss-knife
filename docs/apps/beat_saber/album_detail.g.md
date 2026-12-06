@@ -360,6 +360,8 @@ class AlbumSongCard(FluentInteractiveCard):
         self.setMinimumWidth(320)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.setToolTip(f"{song.title}\n{song.summary}")
+        # Soft brand wash so New-badge songs stand out beside plain cards.
+        self.set_accent_tint(enabled=song.is_new)
         bind_theme(self, self.update)
 
         root = QHBoxLayout(self)
@@ -431,6 +433,8 @@ def __init__(
         self.setMinimumWidth(320)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.setToolTip(f"{song.title}\n{song.summary}")
+        # Soft brand wash so New-badge songs stand out beside plain cards.
+        self.set_accent_tint(enabled=song.is_new)
         bind_theme(self, self.update)
 
         root = QHBoxLayout(self)

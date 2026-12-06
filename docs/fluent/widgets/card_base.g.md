@@ -14,6 +14,7 @@ lang: en
 - [🏛️ Class `FluentCard`](#%EF%B8%8F-class-fluentcard)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
   - [⚙️ Method `paintEvent`](#%EF%B8%8F-method-paintevent)
+  - [⚙️ Method `set_accent_tint`](#%EF%B8%8F-method-set_accent_tint)
   - [⚙️ Method `set_caution_tint`](#%EF%B8%8F-method-set_caution_tint)
   - [⚙️ Method `set_danger_tint`](#%EF%B8%8F-method-set_danger_tint)
   - [⚙️ Method `set_success_tint`](#%EF%B8%8F-method-set_success_tint)
@@ -50,6 +51,7 @@ class FluentCard(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         """Create an empty card; add content through `layout()` or your own layout."""
         super().__init__(parent)
+        self._accent_tint = False
         self._caution_tint = False
         self._danger_tint = False
         self._success_tint = False
@@ -63,32 +65,54 @@ class FluentCard(QWidget):
         paint_surface(painter, self.rect(), fill, stroke, RADIUS_CARD)
         painter.end()
 
+    def set_accent_tint(self, *, enabled: bool) -> None:
+        """Use the accent surface colors (soft brand blue) when `enabled` is true."""
+        if self._accent_tint == enabled and (
+            not enabled or not (self._caution_tint or self._danger_tint or self._success_tint)
+        ):
+            return
+        self._accent_tint = enabled
+        if enabled:
+            self._caution_tint = False
+            self._danger_tint = False
+            self._success_tint = False
+        self.update()
+
     def set_caution_tint(self, *, enabled: bool) -> None:
         """Use the caution surface colors (soft amber) when `enabled` is true."""
-        if self._caution_tint == enabled and (not enabled or not (self._danger_tint or self._success_tint)):
+        if self._caution_tint == enabled and (
+            not enabled or not (self._accent_tint or self._danger_tint or self._success_tint)
+        ):
             return
         self._caution_tint = enabled
         if enabled:
+            self._accent_tint = False
             self._danger_tint = False
             self._success_tint = False
         self.update()
 
     def set_danger_tint(self, *, enabled: bool) -> None:
         """Use the critical surface colors (soft red) when `enabled` is true."""
-        if self._danger_tint == enabled and (not enabled or not (self._caution_tint or self._success_tint)):
+        if self._danger_tint == enabled and (
+            not enabled or not (self._accent_tint or self._caution_tint or self._success_tint)
+        ):
             return
         self._danger_tint = enabled
         if enabled:
+            self._accent_tint = False
             self._caution_tint = False
             self._success_tint = False
         self.update()
 
     def set_success_tint(self, *, enabled: bool) -> None:
         """Use the success surface colors (soft green) when `enabled` is true."""
-        if self._success_tint == enabled and (not enabled or not (self._caution_tint or self._danger_tint)):
+        if self._success_tint == enabled and (
+            not enabled or not (self._accent_tint or self._caution_tint or self._danger_tint)
+        ):
             return
         self._success_tint = enabled
         if enabled:
+            self._accent_tint = False
             self._caution_tint = False
             self._danger_tint = False
         self.update()
@@ -101,6 +125,9 @@ class FluentCard(QWidget):
             return palette.critical_bg, with_alpha(palette.critical, 140)
         if self._caution_tint:
             return palette.caution_bg, with_alpha(palette.caution, 140)
+        if self._accent_tint:
+            fill = mix(palette.solid_bg, with_alpha(palette.accent, 70)) if palette.dark else QColor(SELECTION_BG)
+            return fill, with_alpha(palette.accent, 140)
         return palette.card_bg, palette.card_stroke
 ```
 
@@ -120,6 +147,7 @@ Create an empty card; add content through `layout()` or your own layout.
 ```python
 def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._accent_tint = False
         self._caution_tint = False
         self._danger_tint = False
         self._success_tint = False
@@ -150,6 +178,33 @@ def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802
 
 </details>
 
+### ⚙️ Method `set_accent_tint`
+
+```python
+def set_accent_tint(self, *, enabled: bool) -> None
+```
+
+Use the accent surface colors (soft brand blue) when `enabled` is true.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_accent_tint(self, *, enabled: bool) -> None:
+        if self._accent_tint == enabled and (
+            not enabled or not (self._caution_tint or self._danger_tint or self._success_tint)
+        ):
+            return
+        self._accent_tint = enabled
+        if enabled:
+            self._caution_tint = False
+            self._danger_tint = False
+            self._success_tint = False
+        self.update()
+```
+
+</details>
+
 ### ⚙️ Method `set_caution_tint`
 
 ```python
@@ -163,10 +218,13 @@ Use the caution surface colors (soft amber) when `enabled` is true.
 
 ```python
 def set_caution_tint(self, *, enabled: bool) -> None:
-        if self._caution_tint == enabled and (not enabled or not (self._danger_tint or self._success_tint)):
+        if self._caution_tint == enabled and (
+            not enabled or not (self._accent_tint or self._danger_tint or self._success_tint)
+        ):
             return
         self._caution_tint = enabled
         if enabled:
+            self._accent_tint = False
             self._danger_tint = False
             self._success_tint = False
         self.update()
@@ -187,10 +245,13 @@ Use the critical surface colors (soft red) when `enabled` is true.
 
 ```python
 def set_danger_tint(self, *, enabled: bool) -> None:
-        if self._danger_tint == enabled and (not enabled or not (self._caution_tint or self._success_tint)):
+        if self._danger_tint == enabled and (
+            not enabled or not (self._accent_tint or self._caution_tint or self._success_tint)
+        ):
             return
         self._danger_tint = enabled
         if enabled:
+            self._accent_tint = False
             self._caution_tint = False
             self._success_tint = False
         self.update()
@@ -211,10 +272,13 @@ Use the success surface colors (soft green) when `enabled` is true.
 
 ```python
 def set_success_tint(self, *, enabled: bool) -> None:
-        if self._success_tint == enabled and (not enabled or not (self._caution_tint or self._danger_tint)):
+        if self._success_tint == enabled and (
+            not enabled or not (self._accent_tint or self._caution_tint or self._danger_tint)
+        ):
             return
         self._success_tint = enabled
         if enabled:
+            self._accent_tint = False
             self._caution_tint = False
             self._danger_tint = False
         self.update()
@@ -326,7 +390,7 @@ class FluentInteractiveCard(FluentCard):
 
     def paint_background(self, painter: QPainter, palette: FluentPalette) -> None:
         """Paint the state-dependent card surface (subclasses paint content on top)."""
-        tinted = self._caution_tint or self._danger_tint or self._success_tint
+        tinted = self._accent_tint or self._caution_tint or self._danger_tint or self._success_tint
         if tinted:
             fill, stroke = self._tint_surface_colors(palette)
             if self._selected:
@@ -590,7 +654,7 @@ Paint the state-dependent card surface (subclasses paint content on top).
 
 ```python
 def paint_background(self, painter: QPainter, palette: FluentPalette) -> None:
-        tinted = self._caution_tint or self._danger_tint or self._success_tint
+        tinted = self._accent_tint or self._caution_tint or self._danger_tint or self._success_tint
         if tinted:
             fill, stroke = self._tint_surface_colors(palette)
             if self._selected:
