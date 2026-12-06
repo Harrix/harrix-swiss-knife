@@ -27,11 +27,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
@@ -44,6 +47,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -63,7 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -79,6 +85,7 @@ import dev.harrix.hsk.ui.theme.hskScaffoldContainerColor
 import dev.harrix.hsk.ui.theme.hskScaffoldContentWindowInsets
 import dev.harrix.hsk.ui.theme.hskTopAppBarColors
 import dev.harrix.hsk.ui.theme.hskTopAppBarWindowInsets
+import dev.harrix.hsk.visitedplaces.AddressSearchResult
 import dev.harrix.hsk.visitedplaces.LiveHit
 import dev.harrix.hsk.visitedplaces.LiveSampleStats
 import dev.harrix.hsk.visitedplaces.PhotoHit
@@ -313,6 +320,16 @@ fun VisitedPlacesScreen(
                     onPhotosModeChange = viewModel::updatePhotosPeriodMode,
                 )
             }
+
+            AddressSearchField(
+                query = viewModel.addressQuery,
+                searching = viewModel.addressSearching,
+                suggestions = viewModel.addressSuggestions,
+                onQueryChange = viewModel::updateAddressQuery,
+                onSearch = viewModel::searchAddress,
+                onSelectSuggestion = viewModel::selectAddressSuggestion,
+                onClearSuggestions = viewModel::clearAddressSuggestions,
+            )
 
             statusText(viewModel)?.let { message ->
                 Text(
@@ -752,7 +769,130 @@ private fun statusText(viewModel: VisitedPlacesViewModel): String? {
         VisitedPlacesViewModel.StatusMessage.PointDeleted ->
             stringResource(R.string.visited_places_status_point_deleted)
 
+        VisitedPlacesViewModel.StatusMessage.AddressNotFound ->
+            stringResource(R.string.visited_places_address_not_found)
+
+        VisitedPlacesViewModel.StatusMessage.AddressUnavailable ->
+            stringResource(R.string.visited_places_address_unavailable)
+
         null -> if (viewModel.pickMode) stringResource(R.string.visited_places_pick_hint) else null
+    }
+}
+
+@Composable
+private fun AddressSearchField(
+    query: String,
+    searching: Boolean,
+    suggestions: List<AddressSearchResult>,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onSelectSuggestion: (AddressSearchResult) -> Unit,
+    onClearSuggestions: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    Column(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text(stringResource(R.string.visited_places_address_label)) },
+            placeholder = { Text(stringResource(R.string.visited_places_address_hint)) },
+            leadingIcon = {
+                Icon(
+                    imageVector = LucideIcons.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            trailingIcon = {
+                when {
+                    searching -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+
+                    query.isNotBlank() -> {
+                        IconButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                onSearch()
+                            },
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.Place,
+                                contentDescription =
+                                stringResource(R.string.visited_places_address_search),
+                            )
+                        }
+                    }
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions =
+            KeyboardActions(
+                onSearch = {
+                    focusManager.clearFocus()
+                    onSearch()
+                },
+            ),
+            enabled = !searching,
+        )
+        if (suggestions.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors =
+                CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+            ) {
+                Column {
+                    suggestions.forEachIndexed { index, suggestion ->
+                        Row(
+                            modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    focusManager.clearFocus()
+                                    onSelectSuggestion(suggestion)
+                                }.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = LucideIcons.Place,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = suggestion.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (index < suggestions.lastIndex) {
+                            HorizontalDivider()
+                        }
+                    }
+                    TextButton(
+                        onClick = onClearSuggestions,
+                        modifier = Modifier.align(Alignment.End),
+                    ) {
+                        Text(stringResource(R.string.visited_places_address_dismiss))
+                    }
+                }
+            }
+        }
     }
 }
 

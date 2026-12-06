@@ -501,6 +501,12 @@
     <string name="dropbox_sync_card_description">Two-way or mirror sync for Dropbox folders, including large pre-copied folders on microSD.</string>
     <string name="visited_places_card_description">See where you have walked and stayed. Track live, import photos and Google Timeline as separate map layers.</string>
     <string name="visited_places_title">Visited Places</string>
+    <string name="visited_places_address_label">Address</string>
+    <string name="visited_places_address_hint">Street, city, place…</string>
+    <string name="visited_places_address_search">Find on map</string>
+    <string name="visited_places_address_dismiss">Hide results</string>
+    <string name="visited_places_address_not_found">No place found for that address</string>
+    <string name="visited_places_address_unavailable">Address search is not available on this device</string>
     <string name="visited_places_tracking">Tracking</string>
     <string name="visited_places_tracking_on">Recording walks while this stays on</string>
     <string name="visited_places_tracking_off">Tracking is off</string>

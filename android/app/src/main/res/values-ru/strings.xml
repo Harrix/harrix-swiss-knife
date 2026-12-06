@@ -137,6 +137,12 @@
     <string name="dropbox_sync_card_description">Двусторонняя или зеркальная синхронизация папок Dropbox, в том числе больших заранее скопированных папок на microSD.</string>
     <string name="visited_places_card_description">Карта мест, где вы ходили и бывали. Live-трекинг, импорт фото и Google Timeline отдельными слоями.</string>
     <string name="visited_places_title">Где я был</string>
+    <string name="visited_places_address_label">Адрес</string>
+    <string name="visited_places_address_hint">Улица, город, место…</string>
+    <string name="visited_places_address_search">Найти на карте</string>
+    <string name="visited_places_address_dismiss">Скрыть результаты</string>
+    <string name="visited_places_address_not_found">По этому адресу ничего не найдено</string>
+    <string name="visited_places_address_unavailable">Поиск адреса недоступен на этом устройстве</string>
     <string name="visited_places_tracking">Трекинг</string>
     <string name="visited_places_tracking_on">Запись прогулок, пока включено</string>
     <string name="visited_places_tracking_off">Трекинг выключен</string>

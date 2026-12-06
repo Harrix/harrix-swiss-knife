@@ -18,6 +18,8 @@ import androidx.lifecycle.viewModelScope
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import dev.harrix.hsk.visitedplaces.AddressGeocoder
+import dev.harrix.hsk.visitedplaces.AddressSearchResult
 import dev.harrix.hsk.visitedplaces.GoogleTimelineImporter
 import dev.harrix.hsk.visitedplaces.ImportRun
 import dev.harrix.hsk.visitedplaces.LiveDaySummary
@@ -146,6 +148,13 @@ class VisitedPlacesViewModel(
         private set
     var restorableRejectCount by mutableIntStateOf(0)
         private set
+    var addressQuery by mutableStateOf("")
+        private set
+    var addressSearching by mutableStateOf(false)
+        private set
+    var addressSuggestions by mutableStateOf<List<AddressSearchResult>>(emptyList())
+        private set
+    private var addressSearchJob: Job? = null
 
     /** Live path line is drawn only for a single selected day. */
     val showLiveTrail: Boolean
@@ -634,6 +643,72 @@ class VisitedPlacesViewModel(
         cameraMoveToken += 1
     }
 
+    fun updateAddressQuery(value: String) {
+        addressQuery = value
+        if (addressSuggestions.isNotEmpty()) {
+            addressSuggestions = emptyList()
+        }
+        if (statusMessageKey == StatusMessage.AddressNotFound ||
+            statusMessageKey == StatusMessage.AddressUnavailable
+        ) {
+            statusMessageKey = null
+        }
+    }
+
+    fun searchAddress() {
+        val query = addressQuery.trim()
+        if (query.isEmpty() || addressSearching) {
+            return
+        }
+        if (!android.location.Geocoder.isPresent()) {
+            statusMessage = null
+            statusMessageKey = StatusMessage.AddressUnavailable
+            return
+        }
+        addressSearchJob?.cancel()
+        addressSearching = true
+        addressSuggestions = emptyList()
+        statusMessage = null
+        statusMessageKey = null
+        val app = getApplication<Application>()
+        addressSearchJob =
+            viewModelScope.launch {
+                val results =
+                    withContext(Dispatchers.IO) {
+                        AddressGeocoder.search(app, query)
+                    }
+                addressSearching = false
+                when {
+                    results.isEmpty() -> {
+                        statusMessageKey = StatusMessage.AddressNotFound
+                    }
+
+                    results.size == 1 -> {
+                        goToAddress(results.first())
+                    }
+
+                    else -> {
+                        addressSuggestions = results
+                    }
+                }
+            }
+    }
+
+    fun selectAddressSuggestion(result: AddressSearchResult) {
+        goToAddress(result)
+    }
+
+    fun clearAddressSuggestions() {
+        addressSuggestions = emptyList()
+    }
+
+    private fun goToAddress(result: AddressSearchResult) {
+        addressQuery = result.label
+        addressSuggestions = emptyList()
+        statusMessageKey = null
+        recenterCamera(result.latitude, result.longitude)
+    }
+
     fun scanPhotos() {
         if (busy) {
             return
@@ -722,6 +797,8 @@ class VisitedPlacesViewModel(
         LivePointAdded,
         PickModeOn,
         PointDeleted,
+        AddressNotFound,
+        AddressUnavailable,
     }
 
     fun locationLooksConsistent(): Boolean {
