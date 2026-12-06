@@ -146,7 +146,6 @@ class ExerciseAddDialog(QDialog):
         layout.addWidget(form_group)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        apply_lucide_dialog_buttons(buttons)
         self._fill_button = make_ai_lucide_push_button("Fill with AI")
         self._fill_button.setToolTip(
             "Fill English/local names, unit, and calories from the entered name or media filename",
@@ -159,6 +158,7 @@ class ExerciseAddDialog(QDialog):
             add_another_button.clicked.connect(self._on_accept_and_add_another)
             style_accept_button(add_another_button)
             buttons.addButton(add_another_button, QDialogButtonBox.ButtonRole.ActionRole)
+        apply_lucide_dialog_buttons(buttons)
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -481,7 +481,6 @@ def __init__(
         layout.addWidget(form_group)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        apply_lucide_dialog_buttons(buttons)
         self._fill_button = make_ai_lucide_push_button("Fill with AI")
         self._fill_button.setToolTip(
             "Fill English/local names, unit, and calories from the entered name or media filename",
@@ -494,6 +493,7 @@ def __init__(
             add_another_button.clicked.connect(self._on_accept_and_add_another)
             style_accept_button(add_another_button)
             buttons.addButton(add_another_button, QDialogButtonBox.ButtonRole.ActionRole)
+        apply_lucide_dialog_buttons(buttons)
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)

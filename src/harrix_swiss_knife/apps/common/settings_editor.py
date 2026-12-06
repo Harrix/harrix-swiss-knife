@@ -51,11 +51,13 @@ from harrix_swiss_knife.fluent.widgets import (
 from harrix_swiss_knife.global_hotkey import hotkey_string_from_event
 from harrix_swiss_knife.paths import get_config_path_str, get_project_root
 from harrix_swiss_knife.qt_lucide_icon import (
+    CANCEL_BUTTON_ICON,
     DELETE_BUTTON_ICON,
     SAVE_BUTTON_ICON,
     install_line_edit_search_chrome,
     make_lucide_push_button,
     style_accept_button,
+    style_cancel_button,
 )
 
 _CATEGORY_ICONS: dict[str, str] = {
@@ -862,19 +864,20 @@ class SettingsEditorDialog(QDialog):
         self.status_label = QLabel("")
         self.status_label.setObjectName(STATUS_LABEL_OBJECT_NAME)
         btn_layout.addWidget(self.status_label, 1)
+        btn_close = make_lucide_push_button("Close", CANCEL_BUTTON_ICON)
+        btn_close.setObjectName(CLOSE_BUTTON_OBJECT_NAME)
+        btn_close.setAutoDefault(False)
+        btn_close.setDefault(False)
+        btn_close.clicked.connect(self.reject)
+        style_cancel_button(btn_close)
         btn_save = make_lucide_push_button("Save all", SAVE_BUTTON_ICON)
         style_accept_button(btn_save)
         btn_save.setObjectName(SAVE_ALL_BUTTON_OBJECT_NAME)
         btn_save.setAutoDefault(False)
         btn_save.setDefault(False)
         btn_save.clicked.connect(self._on_save)
-        btn_close = QPushButton("Close")
-        btn_close.setObjectName(CLOSE_BUTTON_OBJECT_NAME)
-        btn_close.setAutoDefault(False)
-        btn_close.setDefault(False)
-        btn_close.clicked.connect(self.reject)
-        btn_layout.addWidget(btn_save)
         btn_layout.addWidget(btn_close)
+        btn_layout.addWidget(btn_save)
         layout.addLayout(btn_layout)
 
         first = next(iter(self.categories), "")

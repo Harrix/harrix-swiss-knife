@@ -715,8 +715,8 @@ class FluentPopconfirm(QFrame):
         layout.addWidget(FluentText(text, self, role=TextRole.SECONDARY, word_wrap=True))
         row = QHBoxLayout()
         row.addStretch(1)
-        cancel = FluentPushButton(cancel_text, self)
-        confirm = FluentPrimaryButton(confirm_text, self)
+        cancel = FluentPushButton(cancel_text, self, icon="x")
+        confirm = FluentPrimaryButton(confirm_text, self, icon="circle-check")
         cancel.clicked.connect(self._cancel)
         confirm.clicked.connect(self._confirm)
         row.addWidget(cancel)
@@ -782,8 +782,8 @@ def __init__(
         layout.addWidget(FluentText(text, self, role=TextRole.SECONDARY, word_wrap=True))
         row = QHBoxLayout()
         row.addStretch(1)
-        cancel = FluentPushButton(cancel_text, self)
-        confirm = FluentPrimaryButton(confirm_text, self)
+        cancel = FluentPushButton(cancel_text, self, icon="x")
+        confirm = FluentPrimaryButton(confirm_text, self, icon="circle-check")
         cancel.clicked.connect(self._cancel)
         confirm.clicked.connect(self._confirm)
         row.addWidget(cancel)
@@ -905,8 +905,10 @@ class FluentWizard(FluentDialog):
     def _sync_buttons(self) -> None:
         index = self.pages.currentIndex()
         self.secondary_button.setEnabled(index > 0)
+        self.secondary_button.set_icon_name("arrow-left")
         last = index >= self.pages.count() - 1
         self.primary_button.setText("Finish" if last else "Next")
+        self.primary_button.set_icon_name("circle-check" if last else "arrow-right")
 ```
 
 </details>

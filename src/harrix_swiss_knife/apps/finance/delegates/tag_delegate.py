@@ -122,13 +122,13 @@ class TagCheckListEditor(QFrame):
 
         buttons = QHBoxLayout()
         buttons.setSpacing(SPACE_S)
-        self._ok_button = FluentPrimaryButton("OK", self)
+        self._close_button = FluentPushButton("Close", self, icon="x")
+        self._close_button.setAutoDefault(False)
+        self._ok_button = FluentPrimaryButton("OK", self, icon="circle-check")
         self._ok_button.setDefault(True)
         self._ok_button.setAutoDefault(True)
-        self._close_button = FluentPushButton("Close", self)
-        self._close_button.setAutoDefault(False)
-        buttons.addWidget(self._ok_button, stretch=1)
         buttons.addWidget(self._close_button, stretch=1)
+        buttons.addWidget(self._ok_button, stretch=1)
         layout.addLayout(buttons)
 
         self._ok_button.clicked.connect(self.accepted.emit)

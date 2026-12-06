@@ -1,0 +1,44 @@
+---
+description: Desktop dialog footer order, accent OK, and shared Lucide icons
+alwaysApply: true
+---
+
+# Dialog button chrome (desktop)
+
+Applies to Fluent dialogs, `QDialogButtonBox`, `message_box`, and custom dialog footers.
+**Android is out of scope.**
+
+## Order (LTR)
+
+Dismissive first, affirmative last:
+
+1. Cancel / Close / No (and other Reject/No roles)
+2. Secondary actions (Copy, Skip, Fill with AI, …)
+3. Affirmative / destructive confirm (OK, Yes, Save, Import, Apply, Delete)
+
+Do not rely on Windows `QDialogButtonBox` platform layout. Prefer `apply_lucide_dialog_buttons` / `order_dialog_button_box` (and `order_message_box_buttons` for `QMessageBox`).
+
+## Chrome and icons
+
+| Role | Fill | Lucide |
+| --- | --- | --- |
+| OK / Yes / Apply / Import-like accept | Brand accent `#3a78bc` (`button_primary_qss` / `FluentPrimaryButton` / `style_accept_button`) | `circle-check` |
+| Save | Same brand accent | `save` |
+| Cancel / No / Close | Idle (`button_idle_qss` / `style_cancel_button`) | `x` |
+| Delete / Discard / Remove | Danger red (`style_delete_button`) | `trash` |
+| Copy on message boxes | Idle | `clipboard-copy` |
+
+Close-only dialogs: idle + `x`, no accent fill.
+
+Every footer button must have a Lucide icon (no bare text).
+
+## Helpers
+
+- Prefer `apply_lucide_dialog_buttons(box)` for `QDialogButtonBox`
+- Prefer `style_accept_button` / `style_cancel_button` / `style_delete_button` for hand-built rows
+- Affirmative chrome is **brand primary**, not green `button_success_qss` (success green is for non-dialog success CTAs only)
+
+## Do not change
+
+- Non-dialog app CTAs (toolbar Add, Push all, Recognize, …)
+- Android Material / Compose dialogs

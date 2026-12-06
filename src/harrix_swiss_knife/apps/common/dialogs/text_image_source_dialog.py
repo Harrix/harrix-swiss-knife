@@ -200,14 +200,14 @@ class TextImageSourceDialog(QDialog):
         button_layout = QHBoxLayout()
         button_layout.addStretch()
 
+        cancel_button = make_lucide_push_button("Cancel", "x")
+        cancel_button.clicked.connect(self.reject)
+        button_layout.addWidget(cancel_button)
+
         if self._show_skip_manual:
             skip_button = make_lucide_push_button(self._skip_manual_button_text, "notebook-pen")
             skip_button.clicked.connect(self._on_skip_to_manual)
             button_layout.addWidget(skip_button)
-
-        cancel_button = make_lucide_push_button("Cancel", "x")
-        cancel_button.clicked.connect(self.reject)
-        button_layout.addWidget(cancel_button)
 
         # Solid fills force contrast icons; do not keep semantic AI blue on primary.
         self._ok_button = make_lucide_push_button(

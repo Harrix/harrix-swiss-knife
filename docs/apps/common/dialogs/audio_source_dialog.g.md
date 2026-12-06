@@ -696,6 +696,10 @@ class AudioSourceDialog(QDialog):
         button_layout = QHBoxLayout()
         button_layout.addStretch()
 
+        cancel_button = make_lucide_push_button("Cancel", "x")
+        cancel_button.clicked.connect(self.reject)
+        button_layout.addWidget(cancel_button)
+
         self._continue_recording_button = make_lucide_push_button("Continue recording", "play")
         self._continue_recording_button.clicked.connect(self._on_continue_recording_clicked)
         self._continue_recording_button.setVisible(False)
@@ -705,10 +709,6 @@ class AudioSourceDialog(QDialog):
         self._rerecord_button.clicked.connect(self._on_rerecord_clicked)
         self._rerecord_button.setVisible(False)
         button_layout.addWidget(self._rerecord_button)
-
-        cancel_button = make_lucide_push_button("Cancel", "x")
-        cancel_button.clicked.connect(self.reject)
-        button_layout.addWidget(cancel_button)
 
         self._save_button = make_lucide_push_button("Save audio", SAVE_BUTTON_ICON)
         self._save_button.clicked.connect(self._on_save_clicked)

@@ -33,6 +33,7 @@ Also: `LUCIDE_COLOR_BLUE` / caption active tab = `#3a78bc`.
 - Text and Lucide icons on a colored fill share the same stroke (`button_lucide_color_from_stylesheet` / `sync_button_icon_to_fill`): icon matches button text, not CodeStyle semantic colors; ordinary gray keeps semantic icon colors.
 - Secondary / toolbar plate: `BUTTON_SECONDARY_*` / `button_secondary_qss()`.
 - Dialog idle (Cancel / Copy / Add): `button_idle_qss()` — white `SURFACE` + `INPUT_BORDER`, same metrics.
+- Dialog footers (order, accent OK, Lucide icons): see `hsk-dialog-buttons.mdc`. Affirmative dialog buttons use brand primary (`button_primary_qss` / `style_accept_button`), not success green.
 - Drop zones: `drop_zone_qss()` (white surface, not gray `#f9f9f9`).
 - Checkboxes / radios: Lucide indicators via `qt_form_chrome.install_form_chrome` (app polish filter).
 - Prefer helpers in `ui_chrome` over hardcoding button QSS in `.ui` files.

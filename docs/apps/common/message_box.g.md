@@ -18,6 +18,7 @@ lang: en
 - [🔧 Function `critical`](#-function-critical)
 - [🔧 Function `information`](#-function-information)
 - [🔧 Function `information_scrollable`](#-function-information_scrollable)
+- [🔧 Function `order_message_box_buttons`](#-function-order_message_box_buttons)
 - [🔧 Function `prepare_box`](#-function-prepare_box)
 - [🔧 Function `question`](#-function-question)
 - [🔧 Function `warning`](#-function-warning)
@@ -38,6 +39,7 @@ Add a Copy button; on click, copy [`clipboard_text_from_box`](#-function-clipboa
 ```python
 def add_copy_button(box: QMessageBox) -> QAbstractButton:
     copy_btn = box.addButton("Copy", QMessageBox.ButtonRole.ActionRole)
+    apply_lucide_button_icon(copy_btn, COPY_BUTTON_ICON)
     copy_btn.clicked.disconnect()
 
     def _copy_box_text() -> None:
@@ -289,6 +291,77 @@ def information_scrollable(
 
 </details>
 
+## 🔧 Function `order_message_box_buttons`
+
+```python
+def order_message_box_buttons(box: QMessageBox) -> None
+```
+
+Force LTR order: Close/No/Cancel → Copy/actions → OK/Yes.
+
+Reorders the button-box layout without `removeButton`, so standard-button
+identity stays intact.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def order_message_box_buttons(box: QMessageBox) -> None:
+    button_box = box.findChild(QDialogButtonBox)
+    entries: list[tuple[QMessageBox.ButtonRole, QAbstractButton]] = [
+        (box.buttonRole(button), button) for button in box.buttons()
+    ]
+    if len(entries) < _MIN_MESSAGE_BOX_BUTTONS_TO_REORDER:
+        return
+
+    dismissive = {
+        QMessageBox.ButtonRole.RejectRole,
+        QMessageBox.ButtonRole.NoRole,
+    }
+    affirmative = {
+        QMessageBox.ButtonRole.AcceptRole,
+        QMessageBox.ButtonRole.YesRole,
+        QMessageBox.ButtonRole.ApplyRole,
+        QMessageBox.ButtonRole.DestructiveRole,
+    }
+
+    def sort_key(entry: tuple[QMessageBox.ButtonRole, QAbstractButton]) -> tuple[int, str]:
+        role, button = entry
+        if role in dismissive:
+            group = 0
+        elif role in affirmative:
+            group = 2
+        else:
+            group = 1
+        return group, button.text().casefold()
+
+    ordered_buttons = [button for _, button in sorted(entries, key=sort_key)]
+    # Prefer the inner QDialogButtonBox layout that actually hosts the buttons.
+    host_layout = button_box.layout() if button_box is not None else None
+    if not isinstance(host_layout, QBoxLayout):
+        return
+    current_buttons = [
+        item.widget()
+        for item in (host_layout.itemAt(index) for index in range(host_layout.count()))
+        if item is not None and isinstance(item.widget(), QAbstractButton)
+    ]
+    if current_buttons == ordered_buttons:
+        return
+    spacers: list[QLayoutItem] = []
+    while host_layout.count():
+        item = host_layout.takeAt(0)
+        if item is None:
+            continue
+        if item.widget() is None and item.spacerItem() is not None:
+            spacers.append(item)
+    for button in ordered_buttons:
+        host_layout.addWidget(button)
+    for spacer in spacers:
+        host_layout.addItem(spacer)
+```
+
+</details>
+
 ## 🔧 Function `prepare_box`
 
 ```python
@@ -305,14 +378,19 @@ def prepare_box(box: QMessageBox) -> None:
     if not getattr(box, _COPY_BUTTON_ATTR, False):
         add_copy_button(box)
         setattr(box, _COPY_BUTTON_ATTR, True)
+    order_message_box_buttons(box)
     if is_fluent_themed(box):
         bind_theme(box, lambda: _style_fluent_box(box))
         _style_fluent_box(box)
         return
     for button in box.buttons():
         role = box.buttonRole(button)
+        _ensure_message_box_icon(button, role)
         if role in _PRIMARY_ROLES:
-            style_accept_button(button)
+            if is_delete_like_button_label(button.text()):
+                style_delete_button(button)
+            else:
+                style_accept_button(button)
         elif role == QMessageBox.ButtonRole.DestructiveRole:
             style_delete_button(button)
         else:

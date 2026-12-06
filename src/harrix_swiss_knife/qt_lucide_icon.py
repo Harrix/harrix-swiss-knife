@@ -30,8 +30,10 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QBoxLayout,
     QDialogButtonBox,
     QLabel,
+    QLayoutItem,
     QLineEdit,
     QMenu,
     QMenuBar,
@@ -49,7 +51,7 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     button_danger_qss,
     button_idle_qss,
     button_lucide_color_from_stylesheet,
-    button_success_qss,
+    button_primary_qss,
 )
 from harrix_swiss_knife.qt_emoji_icon import split_leading_emoji
 
@@ -88,11 +90,28 @@ LUCIDE_COLOR_LIGHT = "#e8eaed"
 LUCIDE_COLOR_ON_FILLED = BUTTON_ON_DARK_FG
 
 AI_BUTTON_ICON_COLOR = LUCIDE_COLOR_BLUE
-# Solid semantic buttons — shared with ui_chrome / HTML `$h-success` / `$h-danger`.
-ACCEPT_BUTTON_STYLE = button_success_qss()
+# Affirmative dialog actions use brand primary (same as FluentPrimaryButton).
+ACCEPT_BUTTON_STYLE = button_primary_qss()
 DELETE_BUTTON_STYLE = button_danger_qss()
 # Idle / cancel / copy — white outlined chrome, same metrics as solid fills.
 CANCEL_BUTTON_STYLE = button_idle_qss()
+
+# LTR footer order: dismissive → secondary actions → affirmative / destructive.
+_DIALOG_DISMISSIVE_ROLES = frozenset(
+    {
+        QDialogButtonBox.ButtonRole.RejectRole,
+        QDialogButtonBox.ButtonRole.NoRole,
+    },
+)
+_DIALOG_AFFIRMATIVE_ROLES = frozenset(
+    {
+        QDialogButtonBox.ButtonRole.AcceptRole,
+        QDialogButtonBox.ButtonRole.YesRole,
+        QDialogButtonBox.ButtonRole.ApplyRole,
+        QDialogButtonBox.ButtonRole.DestructiveRole,
+    },
+)
+_MIN_DIALOG_BUTTONS_TO_REORDER = 2
 
 _LUCIDE_NAME_PROP = "_harrix_lucide_name"
 _LINE_EDIT_CLEAR_PROP = "_hskLucideClearAction"
@@ -442,10 +461,11 @@ def apply_lucide_dialog_buttons(
     *,
     icon_size: int = DEFAULT_LUCIDE_BUTTON_ICON_SIZE,
 ) -> None:
-    """Set Lucide icons on standard `QDialogButtonBox` buttons when present.
+    """Set Lucide icons, brand-accent accept chrome, and Cancel→OK order.
 
-    Also paints OK / Apply / Save / Yes green, Delete-like actions red, and
-    Cancel / No / Close / other roles with shared secondary chrome.
+    Order (LTR): Cancel / No / Close → Action / Copy → OK / Yes / Save / Apply /
+    Delete. Affirmative fills use brand primary; Delete-like actions stay danger
+    red; Cancel / No / Close / Copy use idle chrome.
 
     """
     for standard_button, name in (
@@ -463,16 +483,22 @@ def apply_lucide_dialog_buttons(
             apply_lucide_button_icon(button, name, icon_size=icon_size)
     for button in buttons.buttons():
         role = buttons.buttonRole(button)
+        _ensure_dialog_button_icon(button, role, icon_size=icon_size)
         if role in (
             QDialogButtonBox.ButtonRole.AcceptRole,
             QDialogButtonBox.ButtonRole.ApplyRole,
             QDialogButtonBox.ButtonRole.YesRole,
         ):
-            style_accept_button(button, icon_size=icon_size)
+            if is_delete_like_button_label(button.text()):
+                style_delete_button(button, icon_size=icon_size)
+            else:
+                style_accept_button(button, icon_size=icon_size)
         elif role == QDialogButtonBox.ButtonRole.DestructiveRole or is_delete_like_button_label(button.text()):
             style_delete_button(button, icon_size=icon_size)
         else:
             style_cancel_button(button, icon_size=icon_size)
+    # Style changes can rebuild the platform layout — order last.
+    order_dialog_button_box(buttons)
 
 
 def apply_menu_icon_size(menu: QMenu, icon_size: int = DEFAULT_LUCIDE_MENU_ICON_SIZE) -> None:
@@ -755,6 +781,55 @@ def neutral_lucide_color() -> str:
     return LUCIDE_COLOR_LIGHT if _fluent_is_dark() else LUCIDE_COLOR_DARK
 
 
+def order_dialog_button_box(buttons: QDialogButtonBox) -> None:
+    """Force LTR footer order: dismissive → secondary → affirmative.
+
+    Platform `QDialogButtonBox` layouts (especially Windows) often put OK left of
+    Cancel. Reorder the existing layout widgets without `removeButton`, which
+    would drop standard-button identity (`button(Ok)` → `None`).
+
+    """
+    layout = buttons.layout()
+    if not isinstance(layout, QBoxLayout):
+        return
+    entries: list[tuple[QDialogButtonBox.ButtonRole, QAbstractButton]] = [
+        (buttons.buttonRole(button), button) for button in buttons.buttons()
+    ]
+    if len(entries) < _MIN_DIALOG_BUTTONS_TO_REORDER:
+        return
+
+    def sort_key(entry: tuple[QDialogButtonBox.ButtonRole, QAbstractButton]) -> tuple[int, str]:
+        role, button = entry
+        if role in _DIALOG_DISMISSIVE_ROLES:
+            group = 0
+        elif role in _DIALOG_AFFIRMATIVE_ROLES:
+            group = 2
+        else:
+            group = 1
+        return group, button.text().casefold()
+
+    ordered_buttons = [button for _, button in sorted(entries, key=sort_key)]
+    current_buttons = [
+        item.widget()
+        for item in (layout.itemAt(index) for index in range(layout.count()))
+        if item is not None and isinstance(item.widget(), QAbstractButton)
+    ]
+    if current_buttons == ordered_buttons:
+        return
+
+    spacers: list[QLayoutItem] = []
+    while layout.count():
+        item = layout.takeAt(0)
+        if item is None:
+            continue
+        if item.widget() is None and item.spacerItem() is not None:
+            spacers.append(item)
+    for button in ordered_buttons:
+        layout.addWidget(button)
+    for spacer in spacers:
+        layout.addItem(spacer)
+
+
 def set_action_text_with_lucide_icon(
     action: QAction,
     text: str,
@@ -780,7 +855,7 @@ def style_accept_button(
     *,
     icon_size: int = DEFAULT_LUCIDE_BUTTON_ICON_SIZE,
 ) -> None:
-    """Paint an accept action (OK / Apply / Save) with the shared green chrome."""
+    """Paint an accept action (OK / Apply / Save) with brand accent chrome."""
     apply_button_stylesheet(button, ACCEPT_BUTTON_STYLE, icon_size=icon_size)
 
 
@@ -815,6 +890,47 @@ def sync_button_icon_to_fill(
     if not isinstance(name, str) or not name.strip():
         return
     apply_lucide_button_icon(button, name, icon_size=icon_size)
+
+
+def _ensure_dialog_button_icon(
+    button: QAbstractButton,
+    role: QDialogButtonBox.ButtonRole,
+    *,
+    icon_size: int,
+) -> None:
+    """Assign a default Lucide ID when the button has none yet."""
+    existing = button.property(_LUCIDE_NAME_PROP)
+    if isinstance(existing, str) and existing.strip():
+        return
+    label = button.text()
+    if role in _DIALOG_AFFIRMATIVE_ROLES and is_delete_like_button_label(label):
+        apply_lucide_button_icon(button, DELETE_BUTTON_ICON, icon_size=icon_size)
+        return
+    if role in (
+        QDialogButtonBox.ButtonRole.AcceptRole,
+        QDialogButtonBox.ButtonRole.YesRole,
+        QDialogButtonBox.ButtonRole.ApplyRole,
+    ):
+        if "save" in label.casefold():
+            apply_lucide_button_icon(button, SAVE_BUTTON_ICON, icon_size=icon_size)
+        else:
+            apply_lucide_button_icon(button, OK_BUTTON_ICON, icon_size=icon_size)
+        return
+    if role == QDialogButtonBox.ButtonRole.DestructiveRole:
+        apply_lucide_button_icon(button, DELETE_BUTTON_ICON, icon_size=icon_size)
+        return
+    if role in _DIALOG_DISMISSIVE_ROLES:
+        apply_lucide_button_icon(button, CANCEL_BUTTON_ICON, icon_size=icon_size)
+        return
+    folded = label.casefold()
+    if "copy" in folded:
+        apply_lucide_button_icon(button, COPY_BUTTON_ICON, icon_size=icon_size)
+        return
+    if folded.startswith("skip") or " skip " in f" {folded} ":
+        apply_lucide_button_icon(button, "skip-forward", icon_size=icon_size)
+        return
+    if is_clear_like_button_label(label):
+        apply_lucide_button_icon(button, CLEAR_BUTTON_ICON, icon_size=icon_size)
 
 
 def _fluent_is_dark() -> bool:

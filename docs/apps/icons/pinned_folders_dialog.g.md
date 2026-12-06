@@ -114,7 +114,7 @@ class ManagePinnedFoldersDialog(QDialog):
         buttons.addStretch(1)
         cancel_btn = make_lucide_push_button("Cancel", "x")
         cancel_btn.clicked.connect(self.reject)
-        ok_btn = make_lucide_push_button("Save", "check")
+        ok_btn = make_lucide_push_button("Save", "save")
         style_accept_button(ok_btn)
         ok_btn.clicked.connect(self.accept)
         buttons.addWidget(cancel_btn)

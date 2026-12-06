@@ -9,9 +9,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QBoxLayout,
     QDialog,
     QDialogButtonBox,
     QLabel,
+    QLayoutItem,
     QMessageBox,
     QPlainTextEdit,
     QVBoxLayout,
@@ -22,10 +24,18 @@ from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.fluent.style import accent_button_qss, push_button_qss
 from harrix_swiss_knife.fluent.theme import bind_theme, is_fluent_themed, mix, palette_for, to_qpalette
 from harrix_swiss_knife.qt_lucide_icon import (
+    CANCEL_BUTTON_ICON,
+    COPY_BUTTON_ICON,
+    DELETE_BUTTON_ICON,
+    OK_BUTTON_ICON,
+    SAVE_BUTTON_ICON,
+    apply_lucide_button_icon,
     apply_lucide_dialog_buttons,
+    is_delete_like_button_label,
     style_accept_button,
     style_cancel_button,
     style_delete_button,
+    sync_button_icon_to_fill,
 )
 
 if TYPE_CHECKING:
@@ -38,6 +48,7 @@ _PRIMARY_ROLES = (
     QMessageBox.ButtonRole.YesRole,
     QMessageBox.ButtonRole.ApplyRole,
 )
+_MIN_MESSAGE_BOX_BUTTONS_TO_REORDER = 2
 # Qt rich text ignores QSS for <a>; only palette + inline style= are reliable.
 _ANCHOR_OPEN_RE = re.compile(r"<a\b([^>]*)>", re.IGNORECASE)
 _ANCHOR_STYLE_RE = re.compile(r"""\sstyle\s*=\s*(['"]).*?\1""", re.IGNORECASE | re.DOTALL)
@@ -46,6 +57,7 @@ _ANCHOR_STYLE_RE = re.compile(r"""\sstyle\s*=\s*(['"]).*?\1""", re.IGNORECASE | 
 def add_copy_button(box: QMessageBox) -> QAbstractButton:
     """Add a Copy button; on click, copy `clipboard_text_from_box` to the clipboard."""
     copy_btn = box.addButton("Copy", QMessageBox.ButtonRole.ActionRole)
+    apply_lucide_button_icon(copy_btn, COPY_BUTTON_ICON)
     copy_btn.clicked.disconnect()
 
     def _copy_box_text() -> None:
@@ -225,19 +237,84 @@ def information_scrollable(
     dialog.exec()
 
 
+def order_message_box_buttons(box: QMessageBox) -> None:
+    """Force LTR order: Close/No/Cancel → Copy/actions → OK/Yes.
+
+    Reorders the button-box layout without `removeButton`, so standard-button
+    identity stays intact.
+
+    """
+    button_box = box.findChild(QDialogButtonBox)
+    entries: list[tuple[QMessageBox.ButtonRole, QAbstractButton]] = [
+        (box.buttonRole(button), button) for button in box.buttons()
+    ]
+    if len(entries) < _MIN_MESSAGE_BOX_BUTTONS_TO_REORDER:
+        return
+
+    dismissive = {
+        QMessageBox.ButtonRole.RejectRole,
+        QMessageBox.ButtonRole.NoRole,
+    }
+    affirmative = {
+        QMessageBox.ButtonRole.AcceptRole,
+        QMessageBox.ButtonRole.YesRole,
+        QMessageBox.ButtonRole.ApplyRole,
+        QMessageBox.ButtonRole.DestructiveRole,
+    }
+
+    def sort_key(entry: tuple[QMessageBox.ButtonRole, QAbstractButton]) -> tuple[int, str]:
+        role, button = entry
+        if role in dismissive:
+            group = 0
+        elif role in affirmative:
+            group = 2
+        else:
+            group = 1
+        return group, button.text().casefold()
+
+    ordered_buttons = [button for _, button in sorted(entries, key=sort_key)]
+    # Prefer the inner QDialogButtonBox layout that actually hosts the buttons.
+    host_layout = button_box.layout() if button_box is not None else None
+    if not isinstance(host_layout, QBoxLayout):
+        return
+    current_buttons = [
+        item.widget()
+        for item in (host_layout.itemAt(index) for index in range(host_layout.count()))
+        if item is not None and isinstance(item.widget(), QAbstractButton)
+    ]
+    if current_buttons == ordered_buttons:
+        return
+    spacers: list[QLayoutItem] = []
+    while host_layout.count():
+        item = host_layout.takeAt(0)
+        if item is None:
+            continue
+        if item.widget() is None and item.spacerItem() is not None:
+            spacers.append(item)
+    for button in ordered_buttons:
+        host_layout.addWidget(button)
+    for spacer in spacers:
+        host_layout.addItem(spacer)
+
+
 def prepare_box(box: QMessageBox) -> None:
     """Ensure `box` has a Copy button and matching accept / delete / idle chrome."""
     if not getattr(box, _COPY_BUTTON_ATTR, False):
         add_copy_button(box)
         setattr(box, _COPY_BUTTON_ATTR, True)
+    order_message_box_buttons(box)
     if is_fluent_themed(box):
         bind_theme(box, lambda: _style_fluent_box(box))
         _style_fluent_box(box)
         return
     for button in box.buttons():
         role = box.buttonRole(button)
+        _ensure_message_box_icon(button, role)
         if role in _PRIMARY_ROLES:
-            style_accept_button(button)
+            if is_delete_like_button_label(button.text()):
+                style_delete_button(button)
+            else:
+                style_accept_button(button)
         elif role == QMessageBox.ButtonRole.DestructiveRole:
             style_delete_button(button)
         else:
@@ -306,6 +383,27 @@ def _apply_fluent_link_colors(box: QMessageBox, palette: FluentPalette) -> None:
             label.setText(colored)
 
 
+def _ensure_message_box_icon(button: QAbstractButton, role: QMessageBox.ButtonRole) -> None:
+    """Assign a default Lucide icon for message-box footer buttons."""
+    label = button.text().casefold()
+    if role in _PRIMARY_ROLES:
+        if is_delete_like_button_label(button.text()):
+            apply_lucide_button_icon(button, DELETE_BUTTON_ICON)
+        elif "save" in label:
+            apply_lucide_button_icon(button, SAVE_BUTTON_ICON)
+        else:
+            apply_lucide_button_icon(button, OK_BUTTON_ICON)
+        return
+    if role == QMessageBox.ButtonRole.DestructiveRole:
+        apply_lucide_button_icon(button, DELETE_BUTTON_ICON)
+        return
+    if role in {QMessageBox.ButtonRole.RejectRole, QMessageBox.ButtonRole.NoRole}:
+        apply_lucide_button_icon(button, CANCEL_BUTTON_ICON)
+        return
+    if "copy" in label:
+        apply_lucide_button_icon(button, COPY_BUTTON_ICON)
+
+
 def _exec_box(box: QMessageBox) -> QMessageBox.StandardButton:
     """Run `box` until the user clicks a standard button."""
     # Prefer WindowModal so sibling apps in the same process stay interactive.
@@ -327,4 +425,12 @@ def _style_fluent_box(box: QMessageBox) -> None:
     standard = push_button_qss(palette)
     for button in box.buttons():
         role = box.buttonRole(button)
-        button.setStyleSheet(primary if role in _PRIMARY_ROLES else standard)
+        _ensure_message_box_icon(button, role)
+        if role in _PRIMARY_ROLES and not is_delete_like_button_label(button.text()):
+            button.setStyleSheet(primary)
+            sync_button_icon_to_fill(button)
+        elif role == QMessageBox.ButtonRole.DestructiveRole or is_delete_like_button_label(button.text()):
+            style_delete_button(button)
+        else:
+            button.setStyleSheet(standard)
+            sync_button_icon_to_fill(button)

@@ -118,7 +118,7 @@ def __init__(
 class FluentDialogBody(QWidget)
 ```
 
-Title + content + footer used by both [`FluentDialog`](#%EF%B8%8F-class-fluentdialog) and [`FluentContentDialog`](dialogs.g.md#%EF%B8%8F-class-fluentcontentdialog).
+Title + content + footer used by both [`FluentDialog`](#%EF%B8%8F-class-fluentdialog) and `FluentContentDialog`.
 
 <details>
 <summary>Code:</summary>
@@ -127,7 +127,7 @@ Title + content + footer used by both [`FluentDialog`](#%EF%B8%8F-class-fluentdi
 class FluentDialogBody(QWidget):
 
     def __init__(self, title: str, content: str, parent: QWidget) -> None:
-        """Build the title, content text, and the OK / Cancel footer."""
+        """Build the title, content text, and the Cancel → OK footer."""
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -144,10 +144,11 @@ class FluentDialogBody(QWidget):
         layout.addWidget(top, 1)
         self.footer = FluentDialogFooter(self)
         layout.addWidget(self.footer)
-        self.primary = FluentPrimaryButton("OK", self.footer)
-        self.secondary = FluentPushButton("Cancel", self.footer)
-        self.footer.row.addWidget(self.primary, 1)
+        # Cancel / dismissive first, then accent OK (shared dialog chrome rule).
+        self.secondary = FluentPushButton("Cancel", self.footer, icon="x")
+        self.primary = FluentPrimaryButton("OK", self.footer, icon="circle-check")
         self.footer.row.addWidget(self.secondary, 1)
+        self.footer.row.addWidget(self.primary, 1)
 ```
 
 </details>
@@ -158,7 +159,7 @@ class FluentDialogBody(QWidget):
 def __init__(self, title: str, content: str, parent: QWidget) -> None
 ```
 
-Build the title, content text, and the OK / Cancel footer.
+Build the title, content text, and the Cancel → OK footer.
 
 <details>
 <summary>Code:</summary>
@@ -181,10 +182,11 @@ def __init__(self, title: str, content: str, parent: QWidget) -> None:
         layout.addWidget(top, 1)
         self.footer = FluentDialogFooter(self)
         layout.addWidget(self.footer)
-        self.primary = FluentPrimaryButton("OK", self.footer)
-        self.secondary = FluentPushButton("Cancel", self.footer)
-        self.footer.row.addWidget(self.primary, 1)
+        # Cancel / dismissive first, then accent OK (shared dialog chrome rule).
+        self.secondary = FluentPushButton("Cancel", self.footer, icon="x")
+        self.primary = FluentPrimaryButton("OK", self.footer, icon="circle-check")
         self.footer.row.addWidget(self.secondary, 1)
+        self.footer.row.addWidget(self.primary, 1)
 ```
 
 </details>

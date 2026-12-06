@@ -554,9 +554,10 @@ class PlaceScreenshotReviewDialog(QDialog):
         right.addStretch(1)
 
         buttons = QDialogButtonBox(self)
-        save_button = buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole)
-        skip_button = buttons.addButton("Skip screenshot", QDialogButtonBox.ButtonRole.DestructiveRole)
+        # Order after apply_lucide_dialog_buttons: Cancel → Skip → Save.
         cancel_button = buttons.addButton("Cancel batch", QDialogButtonBox.ButtonRole.RejectRole)
+        skip_button = buttons.addButton("Skip screenshot", QDialogButtonBox.ButtonRole.ActionRole)
+        save_button = buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole)
         save_button.clicked.connect(self.accept)
         skip_button.clicked.connect(self._skip)
         cancel_button.clicked.connect(self.reject)
@@ -740,9 +741,10 @@ def __init__(
         right.addStretch(1)
 
         buttons = QDialogButtonBox(self)
-        save_button = buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole)
-        skip_button = buttons.addButton("Skip screenshot", QDialogButtonBox.ButtonRole.DestructiveRole)
+        # Order after apply_lucide_dialog_buttons: Cancel → Skip → Save.
         cancel_button = buttons.addButton("Cancel batch", QDialogButtonBox.ButtonRole.RejectRole)
+        skip_button = buttons.addButton("Skip screenshot", QDialogButtonBox.ButtonRole.ActionRole)
+        save_button = buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole)
         save_button.clicked.connect(self.accept)
         skip_button.clicked.connect(self._skip)
         cancel_button.clicked.connect(self.reject)
