@@ -71,7 +71,6 @@ import dev.harrix.hsk.ui.movies.MoviesScreen
 import dev.harrix.hsk.ui.photoeditor.PhotoEditorScreen
 import dev.harrix.hsk.ui.settings.SettingsScreen
 import dev.harrix.hsk.ui.settings.SettingsSection
-import dev.harrix.hsk.ui.sitecheck.SiteAvailabilityScreen
 import dev.harrix.hsk.ui.speechtotext.SpeechToTextScreen
 import dev.harrix.hsk.ui.theme.AppLanguage
 import dev.harrix.hsk.ui.theme.HskAndroidTheme
@@ -106,7 +105,6 @@ private enum class AppDestination {
     HealthConnect,
     DropboxSync,
     VisitedPlaces,
-    SiteAvailability,
 }
 
 private data class UtilityCardItem(
@@ -128,7 +126,6 @@ private val HubDestinations =
         AppDestination.HealthConnect,
         AppDestination.DropboxSync,
         AppDestination.VisitedPlaces,
-        AppDestination.SiteAvailability,
     )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -348,13 +345,6 @@ fun MainScreen(
 
             AppDestination.VisitedPlaces -> {
                 VisitedPlacesScreen(
-                    onClose = { destination = AppDestination.Home },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            AppDestination.SiteAvailability -> {
-                SiteAvailabilityScreen(
                     onClose = { destination = AppDestination.Home },
                     modifier = Modifier.fillMaxSize(),
                 )

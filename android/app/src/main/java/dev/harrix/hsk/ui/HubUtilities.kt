@@ -31,7 +31,6 @@ object HubUtilityIcons {
     val HealthConnect: ImageVector = LucideIcons.FitnessCenter
     val DropboxSync: ImageVector = LucideIcons.FolderSync
     val VisitedPlaces: ImageVector = LucideIcons.MapPinned
-    val SiteAvailability: ImageVector = LucideIcons.Globe
 }
 
 /**
@@ -90,11 +89,6 @@ val HubUtilities: List<HubUtilityItem> =
             titleRes = R.string.nav_drawer_visited_places,
             descriptionRes = R.string.visited_places_card_description,
             icon = HubUtilityIcons.VisitedPlaces,
-        ),
-        HubUtilityItem(
-            titleRes = R.string.nav_drawer_site_availability,
-            descriptionRes = R.string.site_availability_card_description,
-            icon = HubUtilityIcons.SiteAvailability,
         ),
     )
 
