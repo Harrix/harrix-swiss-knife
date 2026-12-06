@@ -111,6 +111,33 @@ def test_exclude_table_editor(qapp: QApplication) -> None:  # noqa: ARG001
     assert not should_attach_spellcheck(editor)
 
 
+def test_line_edit_rtl_selection_survives_origin_probe(qapp: QApplication) -> None:
+    """Right-to-left selection must keep the caret at the left end after probe."""
+    assert qapp is not None
+    host = QWidget()
+    layout = QVBoxLayout(host)
+    line = QLineEdit()
+    layout.addWidget(line)
+    install_line_edit_search_chrome(line, clear_tooltip="Clear filter")
+    line.setText("Stepper")
+    line.resize(320, 36)
+    host.show()
+    qapp.processEvents()
+    controller = LineEditSpellController(line, engine=_MarkAllMisspelled())
+    qapp.processEvents()
+    # Same geometry as a mouse drag from index 7 toward 3.
+    line.setSelection(7, -4)
+    assert line.selectedText() == "pper"
+    assert line.selectionStart() == 3
+    assert line.cursorPosition() == 3
+    controller._refresh_origin_cache()
+    qapp.processEvents()
+    assert line.selectedText() == "pper"
+    assert line.selectionStart() == 3
+    assert line.cursorPosition() == 3
+    host.close()
+
+
 def test_line_edit_select_all_survives_spellcheck_repaint(qapp: QApplication) -> None:
     """Ctrl+A / selectAll must keep the selection after underline paint."""
     assert qapp is not None

@@ -111,6 +111,10 @@ class LineEditSpellController(QObject):
 
     def _on_cursor_position_changed(self, _old: int = 0, _new: int = 0) -> None:
         """Refresh cached text origin when horizontal scroll may have changed."""
+        # Mouse-drag selection mutates the caret on every move; probing caret 0
+        # would reset the active drag (RTL select never grows).
+        if QGuiApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+            return
         self._refresh_origin_cache()
         if self._misspellings:
             self._line_edit.update()
@@ -142,6 +146,8 @@ class LineEditSpellController(QObject):
         if not text:
             self._origin_x = None
             return
+        if QGuiApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+            return
 
         option = QStyleOptionFrame()
         line_edit.initStyleOption(option)
@@ -153,6 +159,9 @@ class LineEditSpellController(QObject):
         had_selection = line_edit.hasSelectedText()
         selection_start = line_edit.selectionStart() if had_selection else 0
         selection_length = len(line_edit.selectedText()) if had_selection else 0
+        # Positive setSelection always leaves the caret at the right end; preserve
+        # RTL / Shift+Left selections where the caret sits at selectionStart.
+        cursor_at_selection_start = had_selection and old == selection_start
         updates = line_edit.updatesEnabled()
         line_edit.blockSignals(True)  # noqa: FBT003
         line_edit.setUpdatesEnabled(False)
@@ -163,7 +172,10 @@ class LineEditSpellController(QObject):
             probed = float(line_edit.cursorRect().x())
         finally:
             if had_selection:
-                line_edit.setSelection(selection_start, selection_length)
+                if cursor_at_selection_start:
+                    line_edit.setSelection(selection_start + selection_length, -selection_length)
+                else:
+                    line_edit.setSelection(selection_start, selection_length)
             else:
                 line_edit.setCursorPosition(old)
             line_edit.setUpdatesEnabled(updates)
