@@ -373,7 +373,7 @@ def _source_cell(
         return host
 
     rank = state.rank_name
-    label.setText(f"{rank} Full Combo" if state.full_combo else f"{rank} ·")
+    label.setText(f"{rank} Full Combo" if state.full_combo else rank)
     kind = clear_status_kind(
         difficulty=difficulty,
         rank_name=state.rank_name,

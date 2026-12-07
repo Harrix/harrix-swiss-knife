@@ -779,7 +779,7 @@ class SongDetailDialog(QDialog):
 def _clear_result_text(state: SourceClearState | None, *, with_score: bool = False) -> str:
     if state is None:
         return "—"
-    result = f"{state.rank_name} Full Combo" if state.full_combo else f"{state.rank_name} ·"
+    result = f"{state.rank_name} Full Combo" if state.full_combo else state.rank_name
     if with_score and state.high_score > 0:
         return f"{result} · {_format_score(state.high_score)}"
     return result
