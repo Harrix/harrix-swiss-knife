@@ -739,18 +739,20 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 ORDER BY pack COLLATE NOCASE, title COLLATE NOCASE
                 """
             ).fetchall()
+            # Progress stays Standard-only; New badges match album detail (all modes).
             clears = conn.execute(
                 """
-                SELECT level_id, difficulty, source, sync_run_id
+                SELECT level_id, difficulty, source, sync_run_id, characteristic
                 FROM clears_current
-                WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'
+                WHERE level_id NOT LIKE 'custom_level_%'
                 """
             ).fetchall()
 
         cleared_keys: set[tuple[str, int]] = set()
         new_levels: set[str] = set()
-        for level_id, difficulty, source, sync_run_id in clears:
-            cleared_keys.add((str(level_id), int(difficulty)))
+        for level_id, difficulty, source, sync_run_id, characteristic in clears:
+            if str(characteristic) == "Standard":
+                cleared_keys.add((str(level_id), int(difficulty)))
             sync_i = int(sync_run_id) if sync_run_id is not None else None
             if _is_new_for_source(str(source), sync_i, latest_by_source):
                 new_levels.add(str(level_id))
@@ -2029,18 +2031,20 @@ def list_packs(self) -> list[PackSummary]:
                 ORDER BY pack COLLATE NOCASE, title COLLATE NOCASE
                 """
             ).fetchall()
+            # Progress stays Standard-only; New badges match album detail (all modes).
             clears = conn.execute(
                 """
-                SELECT level_id, difficulty, source, sync_run_id
+                SELECT level_id, difficulty, source, sync_run_id, characteristic
                 FROM clears_current
-                WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'
+                WHERE level_id NOT LIKE 'custom_level_%'
                 """
             ).fetchall()
 
         cleared_keys: set[tuple[str, int]] = set()
         new_levels: set[str] = set()
-        for level_id, difficulty, source, sync_run_id in clears:
-            cleared_keys.add((str(level_id), int(difficulty)))
+        for level_id, difficulty, source, sync_run_id, characteristic in clears:
+            if str(characteristic) == "Standard":
+                cleared_keys.add((str(level_id), int(difficulty)))
             sync_i = int(sync_run_id) if sync_run_id is not None else None
             if _is_new_for_source(str(source), sync_i, latest_by_source):
                 new_levels.add(str(level_id))
