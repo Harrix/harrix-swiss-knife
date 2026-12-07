@@ -20,7 +20,9 @@ from harrix_swiss_knife.apps.common.ui_chrome import drop_zone_qss
 from harrix_swiss_knife.apps.common.widgets.drop_zone_drag_feedback import watch_external_file_drag
 from harrix_swiss_knife.apps.common.widgets.path_drop_helpers import install_url_drop_handlers
 from harrix_swiss_knife.fluent.style import drop_zone_qss as fluent_drop_zone_qss
+from harrix_swiss_knife.fluent.style import soft_drop_zone_qss as fluent_soft_drop_zone_qss
 from harrix_swiss_knife.fluent.theme import bind_theme, is_fluent_themed, palette_for
+from harrix_swiss_knife.fluent.tokens import RADIUS_CONTROL
 from harrix_swiss_knife.qt_lucide_icon import (
     CLEAR_BUTTON_ICON,
     make_lucide_push_button,
@@ -28,6 +30,8 @@ from harrix_swiss_knife.qt_lucide_icon import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+_DROP_SELECTOR = "#file_drop_area"
 
 
 class FileDropWidget(QWidget):
@@ -110,14 +114,29 @@ class FileDropWidget(QWidget):
         self._external_file_drag = active
         self._refresh_drop_style()
 
+    def _quiet_idle_drop_qss(self) -> str:
+        """Match ImagePicker compact idle: soft hairline strip, not a permanent dashed card."""
+        if is_fluent_themed(self):
+            return fluent_soft_drop_zone_qss(palette_for(self), _DROP_SELECTOR, padding="20px")
+        muted = "#888"
+        return f"""
+{_DROP_SELECTOR} {{
+    border: 1px solid #dbdbdb;
+    border-radius: {RADIUS_CONTROL}px;
+    padding: 20px;
+    background-color: #fafafa;
+    color: {muted};
+}}
+""".strip()
+
     def _refresh_drop_style(self) -> None:
-        self.file_label.setStyleSheet(
-            drop_style(
-                self,
-                selected=bool(self.file_path),
-                focused=self._external_file_drag and not self.file_path,
-            ),
-        )
+        selected = bool(self.file_path)
+        focused = self._external_file_drag and not selected
+        if not selected and not focused:
+            sheet = self._quiet_idle_drop_qss()
+        else:
+            sheet = drop_style(self, selected=selected, focused=focused)
+        self.file_label.setStyleSheet(sheet)
 
     def _set_file(self, file_path: str) -> None:
         self.file_path = file_path
@@ -129,6 +148,7 @@ class FileDropWidget(QWidget):
         layout = QVBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         self.file_label = QLabel(self._hint_text)
+        self.file_label.setObjectName("file_drop_area")
         self.file_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.file_label.setMinimumHeight(60)
         self.file_label.setWordWrap(True)
@@ -150,6 +170,7 @@ class FileDropWidget(QWidget):
         layout.addLayout(button_layout)
         self.setLayout(layout)
         bind_theme(self, self._refresh_drop_style)
+        self._refresh_drop_style()
 
 
 class FilesListWidget(QWidget):
@@ -225,14 +246,23 @@ class FilesListWidget(QWidget):
 
 
 def drop_style(widget: QWidget, *, selected: bool, focused: bool = False) -> str:
-    """Return drop-zone QSS: Fluent card colors in themed Windows, Harrix white zone elsewhere."""
-    padding = "10px" if selected else "20px"
+    """Return selected/focused drop-zone QSS (idle uses soft strip on `FileDropWidget`)."""
+    if selected:
+        padding = "10px"
+        if is_fluent_themed(widget):
+            return fluent_drop_zone_qss(
+                palette_for(widget),
+                _DROP_SELECTOR,
+                selected=True,
+                padding=padding,
+            )
+        return drop_zone_qss(selector=_DROP_SELECTOR, selected=True, padding=padding)
+
     if is_fluent_themed(widget):
         return fluent_drop_zone_qss(
             palette_for(widget),
-            "QLabel",
-            selected=selected,
-            focused=focused and not selected,
-            padding=padding,
+            _DROP_SELECTOR,
+            focused=focused,
+            padding="20px",
         )
-    return drop_zone_qss(selected=selected, focused=focused and not selected, padding=padding)
+    return drop_zone_qss(selector=_DROP_SELECTOR, focused=focused, padding="20px")
