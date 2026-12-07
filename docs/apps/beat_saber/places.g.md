@@ -33,6 +33,7 @@ lang: en
 - [🔧 Function `places_inbox_dir`](#-function-places_inbox_dir)
 - [🔧 Function `places_root`](#-function-places_root)
 - [🔧 Function `pull_quest_screenshot`](#-function-pull_quest_screenshot)
+- [🔧 Function `quest_screenshot_gallery_caption`](#-function-quest_screenshot_gallery_caption)
 - [🔧 Function `resolve_song_from_catalog`](#-function-resolve_song_from_catalog)
 - [🔧 Function `unique_inbox_path`](#-function-unique_inbox_path)
 - [🔧 Function `unique_place_archive_path`](#-function-unique_place_archive_path)
@@ -665,6 +666,30 @@ def pull_quest_screenshot(db_path: Path, adb: Path, serial: str, screenshot: Que
         msg = detail or f"adb pull failed for `{screenshot.remote_name}`"
         raise RuntimeError(msg)
     return local_path
+```
+
+</details>
+
+## 🔧 Function `quest_screenshot_gallery_caption`
+
+```python
+def quest_screenshot_gallery_caption(remote_name: str) -> str
+```
+
+Return a short gallery label that keeps the Quest screenshot date visible.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def quest_screenshot_gallery_caption(remote_name: str) -> str:
+    name = Path(remote_name).name
+    match = _QUEST_SCREENSHOT_RE.fullmatch(name)
+    if match is None:
+        return Path(name).stem
+    date_part = match.group(1)
+    time_part = match.group(2)
+    return f"{date_part[:4]}-{date_part[4:6]}-{date_part[6:8]} {time_part[:2]}:{time_part[2:4]}:{time_part[4:6]}"
 ```
 
 </details>

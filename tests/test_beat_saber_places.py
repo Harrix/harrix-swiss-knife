@@ -9,7 +9,10 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from harrix_swiss_knife.apps.beat_saber.database_manager import DatabaseManager
-from harrix_swiss_knife.apps.beat_saber.places import format_place_archive_name
+from harrix_swiss_knife.apps.beat_saber.places import (
+    format_place_archive_name,
+    quest_screenshot_gallery_caption,
+)
 
 
 @pytest.fixture
@@ -114,6 +117,11 @@ def test_latest_leaderboard_places_compute_best_place_and_stale_status(tmp_path:
     assert row.dat_score == 500_000
     assert row.status == "Stale (Dat higher)"
     db.close()
+
+
+def test_quest_screenshot_gallery_caption_keeps_date_visible() -> None:
+    assert quest_screenshot_gallery_caption("com.beatgames.beatsaber-20261207-220010.jpg") == "2026-12-07 22:00:10"
+    assert quest_screenshot_gallery_caption("other-shot.png") == "other-shot"
 
 
 def test_seen_place_screenshot_names_round_trip(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001

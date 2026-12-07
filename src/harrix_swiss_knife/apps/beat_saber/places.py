@@ -9,6 +9,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime
 from difflib import SequenceMatcher
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from harrix_swiss_knife.actions.common.adb import adb_pull
@@ -22,8 +23,6 @@ from harrix_swiss_knife.integrations.bothub import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from PySide6.QtWidgets import QWidget
 
 _ADB_TIMEOUT_SEC = 120.0
@@ -398,6 +397,17 @@ def pull_quest_screenshot(db_path: Path, adb: Path, serial: str, screenshot: Que
         msg = detail or f"adb pull failed for `{screenshot.remote_name}`"
         raise RuntimeError(msg)
     return local_path
+
+
+def quest_screenshot_gallery_caption(remote_name: str) -> str:
+    """Return a short gallery label that keeps the Quest screenshot date visible."""
+    name = Path(remote_name).name
+    match = _QUEST_SCREENSHOT_RE.fullmatch(name)
+    if match is None:
+        return Path(name).stem
+    date_part = match.group(1)
+    time_part = match.group(2)
+    return f"{date_part[:4]}-{date_part[4:6]}-{date_part[6:8]} {time_part[:2]}:{time_part[2:4]}:{time_part[4:6]}"
 
 
 def resolve_song_from_catalog(

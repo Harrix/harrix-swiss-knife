@@ -623,7 +623,7 @@ class SelectableImageTile(QWidget):
         caption = item.caption.strip() or item.path.name
         self.setFixedWidth(_TILE_WIDTH)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(f"{caption}\nDouble-click to preview")
+        self.setToolTip(f"{item.path.name}\nDouble-click to preview")
         self.setStyleSheet(
             f"SelectableImageTile {{ border: 1px solid {INPUT_BORDER}; border-radius: 8px; background: #ffffff;}}"
         )
@@ -639,13 +639,16 @@ class SelectableImageTile(QWidget):
         self._check.setChecked(item.checked)
         self._check.toggled.connect(self._on_toggled)
         self._check.setText("")
-        self._check.setToolTip(caption)
+        self._check.setToolTip(item.path.name)
         top.addWidget(self._check, 0, Qt.AlignmentFlag.AlignTop)
-        self._caption = QLabel(self)
+        self._caption = QLabel(caption, self)
+        caption_font = QFont(self._caption.font())
+        caption_font.setPointSize(_CAPTION_POINT_SIZE)
+        self._caption.setFont(caption_font)
+        self._caption.setWordWrap(True)
+        self._caption.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self._caption.setStyleSheet(f"color: {MUTED_TEXT};")
-        self._caption.setToolTip(caption)
-        metrics = QFontMetrics(self._caption.font())
-        self._caption.setText(metrics.elidedText(caption, Qt.TextElideMode.ElideMiddle, _THUMB_SIDE - 8))
+        self._caption.setToolTip(item.path.name)
         top.addWidget(self._caption, 1)
         root.addLayout(top)
 
@@ -716,7 +719,7 @@ def __init__(self, item: SelectableGalleryItem, parent: QWidget | None = None) -
         caption = item.caption.strip() or item.path.name
         self.setFixedWidth(_TILE_WIDTH)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(f"{caption}\nDouble-click to preview")
+        self.setToolTip(f"{item.path.name}\nDouble-click to preview")
         self.setStyleSheet(
             f"SelectableImageTile {{ border: 1px solid {INPUT_BORDER}; border-radius: 8px; background: #ffffff;}}"
         )
@@ -732,13 +735,16 @@ def __init__(self, item: SelectableGalleryItem, parent: QWidget | None = None) -
         self._check.setChecked(item.checked)
         self._check.toggled.connect(self._on_toggled)
         self._check.setText("")
-        self._check.setToolTip(caption)
+        self._check.setToolTip(item.path.name)
         top.addWidget(self._check, 0, Qt.AlignmentFlag.AlignTop)
-        self._caption = QLabel(self)
+        self._caption = QLabel(caption, self)
+        caption_font = QFont(self._caption.font())
+        caption_font.setPointSize(_CAPTION_POINT_SIZE)
+        self._caption.setFont(caption_font)
+        self._caption.setWordWrap(True)
+        self._caption.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self._caption.setStyleSheet(f"color: {MUTED_TEXT};")
-        self._caption.setToolTip(caption)
-        metrics = QFontMetrics(self._caption.font())
-        self._caption.setText(metrics.elidedText(caption, Qt.TextElideMode.ElideMiddle, _THUMB_SIDE - 8))
+        self._caption.setToolTip(item.path.name)
         top.addWidget(self._caption, 1)
         root.addLayout(top)
 

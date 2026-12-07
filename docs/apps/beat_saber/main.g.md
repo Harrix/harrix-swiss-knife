@@ -591,7 +591,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             SelectableGalleryItem(
                 path=path,
                 checked=True,
-                caption=Path(remote_name).stem if remote_name else path.name,
+                caption=places.quest_screenshot_gallery_caption(remote_name or path.name),
                 key=remote_name,
             )
             for path, _source, _observed_at, remote_name, _remote_size in staged
