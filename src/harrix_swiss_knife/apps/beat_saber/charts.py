@@ -78,7 +78,7 @@ _COLUMN_LABELS: dict[str, str] = {
 }
 _COLUMN_ICONS: dict[str, str] = {
     "pc": "monitor",
-    "quest": "smartphone",
+    "quest": "rectangle-goggles",
     "combined": "layers",
 }
 _PCT_HIGH = 80.0

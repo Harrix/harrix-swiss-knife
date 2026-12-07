@@ -124,7 +124,7 @@ _ALBUM_ICON = 128
 _ALBUM_BADGE_PAD = notification_badge_pad(_ALBUM_ICON)
 _MENU_ACTION_ICONS: tuple[tuple[str, str], ...] = (
     ("action_sync_pc", "monitor"),
-    ("action_sync_quest", "smartphone"),
+    ("action_sync_quest", "rectangle-goggles"),
     ("action_import_pc_places", "image-up"),
     ("action_import_quest_places", "camera"),
     ("action_import_backups", "folder-input"),
