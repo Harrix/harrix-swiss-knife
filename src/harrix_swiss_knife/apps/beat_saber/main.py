@@ -15,7 +15,17 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import harrix_pylib as h
 from PySide6.QtCore import QEvent, QModelIndex, QObject, QPersistentModelIndex, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QIcon, QMouseEvent, QPainter, QPixmap, QStandardItem, QStandardItemModel
+from PySide6.QtGui import (
+    QAction,
+    QBrush,
+    QColor,
+    QIcon,
+    QMouseEvent,
+    QPainter,
+    QPixmap,
+    QStandardItem,
+    QStandardItemModel,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -86,6 +96,7 @@ from harrix_swiss_knife.beat_saber_saves.paths import default_export_zip_path, p
 from harrix_swiss_knife.fluent.app_chrome import style_fluent_table
 from harrix_swiss_knife.installer.icon_assets import apply_window_icon
 from harrix_swiss_knife.paths import get_config_path_str
+from harrix_swiss_knife.qt_lucide_icon import apply_lucide_action_icon, apply_menu_icon_size
 from harrix_swiss_knife.toast_countdown_notification import ToastCountdownNotification
 from harrix_swiss_knife.toast_progress_notification import ToastProgressNotification
 from harrix_swiss_knife.win11_caption import install_win11_caption, try_handle_win11_caption_native_event
@@ -103,6 +114,22 @@ _ROLE_LEVEL_ID = Qt.ItemDataRole.UserRole + 1
 _ROLE_PACK = Qt.ItemDataRole.UserRole + 2
 _ALBUM_ICON = 128
 _ALBUM_BADGE_PAD = notification_badge_pad(_ALBUM_ICON)
+_MENU_ACTION_ICONS: tuple[tuple[str, str], ...] = (
+    ("action_sync_pc", "monitor"),
+    ("action_sync_quest", "smartphone"),
+    ("action_import_pc_places", "image-up"),
+    ("action_import_quest_places", "camera"),
+    ("action_import_backups", "folder-input"),
+    ("action_refresh_catalog", "library"),
+    ("action_download_covers", "image-down"),
+    ("action_download_album_covers", "disc-3"),
+    ("action_refresh_views", "refresh-cw"),
+    ("action_export_pc", "hard-drive-upload"),
+    ("action_export_quest", "upload"),
+    ("action_import_pc", "hard-drive-download"),
+    ("action_import_quest", "download"),
+    ("action_backup_db", "database-backup"),
+)
 _ALBUM_ICON_SLOT = _ALBUM_ICON + _ALBUM_BADGE_PAD
 _ALBUM_CARD_WIDTH = _ALBUM_ICON_SLOT + 24
 _ALBUM_CARD_HEIGHT = _ALBUM_ICON_SLOT + 64
@@ -179,6 +206,17 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         super().on_settings()
         self._app_config = h.dev.config_load(get_config_path_str())
         self._refresh_all_views()
+
+    def _apply_menu_action_icons(self) -> None:
+        """Attach Lucide icons to Sync and Saves menu actions."""
+        for attr_name, icon_name in _MENU_ACTION_ICONS:
+            action = getattr(self, attr_name, None)
+            if isinstance(action, QAction):
+                apply_lucide_action_icon(action, icon_name)
+        for menu_name in ("menuSync", "menuSaves", "menuFile", "menuHelp"):
+            menu = getattr(self, menu_name, None)
+            if isinstance(menu, QMenu):
+                apply_menu_icon_size(menu)
 
     def _apply_scores_song_cover_chrome(self, *, mode: str, song_column: int) -> None:
         """Use a spanning cover delegate in Compare/Missing; keep compact icons elsewhere."""
@@ -1483,6 +1521,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._place_menu_bar_on_tab_row()
         install_win11_caption(self)
         self._apply_exit_about_menu_emojis()
+        self._apply_menu_action_icons()
 
         self.action_sync_pc.triggered.connect(self._on_sync_pc)
         self.action_sync_quest.triggered.connect(self._on_sync_quest)

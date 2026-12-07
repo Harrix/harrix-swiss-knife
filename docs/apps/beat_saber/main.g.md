@@ -97,6 +97,17 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._app_config = h.dev.config_load(get_config_path_str())
         self._refresh_all_views()
 
+    def _apply_menu_action_icons(self) -> None:
+        """Attach Lucide icons to Sync and Saves menu actions."""
+        for attr_name, icon_name in _MENU_ACTION_ICONS:
+            action = getattr(self, attr_name, None)
+            if isinstance(action, QAction):
+                apply_lucide_action_icon(action, icon_name)
+        for menu_name in ("menuSync", "menuSaves", "menuFile", "menuHelp"):
+            menu = getattr(self, menu_name, None)
+            if isinstance(menu, QMenu):
+                apply_menu_icon_size(menu)
+
     def _apply_scores_song_cover_chrome(self, *, mode: str, song_column: int) -> None:
         """Use a spanning cover delegate in Compare/Missing; keep compact icons elsewhere."""
         table = self.tableView_scores
@@ -1400,6 +1411,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._place_menu_bar_on_tab_row()
         install_win11_caption(self)
         self._apply_exit_about_menu_emojis()
+        self._apply_menu_action_icons()
 
         self.action_sync_pc.triggered.connect(self._on_sync_pc)
         self.action_sync_quest.triggered.connect(self._on_sync_quest)
