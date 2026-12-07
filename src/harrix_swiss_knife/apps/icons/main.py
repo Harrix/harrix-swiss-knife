@@ -1454,30 +1454,39 @@ class MainWindow(QMainWindow, AppWindowMixin):
             return str(candidate)
 
     def _folder_combo_entries(self) -> list[tuple[str, str, str]]:
-        """Return `(label, path_str, resolve_key)` rows for the Folder combo."""
-        pinned = load_pinned_folders()
+        """Return `(label, path_str, resolve_key)` rows for the Folder combo.
+
+        Pinned libraries first, then recent folders from Add folder / Open folder
+        (newest first). The open library is always included even if it fell out of
+        both lists.
+
+        """
         seen: set[str] = set()
         entries: list[tuple[str, str, str]] = []
-        current_key = self._folder_combo_current_key()
-        for path in pinned:
+
+        def append_path(path: Path) -> None:
             if not path.is_dir():
-                continue
+                return
             try:
                 key = str(path.resolve())
             except OSError:
                 key = str(path)
             if key in seen:
-                continue
+                return
             seen.add(key)
             entries.append((self._folder_display_name(path), str(path), key))
+
+        for path in load_pinned_folders():
+            append_path(path)
+        for path in load_recent_folders():
+            append_path(path)
+        current_key = self._folder_combo_current_key()
         if self._repo_root is not None and current_key not in seen:
-            label = f"{self._folder_display_name(self._repo_root)} (current)"
-            entries.insert(0, (label, str(self._repo_root), current_key))
+            append_path(self._repo_root)
         elif self._repo_root is None and current_key and current_key not in seen:
             last = load_last_folder()
-            if last is not None and last.is_dir():
-                label = f"{self._folder_display_name(last)} (current)"
-                entries.insert(0, (label, str(last), current_key))
+            if last is not None:
+                append_path(last)
         return entries
 
     def _folder_combo_matches(self, desired: list[tuple[str, str, str]], selected: int) -> bool:
