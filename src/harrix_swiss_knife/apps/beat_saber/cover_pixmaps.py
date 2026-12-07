@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QPointF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap
 
-from harrix_swiss_knife.apps.common.ui_chrome import SELECTION_BORDER
+from harrix_swiss_knife.apps.common.ui_chrome import BUTTON_SUCCESS_BG, SELECTION_BORDER
 from harrix_swiss_knife.qt_lucide_icon import create_lucide_icon
 
 if TYPE_CHECKING:
@@ -15,13 +15,16 @@ if TYPE_CHECKING:
 
 _NEW_CLEAR_TOOLTIP = "New clears on latest sync"
 _BADGE_RING = 2.0
+# Soft success wash (Fluent light `success_bg`) for New album/song chrome.
+NEW_CLEAR_BG = "#dff6dd"
+NEW_CLEAR_BADGE = BUTTON_SUCCESS_BG
 
 
 def cover_icon_with_badge_slot(
     pixmap: QPixmap,
     *,
     show_badge: bool = False,
-    color: str = SELECTION_BORDER,
+    color: str = NEW_CLEAR_BADGE,
     diameter: int | None = None,
 ) -> QPixmap:
     """Keep cover full size; add a top/right margin for an optional overhanging badge.
@@ -103,7 +106,7 @@ def square_cover_pixmap(
 def with_notification_dot(
     pixmap: QPixmap,
     *,
-    color: str = SELECTION_BORDER,
+    color: str = NEW_CLEAR_BADGE,
     diameter: int | None = None,
 ) -> QPixmap:
     """Return a copy of `pixmap` with a top-right unread badge that overhangs the cover."""

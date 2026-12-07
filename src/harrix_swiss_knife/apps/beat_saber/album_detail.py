@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from harrix_swiss_knife.apps.beat_saber import covers
 from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import (
+    NEW_CLEAR_BADGE,
     cover_icon_with_badge_slot,
     new_clear_tooltip,
     notification_badge_pad,
@@ -27,7 +28,6 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     BUTTON_DANGER_BG,
     BUTTON_SUCCESS_BG,
     MUTED_TEXT,
-    SELECTION_BORDER,
 )
 from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_DEFAULT, clear_status_kind
 from harrix_swiss_knife.fluent.theme import bind_theme, fluent_font
@@ -203,8 +203,8 @@ class AlbumSongCard(FluentInteractiveCard):
         self.setMinimumWidth(320)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.setToolTip(f"{song.title}\n{song.summary}")
-        # Soft brand wash so New-badge songs stand out beside plain cards.
-        self.set_accent_tint(enabled=song.is_new)
+        # Soft success wash so New-badge songs stand out beside plain cards.
+        self.set_success_tint(enabled=song.is_new)
         bind_theme(self, self.update)
 
         root = QHBoxLayout(self)
@@ -318,7 +318,7 @@ def _cover_pixmap(path: Path | None, edge: int) -> QPixmap:
 
 
 def _inline_notification_dot(parent: QWidget) -> QLabel:
-    """Small blue unread marker next to a newly changed clear."""
+    """Small green unread marker next to a newly changed clear."""
     label = QLabel(parent)
     label.setFixedSize(8, 8)
     label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -326,7 +326,7 @@ def _inline_notification_dot(parent: QWidget) -> QLabel:
     label.setStyleSheet(
         f"""
         QLabel {{
-            background-color: {SELECTION_BORDER};
+            background-color: {NEW_CLEAR_BADGE};
             border: 1px solid #ffffff;
             border-radius: 4px;
         }}

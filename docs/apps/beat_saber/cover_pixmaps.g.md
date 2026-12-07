@@ -23,7 +23,7 @@ lang: en
 ## 🔧 Function `cover_icon_with_badge_slot`
 
 ```python
-def cover_icon_with_badge_slot(pixmap: QPixmap, *, show_badge: bool = False, color: str = SELECTION_BORDER, diameter: int | None = None) -> QPixmap
+def cover_icon_with_badge_slot(pixmap: QPixmap, *, show_badge: bool = False, color: str = NEW_CLEAR_BADGE, diameter: int | None = None) -> QPixmap
 ```
 
 Keep cover full size; add a top/right margin for an optional overhanging badge.
@@ -38,7 +38,7 @@ def cover_icon_with_badge_slot(
     pixmap: QPixmap,
     *,
     show_badge: bool = False,
-    color: str = SELECTION_BORDER,
+    color: str = NEW_CLEAR_BADGE,
     diameter: int | None = None,
 ) -> QPixmap:
     if pixmap.isNull():
@@ -169,7 +169,7 @@ def square_cover_pixmap(
 ## 🔧 Function `with_notification_dot`
 
 ```python
-def with_notification_dot(pixmap: QPixmap, *, color: str = SELECTION_BORDER, diameter: int | None = None) -> QPixmap
+def with_notification_dot(pixmap: QPixmap, *, color: str = NEW_CLEAR_BADGE, diameter: int | None = None) -> QPixmap
 ```
 
 Return a copy of `pixmap` with a top-right unread badge that overhangs the cover.
@@ -181,7 +181,7 @@ Return a copy of `pixmap` with a top-right unread badge that overhangs the cover
 def with_notification_dot(
     pixmap: QPixmap,
     *,
-    color: str = SELECTION_BORDER,
+    color: str = NEW_CLEAR_BADGE,
     diameter: int | None = None,
 ) -> QPixmap:
     return cover_icon_with_badge_slot(pixmap, show_badge=True, color=color, diameter=diameter)

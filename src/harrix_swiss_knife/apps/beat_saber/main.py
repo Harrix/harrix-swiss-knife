@@ -41,6 +41,7 @@ from harrix_swiss_knife.apps.beat_saber import covers, database_manager, dialogs
 from harrix_swiss_knife.apps.beat_saber.album_detail import AlbumDetailPanel
 from harrix_swiss_knife.apps.beat_saber.charts import BeatSaberChartsPanel
 from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import (
+    NEW_CLEAR_BG,
     cover_icon_with_badge_slot,
     new_clear_tooltip,
     notification_badge_pad,
@@ -1111,6 +1112,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 item.setIcon(QIcon(self._pack_cover_pixmap(pack)))
                 if pack.is_new:
                     item.setToolTip(new_clear_tooltip())
+                    item.setBackground(QBrush(QColor(NEW_CLEAR_BG)))
                 item.setSizeHint(QSize(_ALBUM_CARD_WIDTH, _ALBUM_CARD_HEIGHT))
                 item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
                 self.list_albums.addItem(item)
