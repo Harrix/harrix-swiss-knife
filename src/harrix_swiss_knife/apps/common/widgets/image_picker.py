@@ -44,6 +44,7 @@ from harrix_swiss_knife.fluent.style import drop_zone_qss as fluent_drop_zone_qs
 from harrix_swiss_knife.fluent.style import soft_drop_zone_qss as fluent_soft_drop_zone_qss
 from harrix_swiss_knife.fluent.theme import bind_theme, css, is_fluent_themed, palette_for
 from harrix_swiss_knife.fluent.tokens import RADIUS_CONTROL
+from harrix_swiss_knife.qt_flow_layout import FlowLayout
 from harrix_swiss_knife.qt_lucide_icon import (
     CLEAR_BUTTON_ICON,
     apply_lucide_button_icon,
@@ -75,6 +76,10 @@ _MIME_BY_SUFFIX: dict[str, str] = {
     ".webp": "image/webp",
     ".avif": "image/avif",
 }
+
+# Preferred / max multi-thumb cell when wrapping into rows (floor stays THUMB_SIZE_MIN).
+_THUMB_SIZE_PREFERRED = 168
+_THUMB_SIZE_MAX = 220
 
 # Shared look for all modes (same as New Markdown `images` field).
 _DEFAULT_COMPACT_HINT = "Drag and drop images here, or paste (Ctrl+V)"
@@ -561,7 +566,7 @@ class ImagePicker(QWidget):
             parent=self._thumbs_container,
         )
         self._thumbnail_items.append(thumb)
-        self._thumbs_layout.insertWidget(self._thumbs_layout.count() - 1, thumb)
+        self._thumbs_layout.addWidget(thumb)
         self._update_multi_drop_state()
         self.image_changed.emit()
 
@@ -653,34 +658,30 @@ class ImagePicker(QWidget):
             self._on_paths([temp_path])
 
     def _compute_multi_thumb_cell(self) -> tuple[int, int]:
-        """Return per-thumbnail max width/height that fits the visible scroll viewport."""
+        """Return a readable per-thumb cell; thumbs wrap into rows instead of one tiny strip."""
         count = len(self._thumbnail_items)
         if count <= 0:
             return THUMB_SIZE_MIN, THUMB_SIZE_MIN
         scroll = getattr(self, "_thumbs_scroll", None)
         drop = getattr(self, "_drop_area", None)
         avail_w = 0
-        avail_h = 0
         if scroll is not None:
-            viewport = scroll.viewport()
-            avail_w = max(0, viewport.width())
-            avail_h = max(0, viewport.height())
+            avail_w = max(0, scroll.viewport().width())
         # Scroll may still be 0x0 right after setVisible; fall back to the drop frame.
-        if (avail_w <= 0 or avail_h <= 0) and drop is not None:
+        if avail_w <= 0 and drop is not None:
             avail_w = max(avail_w, drop.width() - 48)
-            avail_h = max(avail_h, drop.height() - 24)
-        if avail_w <= 0 or avail_h <= 0:
-            return THUMB_SIZE_MIN, THUMB_SIZE_MIN
+        if avail_w <= 0:
+            return _THUMB_SIZE_PREFERRED, _THUMB_SIZE_PREFERRED
         layout = getattr(self, "_thumbs_layout", None)
-        spacing = layout.spacing() if layout is not None else 8
+        spacing = 8  # matches FlowLayout(h_spacing=8) in `_setup_picker_ui`
         margins = layout.contentsMargins() if layout is not None else None
         margin_w = (margins.left() + margins.right()) if margins is not None else 8
-        margin_h = (margins.top() + margins.bottom()) if margins is not None else 8
-        gaps = spacing * max(0, count - 1)
-        # Never exceed the viewport — a THUMB_SIZE_MIN floor larger than avail_h clips.
-        cell_w = max(1, (avail_w - gaps - margin_w) // count)
-        cell_h = max(1, avail_h - margin_h)
-        return cell_w, cell_h
+        content_w = max(1, avail_w - margin_w)
+        ideal_cols = max(1, (content_w + spacing) // (_THUMB_SIZE_PREFERRED + spacing))
+        cols = min(ideal_cols, count)
+        cell = (content_w - spacing * (cols - 1)) // cols
+        cell = max(THUMB_SIZE_MIN, min(_THUMB_SIZE_MAX, cell))
+        return cell, cell
 
     def _copy_to_save_dir_single(self, source: Path) -> Path:
         if self._save_dir is None:
@@ -935,7 +936,7 @@ class ImagePicker(QWidget):
                 button.setStyleSheet(sheet)
 
     def _relayout_multi_thumbnails(self) -> None:
-        """Fit each thumbnail fully inside the visible viewport (no crop)."""
+        """Size thumbs for wrapping rows that fill the drop zone width."""
         if self._relayouting_thumbs:
             return
         if self._mode != ImagePickerMode.MULTI or not self._thumbnail_items:
@@ -947,21 +948,19 @@ class ImagePicker(QWidget):
             cell_w, cell_h = self._compute_multi_thumb_cell()
             for thumb in self._thumbnail_items:
                 thumb.set_display_bounds(cell_w, cell_h)
-            margins = self._thumbs_layout.contentsMargins()
-            spacing = self._thumbs_layout.spacing()
-            count = len(self._thumbnail_items)
-            thumbs_w = sum(thumb.width() for thumb in self._thumbnail_items)
-            thumbs_h = max((thumb.height() for thumb in self._thumbnail_items), default=THUMB_SIZE_MIN)
-            width = margins.left() + margins.right() + thumbs_w + spacing * max(0, count - 1)
-            height = margins.top() + margins.bottom() + thumbs_h
             viewport = self._thumbs_scroll.viewport()
-            # Wide enough for horizontal scroll when many thumbs; do not force the
-            # container taller than content (that used to inflate min-height and clip).
-            self._thumbs_container.setMinimumSize(
-                max(width, viewport.width() if count == 1 else width),
-                height,
+            width = max(1, viewport.width())
+            # Match viewport width so FlowLayout wraps instead of growing sideways.
+            self._thumbs_container.setMinimumWidth(width)
+            self._thumbs_container.setMaximumWidth(width)
+            layout = self._thumbs_layout
+            height = (
+                layout.heightForWidth(width)
+                if isinstance(layout, FlowLayout)
+                else max((thumb.height() for thumb in self._thumbnail_items), default=THUMB_SIZE_MIN) + 8
             )
-            self._thumbs_scroll.setMinimumHeight(THUMB_SIZE_MIN + 16)
+            self._thumbs_container.setMinimumHeight(height)
+            self._thumbs_scroll.setMinimumHeight(max(_THUMB_SIZE_PREFERRED + 16, min(height, max(viewport.height(), 1))))
         finally:
             self._relayouting_thumbs = False
 
@@ -1078,10 +1077,7 @@ class ImagePicker(QWidget):
         else:
             self._thumbs_container = QWidget()
             self._thumbs_container.setStyleSheet("background: transparent;")
-            self._thumbs_layout = QHBoxLayout(self._thumbs_container)
-            self._thumbs_layout.setContentsMargins(4, 4, 4, 4)
-            self._thumbs_layout.setSpacing(8)
-            self._thumbs_layout.addStretch()
+            self._thumbs_layout = FlowLayout(self._thumbs_container, margin=4, h_spacing=8, v_spacing=8)
 
             self._drop_hint = QLabel(self._hint_text or _DEFAULT_MULTI_HINT)
             self._drop_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1093,15 +1089,14 @@ class ImagePicker(QWidget):
             self._thumbs_scroll.setFrameShape(QFrame.Shape.NoFrame)
             self._thumbs_scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
             self._thumbs_scroll.setWidgetResizable(True)
-            self._thumbs_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-            # AsNeeded: tall screenshots must remain reachable if fit is still short.
+            self._thumbs_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             self._thumbs_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
             self._thumbs_scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self._thumbs_scroll.installEventFilter(self)
             self._thumbs_container.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self._thumbs_container.installEventFilter(self)
             self._thumbs_scroll.setWidget(self._thumbs_container)
-            self._thumbs_scroll.setMinimumHeight(THUMB_SIZE_MIN + 16)
+            self._thumbs_scroll.setMinimumHeight(_THUMB_SIZE_PREFERRED + 16)
             self._thumbs_scroll.viewport().installEventFilter(self)
             drop_layout.addWidget(self._drop_hint, 1)
             drop_layout.addWidget(self._thumbs_scroll, 1)
