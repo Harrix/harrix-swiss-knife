@@ -89,13 +89,13 @@ class AppWindowLightboxDialog(QDialog):
         apply_lucide_button_icon(self._next_button, "chevron-right", icon_size=24, color="#FFFFFF")
         self._next_button.clicked.connect(self.show_next)
 
-        self._backdrop_color = "white"
+        self._backdrop_color = load_lightbox_backdrop_color()
         self._backdrop_button = self._make_button("", "Switch to black backdrop")
         self._backdrop_button.setObjectName("lightboxBackdropToggle")
         self._backdrop_button.clicked.connect(self._toggle_backdrop_color)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_backdrop_context_menu)
-        self._set_backdrop_color("white")
+        self._set_backdrop_color(self._backdrop_color, persist=False)
 
         self._previous_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Left), self)
         self._previous_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
@@ -256,7 +256,7 @@ class AppWindowLightboxDialog(QDialog):
         ):
             widget.raise_()
 
-    def _set_backdrop_color(self, color: str) -> None:
+    def _set_backdrop_color(self, color: str, *, persist: bool = True) -> None:
         self._backdrop_color = "black" if color == "black" else "white"
         fill = self._backdrop_color
         self.setStyleSheet(f"#appWindowLightbox {{ background-color: {fill}; }}")
@@ -266,6 +266,8 @@ class AppWindowLightboxDialog(QDialog):
         apply_lucide_button_icon(self._backdrop_button, icon_name, icon_size=22, color="#FFFFFF")
         self._backdrop_button.setToolTip(tooltip)
         self._backdrop_button.setAccessibleName(tooltip)
+        if persist:
+            save_lightbox_backdrop_color(fill)
 
     def _show_backdrop_context_menu(self, pos: QPoint) -> None:
         self._popup_backdrop_context_menu(self.mapToGlobal(pos))
@@ -348,13 +350,13 @@ def __init__(
         apply_lucide_button_icon(self._next_button, "chevron-right", icon_size=24, color="#FFFFFF")
         self._next_button.clicked.connect(self.show_next)
 
-        self._backdrop_color = "white"
+        self._backdrop_color = load_lightbox_backdrop_color()
         self._backdrop_button = self._make_button("", "Switch to black backdrop")
         self._backdrop_button.setObjectName("lightboxBackdropToggle")
         self._backdrop_button.clicked.connect(self._toggle_backdrop_color)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_backdrop_context_menu)
-        self._set_backdrop_color("white")
+        self._set_backdrop_color(self._backdrop_color, persist=False)
 
         self._previous_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Left), self)
         self._previous_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)

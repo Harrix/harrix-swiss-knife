@@ -383,8 +383,8 @@ class FitnessExerciseLightboxDialog(ExerciseAvifLightboxDialog):
         self._apply_playback_view(view)
         self._sync_speed_controls()
 
-    def _set_backdrop_color(self, color: str) -> None:
-        super()._set_backdrop_color(color)
+    def _set_backdrop_color(self, color: str, *, persist: bool = True) -> None:
+        super()._set_backdrop_color(color, persist=persist)
         self._sync_fitness_chrome_backdrop()
 
     def _sync_fitness_chrome_backdrop(self) -> None:

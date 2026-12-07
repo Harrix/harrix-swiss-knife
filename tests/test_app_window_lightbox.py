@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
+import harrix_pylib as h
 import pillow_avif  # noqa: F401
 import pytest
 from PIL import Image
@@ -12,6 +14,12 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QWidget
 
 from harrix_swiss_knife.apps.common.avif_manager import AvifLabelKey, AvifManager
+from harrix_swiss_knife.apps.common.lightbox_backdrop_settings import (
+    LIGHTBOX_BACKDROP_COLOR_KEY,
+    load_lightbox_backdrop_color,
+    normalize_lightbox_backdrop_color,
+    save_lightbox_backdrop_color,
+)
 from harrix_swiss_knife.apps.common.widgets.app_window_lightbox import AppWindowLightboxDialog
 from harrix_swiss_knife.apps.common.widgets.exercise_avif_lightbox import ExerciseAvifLightboxDialog
 from harrix_swiss_knife.apps.icons.lightbox import IconLightboxDialog
@@ -28,7 +36,19 @@ def qapp() -> QApplication:
     return app
 
 
-def test_exercise_avif_lightbox_backdrop_toggle_shows_opposite_color(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001
+def test_exercise_avif_lightbox_backdrop_toggle_shows_opposite_color(
+    tmp_path: Path,
+    qapp: QApplication,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "harrix_swiss_knife.apps.common.widgets.app_window_lightbox.load_lightbox_backdrop_color",
+        lambda: "white",
+    )
+    monkeypatch.setattr(
+        "harrix_swiss_knife.apps.common.widgets.app_window_lightbox.save_lightbox_backdrop_color",
+        lambda color: color,
+    )
     img_dir = tmp_path / "fitness_img"
     img_dir.mkdir()
     _write_test_avif(img_dir / "Walk.avif")
@@ -168,7 +188,59 @@ def test_icon_lightbox_uses_shared_app_window_chrome() -> None:
     assert issubclass(IconLightboxDialog, AppWindowLightboxDialog)
 
 
-def test_shared_lightbox_chrome_uses_lucide_icons(qapp: QApplication) -> None:  # noqa: ARG001
+def test_lightbox_backdrop_color_persists_across_dialogs(
+    qapp: QApplication,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store: dict[str, Any] = {}
+
+    def fake_load(_path: str, *, is_temp: bool = False) -> dict[str, Any]:  # noqa: ARG001
+        return dict(store)
+
+    def fake_update(key: str, value: object, _path: str, *, is_temp: bool = False) -> None:  # noqa: ARG001
+        store[key] = value
+
+    monkeypatch.setattr(h.dev, "config_load", fake_load)
+    monkeypatch.setattr(h.dev, "config_update_value", fake_update)
+    monkeypatch.setattr(
+        "harrix_swiss_knife.apps.common.lightbox_backdrop_settings._ensure_temp_config",
+        lambda: None,
+    )
+
+    assert normalize_lightbox_backdrop_color("BLACK") == "black"
+    assert load_lightbox_backdrop_color() == "white"
+    assert save_lightbox_backdrop_color("black") == "black"
+    assert store[LIGHTBOX_BACKDROP_COLOR_KEY] == "black"
+
+    first = AppWindowLightboxDialog(item_count=1)
+    assert first._backdrop_color == "black"
+    assert first._backdrop_button.property("_harrix_lucide_name") == "sun"
+    first._toggle_backdrop_color()
+    assert first._backdrop_color == "white"
+    assert store[LIGHTBOX_BACKDROP_COLOR_KEY] == "white"
+    first.close()
+
+    second = AppWindowLightboxDialog(item_count=1)
+    assert second._backdrop_color == "white"
+    assert second._backdrop_button.property("_harrix_lucide_name") == "moon"
+    second.close()
+
+
+def test_shared_lightbox_chrome_uses_lucide_icons(
+    qapp: QApplication,  # noqa: ARG001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store: dict[str, Any] = {}
+
+    def fake_load(_path: str, *, is_temp: bool = False) -> dict[str, Any]:  # noqa: ARG001
+        return dict(store)
+
+    def fake_update(key: str, value: object, _path: str, *, is_temp: bool = False) -> None:  # noqa: ARG001
+        store[key] = value
+
+    monkeypatch.setattr(h.dev, "config_load", fake_load)
+    monkeypatch.setattr(h.dev, "config_update_value", fake_update)
+
     dialog = AppWindowLightboxDialog(item_count=2)
 
     assert dialog._close_button.text() == ""

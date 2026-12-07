@@ -127,7 +127,16 @@ def test_fitness_lightbox_flashes_start_and_finish(
 def test_fitness_lightbox_has_splitter_sidebar_and_browse_confirm(
     tmp_path: Path,
     qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        "harrix_swiss_knife.apps.common.widgets.app_window_lightbox.load_lightbox_backdrop_color",
+        lambda: "white",
+    )
+    monkeypatch.setattr(
+        "harrix_swiss_knife.apps.common.widgets.app_window_lightbox.save_lightbox_backdrop_color",
+        lambda color: color,
+    )
     img_dir = tmp_path / "fitness_img"
     img_dir.mkdir()
     _write_test_avif(img_dir / "Push-ups.avif")
