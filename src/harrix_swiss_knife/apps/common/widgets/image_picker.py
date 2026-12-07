@@ -960,7 +960,8 @@ class ImagePicker(QWidget):
                 else max((thumb.height() for thumb in self._thumbnail_items), default=THUMB_SIZE_MIN) + 8
             )
             self._thumbs_container.setMinimumHeight(height)
-            self._thumbs_scroll.setMinimumHeight(max(_THUMB_SIZE_PREFERRED + 16, min(height, max(viewport.height(), 1))))
+            scroll_min = max(_THUMB_SIZE_PREFERRED + 16, min(height, max(viewport.height(), 1)))
+            self._thumbs_scroll.setMinimumHeight(scroll_min)
         finally:
             self._relayouting_thumbs = False
 
