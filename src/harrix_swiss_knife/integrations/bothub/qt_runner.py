@@ -169,6 +169,7 @@ def run_bothub_request_blocking(
     toast_message: str = "Requesting AI…",
     state: BothubRequestState | None = None,
     offer_retry: bool = True,
+    show_toast: bool = True,
 ) -> str | None:
     """Run an AI request and block the UI thread until it finishes.
 
@@ -207,6 +208,7 @@ def run_bothub_request_blocking(
         on_error=on_error,
         on_cancelled=on_cancelled,
         offer_retry=offer_retry,
+        show_toast=show_toast,
     )
     if not started:
         return None

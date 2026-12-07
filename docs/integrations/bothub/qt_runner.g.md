@@ -211,7 +211,7 @@ def run_bothub_request(
 ## 🔧 Function `run_bothub_request_blocking`
 
 ```python
-def run_bothub_request_blocking(parent: QWidget | None, config: dict[str, Any], prompt_text: str, *, images: list[tuple[bytes, str]] | None = None, image: tuple[bytes, str] | None = None, audio: tuple[bytes, str] | None = None, model: str | None = None, toast_message: str = 'Requesting AI…', state: BothubRequestState | None = None, offer_retry: bool = True) -> str | None
+def run_bothub_request_blocking(parent: QWidget | None, config: dict[str, Any], prompt_text: str, *, images: list[tuple[bytes, str]] | None = None, image: tuple[bytes, str] | None = None, audio: tuple[bytes, str] | None = None, model: str | None = None, toast_message: str = 'Requesting AI…', state: BothubRequestState | None = None, offer_retry: bool = True, show_toast: bool = True) -> str | None
 ```
 
 Run an AI request and block the UI thread until it finishes.
@@ -236,6 +236,7 @@ def run_bothub_request_blocking(
     toast_message: str = "Requesting AI…",
     state: BothubRequestState | None = None,
     offer_retry: bool = True,
+    show_toast: bool = True,
 ) -> str | None:
     loop = QEventLoop()
     outcome: dict[str, str | None] = {"text": None}
@@ -267,6 +268,7 @@ def run_bothub_request_blocking(
         on_error=on_error,
         on_cancelled=on_cancelled,
         offer_retry=offer_retry,
+        show_toast=show_toast,
     )
     if not started:
         return None

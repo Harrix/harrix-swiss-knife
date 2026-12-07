@@ -30,6 +30,8 @@ from harrix_swiss_knife.integrations.bothub import (
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget
 
+    from harrix_swiss_knife.integrations.bothub import BothubRequestState
+
 _ADB_TIMEOUT_SEC = 120.0
 _ARCHIVE_SUFFIX = ".avif"
 _QUEST_SCREENSHOTS_DIR = "/sdcard/Oculus/Screenshots"
@@ -403,6 +405,9 @@ def parse_leaderboard_place_with_ai(
     catalog: list[OfficialSongCatalogEntry],
     source: str,
     observed_at: str | None = None,
+    toast_message: str = "Recognizing Beat Saber place…",
+    show_toast: bool = True,
+    bothub_state: BothubRequestState | None = None,
 ) -> ParsedLeaderboardPlace | None:
     """Run BotHub on a screenshot and return a normalized parse, or `None` if cancelled."""
     image_data = image_bytes_and_mime(
@@ -415,7 +420,9 @@ def parse_leaderboard_place_with_ai(
         app_config,
         prompt_text,
         images=[image_data],
-        toast_message="Recognizing Beat Saber place…",
+        toast_message=toast_message,
+        state=bothub_state,
+        show_toast=show_toast,
     )
     if response_text is None:
         return None

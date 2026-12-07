@@ -639,7 +639,7 @@ def parse_leaderboard_place_response(
 ## 🔧 Function `parse_leaderboard_place_with_ai`
 
 ```python
-def parse_leaderboard_place_with_ai(parent: QWidget | None, *, app_config: dict[str, Any], screenshot_path: Path, catalog: list[OfficialSongCatalogEntry], source: str, observed_at: str | None = None) -> ParsedLeaderboardPlace | None
+def parse_leaderboard_place_with_ai(parent: QWidget | None, *, app_config: dict[str, Any], screenshot_path: Path, catalog: list[OfficialSongCatalogEntry], source: str, observed_at: str | None = None, toast_message: str = 'Recognizing Beat Saber place…', show_toast: bool = True, bothub_state: BothubRequestState | None = None) -> ParsedLeaderboardPlace | None
 ```
 
 Run BotHub on a screenshot and return a normalized parse, or `None` if cancelled.
@@ -656,6 +656,9 @@ def parse_leaderboard_place_with_ai(
     catalog: list[OfficialSongCatalogEntry],
     source: str,
     observed_at: str | None = None,
+    toast_message: str = "Recognizing Beat Saber place…",
+    show_toast: bool = True,
+    bothub_state: BothubRequestState | None = None,
 ) -> ParsedLeaderboardPlace | None:
     image_data = image_bytes_and_mime(
         screenshot_path,
@@ -667,7 +670,9 @@ def parse_leaderboard_place_with_ai(
         app_config,
         prompt_text,
         images=[image_data],
-        toast_message="Recognizing Beat Saber place…",
+        toast_message=toast_message,
+        state=bothub_state,
+        show_toast=show_toast,
     )
     if response_text is None:
         return None

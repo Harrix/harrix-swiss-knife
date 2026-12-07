@@ -99,6 +99,7 @@ from harrix_swiss_knife.beat_saber_saves.pack import (
 from harrix_swiss_knife.beat_saber_saves.paths import default_export_zip_path, pc_saves_dir, quest_remote_files_dir
 from harrix_swiss_knife.fluent.app_chrome import style_fluent_table
 from harrix_swiss_knife.installer.icon_assets import apply_window_icon
+from harrix_swiss_knife.integrations.bothub import BothubRequestState
 from harrix_swiss_knife.paths import get_config_path_str
 from harrix_swiss_knife.qt_lucide_icon import (
     apply_lucide_action_icon,
@@ -1007,6 +1008,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         observed_at: str,
         remote_name: str,
         remote_size: int,
+        show_ai_toast: bool = True,
+        bothub_state: BothubRequestState | None = None,
+        progress_toast: ToastProgressNotification | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> places.PlaceImportResultRow:
         """Process one staged screenshot and return a result-table row."""
         file_name = remote_name or staged_path.name
@@ -1030,10 +1035,21 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 catalog=catalog,
                 source=source,
                 observed_at=observed_at,
+                show_toast=show_ai_toast,
+                bothub_state=bothub_state,
             )
         except ValueError as exc:
             message_box.warning(self, "Beat Saber places", str(exc))
             parsed = None
+
+        if cancel_event is not None and cancel_event.is_set():
+            return places.place_import_result_row(
+                "Cancelled",
+                parsed=parsed,
+                source=source,
+                observed_at=observed_at,
+                file_name=file_name,
+            )
 
         needs_review = parsed is None or not parsed.confident or not parsed.level_id or parsed.place <= 0
         duplicate_warning = ""
@@ -1055,6 +1071,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 )
 
         if needs_review:
+            if progress_toast is not None:
+                progress_toast.hide()
             review = dialogs.PlaceScreenshotReviewDialog(
                 self,
                 db_manager=self.db_manager,
@@ -1063,6 +1081,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 duplicate_warning=duplicate_warning,
             )
             result_code = review.exec()
+            if progress_toast is not None:
+                progress_toast.show()
+                progress_toast.raise_()
+                progress_toast.restack_group(pinned=progress_toast.is_pinned)
             if review.was_skipped:
                 # Skip is temporary: do not mark Quest screenshots as seen.
                 staged_path.unlink(missing_ok=True)
@@ -1138,18 +1160,67 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         """Parse or manually confirm staged screenshots; return result rows."""
         if self.db_manager is None:
             return []
-        rows: list[places.PlaceImportResultRow] = []
-        for staged_path, source, observed_at, remote_name, remote_size in staged:
-            row = self._process_one_staged_place(
-                staged_path=staged_path,
-                source=source,
-                observed_at=observed_at,
-                remote_name=remote_name,
-                remote_size=remote_size,
+        total = len(staged)
+        use_progress = total > 1
+        bothub_state = BothubRequestState() if use_progress else None
+        cancel_event = threading.Event()
+        progress_toast: ToastProgressNotification | None = None
+        if use_progress:
+            progress_toast = ToastProgressNotification(
+                "Recognizing Beat Saber places…",
+                total=total,
+                parent=self,
+                cancellable=True,
             )
-            rows.append(row)
-            if row.status == "Cancelled":
-                break
+
+            def _on_progress_cancel() -> None:
+                cancel_event.set()
+                worker = bothub_state.worker if bothub_state is not None else None
+                if worker is not None:
+                    worker.cancel()
+
+            progress_toast.cancel_requested.connect(_on_progress_cancel)
+            progress_toast.start_countdown()
+
+        rows: list[places.PlaceImportResultRow] = []
+        try:
+            for index, (staged_path, source, observed_at, remote_name, remote_size) in enumerate(staged):
+                if cancel_event.is_set():
+                    rows.append(
+                        places.place_import_result_row(
+                            "Cancelled",
+                            source=source,
+                            observed_at=observed_at,
+                            file_name=remote_name or staged_path.name,
+                        )
+                    )
+                    break
+                if progress_toast is not None:
+                    progress_toast.set_progress(index, total)
+                    progress_toast.set_message(f"Recognizing Beat Saber places… {index + 1}/{total}")
+                    progress_toast.set_detail(remote_name or staged_path.name)
+                    progress_toast.pump_events()
+                row = self._process_one_staged_place(
+                    staged_path=staged_path,
+                    source=source,
+                    observed_at=observed_at,
+                    remote_name=remote_name,
+                    remote_size=remote_size,
+                    show_ai_toast=not use_progress,
+                    bothub_state=bothub_state,
+                    progress_toast=progress_toast,
+                    cancel_event=cancel_event if use_progress else None,
+                )
+                if progress_toast is not None:
+                    progress_toast.set_progress(index + 1, total)
+                    progress_toast.pump_events()
+                rows.append(row)
+                if row.status == "Cancelled" or cancel_event.is_set():
+                    break
+        finally:
+            if progress_toast is not None:
+                progress_toast.mark_completed()
+                progress_toast.close()
         return rows
 
     def _refresh_album_icons(self) -> None:
