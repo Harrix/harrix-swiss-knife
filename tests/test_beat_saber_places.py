@@ -10,7 +10,9 @@ from PySide6.QtWidgets import QApplication
 
 from harrix_swiss_knife.apps.beat_saber.database_manager import DatabaseManager
 from harrix_swiss_knife.apps.beat_saber.places import (
+    archive_place_screenshot,
     format_place_archive_name,
+    places_inbox_dir,
     quest_screenshot_gallery_caption,
 )
 
@@ -23,6 +25,39 @@ def qapp() -> QApplication:
         return QApplication([])
     assert isinstance(app, QApplication)
     return app
+
+
+def test_archive_place_screenshot_stores_avif(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db_path = tmp_path / "beat_saber.db"
+    db_path.write_text("", encoding="utf-8")
+    inbox = places_inbox_dir(db_path)
+    inbox.mkdir(parents=True)
+    staged = inbox / "shot.jpg"
+    staged.write_bytes(b"jpeg-bytes")
+
+    def _fake_convert(source: Path, dest: Path) -> Path:
+        assert source == staged
+        dest.write_bytes(b"avif-bytes")
+        return dest
+
+    monkeypatch.setattr(
+        "harrix_swiss_knife.apps.beat_saber.places.convert_place_screenshot_to_avif",
+        _fake_convert,
+    )
+    archived = archive_place_screenshot(
+        db_path,
+        staged_path=staged,
+        pack="OST 1",
+        title="Beat Saber",
+        source="quest",
+        difficulty=4,
+        observed_at="2026-12-05T00:41:12+03:00",
+    )
+    assert archived.suffix == ".avif"
+    assert archived.is_file()
+    assert archived.read_bytes() == b"avif-bytes"
+    assert not staged.exists()
+    assert archived.name == "OST_1__Beat_Saber__quest__ExPlus__2026-12-05_004112.avif"
 
 
 def test_find_duplicate_leaderboard_place_ignores_observed_at(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001
@@ -70,9 +105,9 @@ def test_format_place_archive_name_uses_pack_song_source_diff_and_stamp() -> Non
         source="quest",
         difficulty=4,
         observed_at="2026-12-05T00:41:12+03:00",
-        suffix=".jpg",
+        suffix=".avif",
     )
-    assert filename == "OST_1__Beat_Saber__quest__ExPlus__2026-12-05_004112.jpg"
+    assert filename == "OST_1__Beat_Saber__quest__ExPlus__2026-12-05_004112.avif"
 
 
 def test_latest_leaderboard_places_compute_best_place_and_stale_status(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001

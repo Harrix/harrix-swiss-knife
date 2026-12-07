@@ -17,6 +17,7 @@ lang: en
 - [🏛️ Class `QuestScreenshotFile`](#%EF%B8%8F-class-questscreenshotfile)
 - [🔧 Function `archive_place_screenshot`](#-function-archive_place_screenshot)
 - [🔧 Function `build_catalog_text`](#-function-build_catalog_text)
+- [🔧 Function `convert_place_screenshot_to_avif`](#-function-convert_place_screenshot_to_avif)
 - [🔧 Function `copy_pc_screenshot_to_inbox`](#-function-copy_pc_screenshot_to_inbox)
 - [🔧 Function `difficulty_display_code`](#-function-difficulty_display_code)
 - [🔧 Function `ensure_places_dirs`](#-function-ensure_places_dirs)
@@ -147,7 +148,7 @@ class QuestScreenshotFile:
 def archive_place_screenshot(db_path: Path, *, staged_path: Path, pack: str, title: str, source: str, difficulty: int, observed_at: str) -> Path
 ```
 
-Move a staged screenshot into the places archive and return the final path.
+Store a staged screenshot in the places archive as AVIF and return the path.
 
 <details>
 <summary>Code:</summary>
@@ -164,17 +165,20 @@ def archive_place_screenshot(
     observed_at: str,
 ) -> Path:
     ensure_places_dirs(db_path)
-    suffix = staged_path.suffix or ".jpg"
     filename = format_place_archive_name(
         pack=pack,
         title=title,
         source=source,
         difficulty=difficulty,
         observed_at=observed_at,
-        suffix=suffix,
+        suffix=_ARCHIVE_SUFFIX,
     )
     dest = unique_place_archive_path(db_path, filename)
-    shutil.move(str(staged_path), dest)
+    if staged_path.suffix.lower() == _ARCHIVE_SUFFIX:
+        shutil.move(str(staged_path), dest)
+        return dest
+    convert_place_screenshot_to_avif(staged_path, dest)
+    staged_path.unlink(missing_ok=True)
     return dest
 ```
 
@@ -197,6 +201,45 @@ def build_catalog_text(catalog: list[OfficialSongCatalogEntry]) -> str:
     if len(catalog) > _MAX_CATALOG_LINES:
         lines.append(f"... {len(catalog) - _MAX_CATALOG_LINES} more songs omitted ...")
     return "\n".join(lines)
+```
+
+</details>
+
+## 🔧 Function `convert_place_screenshot_to_avif`
+
+```python
+def convert_place_screenshot_to_avif(source: Path, dest: Path) -> Path
+```
+
+Encode a PC/Quest place screenshot to high-quality AVIF at `dest`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def convert_place_screenshot_to_avif(source: Path, dest: Path) -> Path:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    project_root = h.dev.get_project_root()
+    with TemporaryDirectory(prefix="beat_saber_place_avif_") as temp_folder:
+        output_folder = Path(temp_folder) / "out"
+        output_folder.mkdir(parents=True, exist_ok=True)
+        optimize_image_file(
+            source,
+            output_folder,
+            project_root,
+            quality=True,
+            compare_png_avif=False,
+            convert_png_to_avif=True,
+        )
+        optimized = find_optimized_output(output_folder, source.stem)
+        if optimized is None or not optimized.is_file() or optimized.suffix.lower() != _ARCHIVE_SUFFIX:
+            msg = f"Could not convert `{source.name}` to AVIF"
+            raise RuntimeError(msg)
+        shutil.copy2(optimized, dest)
+    if not dest.is_file():
+        msg = f"Could not write AVIF `{dest.name}`"
+        raise RuntimeError(msg)
+    return dest
 ```
 
 </details>
@@ -297,7 +340,7 @@ def format_place_archive_name(
         f"{safe_cover_stem(pack or 'NoPack')}__"
         f"{safe_cover_stem(title or 'UnknownSong')}__"
         f"{safe_cover_stem(source or 'unknown')}__"
-        f"{diff_name}__{stamp}{suffix.lower() or '.jpg'}"
+        f"{diff_name}__{stamp}{suffix.lower() or _ARCHIVE_SUFFIX}"
     )
 ```
 

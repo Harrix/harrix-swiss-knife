@@ -10,9 +10,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
+import harrix_pylib as h
+
 from harrix_swiss_knife.actions.common.adb import adb_pull
+from harrix_swiss_knife.actions.common.image_optimize import find_optimized_output, optimize_image_file
 from harrix_swiss_knife.actions.common.subprocess_run import hidden_subprocess_kwargs
 from harrix_swiss_knife.apps.beat_saber.covers import covers_root, safe_cover_stem
 from harrix_swiss_knife.beat_saber_saves.report import DIFFICULTY_NAMES
@@ -26,6 +30,7 @@ if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget
 
 _ADB_TIMEOUT_SEC = 120.0
+_ARCHIVE_SUFFIX = ".avif"
 _QUEST_SCREENSHOTS_DIR = "/sdcard/Oculus/Screenshots"
 _QUEST_SCREENSHOT_RE = re.compile(r"^com\.beatgames\.beatsaber-(\d{8})-(\d{6})\.(jpg|jpeg|png)$", re.IGNORECASE)
 _COMMON_STAMP_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -114,19 +119,22 @@ def archive_place_screenshot(
     difficulty: int,
     observed_at: str,
 ) -> Path:
-    """Move a staged screenshot into the places archive and return the final path."""
+    """Store a staged screenshot in the places archive as AVIF and return the path."""
     ensure_places_dirs(db_path)
-    suffix = staged_path.suffix or ".jpg"
     filename = format_place_archive_name(
         pack=pack,
         title=title,
         source=source,
         difficulty=difficulty,
         observed_at=observed_at,
-        suffix=suffix,
+        suffix=_ARCHIVE_SUFFIX,
     )
     dest = unique_place_archive_path(db_path, filename)
-    shutil.move(str(staged_path), dest)
+    if staged_path.suffix.lower() == _ARCHIVE_SUFFIX:
+        shutil.move(str(staged_path), dest)
+        return dest
+    convert_place_screenshot_to_avif(staged_path, dest)
+    staged_path.unlink(missing_ok=True)
     return dest
 
 
@@ -136,6 +144,32 @@ def build_catalog_text(catalog: list[OfficialSongCatalogEntry]) -> str:
     if len(catalog) > _MAX_CATALOG_LINES:
         lines.append(f"... {len(catalog) - _MAX_CATALOG_LINES} more songs omitted ...")
     return "\n".join(lines)
+
+
+def convert_place_screenshot_to_avif(source: Path, dest: Path) -> Path:
+    """Encode a PC/Quest place screenshot to high-quality AVIF at `dest`."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    project_root = h.dev.get_project_root()
+    with TemporaryDirectory(prefix="beat_saber_place_avif_") as temp_folder:
+        output_folder = Path(temp_folder) / "out"
+        output_folder.mkdir(parents=True, exist_ok=True)
+        optimize_image_file(
+            source,
+            output_folder,
+            project_root,
+            quality=True,
+            compare_png_avif=False,
+            convert_png_to_avif=True,
+        )
+        optimized = find_optimized_output(output_folder, source.stem)
+        if optimized is None or not optimized.is_file() or optimized.suffix.lower() != _ARCHIVE_SUFFIX:
+            msg = f"Could not convert `{source.name}` to AVIF"
+            raise RuntimeError(msg)
+        shutil.copy2(optimized, dest)
+    if not dest.is_file():
+        msg = f"Could not write AVIF `{dest.name}`"
+        raise RuntimeError(msg)
+    return dest
 
 
 def copy_pc_screenshot_to_inbox(db_path: Path, source_path: Path) -> Path:
@@ -184,7 +218,7 @@ def format_place_archive_name(
         f"{safe_cover_stem(pack or 'NoPack')}__"
         f"{safe_cover_stem(title or 'UnknownSong')}__"
         f"{safe_cover_stem(source or 'unknown')}__"
-        f"{diff_name}__{stamp}{suffix.lower() or '.jpg'}"
+        f"{diff_name}__{stamp}{suffix.lower() or _ARCHIVE_SUFFIX}"
     )
 
 

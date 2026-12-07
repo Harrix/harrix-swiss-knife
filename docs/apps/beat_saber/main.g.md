@@ -965,15 +965,19 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             if parsed is None:
                 return "cancelled"
 
-        archived = places.archive_place_screenshot(
-            self.db_manager.db_path,
-            staged_path=staged_path,
-            pack=parsed.pack,
-            title=parsed.song_title,
-            source=parsed.source,
-            difficulty=parsed.difficulty,
-            observed_at=parsed.observed_at,
-        )
+        try:
+            archived = places.archive_place_screenshot(
+                self.db_manager.db_path,
+                staged_path=staged_path,
+                pack=parsed.pack,
+                title=parsed.song_title,
+                source=parsed.source,
+                difficulty=parsed.difficulty,
+                observed_at=parsed.observed_at,
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            message_box.warning(self, "Beat Saber places", f"Could not store screenshot as AVIF:\n{exc}")
+            return "cancelled"
         relpath = archived.relative_to(self.db_manager.db_path.parent).as_posix()
         place_id = self.db_manager.insert_leaderboard_place(
             level_id=parsed.level_id,

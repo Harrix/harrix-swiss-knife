@@ -877,8 +877,10 @@ def _load_cover_pixmap(path: Path | None, edge: int) -> QPixmap:
 
 
 def _load_preview_pixmap(path: Path, edge: int) -> QPixmap:
-    pixmap = QPixmap(str(path))
-    if pixmap.isNull():
+    from harrix_swiss_knife.apps.common.avif_manager import load_image_pixmap  # noqa: PLC0415
+
+    pixmap = load_image_pixmap(path) or QPixmap(str(path))
+    if pixmap is None or pixmap.isNull():
         return square_cover_pixmap(None, edge)
     return pixmap.scaled(
         edge,
