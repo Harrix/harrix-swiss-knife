@@ -60,6 +60,10 @@ from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import (
 from harrix_swiss_knife.apps.beat_saber.window import Ui_MainWindow
 from harrix_swiss_knife.apps.common import message_box
 from harrix_swiss_knife.apps.common.app_entry import run_app_main
+from harrix_swiss_knife.apps.common.apps_config import (
+    ensure_beat_saber_new_clear_sync_window_setting,
+    get_beat_saber_new_clear_sync_window,
+)
 from harrix_swiss_knife.apps.common.db_init import init_tracker_database
 from harrix_swiss_knife.apps.common.qt_database_manager_base import QtSqliteDatabaseManagerBase
 from harrix_swiss_knife.apps.common.qt_main_window import AppWindowMixin
@@ -182,6 +186,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         apply_window_icon(self)
         self._init_hide_on_close(hide_on_close=hide_on_close)
         self._init_database()
+        self._apply_new_clear_sync_window()
         self._maybe_seed_from_backups()
         self._ensure_official_catalog()
         self._refresh_all_views()
@@ -203,8 +208,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
     def on_settings(self) -> None:
         """Open settings, then reload clear-goal coloring from `config.json`."""
+        ensure_beat_saber_new_clear_sync_window_setting()
         super().on_settings()
         self._app_config = h.dev.config_load(get_config_path_str())
+        self._apply_new_clear_sync_window()
         self._refresh_all_views()
 
     def _apply_menu_action_icons(self) -> None:
@@ -217,6 +224,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             menu = getattr(self, menu_name, None)
             if isinstance(menu, QMenu):
                 apply_menu_icon_size(menu)
+
+    def _apply_new_clear_sync_window(self) -> None:
+        """Apply the New-badge sync window from `config.json` to the database."""
+        if self.db_manager is None:
+            return
+        self.db_manager.new_clear_sync_window = get_beat_saber_new_clear_sync_window(self._app_config)
 
     def _apply_scores_song_cover_chrome(self, *, mode: str, song_column: int) -> None:
         """Use a spanning cover delegate in Compare/Missing; keep compact icons elsewhere."""

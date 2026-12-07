@@ -13,7 +13,7 @@ from harrix_swiss_knife.qt_lucide_icon import create_lucide_icon
 if TYPE_CHECKING:
     from pathlib import Path
 
-_NEW_CLEAR_TOOLTIP = "New clears on latest sync"
+_NEW_CLEAR_TOOLTIP = "New clears from recent device syncs"
 _BADGE_RING = 2.0
 # Soft success wash (Fluent light `success_bg`) for New album/song chrome.
 NEW_CLEAR_BG = "#dff6dd"

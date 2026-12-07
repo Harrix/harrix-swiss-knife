@@ -11,6 +11,7 @@ lang: en
 
 ## Contents
 
+- [🔧 Function `ensure_beat_saber_new_clear_sync_window_setting`](#-function-ensure_beat_saber_new_clear_sync_window_setting)
 - [🔧 Function `get_apps_fitness_image_high_max_size`](#-function-get_apps_fitness_image_high_max_size)
 - [🔧 Function `get_apps_fitness_image_max_size`](#-function-get_apps_fitness_image_max_size)
 - [🔧 Function `get_apps_fitness_image_min_max_size`](#-function-get_apps_fitness_image_min_max_size)
@@ -22,11 +23,38 @@ lang: en
 - [🔧 Function `get_apps_list_limits`](#-function-get_apps_list_limits)
 - [🔧 Function `get_apps_local_language`](#-function-get_apps_local_language)
 - [🔧 Function `get_apps_local_language_display_name`](#-function-get_apps_local_language_display_name)
+- [🔧 Function `get_beat_saber_new_clear_sync_window`](#-function-get_beat_saber_new_clear_sync_window)
 - [🔧 Function `get_habits_sport_habit_name`](#-function-get_habits_sport_habit_name)
 - [🔧 Function `get_habits_sport_lookback_days`](#-function-get_habits_sport_lookback_days)
 - [🔧 Function `set_apps_fitness_workout_duration_min`](#-function-set_apps_fitness_workout_duration_min)
 - [🔧 Function `set_apps_fitness_workout_gender`](#-function-set_apps_fitness_workout_gender)
 - [🔧 Function `set_habits_sport_habit_name`](#-function-set_habits_sport_habit_name)
+
+</details>
+
+## 🔧 Function `ensure_beat_saber_new_clear_sync_window_setting`
+
+```python
+def ensure_beat_saber_new_clear_sync_window_setting(*, config_path: str | None = None) -> None
+```
+
+Insert the New-badge sync window key into `config.json` when missing.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def ensure_beat_saber_new_clear_sync_window_setting(*, config_path: str | None = None) -> None:
+    path = config_path or get_config_path_str()
+    data = h.dev.config_load(path, resolve_snippets=False)
+    if BEAT_SABER_NEW_CLEAR_SYNC_WINDOW_KEY in data:
+        return
+    h.dev.config_update_value(
+        BEAT_SABER_NEW_CLEAR_SYNC_WINDOW_KEY,
+        DEFAULT_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW,
+        path,
+    )
+```
 
 </details>
 
@@ -305,6 +333,32 @@ def get_apps_local_language_display_name(config: dict[str, Any]) -> str:
 
 </details>
 
+## 🔧 Function `get_beat_saber_new_clear_sync_window`
+
+```python
+def get_beat_saber_new_clear_sync_window(config: dict[str, Any]) -> int
+```
+
+Return how many recent syncs per device count as New (default 3).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def get_beat_saber_new_clear_sync_window(config: dict[str, Any]) -> int:
+    raw = config.get(BEAT_SABER_NEW_CLEAR_SYNC_WINDOW_KEY, DEFAULT_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW)
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW
+    return max(
+        _MIN_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW,
+        min(_MAX_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW, value),
+    )
+```
+
+</details>
+
 ## 🔧 Function `get_habits_sport_habit_name`
 
 ```python
@@ -313,7 +367,7 @@ def get_habits_sport_habit_name(config: dict[str, Any] | None = None, *, config_
 
 Return the sport habit name from `config.json`.
 
-When [`config`](../../actions/common/base.g.md#%EF%B8%8F-method-config-property) includes the key (tests or an in-memory app config), that
+When `config` includes the key (tests or an in-memory app config), that
 value wins — including an empty string. Otherwise the name is read from
 `config.json`, then from a leftover `config-temp.json` entry.
 
@@ -370,8 +424,8 @@ Write planned workout duration into `config.json`.
 
 Args:
 
-- [`duration_min`](../fitness/workout_generate_dialog.g.md#%EF%B8%8F-method-duration_min) (`int`): Minutes in `10..240`.
-- [`config`](../../actions/common/base.g.md#%EF%B8%8F-method-config-property) (`dict[str, Any] | None`): Optional in-memory config to keep in sync.
+- `duration_min` (`int`): Minutes in `10..240`.
+- `config` (`dict[str, Any] | None`): Optional in-memory config to keep in sync.
 - `config_path` (`str | None`): Config file path. Defaults to the project config.
 
 <details>
@@ -426,8 +480,8 @@ Write workout gender (`male` or `female`) into `config.json`.
 
 Args:
 
-- [`gender`](../fitness/workout_generate_dialog.g.md#%EF%B8%8F-method-gender) (`str`): Athlete gender for AI workout generation.
-- [`config`](../../actions/common/base.g.md#%EF%B8%8F-method-config-property) (`dict[str, Any] | None`): Optional in-memory config to keep in sync.
+- `gender` (`str`): Athlete gender for AI workout generation.
+- `config` (`dict[str, Any] | None`): Optional in-memory config to keep in sync.
 - `config_path` (`str | None`): Config file path. Defaults to the project config.
 
 <details>
@@ -479,7 +533,7 @@ assignment survives temp-file resets.
 Args:
 
 - `name` (`str`): Habit name to treat as sport. Empty clears the assignment.
-- [`config`](../../actions/common/base.g.md#%EF%B8%8F-method-config-property) (`dict[str, Any] | None`): Optional in-memory config to keep in sync.
+- `config` (`dict[str, Any] | None`): Optional in-memory config to keep in sync.
 - `config_path` (`str | None`): Config file path. Defaults to the project config.
 
 <details>

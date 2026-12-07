@@ -98,6 +98,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
     def __init__(self, db_filename: str) -> None:
         """Open the tracker database at `db_filename`."""
         super().__init__(prefix="beat_saber_db", db_filename=db_filename)
+        self.new_clear_sync_window = 3
         self.ensure_schema()
 
     def clear_activity_by_day(self, *, source: str | None = None) -> dict[date, int]:
@@ -536,7 +537,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
     def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
         """Return songs in `pack` with PC/Quest chart progress rows."""
-        latest_by_source = self.latest_sync_run_ids_by_source()
+        latest_by_source = self.recent_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             songs = conn.execute(
                 """
@@ -621,7 +622,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
     def list_packs(self) -> list[PackSummary]:
         """Return official packs with clear progress and New badge state."""
-        latest_by_source = self.latest_sync_run_ids_by_source()
+        latest_by_source = self.recent_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             songs = conn.execute(
                 """
@@ -851,6 +852,20 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         """Return official `(level_id, title, pack)` rows in album order."""
         return self._load_official_songs()
 
+    def recent_sync_run_ids_by_source(self) -> dict[str, frozenset[int]]:
+        """Return `{source: last N sync_runs._id}` for New badges (PC and Quest)."""
+        window = max(1, int(self.new_clear_sync_window))
+        with sqlite3.connect(self.db_path) as conn:
+            rows = conn.execute("SELECT source, _id FROM sync_runs ORDER BY source ASC, _id DESC").fetchall()
+        by_source: dict[str, list[int]] = {}
+        for source, sync_id in rows:
+            key = str(source)
+            bucket = by_source.setdefault(key, [])
+            if len(bucket) >= window:
+                continue
+            bucket.append(int(sync_id))
+        return {source: frozenset(ids) for source, ids in by_source.items()}
+
     def seen_place_screenshot_names(self) -> set[str]:
         """Return Quest screenshot basenames already processed."""
         with sqlite3.connect(self.db_path) as conn:
@@ -859,7 +874,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
     def song_detail(self, level_id: str) -> SongDetail | None:
         """Return song metadata and current PC/Quest clears for `level_id`."""
-        latest_by_source = self.latest_sync_run_ids_by_source()
+        latest_by_source = self.recent_sync_run_ids_by_source()
         with sqlite3.connect(self.db_path) as conn:
             song = conn.execute(
                 "SELECT level_id, title, pack, is_official FROM songs WHERE level_id = ?",
@@ -974,7 +989,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             "PC / Quest Score",
             "Verdict",
         ]
-        latest_by_source = self.latest_sync_run_ids_by_source()
+        latest_by_source = self.recent_sync_run_ids_by_source()
         diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
         needle = search.strip().casefold()
         songs = self._load_official_songs()
@@ -1039,7 +1054,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
 
     def _score_history(self, *, search: str, limit: int = 500) -> tuple[list[str], list[ScoreTableRow]]:
         headers = ["Observed", "Song", "Pack", "Source", "Mode", "Diff", "Rank", "Full Combo", "Score"]
-        latest_by_source = self.latest_sync_run_ids_by_source()
+        latest_by_source = self.recent_sync_run_ids_by_source()
         needle = search.strip().casefold()
         with sqlite3.connect(self.db_path) as conn:
             raw = conn.execute(
@@ -1116,7 +1131,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         clear_goal: str = CLEAR_GOAL_DEFAULT,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         headers = ["Song", "Pack", "Difficulty", "Status"]
-        latest_by_source = self.latest_sync_run_ids_by_source()
+        latest_by_source = self.recent_sync_run_ids_by_source()
         diffs = STANDARD_DIFFICULTIES if difficulty is None else (difficulty,)
         needle = search.strip().casefold()
         songs = self._load_official_songs()
@@ -1370,7 +1385,7 @@ def _clear_detail_rows(
     raw: list[tuple],
     *,
     latest: int | None = None,
-    latest_by_source: dict[str, int] | None = None,
+    latest_by_source: dict[str, frozenset[int]] | None = None,
 ) -> list[ClearDetail]:
     """Map SQLite clear tuples into `ClearDetail` rows."""
     out: list[ClearDetail] = []
@@ -1456,12 +1471,16 @@ def _format_source_summary(state: SourceClearState | None) -> str:
     return f"{state.rank_name}{fc}"
 
 
-def _is_new_for_source(source: str, sync_run_id: int | None, latest_by_source: dict[str, int]) -> bool:
-    """Return whether `sync_run_id` is the newest sync for `source`."""
+def _is_new_for_source(
+    source: str,
+    sync_run_id: int | None,
+    recent_by_source: dict[str, frozenset[int]],
+) -> bool:
+    """Return whether `sync_run_id` is among the recent syncs for `source`."""
     if sync_run_id is None:
         return False
-    latest = latest_by_source.get(source)
-    return latest is not None and sync_run_id == latest
+    recent = recent_by_source.get(source)
+    return recent is not None and sync_run_id in recent
 
 
 def _missing_status_text(
@@ -1499,10 +1518,10 @@ def _missing_status_text(
 def _new_flags_for_source(
     source: str,
     sync_run_id: int | None,
-    latest_by_source: dict[str, int],
+    recent_by_source: dict[str, frozenset[int]],
 ) -> tuple[bool, bool]:
     """Return `(is_new_pc, is_new_quest)` for a single-source clear row."""
-    if not _is_new_for_source(source, sync_run_id, latest_by_source):
+    if not _is_new_for_source(source, sync_run_id, recent_by_source):
         return False, False
     if source == "pc":
         return True, False

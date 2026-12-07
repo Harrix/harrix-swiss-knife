@@ -21,10 +21,14 @@ DEFAULT_FITNESS_WORKOUT_HISTORY_COUNT = 100
 DEFAULT_FITNESS_LIGHTBOX_COUNTDOWN_SECONDS = 5
 DEFAULT_FITNESS_WORKOUT_DURATION_MIN = 45
 DEFAULT_HABITS_SPORT_LOOKBACK_DAYS = 31
+DEFAULT_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW = 3
+BEAT_SABER_NEW_CLEAR_SYNC_WINDOW_KEY = "beat_saber_new_clear_sync_window"
 FITNESS_WORKOUT_DURATION_MIN_KEY = "fitness_workout_duration_min"
 FITNESS_WORKOUT_GENDER_KEY = "fitness_workout_gender"
 HABITS_SPORT_HABIT_NAME_KEY = "habits_sport_habit_name"
 HABITS_SPORT_LOOKBACK_DAYS_KEY = "habits_sport_lookback_days"
+_MAX_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW = 30
+_MIN_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW = 1
 _MAX_HABITS_SPORT_LOOKBACK_DAYS = 366
 _MIN_HABITS_SPORT_LOOKBACK_DAYS = 1
 _MIN_FITNESS_WORKOUT_DURATION_MIN = 10
@@ -45,6 +49,19 @@ _LANGUAGE_DISPLAY_NAMES: dict[str, str] = {
     "ja": "Japanese",
     "ko": "Korean",
 }
+
+
+def ensure_beat_saber_new_clear_sync_window_setting(*, config_path: str | None = None) -> None:
+    """Insert the New-badge sync window key into `config.json` when missing."""
+    path = config_path or get_config_path_str()
+    data = h.dev.config_load(path, resolve_snippets=False)
+    if BEAT_SABER_NEW_CLEAR_SYNC_WINDOW_KEY in data:
+        return
+    h.dev.config_update_value(
+        BEAT_SABER_NEW_CLEAR_SYNC_WINDOW_KEY,
+        DEFAULT_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW,
+        path,
+    )
 
 
 def get_apps_fitness_image_high_max_size(config: dict[str, Any]) -> int:
@@ -195,6 +212,19 @@ def get_apps_local_language_display_name(config: dict[str, Any]) -> str:
     if code in _LANGUAGE_DISPLAY_NAMES:
         return _LANGUAGE_DISPLAY_NAMES[code]
     return code.upper()
+
+
+def get_beat_saber_new_clear_sync_window(config: dict[str, Any]) -> int:
+    """Return how many recent syncs per device count as New (default 3)."""
+    raw = config.get(BEAT_SABER_NEW_CLEAR_SYNC_WINDOW_KEY, DEFAULT_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW)
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW
+    return max(
+        _MIN_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW,
+        min(_MAX_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW, value),
+    )
 
 
 def get_habits_sport_habit_name(

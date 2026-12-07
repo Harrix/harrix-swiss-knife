@@ -499,6 +499,7 @@
   "sqlite_habits": "<YOUR_GITHUB_FOLDER>/data-for-hsk/databases/habits.db",
   "sqlite_beat_saber": "<YOUR_GITHUB_FOLDER>/data-for-hsk/databases/beat_saber.db",
   "beat_saber_clear_goal": "relaxed_expert",
+  "beat_saber_new_clear_sync_window": 3,
   "sqlite_snippets": "<YOUR_GITHUB_FOLDER>/data-for-hsk/databases/snippets.db",
   "start_pattern_jupyter_notebooks": "jupyter-notebook-",
   "start_pattern_py_projects": "python-project-",
