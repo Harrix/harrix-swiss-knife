@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt
-from PySide6.QtGui import QAction, QGuiApplication, QKeyEvent, QKeySequence, QResizeEvent, QShortcut
-from PySide6.QtWidgets import QDialog, QLabel, QMenu, QMenuBar, QPushButton, QWidget
+from PySide6.QtGui import QGuiApplication, QKeyEvent, QKeySequence, QResizeEvent, QShortcut
+from PySide6.QtWidgets import QDialog, QLabel, QMenu, QPushButton, QWidget
 
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.qt_lucide_icon import CLOSE_BUTTON_ICON, apply_lucide_button_icon
@@ -14,7 +14,7 @@ _SIDE_MARGIN = 20
 
 
 class AppWindowLightboxDialog(QDialog):
-    """Overlay with close, prev/next, backdrop toggle menus, and a caption.
+    """Overlay with close, prev/next, Lucide backdrop toggle, and a caption.
 
     Subclasses attach a content widget and implement `show_item`.
 
@@ -66,12 +66,9 @@ class AppWindowLightboxDialog(QDialog):
         self._next_button.clicked.connect(self.show_next)
 
         self._backdrop_color = "white"
-        self._backdrop_toggle_action = QAction(self)
-        self._backdrop_toggle_action.triggered.connect(self._toggle_backdrop_color)
-        self._menu_bar = QMenuBar(self)
-        self._menu_bar.setNativeMenuBar(False)
-        view_menu = self._menu_bar.addMenu("View")
-        view_menu.addAction(self._backdrop_toggle_action)
+        self._backdrop_button = self._make_button("", "Switch to black backdrop")
+        self._backdrop_button.setObjectName("lightboxBackdropToggle")
+        self._backdrop_button.clicked.connect(self._toggle_backdrop_color)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_backdrop_context_menu)
         self._set_backdrop_color("white")
@@ -214,14 +211,7 @@ class AppWindowLightboxDialog(QDialog):
         if self._content is not None:
             self._content.setGeometry(self.rect())
         rect = self.chrome_rect()
-        self._menu_bar.adjustSize()
-        menu_width = max(self._menu_bar.sizeHint().width(), 80)
-        self._menu_bar.setGeometry(
-            rect.x() + _SIDE_MARGIN,
-            rect.y() + _SIDE_MARGIN,
-            menu_width,
-            self._menu_bar.sizeHint().height(),
-        )
+        self._backdrop_button.move(rect.x() + _SIDE_MARGIN, rect.y() + _SIDE_MARGIN)
         self._close_button.move(rect.x() + rect.width() - _BUTTON_SIZE - _SIDE_MARGIN, rect.y() + _SIDE_MARGIN)
         center_y = rect.y() + (rect.height() - _BUTTON_SIZE) // 2
         self._previous_button.move(rect.x() + _SIDE_MARGIN, center_y)
@@ -234,7 +224,7 @@ class AppWindowLightboxDialog(QDialog):
             rect.y() + rect.height() - self._caption.height() - _SIDE_MARGIN,
         )
         for widget in (
-            self._menu_bar,
+            self._backdrop_button,
             self._close_button,
             self._previous_button,
             self._next_button,
@@ -246,16 +236,12 @@ class AppWindowLightboxDialog(QDialog):
         self._backdrop_color = "black" if color == "black" else "white"
         fill = self._backdrop_color
         self.setStyleSheet(f"#appWindowLightbox {{ background-color: {fill}; }}")
-        self._backdrop_toggle_action.setText(self._backdrop_toggle_label())
-        menu_color = "#F9FAFB" if fill == "black" else "#111827"
-        menu_hover = "rgba(255, 255, 255, 40)" if fill == "black" else "rgba(0, 0, 0, 40)"
-        self._menu_bar.setStyleSheet(
-            "QMenuBar { background: transparent; border: none; padding: 0; }"
-            f"QMenuBar::item {{ color: {menu_color}; background: transparent; padding: 4px 8px; }}"
-            f"QMenuBar::item:selected {{ background: {menu_hover}; }}"
-            "QMenu { background: #FFFFFF; color: #111827; }"
-            "QMenu::item:selected { background: #E5E7EB; }"
-        )
+        # Match app caption theme toggle: moon → dark, sun → light.
+        icon_name = "sun" if fill == "black" else "moon"
+        tooltip = self._backdrop_toggle_label()
+        apply_lucide_button_icon(self._backdrop_button, icon_name, icon_size=22, color="#FFFFFF")
+        self._backdrop_button.setToolTip(tooltip)
+        self._backdrop_button.setAccessibleName(tooltip)
 
     def _show_backdrop_context_menu(self, pos: QPoint) -> None:
         self._popup_backdrop_context_menu(self.mapToGlobal(pos))

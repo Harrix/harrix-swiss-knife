@@ -28,25 +28,33 @@ def qapp() -> QApplication:
     return app
 
 
-def _write_test_avif(path: Path) -> None:
-    Image.new("RGB", (64, 48), (120, 80, 40)).save(path, format="AVIF")
+def test_exercise_avif_lightbox_backdrop_toggle_shows_opposite_color(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001
+    img_dir = tmp_path / "fitness_img"
+    img_dir.mkdir()
+    _write_test_avif(img_dir / "Walk.avif")
+    manager = AvifManager(img_dir)
+    dialog = ExerciseAvifLightboxDialog(["Walk"], avif_manager=manager)
+    assert dialog._backdrop_color == "white"
+    assert dialog._backdrop_button.property("_harrix_lucide_name") == "moon"
+    assert dialog._backdrop_button.toolTip() == "Switch to black backdrop"
+    dialog._toggle_backdrop_color()
+    assert dialog._backdrop_color == "black"
+    assert dialog._backdrop_button.property("_harrix_lucide_name") == "sun"
+    assert dialog._backdrop_button.toolTip() == "Switch to white backdrop"
+    dialog.close()
 
 
-def test_icon_lightbox_uses_shared_app_window_chrome() -> None:
-    assert issubclass(IconLightboxDialog, AppWindowLightboxDialog)
-
-
-def test_shared_lightbox_chrome_uses_lucide_icons(qapp: QApplication) -> None:  # noqa: ARG001
-    dialog = AppWindowLightboxDialog(item_count=2)
-
-    assert dialog._close_button.text() == ""
-    assert dialog._close_button.property("_harrix_lucide_name") == "x"
-    assert dialog._previous_button.text() == ""
-    assert dialog._previous_button.property("_harrix_lucide_name") == "chevron-left"
-    assert dialog._next_button.text() == ""
-    assert dialog._next_button.property("_harrix_lucide_name") == "chevron-right"
-    assert not dialog._previous_button.icon().isNull()
-    assert not dialog._next_button.icon().isNull()
+def test_exercise_avif_lightbox_double_click_closes(tmp_path: Path, qapp: QApplication) -> None:
+    img_dir = tmp_path / "fitness_img"
+    img_dir.mkdir()
+    _write_test_avif(img_dir / "Walk.avif")
+    manager = AvifManager(img_dir)
+    dialog = ExerciseAvifLightboxDialog(["Walk"], avif_manager=manager)
+    dialog.show()
+    qapp.processEvents()
+    QTest.mouseDClick(dialog._label, Qt.MouseButton.LeftButton)
+    qapp.processEvents()
+    assert dialog.result() == QDialog.DialogCode.Accepted
     dialog.close()
 
 
@@ -101,27 +109,6 @@ def test_exercise_avif_lightbox_hides_speed_slider_for_still(tmp_path: Path, qap
     dialog.close()
 
 
-def test_exercise_avif_lightbox_speed_slider_changes_interval(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001
-    img_dir = tmp_path / "fitness_img"
-    img_dir.mkdir()
-    _write_test_avif(img_dir / "Walk.avif")
-    manager = AvifManager(img_dir)
-    dialog = ExerciseAvifLightboxDialog(["Walk"], avif_manager=manager, show_speed_slider=True)
-    timer = QTimer()
-    timer.start(100)
-    manager.avif_data[AvifLabelKey.LIGHTBOX]["timer"] = timer
-    manager.avif_data[AvifLabelKey.LIGHTBOX]["duration_ms"] = 100
-    manager.avif_data[AvifLabelKey.LIGHTBOX]["frames"] = [object(), object()]
-    dialog._sync_speed_controls()
-    assert dialog._speed_bar is not None
-    assert dialog._speed_slider is not None
-    assert not dialog._speed_bar.isHidden()
-    dialog._speed_slider.setValue(200)
-    assert timer.interval() == 50
-    timer.stop()
-    dialog.close()
-
-
 def test_exercise_avif_lightbox_speed_field_enter_does_not_close(tmp_path: Path, qapp: QApplication) -> None:
     img_dir = tmp_path / "fitness_img"
     img_dir.mkdir()
@@ -148,6 +135,27 @@ def test_exercise_avif_lightbox_speed_field_enter_does_not_close(tmp_path: Path,
     dialog.close()
 
 
+def test_exercise_avif_lightbox_speed_slider_changes_interval(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001
+    img_dir = tmp_path / "fitness_img"
+    img_dir.mkdir()
+    _write_test_avif(img_dir / "Walk.avif")
+    manager = AvifManager(img_dir)
+    dialog = ExerciseAvifLightboxDialog(["Walk"], avif_manager=manager, show_speed_slider=True)
+    timer = QTimer()
+    timer.start(100)
+    manager.avif_data[AvifLabelKey.LIGHTBOX]["timer"] = timer
+    manager.avif_data[AvifLabelKey.LIGHTBOX]["duration_ms"] = 100
+    manager.avif_data[AvifLabelKey.LIGHTBOX]["frames"] = [object(), object()]
+    dialog._sync_speed_controls()
+    assert dialog._speed_bar is not None
+    assert dialog._speed_slider is not None
+    assert not dialog._speed_bar.isHidden()
+    dialog._speed_slider.setValue(200)
+    assert timer.interval() == 50
+    timer.stop()
+    dialog.close()
+
+
 def test_icon_lightbox_has_no_animation_speed_slider(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001
     svg = tmp_path / "icon.svg"
     svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"></svg>', encoding="utf-8")
@@ -156,32 +164,26 @@ def test_icon_lightbox_has_no_animation_speed_slider(tmp_path: Path, qapp: QAppl
     dialog.close()
 
 
-def test_exercise_avif_lightbox_double_click_closes(tmp_path: Path, qapp: QApplication) -> None:
-    img_dir = tmp_path / "fitness_img"
-    img_dir.mkdir()
-    _write_test_avif(img_dir / "Walk.avif")
-    manager = AvifManager(img_dir)
-    dialog = ExerciseAvifLightboxDialog(["Walk"], avif_manager=manager)
-    dialog.show()
-    qapp.processEvents()
-    QTest.mouseDClick(dialog._label, Qt.MouseButton.LeftButton)
-    qapp.processEvents()
-    assert dialog.result() == QDialog.DialogCode.Accepted
-    dialog.close()
+def test_icon_lightbox_uses_shared_app_window_chrome() -> None:
+    assert issubclass(IconLightboxDialog, AppWindowLightboxDialog)
 
 
-def test_exercise_avif_lightbox_backdrop_toggle_shows_opposite_color(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001
-    img_dir = tmp_path / "fitness_img"
-    img_dir.mkdir()
-    _write_test_avif(img_dir / "Walk.avif")
-    manager = AvifManager(img_dir)
-    dialog = ExerciseAvifLightboxDialog(["Walk"], avif_manager=manager)
-    assert not hasattr(dialog, "_backdrop_button")
-    assert dialog._backdrop_color == "white"
-    assert dialog._backdrop_toggle_action.text() == "Switch to black backdrop"
+def test_shared_lightbox_chrome_uses_lucide_icons(qapp: QApplication) -> None:  # noqa: ARG001
+    dialog = AppWindowLightboxDialog(item_count=2)
+
+    assert dialog._close_button.text() == ""
+    assert dialog._close_button.property("_harrix_lucide_name") == "x"
+    assert dialog._previous_button.text() == ""
+    assert dialog._previous_button.property("_harrix_lucide_name") == "chevron-left"
+    assert dialog._next_button.text() == ""
+    assert dialog._next_button.property("_harrix_lucide_name") == "chevron-right"
+    assert dialog._backdrop_button.property("_harrix_lucide_name") == "moon"
+    assert dialog._backdrop_button.toolTip() == "Switch to black backdrop"
+    assert not dialog._previous_button.icon().isNull()
+    assert not dialog._next_button.icon().isNull()
     dialog._toggle_backdrop_color()
-    assert dialog._backdrop_color == "black"
-    assert dialog._backdrop_toggle_action.text() == "Switch to white backdrop"
+    assert dialog._backdrop_button.property("_harrix_lucide_name") == "sun"
+    assert dialog._backdrop_button.toolTip() == "Switch to white backdrop"
     dialog.close()
 
 
@@ -200,3 +202,7 @@ def test_stop_animation_clears_lightbox_slot(tmp_path: Path, qapp: QApplication)
     assert manager.avif_data[AvifLabelKey.LIGHTBOX]["frames"] == []
     assert manager.get_current_exercise(AvifLabelKey.LIGHTBOX) is None
     assert AvifLabelKey.LIGHTBOX in manager.avif_data
+
+
+def _write_test_avif(path: Path) -> None:
+    Image.new("RGB", (64, 48), (120, 80, 40)).save(path, format="AVIF")
