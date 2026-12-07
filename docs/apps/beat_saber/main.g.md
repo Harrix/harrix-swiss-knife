@@ -723,6 +723,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return
         menu = QMenu(self)
         open_action = menu.addAction("Open song…")
+        apply_lucide_action_icon(open_action, "music", color=neutral_lucide_color())
+        apply_menu_icon_size(menu)
         chosen = menu.exec(self.tableView_scores.viewport().mapToGlobal(pos))
         if chosen is open_action:
             self._on_open_song_from_scores()
