@@ -215,8 +215,8 @@ class VisitedPlacesViewModel(
     }
 
     /**
-     * Promotes filter rejects that may have been false positives (`accuracy` / `jump` / `speed`)
-     * for the active stats period onto the Live trail.
+     * Promotes filter rejects that may have been false positives
+     * (`accuracy` / `jump` / `speed` / `too_close`) for the active stats period onto the Live trail.
      */
     fun restoreRejectedLiveSamples() {
         if (busy) {

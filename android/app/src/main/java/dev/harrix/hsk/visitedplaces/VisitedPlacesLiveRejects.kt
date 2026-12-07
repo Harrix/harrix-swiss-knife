@@ -38,8 +38,13 @@ data class LiveSampleStats(
  * and optionally promoted back onto the trail.
  */
 internal object VisitedPlacesLiveRejects {
-    /** Reasons that are worth promoting after a filter mistake (not intentional thinning). */
-    val RestorableReasons: Set<String> = setOf("accuracy", "jump", "speed")
+    /**
+     * Reasons worth promoting after a filter mistake.
+     *
+     * Includes `too_close`: an over-strict min-move (especially across days) was dropping
+     * real neighborhood walks; restore spaces them with [LocationSampleFilter.MinMoveMeters].
+     */
+    val RestorableReasons: Set<String> = setOf("accuracy", "jump", "speed", "too_close")
 
     private const val RetainMs = 30L * 24L * 60L * 60L * 1000L
 

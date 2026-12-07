@@ -13,7 +13,14 @@ sealed class LocationFilterResult {
  * Live-tracking reliability gates: accuracy, min move, implied speed, and short-window jumps.
  *
  * A small min-move threshold is required so GPS jitter while standing (courtyard / indoors)
- * does not paint a cloud of adjacent geohash-9 cells instead of a walking trail.
+ * does not paint a cloud of adjacent geohash-9 cells instead of a walking trail. Keep it
+ * **below** a geohash-9 cell (~19 m): 25 m was rejecting real steps into the next cell and,
+ * because [AcceptedFix] persists across days, wiped neighborhood walks that started near
+ * yesterday's last point.
+ *
+ * After [MinMoveBypassMs] (overnight / long pause), accept even a nearby fix so a new day
+ * near home can start a trail again. Overview map aggregation is separate (unique cells);
+ * day trails need these spaced samples recorded.
  *
  * Do **not** use an absolute max-distance cap independent of time: after a stretch of urban
  * GPS rejects (accuracy), the walker may be kilometres from [AcceptedFix]. A hard 2 km jump
@@ -24,8 +31,12 @@ object LocationSampleFilter {
     // Urban canyon fused fixes often report 80–150 m; 80 was rejecting most downtown samples.
     const val MaxAccuracyMeters: Float = 150f
 
-    // ~one geohash-9 step; below this, fused GPS wander fills the map without real movement.
-    const val MinMoveMeters: Double = 25.0
+    // Below one geohash-9 cell so a real step into the next cell is kept; still drops ~1–8 m jitter.
+    const val MinMoveMeters: Double = 12.0
+
+    // After a pause, allow a nearby fix (new day at home / resume after sitting) so the trail
+    // does not stay stuck on yesterday's lastAccepted until the walker moves 12+ m.
+    const val MinMoveBypassMs: Long = 3L * 60_000L
 
     // Walking + city transit margin; teleports still fail implied speed.
     const val MaxSpeedMetersPerSecond: Double = 60.0 * 1000.0 / 3600.0 // 60 km/h
@@ -66,7 +77,7 @@ object LocationSampleFilter {
                 latitude,
                 longitude,
             )
-        if (distance < MinMoveMeters) {
+        if (distance < MinMoveMeters && dtMs < MinMoveBypassMs) {
             return LocationFilterResult.Reject("too_close")
         }
         // Instant fused spikes only — long gaps after poor GPS must be allowed to resume the trail.

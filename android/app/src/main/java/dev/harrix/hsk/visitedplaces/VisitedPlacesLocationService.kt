@@ -183,8 +183,8 @@ class VisitedPlacesLocationService : Service() {
         private const val INTERVAL_MS = 5_000L
         private const val MIN_INTERVAL_MS = 2_000L
 
-        // Match LocationSampleFilter.MinMoveMeters so the OS does not spam near-duplicates.
-        private const val MIN_DISTANCE_METERS = 25f
+        // Slightly under LocationSampleFilter.MinMoveMeters so the OS still delivers walk steps.
+        private const val MIN_DISTANCE_METERS = 10f
 
         fun start(context: Context) {
             val intent = Intent(context, VisitedPlacesLocationService::class.java)

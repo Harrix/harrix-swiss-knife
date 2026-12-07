@@ -78,8 +78,11 @@ class LiveVisitIngest(
     }
 
     /**
-     * Promotes restorable rejects (`accuracy` / `jump` / `speed`) in the period onto the Live
-     * trail, bypassing the filter, then deletes those reject rows.
+     * Promotes restorable rejects (`accuracy` / `jump` / `speed` / `too_close`) in the period
+     * onto the Live trail, then deletes those reject rows.
+     *
+     * `too_close` rows are spaced by [LocationSampleFilter.MinMoveMeters] so a courtyard GPS
+     * cloud does not return in full; other reasons are promoted as recorded.
      */
     fun restoreRejectsInPeriod(
         startMs: Long,
@@ -89,7 +92,26 @@ class LiveVisitIngest(
         if (rejects.isEmpty()) {
             return 0
         }
+        var restored = 0
+        var lastLat: Double? = null
+        var lastLng: Double? = null
+        val promotedIds = mutableListOf<Long>()
         for (reject in rejects) {
+            val previousLat = lastLat
+            val previousLng = lastLng
+            if (reject.reason == "too_close" && previousLat != null && previousLng != null) {
+                val distance =
+                    Geohash.haversineMeters(
+                        previousLat,
+                        previousLng,
+                        reject.latitude,
+                        reject.longitude,
+                    )
+                if (distance < LocationSampleFilter.MinMoveMeters) {
+                    promotedIds += reject.id
+                    continue
+                }
+            }
             val cellId = Geohash.encode(reject.latitude, reject.longitude)
             database.upsertVisit(
                 source = VisitSource.Live,
@@ -105,9 +127,13 @@ class LiveVisitIngest(
                 timeMs = reject.timeMs,
                 manual = false,
             )
+            lastLat = reject.latitude
+            lastLng = reject.longitude
+            promotedIds += reject.id
+            restored++
         }
-        database.deleteLiveRejects(rejects.map { it.id })
-        return rejects.size
+        database.deleteLiveRejects(promotedIds)
+        return restored
     }
 
     companion object {

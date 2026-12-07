@@ -119,6 +119,48 @@ class LocationSampleFilterTest {
     }
 
     @Test
+    fun live_acceptsNearbyFixAfterPauseBypass() {
+        val last =
+            LocationSampleFilter.AcceptedFix(
+                latitude = 55.7558,
+                longitude = 37.6173,
+                timeMs = 1_000L,
+                cellId = "ucfv0",
+            )
+        // Same courtyard after overnight / long pause — must start a new day trail.
+        val result =
+            LocationSampleFilter.evaluateLive(
+                latitude = 55.75585,
+                longitude = 37.61735,
+                accuracyMeters = 15f,
+                timeMs = 1_000L + LocationSampleFilter.MinMoveBypassMs,
+                lastAccepted = last,
+            )
+        assertTrue(result is LocationFilterResult.Accept)
+    }
+
+    @Test
+    fun live_acceptsShortWalkIntoNextGeohashCell() {
+        val last =
+            LocationSampleFilter.AcceptedFix(
+                latitude = 55.7558,
+                longitude = 37.6173,
+                timeMs = 1_000L,
+                cellId = "ucfv0",
+            )
+        // ~15 m — under the old 25 m gate but a real step across a geohash-9 cell.
+        val result =
+            LocationSampleFilter.evaluateLive(
+                latitude = 55.755935,
+                longitude = 37.6173,
+                accuracyMeters = 15f,
+                timeMs = 1_000L + 20_000L,
+                lastAccepted = last,
+            )
+        assertTrue(result is LocationFilterResult.Accept)
+    }
+
+    @Test
     fun live_acceptsWalkingStep() {
         val last =
             LocationSampleFilter.AcceptedFix(
