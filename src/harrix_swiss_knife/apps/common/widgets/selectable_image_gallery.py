@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
 
 _THUMB_SIDE = 140
 _TILE_PAD = 8
+_TILE_WIDTH = _THUMB_SIDE + 2 * _TILE_PAD + 20
 
 
 class CheckedImageGalleryDialog(QDialog):
@@ -169,11 +172,11 @@ class SelectableImageGallery(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self._scroll = QScrollArea(self)
+        self._scroll = _WidthFillingScrollArea(self)
         self._scroll.setWidgetResizable(True)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        self._host = QWidget(self._scroll)
+        self._host = _FlowGalleryHost(self._scroll)
         self._flow = FlowLayout(self._host, margin=0, h_spacing=12, v_spacing=12)
         self._scroll.setWidget(self._host)
         root.addWidget(self._scroll)
@@ -205,6 +208,8 @@ class SelectableImageGallery(QWidget):
             tile.preview_requested.connect(self._on_preview_requested)
             self._flow.addWidget(tile)
             self._tiles.append(tile)
+        self._scroll.updateGeometry()
+        self._host.updateGeometry()
 
     def unchecked_items(self) -> list[SelectableGalleryItem]:
         """Return currently unchecked gallery items."""
@@ -231,8 +236,10 @@ class SelectableImageTile(QWidget):
         """Build a tile for `item`."""
         super().__init__(parent)
         self._item = item
+        caption = item.caption.strip() or item.path.name
+        self.setFixedWidth(_TILE_WIDTH)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Double-click to preview")
+        self.setToolTip(f"{caption}\nDouble-click to preview")
         self.setStyleSheet(
             f"SelectableImageTile {{ border: 1px solid {INPUT_BORDER}; border-radius: 8px; background: #ffffff;}}"
         )
@@ -241,13 +248,22 @@ class SelectableImageTile(QWidget):
         root.setContentsMargins(_TILE_PAD, _TILE_PAD, _TILE_PAD, _TILE_PAD)
         root.setSpacing(6)
 
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(4)
         self._check = QCheckBox(self)
         self._check.setChecked(item.checked)
         self._check.toggled.connect(self._on_toggled)
-        caption = item.caption.strip() or item.path.name
-        self._check.setText(caption)
-        self._check.setStyleSheet(f"color: {MUTED_TEXT};")
-        root.addWidget(self._check)
+        self._check.setText("")
+        self._check.setToolTip(caption)
+        top.addWidget(self._check, 0, Qt.AlignmentFlag.AlignTop)
+        self._caption = QLabel(self)
+        self._caption.setStyleSheet(f"color: {MUTED_TEXT};")
+        self._caption.setToolTip(caption)
+        metrics = QFontMetrics(self._caption.font())
+        self._caption.setText(metrics.elidedText(caption, Qt.TextElideMode.ElideMiddle, _THUMB_SIDE - 8))
+        top.addWidget(self._caption, 1)
+        root.addLayout(top)
 
         self._image = QLabel(self)
         self._image.setFixedSize(_THUMB_SIDE, _THUMB_SIDE)
@@ -294,3 +310,45 @@ class SelectableImageTile(QWidget):
 
     def _on_toggled(self, *_args: object) -> None:
         self.checked_changed.emit()
+
+
+class _FlowGalleryHost(QWidget):
+    """Host whose height follows `FlowLayout` width (for `QScrollArea`)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Create an empty flow host."""
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        """Height depends on available width for wrapping."""
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        """Ask the flow layout for the height that fits `width`."""
+        layout = self.layout()
+        if isinstance(layout, FlowLayout):
+            return layout.heightForWidth(width)
+        return super().heightForWidth(width)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Prefer width from the current constraints and flow height."""
+        layout = self.layout()
+        width = max(self.minimumWidth(), self.width(), 1)
+        if isinstance(layout, FlowLayout):
+            return QSize(width, layout.heightForWidth(width))
+        return super().sizeHint()
+
+
+class _WidthFillingScrollArea(QScrollArea):
+    """Force the scrolled widget to match the viewport width so flow can wrap."""
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        """Keep the host width equal to the viewport so columns fill the dialog."""
+        super().resizeEvent(event)
+        host = self.widget()
+        if host is None:
+            return
+        width = max(0, self.viewport().width())
+        host.setMinimumWidth(width)
+        host.setMaximumWidth(width)

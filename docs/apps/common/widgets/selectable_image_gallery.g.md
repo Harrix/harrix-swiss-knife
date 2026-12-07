@@ -406,11 +406,11 @@ class SelectableImageGallery(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self._scroll = QScrollArea(self)
+        self._scroll = _WidthFillingScrollArea(self)
         self._scroll.setWidgetResizable(True)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        self._host = QWidget(self._scroll)
+        self._host = _FlowGalleryHost(self._scroll)
         self._flow = FlowLayout(self._host, margin=0, h_spacing=12, v_spacing=12)
         self._scroll.setWidget(self._host)
         root.addWidget(self._scroll)
@@ -442,6 +442,8 @@ class SelectableImageGallery(QWidget):
             tile.preview_requested.connect(self._on_preview_requested)
             self._flow.addWidget(tile)
             self._tiles.append(tile)
+        self._scroll.updateGeometry()
+        self._host.updateGeometry()
 
     def unchecked_items(self) -> list[SelectableGalleryItem]:
         """Return currently unchecked gallery items."""
@@ -481,11 +483,11 @@ def __init__(self, parent: QWidget | None = None) -> None:
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self._scroll = QScrollArea(self)
+        self._scroll = _WidthFillingScrollArea(self)
         self._scroll.setWidgetResizable(True)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        self._host = QWidget(self._scroll)
+        self._host = _FlowGalleryHost(self._scroll)
         self._flow = FlowLayout(self._host, margin=0, h_spacing=12, v_spacing=12)
         self._scroll.setWidget(self._host)
         root.addWidget(self._scroll)
@@ -573,6 +575,8 @@ def set_items(self, items: Sequence[SelectableGalleryItem]) -> None:
             tile.preview_requested.connect(self._on_preview_requested)
             self._flow.addWidget(tile)
             self._tiles.append(tile)
+        self._scroll.updateGeometry()
+        self._host.updateGeometry()
 ```
 
 </details>
@@ -616,8 +620,10 @@ class SelectableImageTile(QWidget):
         """Build a tile for `item`."""
         super().__init__(parent)
         self._item = item
+        caption = item.caption.strip() or item.path.name
+        self.setFixedWidth(_TILE_WIDTH)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Double-click to preview")
+        self.setToolTip(f"{caption}\nDouble-click to preview")
         self.setStyleSheet(
             f"SelectableImageTile {{ border: 1px solid {INPUT_BORDER}; border-radius: 8px; background: #ffffff;}}"
         )
@@ -626,13 +632,22 @@ class SelectableImageTile(QWidget):
         root.setContentsMargins(_TILE_PAD, _TILE_PAD, _TILE_PAD, _TILE_PAD)
         root.setSpacing(6)
 
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(4)
         self._check = QCheckBox(self)
         self._check.setChecked(item.checked)
         self._check.toggled.connect(self._on_toggled)
-        caption = item.caption.strip() or item.path.name
-        self._check.setText(caption)
-        self._check.setStyleSheet(f"color: {MUTED_TEXT};")
-        root.addWidget(self._check)
+        self._check.setText("")
+        self._check.setToolTip(caption)
+        top.addWidget(self._check, 0, Qt.AlignmentFlag.AlignTop)
+        self._caption = QLabel(self)
+        self._caption.setStyleSheet(f"color: {MUTED_TEXT};")
+        self._caption.setToolTip(caption)
+        metrics = QFontMetrics(self._caption.font())
+        self._caption.setText(metrics.elidedText(caption, Qt.TextElideMode.ElideMiddle, _THUMB_SIDE - 8))
+        top.addWidget(self._caption, 1)
+        root.addLayout(top)
 
         self._image = QLabel(self)
         self._image.setFixedSize(_THUMB_SIDE, _THUMB_SIDE)
@@ -698,8 +713,10 @@ Build a tile for [`item`](#%EF%B8%8F-method-item).
 def __init__(self, item: SelectableGalleryItem, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._item = item
+        caption = item.caption.strip() or item.path.name
+        self.setFixedWidth(_TILE_WIDTH)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Double-click to preview")
+        self.setToolTip(f"{caption}\nDouble-click to preview")
         self.setStyleSheet(
             f"SelectableImageTile {{ border: 1px solid {INPUT_BORDER}; border-radius: 8px; background: #ffffff;}}"
         )
@@ -708,13 +725,22 @@ def __init__(self, item: SelectableGalleryItem, parent: QWidget | None = None) -
         root.setContentsMargins(_TILE_PAD, _TILE_PAD, _TILE_PAD, _TILE_PAD)
         root.setSpacing(6)
 
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(4)
         self._check = QCheckBox(self)
         self._check.setChecked(item.checked)
         self._check.toggled.connect(self._on_toggled)
-        caption = item.caption.strip() or item.path.name
-        self._check.setText(caption)
-        self._check.setStyleSheet(f"color: {MUTED_TEXT};")
-        root.addWidget(self._check)
+        self._check.setText("")
+        self._check.setToolTip(caption)
+        top.addWidget(self._check, 0, Qt.AlignmentFlag.AlignTop)
+        self._caption = QLabel(self)
+        self._caption.setStyleSheet(f"color: {MUTED_TEXT};")
+        self._caption.setToolTip(caption)
+        metrics = QFontMetrics(self._caption.font())
+        self._caption.setText(metrics.elidedText(caption, Qt.TextElideMode.ElideMiddle, _THUMB_SIDE - 8))
+        top.addWidget(self._caption, 1)
+        root.addLayout(top)
 
         self._image = QLabel(self)
         self._image.setFixedSize(_THUMB_SIDE, _THUMB_SIDE)
