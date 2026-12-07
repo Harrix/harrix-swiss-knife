@@ -37,6 +37,7 @@ lang: en
 - [🔧 Function `places_root`](#-function-places_root)
 - [🔧 Function `pull_quest_screenshot`](#-function-pull_quest_screenshot)
 - [🔧 Function `quest_screenshot_gallery_caption`](#-function-quest_screenshot_gallery_caption)
+- [🔧 Function `resolve_place_screenshot_path`](#-function-resolve_place_screenshot_path)
 - [🔧 Function `resolve_song_from_catalog`](#-function-resolve_song_from_catalog)
 - [🔧 Function `unique_inbox_path`](#-function-unique_inbox_path)
 - [🔧 Function `unique_place_archive_path`](#-function-unique_place_archive_path)
@@ -811,6 +812,28 @@ def quest_screenshot_gallery_caption(remote_name: str) -> str:
     date_part = match.group(1)
     time_part = match.group(2)
     return f"{date_part[:4]}-{date_part[4:6]}-{date_part[6:8]} {time_part[:2]}:{time_part[2:4]}:{time_part[4:6]}"
+```
+
+</details>
+
+## 🔧 Function `resolve_place_screenshot_path`
+
+```python
+def resolve_place_screenshot_path(db_path: Path, screenshot_relpath: str) -> Path | None
+```
+
+Resolve a stored place screenshot under the database parent, if the file exists.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def resolve_place_screenshot_path(db_path: Path, screenshot_relpath: str) -> Path | None:
+    rel = str(screenshot_relpath or "").strip()
+    if not rel:
+        return None
+    path = (db_path.parent / Path(rel)).resolve()
+    return path if path.is_file() else None
 ```
 
 </details>

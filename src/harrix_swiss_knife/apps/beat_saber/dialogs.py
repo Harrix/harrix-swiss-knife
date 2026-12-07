@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.beat_saber import covers, places
 from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import new_clear_tooltip, square_cover_pixmap
+from harrix_swiss_knife.apps.common import message_box
 from harrix_swiss_knife.apps.common.chart_hover import create_chart_canvas
 from harrix_swiss_knife.apps.common.chart_theme import (
     CHART_LINEWIDTH,
@@ -58,6 +59,7 @@ from harrix_swiss_knife.apps.common.widgets.image_picker import ImagePicker
 from harrix_swiss_knife.apps.common.widgets.image_picker_mode import ImagePickerMode
 from harrix_swiss_knife.apps.common.widgets.selectable_image_gallery import (
     CheckedImageGalleryDialog,
+    RasterPathLightboxDialog,
     SelectableGalleryItem,
 )
 from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_DEFAULT, clear_status_kind
@@ -80,6 +82,7 @@ if TYPE_CHECKING:
 
 _ROLE_LEVEL_ID = Qt.ItemDataRole.UserRole
 _ROLE_CHART_KEY = Qt.ItemDataRole.UserRole
+_ROLE_SCREENSHOT_PATH = Qt.ItemDataRole.UserRole + 1
 _COVER_EDGE = 160
 _THUMB_EDGE = 56
 _CAUTION = "#c47d1a"
@@ -635,6 +638,7 @@ class SongDetailDialog(QDialog):
             apply_lucide_dialog_buttons(buttons)
             return
 
+        self._db_manager = db_manager
         self._history = db_manager.list_song_clear_history(level_id)
         self._place_history = db_manager.list_song_place_history(level_id)
         self._selected_chart: tuple[str, int] | None = None
@@ -864,16 +868,21 @@ class SongDetailDialog(QDialog):
 
         distinct_places = {row.place for row in place_rows if row.place > 0}
         place_tab_index = self._tabs.indexOf(self._place_tab)
+        has_places = bool(place_rows)
+        db_path = self._db_manager.db_path
         if len(distinct_places) >= _MIN_DISTINCT_PLACE_HISTORY:
             self._place_chart_layout.addWidget(_place_history_chart(self._place_chart_host, place_rows))
-            self._place_table_layout.addWidget(_place_history_table(self._place_table_host, place_rows))
-            place_tab_visible = True
-            self._tabs.setTabVisible(place_tab_index, place_tab_visible)
-        else:
-            self._place_chart_layout.addWidget(_place_history_chart(self._place_chart_host, place_rows))
-            self._place_table_layout.addWidget(_place_history_table(self._place_table_host, place_rows))
-            place_tab_visible = False
-            self._tabs.setTabVisible(place_tab_index, place_tab_visible)
+        elif has_places:
+            empty = QLabel(
+                "Place chart appears here once screenshots show at least two different places.",
+                self._place_chart_host,
+            )
+            empty.setStyleSheet(f"color: {MUTED_TEXT};")
+            empty.setWordWrap(True)
+            self._place_chart_layout.addWidget(empty)
+        self._place_table_layout.addWidget(_place_history_table(self._place_table_host, place_rows, db_path=db_path))
+        self._tabs.setTabVisible(place_tab_index, has_places)
+        if not has_places and self._tabs.currentWidget() is self._place_tab:
             self._tabs.setCurrentWidget(self._score_tab)
 
 
@@ -974,6 +983,24 @@ def _load_preview_pixmap(path: Path, edge: int) -> QPixmap:
     )
 
 
+def _open_place_history_screenshot(parent: QWidget, paths: list[Path], index: int) -> None:
+    """Open archived place screenshots in a lightbox starting at `index`."""
+    existing = [(path_index, path) for path_index, path in enumerate(paths) if path.is_file()]
+    if not existing:
+        message_box.information(parent, "View screenshot", "Screenshot file was not found on disk.")
+        return
+    current = 0
+    for lightbox_index, (path_index, _path) in enumerate(existing):
+        if path_index == index:
+            current = lightbox_index
+            break
+    RasterPathLightboxDialog(
+        [path for _path_index, path in existing],
+        current_index=current,
+        parent=parent,
+    ).exec()
+
+
 def _parse_observed_at(value: str) -> datetime | None:
     text = value.strip()
     if not text:
@@ -1035,7 +1062,12 @@ def _place_history_chart(parent: QWidget, rows: list[LeaderboardPlaceSnapshot]) 
     return canvas
 
 
-def _place_history_table(parent: QWidget, rows: list[LeaderboardPlaceSnapshot]) -> QWidget:
+def _place_history_table(
+    parent: QWidget,
+    rows: list[LeaderboardPlaceSnapshot],
+    *,
+    db_path: Path,
+) -> QWidget:
     """Build a read-only table of screenshot place snapshots for one chart."""
     if not rows:
         empty = QLabel("No screenshot-derived leaderboard places yet.", parent)
@@ -1048,8 +1080,12 @@ def _place_history_table(parent: QWidget, rows: list[LeaderboardPlaceSnapshot]) 
     table.setColumnCount(len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.setRowCount(len(rows))
+    table.setToolTip("Double-click a row to open the saved screenshot.")
     _configure_table(table, stretch_columns=(0,))
+    paths: list[Path] = []
     for row_index, snap in enumerate(rows):
+        path = places.resolve_place_screenshot_path(db_path, snap.screenshot_relpath)
+        paths.append(path if path is not None else Path())
         values = (
             _format_history_observed_at(snap.observed_at),
             snap.source.upper() if snap.source in {"pc", "quest"} else snap.source,
@@ -1063,7 +1099,14 @@ def _place_history_table(parent: QWidget, rows: list[LeaderboardPlaceSnapshot]) 
                 item.setForeground(QColor(MUTED_TEXT))
             else:
                 item.setForeground(QColor(SELECTION_TEXT))
+            if path is not None:
+                item.setData(_ROLE_SCREENSHOT_PATH, str(path))
             table.setItem(row_index, column, item)
+
+    def _on_double_click(row_index: int, _column: int) -> None:
+        _open_place_history_screenshot(parent.window(), paths, row_index)
+
+    table.cellDoubleClicked.connect(_on_double_click)
     return table
 
 

@@ -498,6 +498,15 @@ def quest_screenshot_gallery_caption(remote_name: str) -> str:
     return f"{date_part[:4]}-{date_part[4:6]}-{date_part[6:8]} {time_part[:2]}:{time_part[2:4]}:{time_part[4:6]}"
 
 
+def resolve_place_screenshot_path(db_path: Path, screenshot_relpath: str) -> Path | None:
+    """Resolve a stored place screenshot under the database parent, if the file exists."""
+    rel = str(screenshot_relpath or "").strip()
+    if not rel:
+        return None
+    path = (db_path.parent / Path(rel)).resolve()
+    return path if path.is_file() else None
+
+
 def resolve_song_from_catalog(
     catalog: list[OfficialSongCatalogEntry],
     *,

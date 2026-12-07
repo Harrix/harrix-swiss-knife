@@ -717,17 +717,27 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._start_cover_fetch()
 
     def _on_scores_context_menu(self, pos: QPoint) -> None:
-        """Show Open song… for the Scores table."""
+        """Show Open song… / View screenshot… for the Scores table."""
         index = self.tableView_scores.indexAt(pos)
         if not index.isValid():
             return
+        self.tableView_scores.setCurrentIndex(index)
         menu = QMenu(self)
+        menu_icon_color = neutral_lucide_color()
         open_action = menu.addAction("Open song…")
-        apply_lucide_action_icon(open_action, "music", color=neutral_lucide_color())
+        apply_lucide_action_icon(open_action, "music", color=menu_icon_color)
+        view_action = None
+        screenshot_path = self._screenshot_path_from_scores_index(index)
+        if self._selected_mode() == "places":
+            view_action = menu.addAction("View screenshot…")
+            apply_lucide_action_icon(view_action, "image", color=menu_icon_color)
+            view_action.setEnabled(screenshot_path is not None)
         apply_menu_icon_size(menu)
         chosen = menu.exec(self.tableView_scores.viewport().mapToGlobal(pos))
         if chosen is open_action:
             self._on_open_song_from_scores()
+        elif view_action is not None and chosen is view_action:
+            self._open_place_screenshot(screenshot_path)
 
     def _on_scores_double_clicked(self, _index: QModelIndex) -> None:
         """Open song detail on double-click."""
@@ -796,6 +806,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._host_header_on_current_tab()
         self._update_filter_visibility()
         self._refresh_all_views()
+
+    def _open_place_screenshot(self, path: Path | None) -> None:
+        """Open one archived place screenshot in the shared lightbox."""
+        if path is None or not path.is_file():
+            message_box.information(self, "View screenshot", "Screenshot file was not found on disk.")
+            return
+        RasterPathLightboxDialog([path], parent=self).exec()
 
     def _pack_cover_pixmap(self, pack: PackSummary) -> QPixmap:
         if self.db_manager is None:
@@ -1266,6 +1283,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                     item = QStandardItem(str(value))
                     item.setEditable(False)
                     item.setData(row.level_id, _ROLE_LEVEL_ID)
+                    if row.screenshot_relpath:
+                        item.setData(row.screenshot_relpath, _ROLE_SCREENSHOT_RELPATH)
                     if column == song_column and (song_start or not merge_icons):
                         icon = cover_icons.get(row.level_id)
                         if icon is None:
@@ -1332,6 +1351,21 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 toast.mark_completed()
             toast.close()
             self._busy_operation = False
+
+    def _screenshot_path_from_scores_index(self, index: QModelIndex) -> Path | None:
+        """Resolve the archived place screenshot for a Scores table index."""
+        if self.db_manager is None or not index.isValid():
+            return None
+        relpath = index.data(_ROLE_SCREENSHOT_RELPATH)
+        if not isinstance(relpath, str) or not relpath:
+            for column in range(index.model().columnCount() if index.model() else 0):
+                value = index.sibling(index.row(), column).data(_ROLE_SCREENSHOT_RELPATH)
+                if isinstance(value, str) and value:
+                    relpath = value
+                    break
+        if not isinstance(relpath, str) or not relpath:
+            return None
+        return places.resolve_place_screenshot_path(self.db_manager.db_path, relpath)
 
     def _selected_difficulty(self) -> int | None:
         index = self.combo_difficulty.currentIndex()

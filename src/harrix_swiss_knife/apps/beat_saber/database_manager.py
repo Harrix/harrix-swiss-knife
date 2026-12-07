@@ -708,6 +708,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                     row.status,
                 ),
                 is_pale=False,
+                screenshot_relpath=row.screenshot_relpath,
             )
             for row in rows
         ]
@@ -1282,6 +1283,7 @@ class ScoreTableRow:
     is_pale: bool
     is_new_pc: bool = False
     is_new_quest: bool = False
+    screenshot_relpath: str = ""
 
     @property
     def is_new(self) -> bool:

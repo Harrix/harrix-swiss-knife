@@ -1167,6 +1167,7 @@ class SongDetailDialog(QDialog):
             apply_lucide_dialog_buttons(buttons)
             return
 
+        self._db_manager = db_manager
         self._history = db_manager.list_song_clear_history(level_id)
         self._place_history = db_manager.list_song_place_history(level_id)
         self._selected_chart: tuple[str, int] | None = None
@@ -1396,16 +1397,21 @@ class SongDetailDialog(QDialog):
 
         distinct_places = {row.place for row in place_rows if row.place > 0}
         place_tab_index = self._tabs.indexOf(self._place_tab)
+        has_places = bool(place_rows)
+        db_path = self._db_manager.db_path
         if len(distinct_places) >= _MIN_DISTINCT_PLACE_HISTORY:
             self._place_chart_layout.addWidget(_place_history_chart(self._place_chart_host, place_rows))
-            self._place_table_layout.addWidget(_place_history_table(self._place_table_host, place_rows))
-            place_tab_visible = True
-            self._tabs.setTabVisible(place_tab_index, place_tab_visible)
-        else:
-            self._place_chart_layout.addWidget(_place_history_chart(self._place_chart_host, place_rows))
-            self._place_table_layout.addWidget(_place_history_table(self._place_table_host, place_rows))
-            place_tab_visible = False
-            self._tabs.setTabVisible(place_tab_index, place_tab_visible)
+        elif has_places:
+            empty = QLabel(
+                "Place chart appears here once screenshots show at least two different places.",
+                self._place_chart_host,
+            )
+            empty.setStyleSheet(f"color: {MUTED_TEXT};")
+            empty.setWordWrap(True)
+            self._place_chart_layout.addWidget(empty)
+        self._place_table_layout.addWidget(_place_history_table(self._place_table_host, place_rows, db_path=db_path))
+        self._tabs.setTabVisible(place_tab_index, has_places)
+        if not has_places and self._tabs.currentWidget() is self._place_tab:
             self._tabs.setCurrentWidget(self._score_tab)
 ```
 
@@ -1446,6 +1452,7 @@ def __init__(
             apply_lucide_dialog_buttons(buttons)
             return
 
+        self._db_manager = db_manager
         self._history = db_manager.list_song_clear_history(level_id)
         self._place_history = db_manager.list_song_place_history(level_id)
         self._selected_chart: tuple[str, int] | None = None
