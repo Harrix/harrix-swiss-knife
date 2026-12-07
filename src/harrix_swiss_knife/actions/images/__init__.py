@@ -2,6 +2,7 @@
 
 from harrix_swiss_knife.actions.images.ask_screenshot_with_ai import OnAskScreenshotWithAI
 from harrix_swiss_knife.actions.images.clear_images import OnClearImages
+from harrix_swiss_knife.actions.images.convert_avif import OnConvertAvifToJpg, OnConvertAvifToPng
 from harrix_swiss_knife.actions.images.open_images import OnOpenImages
 from harrix_swiss_knife.actions.images.open_optimized_images import OnOpenOptimizedImages
 from harrix_swiss_knife.actions.images.open_photos_in_viewer import OnOpenPhotosInViewer
@@ -23,6 +24,8 @@ from harrix_swiss_knife.actions.images.screenshot_region_translate import OnScre
 __all__ = [
     "OnAskScreenshotWithAI",
     "OnClearImages",
+    "OnConvertAvifToJpg",
+    "OnConvertAvifToPng",
     "OnOpenImages",
     "OnOpenOptimizedImages",
     "OnOpenPhotosInViewer",
