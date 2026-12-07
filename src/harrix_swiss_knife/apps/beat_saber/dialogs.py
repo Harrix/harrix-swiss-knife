@@ -289,6 +289,85 @@ class PcPlaceImportDialog(QDialog):
         return Path(path).suffix.lower() in self._IMAGE_EXTS
 
 
+class PlaceImportResultDialog(QDialog):
+    """Show a detailed table of place-import outcomes."""
+
+    _HEADERS = (
+        "Status",
+        "Song",
+        "Pack",
+        "Chart",
+        "Place",
+        "Score",
+        "Source",
+        "Parse",
+        "Observed",
+        "File",
+    )
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        *,
+        title: str,
+        rows: list[places.PlaceImportResultRow],
+        cancelled: bool = False,
+    ) -> None:
+        """Build the import-result summary dialog."""
+        super().__init__(parent)
+        qt_modality.set_owner_window_modal(self)
+        self.setWindowTitle(title)
+        self.resize(1100, 520)
+
+        root = QVBoxLayout(self)
+        imported = sum(1 for row in rows if row.status == "Imported")
+        skipped = sum(1 for row in rows if row.status == "Skipped")
+        rejected = sum(1 for row in rows if row.status == "Rejected")
+        summary = QLabel(
+            f"Imported: {imported} · Skipped: {skipped} · Rejected: {rejected}"
+            + (" · Batch cancelled before all screenshots were processed." if cancelled else ""),
+            self,
+        )
+        summary.setWordWrap(True)
+        summary.setStyleSheet(f"color: {MUTED_TEXT};")
+        root.addWidget(summary)
+
+        table = QTableWidget(self)
+        table.setColumnCount(len(self._HEADERS))
+        table.setHorizontalHeaderLabels(list(self._HEADERS))
+        table.setRowCount(len(rows))
+        _configure_table(table, stretch_columns=(1, 9))
+        for row_index, row in enumerate(rows):
+            values = (
+                row.status,
+                row.song,
+                row.pack,
+                row.chart,
+                row.place,
+                row.score,
+                row.source,
+                row.parse_mode,
+                _format_history_observed_at(row.observed_at) if row.observed_at else "",
+                row.file_name,
+            )
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                if column == 0:
+                    item.setForeground(QColor(_status_color(row.status)))
+                elif not value or column in {2, 7, 8, 9}:
+                    item.setForeground(QColor(MUTED_TEXT))
+                else:
+                    item.setForeground(QColor(SELECTION_TEXT))
+                table.setItem(row_index, column, item)
+        root.addWidget(table, stretch=1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept)
+        root.addWidget(buttons)
+        apply_lucide_dialog_buttons(buttons)
+
+
 class PlaceScreenshotReviewDialog(QDialog):
     """Review or manually fill one leaderboard screenshot parse result."""
 
@@ -1140,6 +1219,16 @@ def _source_badge_label(parent: QWidget, text: str, color: str) -> QLabel:
         """
     )
     return label
+
+
+def _status_color(status: str) -> str:
+    if status == "Imported":
+        return BUTTON_SUCCESS_BG
+    if status == "Skipped":
+        return _CAUTION
+    if status in {"Rejected", "Cancelled"}:
+        return BUTTON_DANGER_BG
+    return MUTED_TEXT
 
 
 def _style_result_item(

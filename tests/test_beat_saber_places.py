@@ -10,8 +10,10 @@ from PySide6.QtWidgets import QApplication
 
 from harrix_swiss_knife.apps.beat_saber.database_manager import DatabaseManager
 from harrix_swiss_knife.apps.beat_saber.places import (
+    ParsedLeaderboardPlace,
     archive_place_screenshot,
     format_place_archive_name,
+    place_import_result_row,
     places_inbox_dir,
     quest_screenshot_gallery_caption,
 )
@@ -152,6 +154,31 @@ def test_latest_leaderboard_places_compute_best_place_and_stale_status(tmp_path:
     assert row.dat_score == 500_000
     assert row.status == "Stale (Dat higher)"
     db.close()
+
+
+def test_place_import_result_row_from_parsed() -> None:
+    parsed = ParsedLeaderboardPlace(
+        level_id="BeatSaber",
+        song_title="Beat Saber",
+        pack="OST 1",
+        characteristic="Standard",
+        difficulty=4,
+        source="pc",
+        place=12,
+        score=520_000,
+        observed_at="2026-12-05T00:41:12+03:00",
+        screenshot_path=Path("shot.jpg"),
+        confident=True,
+        parse_mode="ai",
+    )
+    row = place_import_result_row("Imported", parsed=parsed)
+    assert row.status == "Imported"
+    assert row.song == "Beat Saber"
+    assert row.chart == "Expert+"
+    assert row.place == "#12"
+    assert row.score == "520,000"
+    assert row.source == "PC"
+    assert row.file_name == "shot.jpg"
 
 
 def test_quest_screenshot_gallery_caption_keeps_date_visible() -> None:

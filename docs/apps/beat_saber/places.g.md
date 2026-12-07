@@ -14,6 +14,7 @@ lang: en
 - [🏛️ Class `OfficialSongCatalogEntry`](#%EF%B8%8F-class-officialsongcatalogentry)
 - [🏛️ Class `ParsedLeaderboardPlace`](#%EF%B8%8F-class-parsedleaderboardplace)
   - [⚙️ Method `difficulty_name (property)`](#%EF%B8%8F-method-difficulty_name-property)
+- [🏛️ Class `PlaceImportResultRow`](#%EF%B8%8F-class-placeimportresultrow)
 - [🏛️ Class `QuestScreenshotFile`](#%EF%B8%8F-class-questscreenshotfile)
 - [🔧 Function `archive_place_screenshot`](#-function-archive_place_screenshot)
 - [🔧 Function `build_catalog_text`](#-function-build_catalog_text)
@@ -31,6 +32,7 @@ lang: en
 - [🔧 Function `parse_int_like`](#-function-parse_int_like)
 - [🔧 Function `parse_leaderboard_place_response`](#-function-parse_leaderboard_place_response)
 - [🔧 Function `parse_leaderboard_place_with_ai`](#-function-parse_leaderboard_place_with_ai)
+- [🔧 Function `place_import_result_row`](#-function-place_import_result_row)
 - [🔧 Function `places_inbox_dir`](#-function-places_inbox_dir)
 - [🔧 Function `places_root`](#-function-places_root)
 - [🔧 Function `pull_quest_screenshot`](#-function-pull_quest_screenshot)
@@ -116,6 +118,34 @@ def difficulty_name(self) -> str:
         if 0 <= self.difficulty < len(DIFFICULTY_NAMES):
             return DIFFICULTY_NAMES[self.difficulty]
         return str(self.difficulty)
+```
+
+</details>
+
+## 🏛️ Class `PlaceImportResultRow`
+
+```python
+class PlaceImportResultRow
+```
+
+One row for the place-import result summary table.
+
+<details>
+<summary>Code:</summary>
+
+```python
+class PlaceImportResultRow:
+
+    status: str
+    song: str = ""
+    pack: str = ""
+    chart: str = ""
+    place: str = ""
+    score: str = ""
+    source: str = ""
+    parse_mode: str = ""
+    observed_at: str = ""
+    file_name: str = ""
 ```
 
 </details>
@@ -647,6 +677,49 @@ def parse_leaderboard_place_with_ai(
         screenshot_path=screenshot_path,
         source=source,
         observed_at=observed_at or observed_at_from_path(screenshot_path),
+    )
+```
+
+</details>
+
+## 🔧 Function `place_import_result_row`
+
+```python
+def place_import_result_row(status: str, *, parsed: ParsedLeaderboardPlace | None = None, source: str = '', observed_at: str = '', file_name: str = '') -> PlaceImportResultRow
+```
+
+Build a result-table row from an optional parsed place.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def place_import_result_row(
+    status: str,
+    *,
+    parsed: ParsedLeaderboardPlace | None = None,
+    source: str = "",
+    observed_at: str = "",
+    file_name: str = "",
+) -> PlaceImportResultRow:
+    if parsed is None:
+        return PlaceImportResultRow(
+            status=status,
+            source=source.upper() if source else "",
+            observed_at=observed_at,
+            file_name=file_name,
+        )
+    return PlaceImportResultRow(
+        status=status,
+        song=parsed.song_title,
+        pack=parsed.pack,
+        chart=chart_label(parsed.characteristic, parsed.difficulty),
+        place=f"#{parsed.place}" if parsed.place > 0 else "",
+        score=f"{parsed.score:,}" if parsed.score > 0 else "",
+        source=(parsed.source or source).upper(),
+        parse_mode=parsed.parse_mode,
+        observed_at=parsed.observed_at or observed_at,
+        file_name=file_name or parsed.screenshot_path.name,
     )
 ```
 

@@ -672,16 +672,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         staged_rows: list[tuple[Path, str, str, str, int]] = [
             (path, "pc", places.observed_at_from_path(path), "", 0) for path in staged
         ]
-        imported, skipped, cancelled = self._process_staged_place_batch(
-            staged_rows,
-        )
-        self._show_place_import_result(
-            "Import PC places",
-            imported=imported,
-            skipped=skipped,
-            rejected=0,
-            cancelled=cancelled,
-        )
+        result_rows = self._process_staged_place_batch(staged_rows)
+        self._show_place_import_result("Import PC places", result_rows)
 
     def _on_import_quest_places(self) -> None:
         """Pull new headset screenshots, let the user pick, then parse place history."""
@@ -734,35 +726,27 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             path: (source, observed_at, remote_name, remote_size)
             for path, source, observed_at, remote_name, remote_size in staged
         }
-        rejected = 0
+        result_rows: list[places.PlaceImportResultRow] = []
         for item in picker.unchecked_items():
             meta = by_path.get(item.path)
             if meta is None:
                 continue
-            _source, _observed_at, remote_name, remote_size = meta
+            source, observed_at, remote_name, remote_size = meta
             self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=None)
             item.path.unlink(missing_ok=True)
-            rejected += 1
+            result_rows.append(
+                places.place_import_result_row(
+                    "Rejected",
+                    source=source,
+                    observed_at=observed_at,
+                    file_name=remote_name or item.path.name,
+                )
+            )
 
         selected_rows = [(item.path, *by_path[item.path]) for item in picker.checked_items() if item.path in by_path]
-        if not selected_rows:
-            self._show_place_import_result(
-                "Import Quest places",
-                imported=0,
-                skipped=0,
-                rejected=rejected,
-                cancelled=False,
-            )
-            return
-
-        imported, skipped, cancelled = self._process_staged_place_batch(selected_rows)
-        self._show_place_import_result(
-            "Import Quest places",
-            imported=imported,
-            skipped=skipped,
-            rejected=rejected,
-            cancelled=cancelled,
-        )
+        if selected_rows:
+            result_rows.extend(self._process_staged_place_batch(selected_rows))
+        self._show_place_import_result("Import Quest places", result_rows)
 
     def _on_import_save(self, source: str) -> None:
         if self.db_manager is None or not self._ensure_idle():
@@ -1023,10 +1007,16 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         observed_at: str,
         remote_name: str,
         remote_size: int,
-    ) -> str:
-        """Process one staged screenshot and return `imported`, `skipped`, or `cancelled`."""
+    ) -> places.PlaceImportResultRow:
+        """Process one staged screenshot and return a result-table row."""
+        file_name = remote_name or staged_path.name
         if self.db_manager is None:
-            return "cancelled"
+            return places.place_import_result_row(
+                "Cancelled",
+                source=source,
+                observed_at=observed_at,
+                file_name=file_name,
+            )
         catalog = [
             places.OfficialSongCatalogEntry(level_id=level_id, title=title, pack=pack)
             for level_id, title, pack in self.db_manager.official_song_catalog()
@@ -1076,12 +1066,29 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             if review.was_skipped:
                 # Skip is temporary: do not mark Quest screenshots as seen.
                 staged_path.unlink(missing_ok=True)
-                return "skipped"
+                return places.place_import_result_row(
+                    "Skipped",
+                    parsed=parsed,
+                    source=source,
+                    observed_at=observed_at,
+                    file_name=file_name,
+                )
             if result_code != QDialog.DialogCode.Accepted:
-                return "cancelled"
+                return places.place_import_result_row(
+                    "Cancelled",
+                    parsed=parsed,
+                    source=source,
+                    observed_at=observed_at,
+                    file_name=file_name,
+                )
             parsed = review.result_place()
             if parsed is None:
-                return "cancelled"
+                return places.place_import_result_row(
+                    "Cancelled",
+                    source=source,
+                    observed_at=observed_at,
+                    file_name=file_name,
+                )
 
         try:
             archived = places.archive_place_screenshot(
@@ -1095,7 +1102,13 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             )
         except (OSError, RuntimeError, ValueError) as exc:
             message_box.warning(self, "Beat Saber places", f"Could not store screenshot as AVIF:\n{exc}")
-            return "cancelled"
+            return places.place_import_result_row(
+                "Cancelled",
+                parsed=parsed,
+                source=source,
+                observed_at=observed_at,
+                file_name=file_name,
+            )
         relpath = archived.relative_to(self.db_manager.db_path.parent).as_posix()
         place_id = self.db_manager.insert_leaderboard_place(
             level_id=parsed.level_id,
@@ -1110,32 +1123,34 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         )
         self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=place_id)
         self._refresh_all_views()
-        return "imported"
+        return places.place_import_result_row(
+            "Imported",
+            parsed=parsed,
+            source=source,
+            observed_at=observed_at,
+            file_name=archived.name,
+        )
 
     def _process_staged_place_batch(
         self,
         staged: list[tuple[Path, str, str, str, int]],
-    ) -> tuple[int, int, bool]:
-        """Parse or manually confirm staged screenshots; return `(imported, skipped, cancelled)`."""
+    ) -> list[places.PlaceImportResultRow]:
+        """Parse or manually confirm staged screenshots; return result rows."""
         if self.db_manager is None:
-            return 0, 0, False
-        imported = 0
-        skipped = 0
+            return []
+        rows: list[places.PlaceImportResultRow] = []
         for staged_path, source, observed_at, remote_name, remote_size in staged:
-            outcome = self._process_one_staged_place(
+            row = self._process_one_staged_place(
                 staged_path=staged_path,
                 source=source,
                 observed_at=observed_at,
                 remote_name=remote_name,
                 remote_size=remote_size,
             )
-            if outcome == "cancelled":
-                return imported, skipped, True
-            if outcome == "skipped":
-                skipped += 1
-            elif outcome == "imported":
-                imported += 1
-        return imported, skipped, False
+            rows.append(row)
+            if row.status == "Cancelled":
+                break
+        return rows
 
     def _refresh_album_icons(self) -> None:
         """Update pack cover icons without rebuilding the list (keeps scroll)."""
@@ -1597,16 +1612,16 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
     def _show_place_import_result(
         self,
         title: str,
-        *,
-        imported: int,
-        skipped: int,
-        rejected: int = 0,
-        cancelled: bool,
+        rows: list[places.PlaceImportResultRow],
     ) -> None:
-        parts = [f"Imported: {imported}", f"Skipped: {skipped}", f"Rejected: {rejected}"]
-        if cancelled:
-            parts.append("Batch cancelled before all screenshots were processed.")
-        message_box.information(self, title, "\n".join(parts))
+        cancelled = any(row.status == "Cancelled" for row in rows)
+        dialog = dialogs.PlaceImportResultDialog(
+            self,
+            title=title,
+            rows=rows,
+            cancelled=cancelled,
+        )
+        dialog.exec()
         self._refresh_all_views()
 
     def _song_cover_pixmap(self, level_id: str, *, edge: int = _SCORE_COVER) -> QPixmap:

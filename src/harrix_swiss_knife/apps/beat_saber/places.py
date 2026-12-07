@@ -19,6 +19,7 @@ from harrix_swiss_knife.actions.common.adb import adb_pull
 from harrix_swiss_knife.actions.common.image_optimize import find_optimized_output, optimize_image_file
 from harrix_swiss_knife.actions.common.subprocess_run import hidden_subprocess_kwargs
 from harrix_swiss_knife.apps.beat_saber.covers import covers_root, safe_cover_stem
+from harrix_swiss_knife.beat_saber_saves.chart_order import chart_label
 from harrix_swiss_knife.beat_saber_saves.report import DIFFICULTY_NAMES
 from harrix_swiss_knife.integrations.bothub import (
     build_image_place_prompt,
@@ -97,6 +98,22 @@ class ParsedLeaderboardPlace:
         if 0 <= self.difficulty < len(DIFFICULTY_NAMES):
             return DIFFICULTY_NAMES[self.difficulty]
         return str(self.difficulty)
+
+
+@dataclass(frozen=True, slots=True)
+class PlaceImportResultRow:
+    """One row for the place-import result summary table."""
+
+    status: str
+    song: str = ""
+    pack: str = ""
+    chart: str = ""
+    place: str = ""
+    score: str = ""
+    source: str = ""
+    parse_mode: str = ""
+    observed_at: str = ""
+    file_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -408,6 +425,36 @@ def parse_leaderboard_place_with_ai(
         screenshot_path=screenshot_path,
         source=source,
         observed_at=observed_at or observed_at_from_path(screenshot_path),
+    )
+
+
+def place_import_result_row(
+    status: str,
+    *,
+    parsed: ParsedLeaderboardPlace | None = None,
+    source: str = "",
+    observed_at: str = "",
+    file_name: str = "",
+) -> PlaceImportResultRow:
+    """Build a result-table row from an optional parsed place."""
+    if parsed is None:
+        return PlaceImportResultRow(
+            status=status,
+            source=source.upper() if source else "",
+            observed_at=observed_at,
+            file_name=file_name,
+        )
+    return PlaceImportResultRow(
+        status=status,
+        song=parsed.song_title,
+        pack=parsed.pack,
+        chart=chart_label(parsed.characteristic, parsed.difficulty),
+        place=f"#{parsed.place}" if parsed.place > 0 else "",
+        score=f"{parsed.score:,}" if parsed.score > 0 else "",
+        source=(parsed.source or source).upper(),
+        parse_mode=parsed.parse_mode,
+        observed_at=parsed.observed_at or observed_at,
+        file_name=file_name or parsed.screenshot_path.name,
     )
 
 
