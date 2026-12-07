@@ -287,9 +287,9 @@ class BeatSaberChartsPanel(QWidget):
         self._render_heatmap()
 
     def _render_calories_heatmap(self) -> None:
-        """Show daily Beat Saber kcal from Fitness as a year heatmap."""
+        """Show daily Oculus Move kcal from Fitness as a year heatmap."""
         fitness_path = resolve_fitness_db_path(self._app_config)
-        self._goal_caption.setText(f"{BEAT_SABER_EXERCISE_NAME} calories by day (from Fitness)")
+        self._goal_caption.setText(f"{FITNESS_CALORIES_EXERCISE_NAME} calories by day (from Fitness)")
         self._goal_caption.setStyleSheet(muted_caption_qss())
         if fitness_path is None:
             self._clear_heatmap_layout()
@@ -300,13 +300,13 @@ class BeatSaberChartsPanel(QWidget):
             return
         self._activity = beat_saber_kcal_by_day(fitness_path)
         self._render_year_activity_heatmap(
-            caption=f"{BEAT_SABER_EXERCISE_NAME} calories by day (from Fitness)",
-            title_prefix="Beat Saber kcal",
+            caption=f"{FITNESS_CALORIES_EXERCISE_NAME} calories by day (from Fitness)",
+            title_prefix=f"{FITNESS_CALORIES_EXERCISE_NAME} kcal",
             tooltip_label="kcal",
             metric_days="Days with calories",
             metric_total="kcal in view",
             empty_message=(
-                f"No {BEAT_SABER_EXERCISE_NAME} calorie logs in Fitness. Add the exercise and log sessions there."
+                f"No {FITNESS_CALORIES_EXERCISE_NAME} calorie logs in Fitness. Add the exercise and log sessions there."
             ),
         )
 

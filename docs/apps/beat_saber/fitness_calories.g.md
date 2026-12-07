@@ -19,10 +19,10 @@ lang: en
 ## 🔧 Function `beat_saber_kcal_by_day`
 
 ```python
-def beat_saber_kcal_by_day(fitness_db: Path | None, *, exercise_name: str = BEAT_SABER_EXERCISE_NAME) -> dict[date, int]
+def beat_saber_kcal_by_day(fitness_db: Path | None, *, exercise_name: str = FITNESS_CALORIES_EXERCISE_NAME) -> dict[date, int]
 ```
 
-Return `{day: kcal}` for the Beat Saber exercise, rounded to integers.
+Return `{day: kcal}` for the Oculus Move exercise, rounded to integers.
 
 Opens Fitness read-only. Missing file, SQL errors, or no matching rows yield `{}`.
 
@@ -33,7 +33,7 @@ Opens Fitness read-only. Missing file, SQL errors, or no matching rows yield `{}
 def beat_saber_kcal_by_day(
     fitness_db: Path | None,
     *,
-    exercise_name: str = BEAT_SABER_EXERCISE_NAME,
+    exercise_name: str = FITNESS_CALORIES_EXERCISE_NAME,
 ) -> dict[date, int]:
     if fitness_db is None or not fitness_db.is_file():
         return {}

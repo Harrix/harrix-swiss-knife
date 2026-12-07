@@ -68,7 +68,7 @@ def _create_fitness_db(path: Path) -> None:
             """
         )
         connection.execute(
-            "INSERT INTO exercises (_id, name, unit, calories_per_unit) VALUES (1, 'beat saber', 'kcal', 1.0)"
+            "INSERT INTO exercises (_id, name, unit, calories_per_unit) VALUES (1, 'oculus move', 'kcal', 1.0)"
         )
         connection.execute(
             "INSERT INTO exercises (_id, name, unit, calories_per_unit) VALUES (2, 'Steps', 'steps', 0.04)"

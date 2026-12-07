@@ -7,15 +7,15 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-BEAT_SABER_EXERCISE_NAME = "Beat Saber"
+FITNESS_CALORIES_EXERCISE_NAME = "Oculus Move"
 
 
 def beat_saber_kcal_by_day(
     fitness_db: Path | None,
     *,
-    exercise_name: str = BEAT_SABER_EXERCISE_NAME,
+    exercise_name: str = FITNESS_CALORIES_EXERCISE_NAME,
 ) -> dict[date, int]:
-    """Return `{day: kcal}` for the Beat Saber exercise, rounded to integers.
+    """Return `{day: kcal}` for the Oculus Move exercise, rounded to integers.
 
     Opens Fitness read-only. Missing file, SQL errors, or no matching rows yield `{}`.
 
