@@ -69,7 +69,9 @@ class FileDropWidget(QWidget):
         self._hint_text = hint_text
         self._dialog_title = dialog_title
         self._path_filter = path_filter
+        self._external_file_drag = False
         self._setup_ui()
+        watch_external_file_drag(self, self._on_external_file_drag)
 
     def clear(self) -> None:
         """Clear the selected file."""
@@ -109,8 +111,18 @@ class FileDropWidget(QWidget):
         if self._is_allowed_path(paths[0]):
             self._set_file(paths[0])
 
+    def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001
+        self._external_file_drag = active
+        self._refresh_drop_style()
+
     def _refresh_drop_style(self) -> None:
-        self.file_label.setStyleSheet(drop_style(self, selected=bool(self.file_path)))
+        self.file_label.setStyleSheet(
+            drop_style(
+                self,
+                selected=bool(self.file_path),
+                focused=self._external_file_drag and not self.file_path,
+            ),
+        )
 
     def _set_file(self, file_path: str) -> None:
         self.file_path = file_path
@@ -185,7 +197,9 @@ def __init__(
         self._hint_text = hint_text
         self._dialog_title = dialog_title
         self._path_filter = path_filter
+        self._external_file_drag = False
         self._setup_ui()
+        watch_external_file_drag(self, self._on_external_file_drag)
 ```
 
 </details>
@@ -392,7 +406,7 @@ def set_file_paths(self, paths: list[str]) -> None:
 ## 🔧 Function `drop_style`
 
 ```python
-def drop_style(widget: QWidget, *, selected: bool) -> str
+def drop_style(widget: QWidget, *, selected: bool, focused: bool = False) -> str
 ```
 
 Return drop-zone QSS: Fluent card colors in themed Windows, Harrix white zone elsewhere.
@@ -401,20 +415,17 @@ Return drop-zone QSS: Fluent card colors in themed Windows, Harrix white zone el
 <summary>Code:</summary>
 
 ```python
-def drop_style(widget: QWidget, *, selected: bool) -> str:
-    if not is_fluent_themed(widget):
-        return drop_zone_qss(selected=selected, padding="10px" if selected else "20px")
-    palette = palette_for(widget)
-    border = f"2px solid {css(palette.success)}" if selected else f"2px dashed {css(palette.control_strong_stroke)}"
-    return f"""
-QLabel {{
-    border: {border};
-    border-radius: {RADIUS_CONTROL}px;
-    padding: {"10px" if selected else "20px"};
-    background-color: {css(palette.card_bg)};
-    color: {css(palette.text_primary)};
-}}
-""".strip()
+def drop_style(widget: QWidget, *, selected: bool, focused: bool = False) -> str:
+    padding = "10px" if selected else "20px"
+    if is_fluent_themed(widget):
+        return fluent_drop_zone_qss(
+            palette_for(widget),
+            "QLabel",
+            selected=selected,
+            focused=focused and not selected,
+            padding=padding,
+        )
+    return drop_zone_qss(selected=selected, focused=focused and not selected, padding=padding)
 ```
 
 </details>

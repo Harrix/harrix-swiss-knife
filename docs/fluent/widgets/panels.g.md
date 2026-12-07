@@ -921,6 +921,7 @@ class FluentUploadArea(QWidget):
         self._caption = caption
         self._hint = hint
         self._focused = False
+        self._external_file_drag = False
         self.setObjectName("fluent_upload_area")
         self.setAcceptDrops(True)
         self.setMinimumHeight(_UPLOAD_MIN_HEIGHT)
@@ -937,6 +938,7 @@ class FluentUploadArea(QWidget):
         layout.addWidget(self._subtitle)
         layout.addStretch(1)
         bind_theme(self, self.refresh_theme)
+        watch_external_file_drag(self, self._on_external_file_drag)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
         """Accept file drops."""
@@ -974,9 +976,14 @@ class FluentUploadArea(QWidget):
 
     def refresh_theme(self) -> None:
         """Re-apply the dashed drop-zone chrome."""
+        focused = self._focused or self._external_file_drag
         self.setStyleSheet(
-            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=self._focused, padding="0px"),
+            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=focused, padding="0px"),
         )
+
+    def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001
+        self._external_file_drag = active
+        self.refresh_theme()
 ```
 
 </details>
@@ -1004,6 +1011,7 @@ def __init__(
         self._caption = caption
         self._hint = hint
         self._focused = False
+        self._external_file_drag = False
         self.setObjectName("fluent_upload_area")
         self.setAcceptDrops(True)
         self.setMinimumHeight(_UPLOAD_MIN_HEIGHT)
@@ -1020,6 +1028,7 @@ def __init__(
         layout.addWidget(self._subtitle)
         layout.addStretch(1)
         bind_theme(self, self.refresh_theme)
+        watch_external_file_drag(self, self._on_external_file_drag)
 ```
 
 </details>
@@ -1127,8 +1136,9 @@ Re-apply the dashed drop-zone chrome.
 
 ```python
 def refresh_theme(self) -> None:
+        focused = self._focused or self._external_file_drag
         self.setStyleSheet(
-            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=self._focused, padding="0px"),
+            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=focused, padding="0px"),
         )
 ```
 

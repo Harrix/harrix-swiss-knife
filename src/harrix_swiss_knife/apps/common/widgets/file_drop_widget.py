@@ -17,9 +17,10 @@ from PySide6.QtWidgets import (
 )
 
 from harrix_swiss_knife.apps.common.ui_chrome import drop_zone_qss
+from harrix_swiss_knife.apps.common.widgets.drop_zone_drag_feedback import watch_external_file_drag
 from harrix_swiss_knife.apps.common.widgets.path_drop_helpers import install_url_drop_handlers
-from harrix_swiss_knife.fluent.theme import bind_theme, css, is_fluent_themed, palette_for
-from harrix_swiss_knife.fluent.tokens import RADIUS_CONTROL
+from harrix_swiss_knife.fluent.style import drop_zone_qss as fluent_drop_zone_qss
+from harrix_swiss_knife.fluent.theme import bind_theme, is_fluent_themed, palette_for
 from harrix_swiss_knife.qt_lucide_icon import (
     CLEAR_BUTTON_ICON,
     make_lucide_push_button,
@@ -63,7 +64,9 @@ class FileDropWidget(QWidget):
         self._hint_text = hint_text
         self._dialog_title = dialog_title
         self._path_filter = path_filter
+        self._external_file_drag = False
         self._setup_ui()
+        watch_external_file_drag(self, self._on_external_file_drag)
 
     def clear(self) -> None:
         """Clear the selected file."""
@@ -103,8 +106,18 @@ class FileDropWidget(QWidget):
         if self._is_allowed_path(paths[0]):
             self._set_file(paths[0])
 
+    def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001
+        self._external_file_drag = active
+        self._refresh_drop_style()
+
     def _refresh_drop_style(self) -> None:
-        self.file_label.setStyleSheet(drop_style(self, selected=bool(self.file_path)))
+        self.file_label.setStyleSheet(
+            drop_style(
+                self,
+                selected=bool(self.file_path),
+                focused=self._external_file_drag and not self.file_path,
+            ),
+        )
 
     def _set_file(self, file_path: str) -> None:
         self.file_path = file_path
@@ -211,18 +224,15 @@ class FilesListWidget(QWidget):
         self.setLayout(layout)
 
 
-def drop_style(widget: QWidget, *, selected: bool) -> str:
+def drop_style(widget: QWidget, *, selected: bool, focused: bool = False) -> str:
     """Return drop-zone QSS: Fluent card colors in themed Windows, Harrix white zone elsewhere."""
-    if not is_fluent_themed(widget):
-        return drop_zone_qss(selected=selected, padding="10px" if selected else "20px")
-    palette = palette_for(widget)
-    border = f"2px solid {css(palette.success)}" if selected else f"2px dashed {css(palette.control_strong_stroke)}"
-    return f"""
-QLabel {{
-    border: {border};
-    border-radius: {RADIUS_CONTROL}px;
-    padding: {"10px" if selected else "20px"};
-    background-color: {css(palette.card_bg)};
-    color: {css(palette.text_primary)};
-}}
-""".strip()
+    padding = "10px" if selected else "20px"
+    if is_fluent_themed(widget):
+        return fluent_drop_zone_qss(
+            palette_for(widget),
+            "QLabel",
+            selected=selected,
+            focused=focused and not selected,
+            padding=padding,
+        )
+    return drop_zone_qss(selected=selected, focused=focused and not selected, padding=padding)

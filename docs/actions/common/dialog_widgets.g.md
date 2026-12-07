@@ -317,9 +317,11 @@ class DragDropFileDialog(QDialog):
         self._target_size = target_size
         self._layout: QVBoxLayout
         self._drop_area_row = 1
+        self._external_file_drag = False
 
         self.setup_ui()
         self._refit_geometry()
+        watch_external_file_drag(self, self._on_external_file_drag)
 
     def add_files(self, file_paths: list[str]) -> None:
         """Add files to selection list (deduplicated)."""
@@ -433,7 +435,7 @@ class DragDropFileDialog(QDialog):
 
     def _apply_drop_area_qss(self) -> None:
         _fill, hover, border, _text = selection_chrome_colors()
-        empty = drop_zone_qss(padding="40px", radius=10)
+        empty = drop_zone_qss(padding="40px", radius=10, focused=self._external_file_drag)
         label_props = muted_caption_qss(bold=False, extra="text-align: center; font-size: 12px;")
         self.drop_area.setStyleSheet(
             f"""
@@ -447,6 +449,10 @@ class DragDropFileDialog(QDialog):
             }}
             """.strip()
         )
+
+    def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001
+        self._external_file_drag = active
+        self._apply_drop_area_qss()
 
     def _refit_geometry(self) -> None:
         """Recompute adaptive dialog size from current content."""
@@ -507,9 +513,11 @@ def __init__(
         self._target_size = target_size
         self._layout: QVBoxLayout
         self._drop_area_row = 1
+        self._external_file_drag = False
 
         self.setup_ui()
         self._refit_geometry()
+        watch_external_file_drag(self, self._on_external_file_drag)
 ```
 
 </details>

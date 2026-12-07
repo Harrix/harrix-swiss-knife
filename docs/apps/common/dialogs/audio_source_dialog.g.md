@@ -46,13 +46,15 @@ class AudioFileDropWidget(QWidget):
         """Initialize audio file drop widget."""
         super().__init__(parent)
         self.file_path = ""
+        self._external_file_drag = False
         self._setup_ui()
+        watch_external_file_drag(self, self._on_external_file_drag)
 
     def clear_file(self) -> None:
         """Clear the selected file."""
         self.file_path = ""
         self.file_label.setText("Drag and drop audio file here or click button")
-        self.file_label.setStyleSheet(_EMPTY_DROP_STYLE)
+        self._refresh_drop_style()
         self.file_changed.emit()
 
     def get_file_path(self) -> str:
@@ -78,17 +80,30 @@ class AudioFileDropWidget(QWidget):
                 self._set_file(file_path)
                 return
 
+    def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001
+        self._external_file_drag = active
+        self._refresh_drop_style()
+
+    def _refresh_drop_style(self) -> None:
+        if self.file_path:
+            sheet = _SELECTED_DROP_STYLE
+        elif self._external_file_drag:
+            sheet = _FOCUSED_DROP_STYLE
+        else:
+            sheet = _EMPTY_DROP_STYLE
+        self.file_label.setStyleSheet(sheet)
+
     def _set_file(self, file_path: str) -> None:
         self.file_path = file_path
         self.file_label.setText("Audio file selected")
-        self.file_label.setStyleSheet(_SELECTED_DROP_STYLE)
+        self._refresh_drop_style()
         self.file_changed.emit()
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout()
         self.file_label = QLabel("Drag and drop audio file here or click button")
         self.file_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.file_label.setStyleSheet(_EMPTY_DROP_STYLE)
+        self._refresh_drop_style()
         self.file_label.setMinimumHeight(60)
         install_url_drop_handlers(self.file_label, self._on_drop_paths)
 
@@ -122,7 +137,9 @@ Initialize audio file drop widget.
 def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.file_path = ""
+        self._external_file_drag = False
         self._setup_ui()
+        watch_external_file_drag(self, self._on_external_file_drag)
 ```
 
 </details>
@@ -142,7 +159,7 @@ Clear the selected file.
 def clear_file(self) -> None:
         self.file_path = ""
         self.file_label.setText("Drag and drop audio file here or click button")
-        self.file_label.setStyleSheet(_EMPTY_DROP_STYLE)
+        self._refresh_drop_style()
         self.file_changed.emit()
 ```
 

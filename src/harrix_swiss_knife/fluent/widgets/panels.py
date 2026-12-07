@@ -10,6 +10,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPropertyAnima
 from PySide6.QtGui import QFont, QIcon, QPainter
 from PySide6.QtWidgets import QDockWidget, QHBoxLayout, QVBoxLayout, QWidget
 
+from harrix_swiss_knife.apps.common.widgets.drop_zone_drag_feedback import watch_external_file_drag
 from harrix_swiss_knife.fluent.paint import antialiased_painter, paint_surface, with_alpha
 from harrix_swiss_knife.fluent.style import drop_zone_qss, lucide_qss_url
 from harrix_swiss_knife.fluent.theme import bind_theme, css, enable_fluent_theme, fluent_font, palette_for
@@ -335,6 +336,7 @@ class FluentUploadArea(QWidget):
         self._caption = caption
         self._hint = hint
         self._focused = False
+        self._external_file_drag = False
         self.setObjectName("fluent_upload_area")
         self.setAcceptDrops(True)
         self.setMinimumHeight(_UPLOAD_MIN_HEIGHT)
@@ -351,6 +353,7 @@ class FluentUploadArea(QWidget):
         layout.addWidget(self._subtitle)
         layout.addStretch(1)
         bind_theme(self, self.refresh_theme)
+        watch_external_file_drag(self, self._on_external_file_drag)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
         """Accept file drops."""
@@ -388,9 +391,14 @@ class FluentUploadArea(QWidget):
 
     def refresh_theme(self) -> None:
         """Re-apply the dashed drop-zone chrome."""
+        focused = self._focused or self._external_file_drag
         self.setStyleSheet(
-            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=self._focused, padding="0px"),
+            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=focused, padding="0px"),
         )
+
+    def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001
+        self._external_file_drag = active
+        self.refresh_theme()
 
 
 class FluentWatermark(QWidget):

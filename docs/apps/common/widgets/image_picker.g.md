@@ -135,6 +135,7 @@ class ImagePicker(QWidget):
         self._clear_button: QPushButton | None = None
         self._drop_has_focus = False
         self._drop_dragging = False
+        self._external_file_drag = False
         # Compact AI rows use a soft Fluent strip (hairline + fill), not a dashed card.
         self._quiet_idle = mode == ImagePickerMode.COMPACT
 
@@ -144,6 +145,7 @@ class ImagePicker(QWidget):
         else:
             self._setup_picker_ui()
         bind_theme(self, self._refresh_drop_style)
+        watch_external_file_drag(self, self._on_external_file_drag)
 
     def capture_screenshot_region(self) -> None:
         """Capture a screen region via `capture_region` and feed it into the picker."""
@@ -760,6 +762,10 @@ class ImagePicker(QWidget):
         for file_path in valid_paths:
             self._add_multi_image_path(file_path)
 
+    def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001
+        self._external_file_drag = active
+        self._refresh_drop_style()
+
     def _on_multi_soft_removal_changed(self, path: str, *, marked: bool) -> None:
         if marked:
             self._marked_for_removal.add(path)
@@ -827,7 +833,7 @@ class ImagePicker(QWidget):
         if not hasattr(self, "_drop_area"):
             return
         selected = self._mode == ImagePickerMode.SINGLE and bool(self.image_path)
-        active = not selected and (self._drop_has_focus or self._drop_dragging)
+        active = not selected and (self._drop_has_focus or self._drop_dragging or self._external_file_drag)
         if self._quiet_idle and not selected and not active:
             sheet = self._quiet_idle_drop_qss()
         elif is_fluent_themed(self):
@@ -1157,6 +1163,7 @@ def __init__(
         self._clear_button: QPushButton | None = None
         self._drop_has_focus = False
         self._drop_dragging = False
+        self._external_file_drag = False
         # Compact AI rows use a soft Fluent strip (hairline + fill), not a dashed card.
         self._quiet_idle = mode == ImagePickerMode.COMPACT
 
@@ -1166,6 +1173,7 @@ def __init__(
         else:
             self._setup_picker_ui()
         bind_theme(self, self._refresh_drop_style)
+        watch_external_file_drag(self, self._on_external_file_drag)
 ```
 
 </details>

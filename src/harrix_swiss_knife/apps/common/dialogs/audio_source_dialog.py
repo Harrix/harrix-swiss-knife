@@ -43,6 +43,7 @@ from harrix_swiss_knife.apps.common.audio_recording import (
     record_caption_stop_style,
 )
 from harrix_swiss_knife.apps.common.ui_chrome import button_primary_qss, drop_zone_qss
+from harrix_swiss_knife.apps.common.widgets.drop_zone_drag_feedback import watch_external_file_drag
 from harrix_swiss_knife.apps.common.widgets.path_drop_helpers import install_url_drop_handlers
 from harrix_swiss_knife.integrations.bothub.speech import audio_format_from_suffix
 from harrix_swiss_knife.paths import get_project_root
@@ -58,6 +59,7 @@ RECOGNIZE_BUTTON_STYLE = button_primary_qss()
 _AUDIO_FILTER = "Audio files (*.wav *.mp3 *.m4a *.ogg *.webm)"
 
 _EMPTY_DROP_STYLE = drop_zone_qss()
+_FOCUSED_DROP_STYLE = drop_zone_qss(focused=True)
 _SELECTED_DROP_STYLE = drop_zone_qss(selected=True, padding="10px")
 
 
@@ -70,13 +72,15 @@ class AudioFileDropWidget(QWidget):
         """Initialize audio file drop widget."""
         super().__init__(parent)
         self.file_path = ""
+        self._external_file_drag = False
         self._setup_ui()
+        watch_external_file_drag(self, self._on_external_file_drag)
 
     def clear_file(self) -> None:
         """Clear the selected file."""
         self.file_path = ""
         self.file_label.setText("Drag and drop audio file here or click button")
-        self.file_label.setStyleSheet(_EMPTY_DROP_STYLE)
+        self._refresh_drop_style()
         self.file_changed.emit()
 
     def get_file_path(self) -> str:
@@ -102,17 +106,30 @@ class AudioFileDropWidget(QWidget):
                 self._set_file(file_path)
                 return
 
+    def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001
+        self._external_file_drag = active
+        self._refresh_drop_style()
+
+    def _refresh_drop_style(self) -> None:
+        if self.file_path:
+            sheet = _SELECTED_DROP_STYLE
+        elif self._external_file_drag:
+            sheet = _FOCUSED_DROP_STYLE
+        else:
+            sheet = _EMPTY_DROP_STYLE
+        self.file_label.setStyleSheet(sheet)
+
     def _set_file(self, file_path: str) -> None:
         self.file_path = file_path
         self.file_label.setText("Audio file selected")
-        self.file_label.setStyleSheet(_SELECTED_DROP_STYLE)
+        self._refresh_drop_style()
         self.file_changed.emit()
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout()
         self.file_label = QLabel("Drag and drop audio file here or click button")
         self.file_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.file_label.setStyleSheet(_EMPTY_DROP_STYLE)
+        self._refresh_drop_style()
         self.file_label.setMinimumHeight(60)
         install_url_drop_handlers(self.file_label, self._on_drop_paths)
 
