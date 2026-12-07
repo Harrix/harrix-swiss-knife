@@ -63,6 +63,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._scores_search_timer.setSingleShot(True)
         self._scores_search_timer.setInterval(_SCORES_SEARCH_DEBOUNCE_MS)
         self._charts_panel: BeatSaberChartsPanel | None = None
+        self._scores_splitter: QSplitter | None = None
+        self._places_preview: PlacesScreenshotPreview | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
         self._app_config: dict[str, Any] = h.dev.config_load(get_config_path_str())
@@ -680,6 +682,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         mode = self._selected_mode()
         self.label_mode_caption.setText(_MODE_CAPTIONS.get(mode, ""))
         self.label_mode_caption.setStyleSheet(muted_caption_qss())
+        self._update_filter_visibility()
         if self.tabWidget.currentWidget() is self.tab_scores:
             self._refresh_scores_table()
 
@@ -752,6 +755,17 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         """Restart the Scores search debounce timer."""
         self._scores_search_timer.start()
 
+    def _on_scores_selection_changed(
+        self,
+        current: QModelIndex,
+        _previous: QModelIndex | None = None,
+    ) -> None:
+        """Refresh the Places screenshot pane when the Scores selection moves."""
+        del _previous
+        if self._selected_mode() != "places":
+            return
+        self._update_places_screenshot_preview(current)
+
     def _on_sync_pc(self) -> None:
         if self.db_manager is None or not self._ensure_idle():
             return
@@ -809,7 +823,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
     def _open_place_screenshot(self, path: Path | None) -> None:
         """Open one archived place screenshot in the shared lightbox."""
-        if path is None or not path.is_file():
+        if not isinstance(path, Path) or not path.is_file():
             message_box.information(self, "View screenshot", "Screenshot file was not found on disk.")
             return
         RasterPathLightboxDialog([path], parent=self).exec()
@@ -872,6 +886,17 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if len(authorized) == 1:
             return adb, authorized[0]
         return adb, authorized[0]
+
+    def _places_preview_caption(self, index: QModelIndex) -> str:
+        """Build a short caption from the selected Places row."""
+        if not index.isValid() or index.model() is None:
+            return ""
+        song = str(index.sibling(index.row(), 0).data() or "").strip()
+        chart = str(index.sibling(index.row(), 2).data() or "").strip()
+        source = str(index.sibling(index.row(), 3).data() or "").strip()
+        place = str(index.sibling(index.row(), 4).data() or "").strip()
+        parts = [part for part in (song, chart, place, source.upper() if source else "") if part]
+        return " · ".join(parts)
 
     def _poll_cover_fetch(self) -> None:
         """Refresh albums while covers download, then once more when finished."""
@@ -1328,6 +1353,15 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             self._apply_scores_song_cover_chrome(mode=mode, song_column=song_column)
             apply_stored_table_header_sort(table)
             make_table_columns_resizable(table, stretch_last=True, force_reinit=True)
+            selection = table.selectionModel()
+            if selection is not None:
+                selection.currentRowChanged.connect(self._on_scores_selection_changed)
+            if mode == "places" and proxy.rowCount() > 0:
+                first = proxy.index(0, 0)
+                table.setCurrentIndex(first)
+                self._update_places_screenshot_preview(first)
+            else:
+                self._update_places_screenshot_preview(QModelIndex())
         finally:
             table.setUpdatesEnabled(True)
             toast.close()
@@ -1537,6 +1571,30 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
     def _setup_scores_table(self) -> None:
         table = self.tableView_scores
+        layout = self.verticalLayout_scores
+        table_index = layout.indexOf(table)
+        if table_index >= 0:
+            layout.removeWidget(table)
+
+        preview = PlacesScreenshotPreview(self.tab_scores)
+        preview.open_requested.connect(self._open_place_screenshot)
+        self._places_preview = preview
+
+        splitter = QSplitter(Qt.Orientation.Horizontal, self.tab_scores)
+        splitter.setObjectName("splitter_scores")
+        splitter.setChildrenCollapsible(False)
+        splitter.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        splitter.addWidget(table)
+        splitter.addWidget(preview)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([780, 360])
+        if table_index >= 0:
+            layout.insertWidget(table_index, splitter, 1)
+        else:
+            layout.addWidget(splitter, 1)
+        self._scores_splitter = splitter
+
         table.setAlternatingRowColors(False)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -1551,6 +1609,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         style_fluent_table(table)
         enable_table_header_sorting(table)
         make_table_columns_resizable(table, stretch_last=True)
+        self._sync_places_preview_pane()
 
     def _setup_ui(self) -> None:
         """Wire menus, filters, caption chrome, albums, and Scores table."""
@@ -1660,6 +1719,23 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._update_cover_status(done=False)
         QTimer.singleShot(500, self._poll_cover_fetch)
 
+    def _sync_places_preview_pane(self) -> None:
+        """Show the screenshot pane only on Scores → Places."""
+        preview = self._places_preview
+        splitter = self._scores_splitter
+        if preview is None or splitter is None:
+            return
+        on_places = self.tabWidget.currentWidget() is self.tab_scores and self._selected_mode() == "places"
+        preview.setVisible(on_places)
+        if on_places:
+            sizes = splitter.sizes()
+            if len(sizes) > 1 and sizes[1] <= 0:
+                total = max(sum(sizes), 1)
+                splitter.setSizes([max(total - 360, 480), 360])
+            self._update_places_screenshot_preview(self.tableView_scores.currentIndex())
+        else:
+            preview.clear_preview()
+
     def _sync_summary_label_height(self) -> None:
         """Keep summary to one text line so wordWrap sizeHint cannot pad the albums."""
         line = max(1, self.label_summary.fontMetrics().height())
@@ -1688,9 +1764,15 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             splitter_index = self.verticalLayout_albums.indexOf(splitter)
             if splitter_index >= 0:
                 self.verticalLayout_albums.setStretch(splitter_index, 1)
-        scores_index = self.verticalLayout_scores.indexOf(self.tableView_scores)
-        if scores_index >= 0:
-            self.verticalLayout_scores.setStretch(scores_index, 1)
+        scores_splitter = getattr(self, "_scores_splitter", None)
+        if scores_splitter is not None:
+            scores_index = self.verticalLayout_scores.indexOf(scores_splitter)
+            if scores_index >= 0:
+                self.verticalLayout_scores.setStretch(scores_index, 1)
+        else:
+            scores_index = self.verticalLayout_scores.indexOf(self.tableView_scores)
+            if scores_index >= 0:
+                self.verticalLayout_scores.setStretch(scores_index, 1)
 
     def _update_cover_status(
         self,
@@ -1751,8 +1833,24 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 header.removeWidget(host)
             host.setParent(self.frame_header)
             host.setMaximumHeight(0)
+        self._sync_places_preview_pane()
         self._tighten_albums_header_layout()
         self.frame_header.updateGeometry()
+
+    def _update_places_screenshot_preview(self, index: QModelIndex | None = None) -> None:
+        """Load the archived screenshot for the current or given Scores index."""
+        preview = self._places_preview
+        if preview is None:
+            return
+        if self._selected_mode() != "places":
+            preview.clear_preview()
+            return
+        current = index if index is not None else self.tableView_scores.currentIndex()
+        if current is None or not current.isValid():
+            preview.clear_preview()
+            return
+        path = self._screenshot_path_from_scores_index(current)
+        preview.set_screenshot(path, caption=self._places_preview_caption(current))
 ```
 
 </details>
@@ -1786,6 +1884,8 @@ def __init__(self, *, hide_on_close: bool = False, presentation_mode: bool = Fal
         self._scores_search_timer.setSingleShot(True)
         self._scores_search_timer.setInterval(_SCORES_SEARCH_DEBOUNCE_MS)
         self._charts_panel: BeatSaberChartsPanel | None = None
+        self._scores_splitter: QSplitter | None = None
+        self._places_preview: PlacesScreenshotPreview | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
         self._app_config: dict[str, Any] = h.dev.config_load(get_config_path_str())
