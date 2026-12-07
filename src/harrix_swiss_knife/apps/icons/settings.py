@@ -9,6 +9,7 @@ import harrix_pylib as h
 from harrix_swiss_knife.paths import get_config_path_str, get_temp_config_path
 
 ICON_SIZE_KEY = "vector_icons_icon_size"
+ICON_SIZES_KEY = "vector_icons_icon_sizes"
 CATEGORY_ICONS_KEY = "vector_icons_category_icons"
 FAVORITES_KEY = "vector_icons_favorites"
 FAVORITES_CATEGORY = "Favorites"
@@ -158,13 +159,40 @@ def load_grid_sort_reverse() -> bool:
     return raw == GRID_SORT_LEGACY_REVERSE
 
 
-def load_icon_size() -> int:
-    """Load icon display size from `config-temp.json`."""
+def load_icon_size(folder: Path | None = None) -> int:
+    """Load icon display size from `config-temp.json`.
+
+    When `folder` is set, prefer that library's stored size, then the global
+    last-used size, then the default.
+
+    """
+    if folder is not None:
+        per_folder = load_icon_sizes_map().get(_folder_key(folder))
+        if per_folder is not None:
+            return per_folder
     try:
         config = h.dev.config_load(get_config_path_str(), is_temp=True)
     except (FileNotFoundError, OSError, ValueError):
         return ICON_SIZE_DEFAULT
     return clamp_icon_size(config.get(ICON_SIZE_KEY, ICON_SIZE_DEFAULT))
+
+
+def load_icon_sizes_map() -> dict[str, int]:
+    """Load folder → icon display size map from `config-temp.json`."""
+    try:
+        config = h.dev.config_load(get_config_path_str(), is_temp=True)
+    except (FileNotFoundError, OSError, ValueError):
+        return {}
+    raw = config.get(ICON_SIZES_KEY)
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, int] = {}
+    for key, value in raw.items():
+        folder = _normalize_folder_key(str(key))
+        if not folder:
+            continue
+        result[folder] = clamp_icon_size(value)
+    return result
 
 
 def load_last_folder() -> Path | None:
@@ -406,15 +434,38 @@ def save_grid_sort_reverse(*, enabled: bool) -> None:
     )
 
 
-def save_icon_size(size: int) -> None:
-    """Persist icon display size in `config-temp.json`."""
+def save_icon_size(size: int, folder: Path | None = None) -> int:
+    """Persist icon display size in `config-temp.json`.
+
+    Always updates the global last-used size. When `folder` is set, also stores
+    the size for that icons library root.
+
+    """
+    cleaned = clamp_icon_size(size)
     _ensure_temp_config()
     h.dev.config_update_value(
         ICON_SIZE_KEY,
-        clamp_icon_size(size),
+        cleaned,
         get_config_path_str(),
         is_temp=True,
     )
+    if folder is None:
+        return cleaned
+    try:
+        resolved = folder.expanduser().resolve()
+    except OSError:
+        return cleaned
+    if not resolved.is_dir():
+        return cleaned
+    mapping = load_icon_sizes_map()
+    mapping[_folder_key(resolved)] = cleaned
+    h.dev.config_update_value(
+        ICON_SIZES_KEY,
+        mapping,
+        get_config_path_str(),
+        is_temp=True,
+    )
+    return cleaned
 
 
 def save_last_folder(folder: Path) -> None:

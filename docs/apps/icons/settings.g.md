@@ -21,6 +21,7 @@ lang: en
 - [🔧 Function `load_grid_sort_mode`](#-function-load_grid_sort_mode)
 - [🔧 Function `load_grid_sort_reverse`](#-function-load_grid_sort_reverse)
 - [🔧 Function `load_icon_size`](#-function-load_icon_size)
+- [🔧 Function `load_icon_sizes_map`](#-function-load_icon_sizes_map)
 - [🔧 Function `load_last_folder`](#-function-load_last_folder)
 - [🔧 Function `load_last_icon`](#-function-load_last_icon)
 - [🔧 Function `load_last_icons`](#-function-load_last_icons)
@@ -288,21 +289,59 @@ def load_grid_sort_reverse() -> bool:
 ## 🔧 Function `load_icon_size`
 
 ```python
-def load_icon_size() -> int
+def load_icon_size(folder: Path | None = None) -> int
 ```
 
 Load icon display size from `config-temp.json`.
+
+When `folder` is set, prefer that library's stored size, then the global
+last-used size, then the default.
 
 <details>
 <summary>Code:</summary>
 
 ```python
-def load_icon_size() -> int:
+def load_icon_size(folder: Path | None = None) -> int:
+    if folder is not None:
+        per_folder = load_icon_sizes_map().get(_folder_key(folder))
+        if per_folder is not None:
+            return per_folder
     try:
         config = h.dev.config_load(get_config_path_str(), is_temp=True)
     except (FileNotFoundError, OSError, ValueError):
         return ICON_SIZE_DEFAULT
     return clamp_icon_size(config.get(ICON_SIZE_KEY, ICON_SIZE_DEFAULT))
+```
+
+</details>
+
+## 🔧 Function `load_icon_sizes_map`
+
+```python
+def load_icon_sizes_map() -> dict[str, int]
+```
+
+Load folder → icon display size map from `config-temp.json`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def load_icon_sizes_map() -> dict[str, int]:
+    try:
+        config = h.dev.config_load(get_config_path_str(), is_temp=True)
+    except (FileNotFoundError, OSError, ValueError):
+        return {}
+    raw = config.get(ICON_SIZES_KEY)
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, int] = {}
+    for key, value in raw.items():
+        folder = _normalize_folder_key(str(key))
+        if not folder:
+            continue
+        result[folder] = clamp_icon_size(value)
+    return result
 ```
 
 </details>
@@ -794,23 +833,44 @@ def save_grid_sort_reverse(*, enabled: bool) -> None:
 ## 🔧 Function `save_icon_size`
 
 ```python
-def save_icon_size(size: int) -> None
+def save_icon_size(size: int, folder: Path | None = None) -> int
 ```
 
 Persist icon display size in `config-temp.json`.
+
+Always updates the global last-used size. When `folder` is set, also stores
+the size for that icons library root.
 
 <details>
 <summary>Code:</summary>
 
 ```python
-def save_icon_size(size: int) -> None:
+def save_icon_size(size: int, folder: Path | None = None) -> int:
+    cleaned = clamp_icon_size(size)
     _ensure_temp_config()
     h.dev.config_update_value(
         ICON_SIZE_KEY,
-        clamp_icon_size(size),
+        cleaned,
         get_config_path_str(),
         is_temp=True,
     )
+    if folder is None:
+        return cleaned
+    try:
+        resolved = folder.expanduser().resolve()
+    except OSError:
+        return cleaned
+    if not resolved.is_dir():
+        return cleaned
+    mapping = load_icon_sizes_map()
+    mapping[_folder_key(resolved)] = cleaned
+    h.dev.config_update_value(
+        ICON_SIZES_KEY,
+        mapping,
+        get_config_path_str(),
+        is_temp=True,
+    )
+    return cleaned
 ```
 
 </details>

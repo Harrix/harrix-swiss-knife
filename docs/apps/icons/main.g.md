@@ -658,6 +658,7 @@ class MainWindow(QMainWindow, AppWindowMixin):
             self._sync_folder_combo()
             self._rebuild_folder_menus()
             self._sync_add_vector_menu_title()
+            self._restore_icon_size_for_folder(catalog.repo_root)
         self._sync_sidebar_source()
         self._sync_variant_view_combo()
         self._apply_filters()
@@ -2902,11 +2903,13 @@ class MainWindow(QMainWindow, AppWindowMixin):
 
     def _open_folder(self, path: Path, *, remember: bool = True) -> None:
         """Load a note-folder repo or flat icon dump and refresh the UI."""
+        if self._repo_root is not None:
+            self._persist_icon_size()
         self._start_catalog_load(path, remember=remember, rebuild=False, allow_empty=False, refresh=False)
 
     def _persist_icon_size(self) -> None:
         self._icon_size_save_timer.stop()
-        save_icon_size(self.size_slider.value())
+        save_icon_size(self.size_slider.value(), self._repo_root)
 
     def _persist_layout_settings(self) -> None:
         """Save splitter sizes and current View mode."""
@@ -3182,6 +3185,17 @@ class MainWindow(QMainWindow, AppWindowMixin):
             svg_path=selected if selected.is_file() else None,
             external_ai_root=ai_root,
         )
+
+    def _restore_icon_size_for_folder(self, folder: Path) -> None:
+        """Apply the remembered icon size for this library root."""
+        size = load_icon_size(folder)
+        if size == self.size_slider.value():
+            self._icon_size = size
+            return
+        self.size_slider.blockSignals(True)  # noqa: FBT003
+        self.size_slider.setValue(size)
+        self.size_slider.blockSignals(False)  # noqa: FBT003
+        self._apply_icon_size(size)
 
     def _restore_or_clear_selection(self, families: list[IconFamily], *, allow_defer: bool = False) -> None:
         """Keep selection if the family is still visible; otherwise select the first tile.
