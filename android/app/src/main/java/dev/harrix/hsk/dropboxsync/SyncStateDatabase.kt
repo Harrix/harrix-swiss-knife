@@ -301,36 +301,45 @@ class SyncStateDatabase(
             ).use { cursor ->
                 val out = mutableListOf<SyncLogRow>()
                 while (cursor.moveToNext()) {
-                    out +=
-                        SyncLogRow(
-                            id = cursor.getLong(cursor.getColumnIndexOrThrow("id")),
-                            pairId = pairId,
-                            startedAtMs = cursor.getLong(cursor.getColumnIndexOrThrow("started_at")),
-                            finishedAtMs =
-                            cursor
-                                .getLong(cursor.getColumnIndexOrThrow("finished_at"))
-                                .takeIf { !cursor.isNull(cursor.getColumnIndexOrThrow("finished_at")) },
-                            trigger =
-                            SyncTrigger.valueOf(
-                                cursor.getString(cursor.getColumnIndexOrThrow("trigger_name")),
-                            ),
-                            status =
-                            SyncRunStatus.valueOf(
-                                cursor.getString(cursor.getColumnIndexOrThrow("status")),
-                            ),
-                            downloaded = cursor.getInt(cursor.getColumnIndexOrThrow("downloaded")),
-                            uploaded = cursor.getInt(cursor.getColumnIndexOrThrow("uploaded")),
-                            deletedLocal = cursor.getInt(cursor.getColumnIndexOrThrow("deleted_local")),
-                            deletedRemote = cursor.getInt(cursor.getColumnIndexOrThrow("deleted_remote")),
-                            skippedIdentical =
-                            cursor.getInt(cursor.getColumnIndexOrThrow("skipped_identical")),
-                            skippedByUser = cursor.getInt(cursor.getColumnIndexOrThrow("skipped_by_user")),
-                            conflicts = cursor.getInt(cursor.getColumnIndexOrThrow("conflicts")),
-                            errorMessage = cursor.getString(cursor.getColumnIndexOrThrow("error_message")),
-                        )
+                    out += cursorToLog(cursor)
                 }
                 return out
             }
+    }
+
+    /** Latest completed run per pair, including logs written by older app versions. */
+    fun latestLogs(): Map<Long, SyncLogRow> = readableDatabase.rawQuery(
+        "SELECT * FROM sync_logs WHERE id IN (SELECT MAX(id) FROM sync_logs GROUP BY pair_id)",
+        null,
+    ).use { cursor ->
+        buildMap {
+            while (cursor.moveToNext()) {
+                val log = cursorToLog(cursor)
+                put(log.pairId, log)
+            }
+        }
+    }
+
+    private fun cursorToLog(cursor: android.database.Cursor): SyncLogRow {
+        fun int(column: String) = cursor.getInt(cursor.getColumnIndexOrThrow(column))
+        fun long(column: String) = cursor.getLong(cursor.getColumnIndexOrThrow(column))
+        fun str(column: String) = cursor.getString(cursor.getColumnIndexOrThrow(column))
+        return SyncLogRow(
+            id = long("id"),
+            pairId = long("pair_id"),
+            startedAtMs = long("started_at"),
+            finishedAtMs = long("finished_at").takeUnless { cursor.isNull(cursor.getColumnIndexOrThrow("finished_at")) },
+            trigger = SyncTrigger.valueOf(str("trigger_name")),
+            status = SyncRunStatus.valueOf(str("status")),
+            downloaded = int("downloaded"),
+            uploaded = int("uploaded"),
+            deletedLocal = int("deleted_local"),
+            deletedRemote = int("deleted_remote"),
+            skippedIdentical = int("skipped_identical"),
+            skippedByUser = int("skipped_by_user"),
+            conflicts = int("conflicts"),
+            errorMessage = str("error_message"),
+        )
     }
 
     fun bindWidget(

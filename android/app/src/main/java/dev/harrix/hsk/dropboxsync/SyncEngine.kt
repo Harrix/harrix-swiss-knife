@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -28,8 +29,11 @@ class SyncEngine(
     private val cancelFlags = ConcurrentHashMap<Long, AtomicBoolean>()
     private val pendingConfirmations = ConcurrentHashMap<Long, PendingConfirmation>()
 
-    private val _progress = MutableStateFlow<SyncProgress?>(null)
-    val progress: StateFlow<SyncProgress?> = _progress.asStateFlow()
+    private val _progress = MutableStateFlow(emptyMap<Long, SyncProgress>())
+    val progress = _progress.asStateFlow()
+
+    private val _completedRuns = MutableStateFlow(0L)
+    val completedRuns: StateFlow<Long> = _completedRuns.asStateFlow()
 
     fun getPendingConfirmation(pairId: Long): PendingConfirmation? = pendingConfirmations[pairId]
 
@@ -413,9 +417,8 @@ class SyncEngine(
             return result
         } finally {
             wakeLock?.release()
-            if (_progress.value?.pairId == pair.id) {
-                _progress.value = null
-            }
+            _progress.update { it - pair.id }
+            _completedRuns.update { it + 1 }
         }
     }
 
@@ -619,7 +622,7 @@ class SyncEngine(
     }
 
     private fun publish(progress: SyncProgress) {
-        _progress.value = progress
+        _progress.update { it + (progress.pairId to progress) }
     }
 
     private fun checkCancelled(flag: AtomicBoolean) {

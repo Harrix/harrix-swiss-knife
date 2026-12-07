@@ -13,16 +13,13 @@ import dev.harrix.hsk.dropboxsync.DropboxSyncWorker
 import dev.harrix.hsk.dropboxsync.FolderPair
 import dev.harrix.hsk.dropboxsync.SyncEngine
 import dev.harrix.hsk.dropboxsync.SyncLogRow
-import dev.harrix.hsk.dropboxsync.SyncProgress
 import dev.harrix.hsk.dropboxsync.SyncResult
 import dev.harrix.hsk.dropboxsync.SyncStateDatabase
 import dev.harrix.hsk.dropboxsync.SyncTrigger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,15 +56,17 @@ class DropboxSyncViewModel(
     private val _remotePath = MutableStateFlow("")
     val remotePath: StateFlow<String> = _remotePath.asStateFlow()
 
-    val progress: StateFlow<SyncProgress?> =
-        engine.progress.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val progress = engine.progress
+    private val _lastRuns = MutableStateFlow(emptyMap<Long, SyncLogRow>())
+    val lastRuns = _lastRuns.asStateFlow()
 
     init {
-        refresh()
+        viewModelScope.launch { engine.completedRuns.collect { refresh() } }
     }
 
     fun refresh() {
         _pairs.value = database.listPairs()
+        _lastRuns.value = database.latestLogs()
         _connected.value = authManager.isConnected()
         _accountLabel.value = authManager.accountLabel()
     }

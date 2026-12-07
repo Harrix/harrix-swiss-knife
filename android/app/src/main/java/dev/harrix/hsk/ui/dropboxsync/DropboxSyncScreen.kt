@@ -5,7 +5,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
-import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,7 +42,6 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -77,9 +75,7 @@ import dev.harrix.hsk.dropboxsync.FolderPair
 import dev.harrix.hsk.dropboxsync.StorageType
 import dev.harrix.hsk.dropboxsync.SyncAction
 import dev.harrix.hsk.dropboxsync.SyncMode
-import dev.harrix.hsk.dropboxsync.SyncPhase
 import dev.harrix.hsk.dropboxsync.SyncStorageAdapter
-import dev.harrix.hsk.gallery.CameraGalleryRepository
 import dev.harrix.hsk.ui.HskDropdownMenuItem
 import dev.harrix.hsk.ui.HubUtilityIcons
 import dev.harrix.hsk.ui.UtilityTopBarTitle
@@ -109,6 +105,7 @@ fun DropboxSyncScreen(
     val accountLabel by viewModel.accountLabel.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
+    val lastRuns by viewModel.lastRuns.collectAsStateWithLifecycle()
     val dryRun by viewModel.dryRunResult.collectAsStateWithLifecycle()
     val logs by viewModel.logs.collectAsStateWithLifecycle()
     val remoteItems by viewModel.remoteItems.collectAsStateWithLifecycle()
@@ -177,9 +174,6 @@ fun DropboxSyncScreen(
                     IconButton(onClick = onOpenSettings) {
                         Icon(LucideIcons.Settings, contentDescription = stringResource(R.string.nav_settings))
                     }
-                    IconButton(onClick = ::openAddPair) {
-                        Icon(LucideIcons.Add, contentDescription = stringResource(R.string.dropbox_sync_add_pair))
-                    }
                 },
                 colors = hskTopAppBarColors(),
                 windowInsets = hskTopAppBarWindowInsets(),
@@ -198,8 +192,8 @@ fun DropboxSyncScreen(
             modifier =
             Modifier
                 .padding(padding)
-                .fillMaxSize()
-                .padding(16.dp),
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!connected) {
@@ -221,33 +215,33 @@ fun DropboxSyncScreen(
                     )
                 }
             }
-            progress?.let { current ->
-                item {
-                    ProgressCard(current)
-                }
-            }
             if (pairs.isEmpty()) {
                 item {
                     EmptyPairsCard(onAddPair = ::openAddPair)
                 }
             }
             items(pairs, key = { it.id }) { pair ->
-                PairCard(
+                FolderPairCard(
                     pair = pair,
+                    progress = progress[pair.id],
+                    lastRun = lastRuns[pair.id],
                     onSync = { viewModel.syncPair(pair.id) },
-                    onEdit = {
-                        editingPair = pair
-                        showEditor = true
-                    },
-                    onDryRun = { viewModel.dryRun(pair.id) },
-                    onLogs = {
-                        logsPairId = pair.id
-                        viewModel.loadLogs(pair.id)
-                    },
-                    onClearBaseline = { viewModel.clearBaseline(pair.id) },
-                    onDelete = { viewModel.deletePair(pair.id) },
-                    onConfirm = { confirmPairId = pair.id },
-                )
+                ) {
+                    PairMenu(
+                        onEdit = {
+                            editingPair = pair
+                            showEditor = true
+                        },
+                        onDryRun = { viewModel.dryRun(pair.id) },
+                        onLogs = {
+                            logsPairId = pair.id
+                            viewModel.loadLogs(pair.id)
+                        },
+                        onClearBaseline = { viewModel.clearBaseline(pair.id) },
+                        onDelete = { viewModel.deletePair(pair.id) },
+                        onConfirm = { confirmPairId = pair.id },
+                    )
+                }
             }
         }
     }
@@ -383,24 +377,7 @@ private fun EmptyPairsCard(onAddPair: () -> Unit) {
 }
 
 @Composable
-private fun ProgressCard(progress: dev.harrix.hsk.dropboxsync.SyncProgress) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(progress.pairName, style = MaterialTheme.typography.titleSmall)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(progress.message ?: progress.phase.name)
-            if (progress.phase == SyncPhase.Transferring || progress.phase == SyncPhase.Comparing) {
-                Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-        }
-    }
-}
-
-@Composable
-private fun PairCard(
-    pair: FolderPair,
-    onSync: () -> Unit,
+private fun PairMenu(
     onEdit: () -> Unit,
     onDryRun: () -> Unit,
     onLogs: () -> Unit,
@@ -409,117 +386,55 @@ private fun PairCard(
     onConfirm: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(pair.name, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text =
-                        if (pair.mode == SyncMode.TwoWay) {
-                            stringResource(R.string.dropbox_sync_mode_two_way)
-                        } else {
-                            stringResource(R.string.dropbox_sync_mode_mirror)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Button(onClick = onSync) {
-                    ButtonIconLabel(
-                        icon = LucideIcons.Refresh,
-                        label = stringResource(R.string.dropbox_sync_sync_pair),
-                    )
-                }
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(LucideIcons.MoreVert, contentDescription = null)
-                }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    HskDropdownMenuItem(
-                        text = { Text(stringResource(R.string.dropbox_sync_dry_run)) },
-                        onClick = {
-                            menuExpanded = false
-                            onDryRun()
-                        },
-                    )
-                    HskDropdownMenuItem(
-                        text = { Text(stringResource(R.string.dropbox_sync_edit_pair)) },
-                        onClick = {
-                            menuExpanded = false
-                            onEdit()
-                        },
-                    )
-                    HskDropdownMenuItem(
-                        text = { Text(stringResource(R.string.dropbox_sync_logs)) },
-                        onClick = {
-                            menuExpanded = false
-                            onLogs()
-                        },
-                    )
-                    HskDropdownMenuItem(
-                        text = { Text(stringResource(R.string.dropbox_sync_clear_baseline)) },
-                        onClick = {
-                            menuExpanded = false
-                            onClearBaseline()
-                        },
-                    )
-                    HskDropdownMenuItem(
-                        text = { Text(stringResource(R.string.dropbox_sync_review_local_changes)) },
-                        onClick = {
-                            menuExpanded = false
-                            onConfirm()
-                        },
-                    )
-                    HskDropdownMenuItem(
-                        text = { Text(stringResource(R.string.dropbox_sync_delete_pair)) },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        },
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text("${pair.localPathOrUri} ↔ ${pair.remotePath}", style = MaterialTheme.typography.bodySmall)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = formatPairLastSync(pair.lastSyncAtMs),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Box {
+        IconButton(onClick = { menuExpanded = true }) {
+            Icon(LucideIcons.MoreVert, contentDescription = stringResource(R.string.gallery_cleaner_menu))
+        }
+        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+            HskDropdownMenuItem(
+                text = { Text(stringResource(R.string.dropbox_sync_dry_run)) },
+                onClick = {
+                    menuExpanded = false
+                    onDryRun()
+                },
             )
-            pair.localSizeBytes?.takeIf { it > 0L }?.let { bytes ->
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text =
-                    stringResource(
-                        R.string.dropbox_sync_local_size,
-                        CameraGalleryRepository.formatFileSize(bytes),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            pair.lastSummary?.let {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall)
-            }
+            HskDropdownMenuItem(
+                text = { Text(stringResource(R.string.dropbox_sync_edit_pair)) },
+                onClick = {
+                    menuExpanded = false
+                    onEdit()
+                },
+            )
+            HskDropdownMenuItem(
+                text = { Text(stringResource(R.string.dropbox_sync_logs)) },
+                onClick = {
+                    menuExpanded = false
+                    onLogs()
+                },
+            )
+            HskDropdownMenuItem(
+                text = { Text(stringResource(R.string.dropbox_sync_clear_baseline)) },
+                onClick = {
+                    menuExpanded = false
+                    onClearBaseline()
+                },
+            )
+            HskDropdownMenuItem(
+                text = { Text(stringResource(R.string.dropbox_sync_review_local_changes)) },
+                onClick = {
+                    menuExpanded = false
+                    onConfirm()
+                },
+            )
+            HskDropdownMenuItem(
+                text = { Text(stringResource(R.string.dropbox_sync_delete_pair)) },
+                onClick = {
+                    menuExpanded = false
+                    onDelete()
+                },
+            )
         }
     }
-}
-
-@Composable
-private fun formatPairLastSync(lastSyncAtMs: Long?): String {
-    if (lastSyncAtMs == null || lastSyncAtMs <= 0L) {
-        return stringResource(R.string.dropbox_sync_never_synced)
-    }
-    val relative =
-        DateUtils.getRelativeTimeSpanString(
-            lastSyncAtMs,
-            System.currentTimeMillis(),
-            DateUtils.MINUTE_IN_MILLIS,
-            DateUtils.FORMAT_ABBREV_RELATIVE,
-        ).toString()
-    return stringResource(R.string.dropbox_sync_last_sync, relative)
 }
 
 @Composable
@@ -1293,7 +1208,10 @@ private fun SyncLogDialog(
             LazyColumn(modifier = Modifier.height(320.dp)) {
                 items(logs, key = { it.id }) { log ->
                     Text(
-                        text = "${log.status}: ↓${log.downloaded} ↑${log.uploaded} same${log.skippedIdentical}",
+                        text = listOfNotNull(
+                            formatRunSummary(log, includeUnchanged = true),
+                            log.errorMessage,
+                        ).joinToString("\n"),
                         modifier = Modifier.padding(vertical = 4.dp),
                     )
                 }
