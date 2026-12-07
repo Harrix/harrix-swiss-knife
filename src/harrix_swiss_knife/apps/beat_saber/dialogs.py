@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QSizePolicy,
     QSpinBox,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -83,15 +84,19 @@ _THUMB_EDGE = 56
 _CAUTION = "#c47d1a"
 _PROGRESS_PC_COLUMN = 1
 _PROGRESS_QUEST_COLUMN = 2
-_PROGRESS_CHART_MIN_WIDTH = 190
+_PROGRESS_CHART_MIN_WIDTH = 200
+_PROGRESS_SCORE_MIN_WIDTH = 200
+_PROGRESS_TABLE_MIN_WIDTH = 680
+_HISTORY_PANEL_MIN_WIDTH = 420
 _HISTORY_CHART_MIN_HEIGHT = 180
 _CHART_KEY_PARTS = 2
 _SONG_DATA_PARTS = 3
 _MIN_DISTINCT_PLACE_HISTORY = 2
 _PC_LINE_COLOR = SELECTION_BORDER
 _QUEST_LINE_COLOR = BUTTON_DANGER_BG
-_SONG_DETAIL_MIN_SIZE = (1180, 640)
-_SONG_DETAIL_DEFAULT_SIZE = (1360, 780)
+_SONG_DETAIL_MIN_SIZE = (1280, 680)
+_SONG_DETAIL_DEFAULT_SIZE = (1480, 820)
+_SONG_DETAIL_SPLIT_SIZES = (820, 560)
 
 
 class AlbumSongsDialog(QDialog):
@@ -612,33 +617,42 @@ class SongDetailDialog(QDialog):
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        body = QHBoxLayout()
-        body.setSpacing(16)
+        body = QSplitter(Qt.Orientation.Horizontal, self)
+        body.setChildrenCollapsible(False)
+        body.setHandleWidth(8)
 
-        self._progress = _progress_table(self, detail.charts, clear_goal=goal)
-        body.addWidget(self._progress, stretch=5)
+        self._progress = _progress_table(body, detail.charts, clear_goal=goal)
+        self._progress.setObjectName("progressTable")
+        self._progress.setMinimumWidth(_PROGRESS_TABLE_MIN_WIDTH)
+        body.addWidget(self._progress)
 
-        history_column = QVBoxLayout()
+        history_panel = QWidget(body)
+        history_panel.setMinimumWidth(_HISTORY_PANEL_MIN_WIDTH)
+        history_column = QVBoxLayout(history_panel)
+        history_column.setContentsMargins(0, 0, 0, 0)
         history_column.setSpacing(8)
-        self._history_title = QLabel("Score history", self)
+        self._history_title = QLabel("Score history", history_panel)
         history_title_font = self._history_title.font()
         history_title_font.setBold(True)
         self._history_title.setFont(history_title_font)
         history_column.addWidget(self._history_title)
         history_caption = QLabel(
             "Click a chart cell. Lines show PC / Quest score snapshots from sync.",
-            self,
+            history_panel,
         )
         history_caption.setWordWrap(True)
         history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
         history_column.addWidget(history_caption)
 
-        self._place_summary = QLabel("Select a chart to view leaderboard places from screenshots.", self)
+        self._place_summary = QLabel(
+            "Select a chart to view leaderboard places from screenshots.",
+            history_panel,
+        )
         self._place_summary.setWordWrap(True)
         self._place_summary.setStyleSheet(f"color: {MUTED_TEXT};")
         history_column.addWidget(self._place_summary)
 
-        self._tabs = QTabWidget(self)
+        self._tabs = QTabWidget(history_panel)
         self._score_tab = QWidget(self._tabs)
         self._place_tab = QWidget(self._tabs)
         self._tabs.addTab(self._score_tab, "Score history")
@@ -680,8 +694,11 @@ class SongDetailDialog(QDialog):
         self._place_table_layout.setSpacing(0)
         place_layout.addWidget(self._place_table_host, stretch=3)
         history_column.addWidget(self._tabs, stretch=1)
-        body.addLayout(history_column, stretch=3)
-        root.addLayout(body, stretch=1)
+        body.addWidget(history_panel)
+        body.setStretchFactor(0, 3)
+        body.setStretchFactor(1, 2)
+        body.setSizes(list(_SONG_DETAIL_SPLIT_SIZES))
+        root.addWidget(body, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
@@ -983,7 +1000,7 @@ def _progress_table(
         table.setItem(0, 0, empty)
         table.setItem(0, 1, QTableWidgetItem(""))
         table.setItem(0, 2, QTableWidgetItem(""))
-        _size_progress_chart_column(table)
+        _size_progress_columns(table)
         return table
 
     for row_index, chart in enumerate(charts):
@@ -996,13 +1013,13 @@ def _progress_table(
             item = QTableWidgetItem(value)
             if column == 0:
                 item.setData(_ROLE_CHART_KEY, (chart.characteristic, chart.difficulty))
-                item.setToolTip(value)
+            item.setToolTip(value)
             if column == _PROGRESS_PC_COLUMN:
                 _style_result_item(item, chart.pc, difficulty=chart.difficulty, clear_goal=clear_goal)
             elif column == _PROGRESS_QUEST_COLUMN:
                 _style_result_item(item, chart.quest, difficulty=chart.difficulty, clear_goal=clear_goal)
             table.setItem(row_index, column, item)
-    _size_progress_chart_column(table)
+    _size_progress_columns(table)
     return table
 
 
@@ -1018,7 +1035,7 @@ def _score_history_chart(parent: QWidget, rows: list[ClearHistorySnapshot]) -> Q
         empty.setMinimumHeight(_HISTORY_CHART_MIN_HEIGHT)
         return empty
 
-    fig = themed_figure(figsize=(5.0, 2.4), layout="constrained")
+    fig = themed_figure(figsize=(4.2, 2.3), layout="constrained")
     ax = themed_axes(fig, 111)
     series = (
         ("PC", pc_x, pc_y, _PC_LINE_COLOR),
@@ -1085,13 +1102,20 @@ def _score_history_table(parent: QWidget, rows: list[ClearHistorySnapshot]) -> Q
     return table
 
 
-def _size_progress_chart_column(table: QTableWidget) -> None:
-    """Keep Chart labels readable; PC/Quest still share leftover width."""
+def _size_progress_columns(table: QTableWidget) -> None:
+    """Size Chart/PC/Quest from content, then let PC/Quest share leftover width."""
     header = table.horizontalHeader()
-    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-    table.resizeColumnToContents(0)
-    header.resizeSection(0, max(table.columnWidth(0), _PROGRESS_CHART_MIN_WIDTH))
     header.setMinimumSectionSize(96)
+    for column in range(table.columnCount()):
+        header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+    table.resizeColumnsToContents()
+    header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
+    header.resizeSection(0, max(table.columnWidth(0), _PROGRESS_CHART_MIN_WIDTH))
+    for column in (_PROGRESS_PC_COLUMN, _PROGRESS_QUEST_COLUMN):
+        width = max(table.columnWidth(column), _PROGRESS_SCORE_MIN_WIDTH)
+        header.setSectionResizeMode(column, QHeaderView.ResizeMode.Interactive)
+        header.resizeSection(column, width)
+        header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
 
 
 def _source_badge_label(parent: QWidget, text: str, color: str) -> QLabel:

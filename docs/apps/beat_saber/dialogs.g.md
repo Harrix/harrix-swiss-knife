@@ -1058,33 +1058,42 @@ class SongDetailDialog(QDialog):
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        body = QHBoxLayout()
-        body.setSpacing(16)
+        body = QSplitter(Qt.Orientation.Horizontal, self)
+        body.setChildrenCollapsible(False)
+        body.setHandleWidth(8)
 
-        self._progress = _progress_table(self, detail.charts, clear_goal=goal)
-        body.addWidget(self._progress, stretch=5)
+        self._progress = _progress_table(body, detail.charts, clear_goal=goal)
+        self._progress.setObjectName("progressTable")
+        self._progress.setMinimumWidth(_PROGRESS_TABLE_MIN_WIDTH)
+        body.addWidget(self._progress)
 
-        history_column = QVBoxLayout()
+        history_panel = QWidget(body)
+        history_panel.setMinimumWidth(_HISTORY_PANEL_MIN_WIDTH)
+        history_column = QVBoxLayout(history_panel)
+        history_column.setContentsMargins(0, 0, 0, 0)
         history_column.setSpacing(8)
-        self._history_title = QLabel("Score history", self)
+        self._history_title = QLabel("Score history", history_panel)
         history_title_font = self._history_title.font()
         history_title_font.setBold(True)
         self._history_title.setFont(history_title_font)
         history_column.addWidget(self._history_title)
         history_caption = QLabel(
             "Click a chart cell. Lines show PC / Quest score snapshots from sync.",
-            self,
+            history_panel,
         )
         history_caption.setWordWrap(True)
         history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
         history_column.addWidget(history_caption)
 
-        self._place_summary = QLabel("Select a chart to view leaderboard places from screenshots.", self)
+        self._place_summary = QLabel(
+            "Select a chart to view leaderboard places from screenshots.",
+            history_panel,
+        )
         self._place_summary.setWordWrap(True)
         self._place_summary.setStyleSheet(f"color: {MUTED_TEXT};")
         history_column.addWidget(self._place_summary)
 
-        self._tabs = QTabWidget(self)
+        self._tabs = QTabWidget(history_panel)
         self._score_tab = QWidget(self._tabs)
         self._place_tab = QWidget(self._tabs)
         self._tabs.addTab(self._score_tab, "Score history")
@@ -1126,8 +1135,11 @@ class SongDetailDialog(QDialog):
         self._place_table_layout.setSpacing(0)
         place_layout.addWidget(self._place_table_host, stretch=3)
         history_column.addWidget(self._tabs, stretch=1)
-        body.addLayout(history_column, stretch=3)
-        root.addLayout(body, stretch=1)
+        body.addWidget(history_panel)
+        body.setStretchFactor(0, 3)
+        body.setStretchFactor(1, 2)
+        body.setSizes(list(_SONG_DETAIL_SPLIT_SIZES))
+        root.addWidget(body, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
@@ -1325,33 +1337,42 @@ def __init__(
         header.addLayout(meta, stretch=1)
         root.addLayout(header)
 
-        body = QHBoxLayout()
-        body.setSpacing(16)
+        body = QSplitter(Qt.Orientation.Horizontal, self)
+        body.setChildrenCollapsible(False)
+        body.setHandleWidth(8)
 
-        self._progress = _progress_table(self, detail.charts, clear_goal=goal)
-        body.addWidget(self._progress, stretch=5)
+        self._progress = _progress_table(body, detail.charts, clear_goal=goal)
+        self._progress.setObjectName("progressTable")
+        self._progress.setMinimumWidth(_PROGRESS_TABLE_MIN_WIDTH)
+        body.addWidget(self._progress)
 
-        history_column = QVBoxLayout()
+        history_panel = QWidget(body)
+        history_panel.setMinimumWidth(_HISTORY_PANEL_MIN_WIDTH)
+        history_column = QVBoxLayout(history_panel)
+        history_column.setContentsMargins(0, 0, 0, 0)
         history_column.setSpacing(8)
-        self._history_title = QLabel("Score history", self)
+        self._history_title = QLabel("Score history", history_panel)
         history_title_font = self._history_title.font()
         history_title_font.setBold(True)
         self._history_title.setFont(history_title_font)
         history_column.addWidget(self._history_title)
         history_caption = QLabel(
             "Click a chart cell. Lines show PC / Quest score snapshots from sync.",
-            self,
+            history_panel,
         )
         history_caption.setWordWrap(True)
         history_caption.setStyleSheet(f"color: {MUTED_TEXT};")
         history_column.addWidget(history_caption)
 
-        self._place_summary = QLabel("Select a chart to view leaderboard places from screenshots.", self)
+        self._place_summary = QLabel(
+            "Select a chart to view leaderboard places from screenshots.",
+            history_panel,
+        )
         self._place_summary.setWordWrap(True)
         self._place_summary.setStyleSheet(f"color: {MUTED_TEXT};")
         history_column.addWidget(self._place_summary)
 
-        self._tabs = QTabWidget(self)
+        self._tabs = QTabWidget(history_panel)
         self._score_tab = QWidget(self._tabs)
         self._place_tab = QWidget(self._tabs)
         self._tabs.addTab(self._score_tab, "Score history")
@@ -1393,8 +1414,11 @@ def __init__(
         self._place_table_layout.setSpacing(0)
         place_layout.addWidget(self._place_table_host, stretch=3)
         history_column.addWidget(self._tabs, stretch=1)
-        body.addLayout(history_column, stretch=3)
-        root.addLayout(body, stretch=1)
+        body.addWidget(history_panel)
+        body.setStretchFactor(0, 3)
+        body.setStretchFactor(1, 2)
+        body.setSizes(list(_SONG_DETAIL_SPLIT_SIZES))
+        root.addWidget(body, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
