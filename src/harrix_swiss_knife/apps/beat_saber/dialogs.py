@@ -54,7 +54,8 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     SELECTION_BORDER,
     SELECTION_TEXT,
 )
-from harrix_swiss_knife.apps.common.widgets.file_drop_widget import FilesListWidget
+from harrix_swiss_knife.apps.common.widgets.image_picker import ImagePicker
+from harrix_swiss_knife.apps.common.widgets.image_picker_mode import ImagePickerMode
 from harrix_swiss_knife.apps.common.widgets.selectable_image_gallery import (
     CheckedImageGalleryDialog,
     SelectableGalleryItem,
@@ -243,14 +244,14 @@ class MissingSongCoversDialog(QDialog):
 class PcPlaceImportDialog(QDialog):
     """Pick or drop local leaderboard screenshots for later import."""
 
-    _IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+    _IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".avif"})
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        """Build the PC screenshot picker with drag-and-drop support."""
+        """Build the PC screenshot picker with the shared image drop zone."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self.setWindowTitle("Import PC places")
-        self.resize(760, 420)
+        self.resize(840, 560)
 
         root = QVBoxLayout(self)
         caption = QLabel(
@@ -261,9 +262,14 @@ class PcPlaceImportDialog(QDialog):
         caption.setStyleSheet(f"color: {MUTED_TEXT};")
         root.addWidget(caption)
 
-        self._files = FilesListWidget(self)
-        self._files.list_widget.setAcceptDrops(True)
-        root.addWidget(self._files, stretch=1)
+        self._picker = ImagePicker(
+            self,
+            mode=ImagePickerMode.MULTI,
+            hint_text="Drag and drop leaderboard screenshots here",
+            accept_path=self._is_allowed_image,
+            show_screenshot_button=False,
+        )
+        root.addWidget(self._picker, stretch=1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
@@ -277,11 +283,10 @@ class PcPlaceImportDialog(QDialog):
 
     def selected_paths(self) -> list[Path]:
         """Return selected image paths filtered to screenshot-like files."""
-        return [
-            Path(path)
-            for path in self._files.get_file_paths()
-            if Path(path).suffix.lower() in self._IMAGE_EXTS and Path(path).is_file()
-        ]
+        return [Path(path) for path in self._picker.get_image_paths() if Path(path).is_file()]
+
+    def _is_allowed_image(self, path: str) -> bool:
+        return Path(path).suffix.lower() in self._IMAGE_EXTS
 
 
 class PlaceScreenshotReviewDialog(QDialog):
