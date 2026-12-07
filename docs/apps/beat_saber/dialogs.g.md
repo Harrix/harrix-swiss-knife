@@ -24,6 +24,7 @@ lang: en
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-4)
   - [⚙️ Method `accept`](#%EF%B8%8F-method-accept)
   - [⚙️ Method `result_place`](#%EF%B8%8F-method-result_place)
+  - [⚙️ Method `was_rejected (property)`](#%EF%B8%8F-method-was_rejected-property)
   - [⚙️ Method `was_skipped (property)`](#%EF%B8%8F-method-was_skipped-property)
 - [🏛️ Class `QuestPlaceScreenshotGalleryDialog`](#%EF%B8%8F-class-questplacescreenshotgallerydialog)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-5)
@@ -657,6 +658,7 @@ class PlaceScreenshotReviewDialog(QDialog):
         self._screenshot_path = screenshot_path
         self._result: ParsedLeaderboardPlace | None = None
         self._skipped = False
+        self._rejected = False
 
         self.setWindowTitle("Review leaderboard screenshot")
         self.resize(1080, 720)
@@ -738,15 +740,23 @@ class PlaceScreenshotReviewDialog(QDialog):
         right.addStretch(1)
 
         buttons = QDialogButtonBox(self)
-        # Order after apply_lucide_dialog_buttons: Cancel → Skip → Save.
+        # Desired order: Cancel → Skip → Reject → Save.
         cancel_button = buttons.addButton("Cancel batch", QDialogButtonBox.ButtonRole.RejectRole)
         skip_button = buttons.addButton("Skip screenshot", QDialogButtonBox.ButtonRole.ActionRole)
+        reject_button = buttons.addButton("Reject screenshot", QDialogButtonBox.ButtonRole.DestructiveRole)
         save_button = buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole)
         save_button.clicked.connect(self.accept)
         skip_button.clicked.connect(self._skip)
+        reject_button.clicked.connect(self._reject)
         cancel_button.clicked.connect(self.reject)
         right.addWidget(buttons)
         apply_lucide_dialog_buttons(buttons)
+        apply_lucide_button_icon(reject_button, "ban")
+        style_delete_button(reject_button)
+        button_layout = buttons.layout()
+        if isinstance(button_layout, QHBoxLayout):
+            for button in (cancel_button, skip_button, reject_button, save_button):
+                button_layout.addWidget(button)
 
         self._song_combo.currentIndexChanged.connect(self._refresh_duplicate_warning)
         self._characteristic.currentIndexChanged.connect(self._refresh_duplicate_warning)
@@ -787,6 +797,11 @@ class PlaceScreenshotReviewDialog(QDialog):
     def result_place(self) -> ParsedLeaderboardPlace | None:
         """Return the reviewed place data after `accept()`."""
         return self._result
+
+    @property
+    def was_rejected(self) -> bool:
+        """Return whether the user permanently rejected this screenshot."""
+        return self._rejected
 
     @property
     def was_skipped(self) -> bool:
@@ -848,6 +863,10 @@ class PlaceScreenshotReviewDialog(QDialog):
         )
         self._duplicate_label.setVisible(True)
 
+    def _reject(self) -> None:
+        self._rejected = True
+        self.done(3)
+
     def _set_combo_by_data(self, combo: QComboBox, wanted: object) -> None:
         for index in range(combo.count()):
             if combo.itemData(index) == wanted:
@@ -888,6 +907,7 @@ def __init__(
         self._screenshot_path = screenshot_path
         self._result: ParsedLeaderboardPlace | None = None
         self._skipped = False
+        self._rejected = False
 
         self.setWindowTitle("Review leaderboard screenshot")
         self.resize(1080, 720)
@@ -969,15 +989,23 @@ def __init__(
         right.addStretch(1)
 
         buttons = QDialogButtonBox(self)
-        # Order after apply_lucide_dialog_buttons: Cancel → Skip → Save.
+        # Desired order: Cancel → Skip → Reject → Save.
         cancel_button = buttons.addButton("Cancel batch", QDialogButtonBox.ButtonRole.RejectRole)
         skip_button = buttons.addButton("Skip screenshot", QDialogButtonBox.ButtonRole.ActionRole)
+        reject_button = buttons.addButton("Reject screenshot", QDialogButtonBox.ButtonRole.DestructiveRole)
         save_button = buttons.addButton("Save", QDialogButtonBox.ButtonRole.AcceptRole)
         save_button.clicked.connect(self.accept)
         skip_button.clicked.connect(self._skip)
+        reject_button.clicked.connect(self._reject)
         cancel_button.clicked.connect(self.reject)
         right.addWidget(buttons)
         apply_lucide_dialog_buttons(buttons)
+        apply_lucide_button_icon(reject_button, "ban")
+        style_delete_button(reject_button)
+        button_layout = buttons.layout()
+        if isinstance(button_layout, QHBoxLayout):
+            for button in (cancel_button, skip_button, reject_button, save_button):
+                button_layout.addWidget(button)
 
         self._song_combo.currentIndexChanged.connect(self._refresh_duplicate_warning)
         self._characteristic.currentIndexChanged.connect(self._refresh_duplicate_warning)
@@ -1050,6 +1078,24 @@ def result_place(self) -> ParsedLeaderboardPlace | None:
 
 </details>
 
+### ⚙️ Method `was_rejected (property)`
+
+```python
+def was_rejected(self) -> bool
+```
+
+Return whether the user permanently rejected this screenshot.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def was_rejected(self) -> bool:
+        return self._rejected
+```
+
+</details>
+
 ### ⚙️ Method `was_skipped (property)`
 
 ```python
@@ -1091,7 +1137,7 @@ class QuestPlaceScreenshotGalleryDialog(CheckedImageGalleryDialog):
                 "Newer screenshots are first. Leave a check on shots to parse. "
                 "Uncheck unrelated screenshots to reject them permanently. "
                 "Double-click a thumbnail to preview fullscreen. "
-                "Skip during review still leaves a shot for the next import."
+                "During review: Skip keeps the shot for the next import; Reject marks it seen forever."
             ),
             items=items,
             accept_label="Parse selected",
@@ -1120,7 +1166,7 @@ def __init__(self, parent: QWidget | None, items: list[SelectableGalleryItem]) -
                 "Newer screenshots are first. Leave a check on shots to parse. "
                 "Uncheck unrelated screenshots to reject them permanently. "
                 "Double-click a thumbnail to preview fullscreen. "
-                "Skip during review still leaves a shot for the next import."
+                "During review: Skip keeps the shot for the next import; Reject marks it seen forever."
             ),
             items=items,
             accept_label="Parse selected",

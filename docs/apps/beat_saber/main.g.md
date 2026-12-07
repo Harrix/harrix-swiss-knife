@@ -985,6 +985,17 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 progress_toast.show()
                 progress_toast.raise_()
                 progress_toast.restack_group(pinned=progress_toast.is_pinned)
+            if review.was_rejected:
+                # Reject is permanent: mark Quest screenshots as seen so they are not offered again.
+                self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=None)
+                staged_path.unlink(missing_ok=True)
+                return places.place_import_result_row(
+                    "Rejected",
+                    parsed=parsed,
+                    source=source,
+                    observed_at=observed_at,
+                    file_name=file_name,
+                )
             if review.was_skipped:
                 # Skip is temporary: do not mark Quest screenshots as seen.
                 staged_path.unlink(missing_ok=True)
