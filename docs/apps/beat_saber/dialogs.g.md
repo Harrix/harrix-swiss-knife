@@ -997,8 +997,8 @@ class SongDetailDialog(QDialog):
         self._selected_chart: tuple[str, int] | None = None
 
         self.setWindowTitle(detail.title)
-        self.setMinimumSize(960, 560)
-        self.resize(1120, 680)
+        self.setMinimumSize(*_SONG_DETAIL_MIN_SIZE)
+        self.resize(*_SONG_DETAIL_DEFAULT_SIZE)
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
@@ -1062,7 +1062,7 @@ class SongDetailDialog(QDialog):
         body.setSpacing(16)
 
         self._progress = _progress_table(self, detail.charts, clear_goal=goal)
-        body.addWidget(self._progress, stretch=3)
+        body.addWidget(self._progress, stretch=5)
 
         history_column = QVBoxLayout()
         history_column.setSpacing(8)
@@ -1126,7 +1126,7 @@ class SongDetailDialog(QDialog):
         self._place_table_layout.setSpacing(0)
         place_layout.addWidget(self._place_table_host, stretch=3)
         history_column.addWidget(self._tabs, stretch=1)
-        body.addLayout(history_column, stretch=4)
+        body.addLayout(history_column, stretch=3)
         root.addLayout(body, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
@@ -1264,8 +1264,8 @@ def __init__(
         self._selected_chart: tuple[str, int] | None = None
 
         self.setWindowTitle(detail.title)
-        self.setMinimumSize(960, 560)
-        self.resize(1120, 680)
+        self.setMinimumSize(*_SONG_DETAIL_MIN_SIZE)
+        self.resize(*_SONG_DETAIL_DEFAULT_SIZE)
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
@@ -1329,7 +1329,7 @@ def __init__(
         body.setSpacing(16)
 
         self._progress = _progress_table(self, detail.charts, clear_goal=goal)
-        body.addWidget(self._progress, stretch=3)
+        body.addWidget(self._progress, stretch=5)
 
         history_column = QVBoxLayout()
         history_column.setSpacing(8)
@@ -1393,7 +1393,7 @@ def __init__(
         self._place_table_layout.setSpacing(0)
         place_layout.addWidget(self._place_table_host, stretch=3)
         history_column.addWidget(self._tabs, stretch=1)
-        body.addLayout(history_column, stretch=4)
+        body.addLayout(history_column, stretch=3)
         root.addLayout(body, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
