@@ -738,7 +738,7 @@ class MainWindow(QMainWindow, AppWindowMixin):
             "Open icons library root. This is separate from the Folders filter in the left pane.",
         )
         self.folder_combo.currentIndexChanged.connect(self._on_folder_combo_changed)
-        self.folder_combo.add_folder_requested.connect(self._on_open_folder)
+        self.folder_combo.add_folder_requested.connect(self._on_add_folder)
         toolbar.addWidget(self.folder_combo, stretch=1)
 
         toolbar.addWidget(QLabel("Icon size"), alignment=Qt.AlignmentFlag.AlignVCenter)
@@ -1620,6 +1620,19 @@ class MainWindow(QMainWindow, AppWindowMixin):
         self._sync_folder_combo()
         self._rebuild_folder_menus()
         self._sync_empty_state()
+
+    def _on_add_folder(self) -> None:
+        """Pick a library folder, pin it, and open it (same list as Pinned folders)."""
+        start = str(self._repo_root) if self._repo_root is not None else ""
+        chosen = QFileDialog.getExistingDirectory(self, "Add icons folder", start)
+        if not chosen:
+            return
+        path = Path(chosen)
+        pin_folder(path)
+        self._sync_folder_combo()
+        self._rebuild_folder_menus()
+        self._open_folder(path)
+        self.statusBar().showMessage(f"Pinned `{path}`")
 
     def _on_add_icon_variants(self) -> None:
         """Pick vector files and add them as variants of an existing note."""

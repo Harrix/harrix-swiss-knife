@@ -96,7 +96,7 @@ class FolderLibraryCombo(QComboBox):
             f" background-color: {SELECTION_HOVER};"
             f"}}"
         )
-        footer.setToolTip("Choose another icons library folder to open")
+        footer.setToolTip("Pin another icons library folder and open it")
         footer.clicked.connect(self._on_footer_clicked)
         self._footer = footer
         return footer
