@@ -100,7 +100,11 @@ from harrix_swiss_knife.beat_saber_saves.paths import default_export_zip_path, p
 from harrix_swiss_knife.fluent.app_chrome import style_fluent_table
 from harrix_swiss_knife.installer.icon_assets import apply_window_icon
 from harrix_swiss_knife.paths import get_config_path_str
-from harrix_swiss_knife.qt_lucide_icon import apply_lucide_action_icon, apply_menu_icon_size
+from harrix_swiss_knife.qt_lucide_icon import (
+    apply_lucide_action_icon,
+    apply_menu_icon_size,
+    neutral_lucide_color,
+)
 from harrix_swiss_knife.toast_countdown_notification import ToastCountdownNotification
 from harrix_swiss_knife.toast_progress_notification import ToastProgressNotification
 from harrix_swiss_knife.win11_caption import install_win11_caption, try_handle_win11_caption_native_event
@@ -216,10 +220,11 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
     def _apply_menu_action_icons(self) -> None:
         """Attach Lucide icons to Sync and Saves menu actions."""
+        menu_icon_color = neutral_lucide_color()
         for attr_name, icon_name in _MENU_ACTION_ICONS:
             action = getattr(self, attr_name, None)
             if isinstance(action, QAction):
-                apply_lucide_action_icon(action, icon_name)
+                apply_lucide_action_icon(action, icon_name, color=menu_icon_color)
         for menu_name in ("menuSync", "menuSaves", "menuFile", "menuHelp"):
             menu = getattr(self, menu_name, None)
             if isinstance(menu, QMenu):

@@ -102,10 +102,11 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
 
     def _apply_menu_action_icons(self) -> None:
         """Attach Lucide icons to Sync and Saves menu actions."""
+        menu_icon_color = neutral_lucide_color()
         for attr_name, icon_name in _MENU_ACTION_ICONS:
             action = getattr(self, attr_name, None)
             if isinstance(action, QAction):
-                apply_lucide_action_icon(action, icon_name)
+                apply_lucide_action_icon(action, icon_name, color=menu_icon_color)
         for menu_name in ("menuSync", "menuSaves", "menuFile", "menuHelp"):
             menu = getattr(self, menu_name, None)
             if isinstance(menu, QMenu):
