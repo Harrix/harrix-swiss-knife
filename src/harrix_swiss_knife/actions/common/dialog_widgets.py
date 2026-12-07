@@ -30,12 +30,8 @@ from harrix_swiss_knife.actions.common.dialog_geometry import (
     fit_widget_height,
     list_content_height,
 )
-from harrix_swiss_knife.apps.common.ui_chrome import (
-    MUTED_TEXT,
-    drop_zone_qss,
-    muted_caption_qss,
-    selection_chrome_colors,
-)
+from harrix_swiss_knife.apps.common.ui_chrome import MUTED_TEXT
+from harrix_swiss_knife.apps.common.widgets.drop_zone_chrome import drop_target_qss
 from harrix_swiss_knife.apps.common.widgets.drop_zone_drag_feedback import watch_external_file_drag
 from harrix_swiss_knife.apps.common.widgets.path_drop_helpers import install_url_drop_handlers
 from harrix_swiss_knife.fluent.theme import bind_theme, enable_fluent_theme
@@ -237,6 +233,7 @@ class DragDropFileDialog(QDialog):
         layout.addWidget(title_label)
 
         self.drop_area = QLabel("Drag files here or click 'Select Files' button")
+        self.drop_area.setObjectName("drag_drop_file_dialog_area")
         self._apply_drop_area_qss()
         if not getattr(self, _DRAG_DROP_THEME_FLAG, False):
             bind_theme(self, self._apply_drop_area_qss)
@@ -298,20 +295,14 @@ class DragDropFileDialog(QDialog):
         self.resize(self._target_size)
 
     def _apply_drop_area_qss(self) -> None:
-        _fill, hover, border, _text = selection_chrome_colors()
-        empty = drop_zone_qss(padding="40px", radius=10, focused=self._external_file_drag)
-        label_props = muted_caption_qss(bold=False, extra="text-align: center; font-size: 12px;")
         self.drop_area.setStyleSheet(
-            f"""
-            {empty}
-            QLabel {{
-                {label_props}
-            }}
-            QLabel:hover {{
-                border-color: {border};
-                background-color: {hover};
-            }}
-            """.strip()
+            drop_target_qss(
+                self,
+                focused=self._external_file_drag,
+                padding="40px",
+                selector="#drag_drop_file_dialog_area",
+                radius=10,
+            ),
         )
 
     def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001

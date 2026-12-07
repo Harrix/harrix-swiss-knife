@@ -85,13 +85,16 @@ class AudioFileDropWidget(QWidget):
         self._refresh_drop_style()
 
     def _refresh_drop_style(self) -> None:
-        if self.file_path:
-            sheet = _SELECTED_DROP_STYLE
-        elif self._external_file_drag:
-            sheet = _FOCUSED_DROP_STYLE
-        else:
-            sheet = _EMPTY_DROP_STYLE
-        self.file_label.setStyleSheet(sheet)
+        selected = bool(self.file_path)
+        self.file_label.setStyleSheet(
+            drop_target_qss(
+                self,
+                selected=selected,
+                focused=self._external_file_drag and not selected,
+                padding="10px" if selected else "20px",
+                selector=_DROP_SELECTOR,
+            ),
+        )
 
     def _set_file(self, file_path: str) -> None:
         self.file_path = file_path
@@ -102,10 +105,12 @@ class AudioFileDropWidget(QWidget):
     def _setup_ui(self) -> None:
         layout = QVBoxLayout()
         self.file_label = QLabel("Drag and drop audio file here or click button")
+        self.file_label.setObjectName("audio_file_drop_area")
         self.file_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._refresh_drop_style()
         self.file_label.setMinimumHeight(60)
         install_url_drop_handlers(self.file_label, self._on_drop_paths)
+        bind_theme(self, self._refresh_drop_style)
+        self._refresh_drop_style()
 
         button_layout = QHBoxLayout()
         browse_button = make_lucide_push_button("Select Audio File", "folder")

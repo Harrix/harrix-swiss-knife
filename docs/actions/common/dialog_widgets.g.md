@@ -373,6 +373,7 @@ class DragDropFileDialog(QDialog):
         layout.addWidget(title_label)
 
         self.drop_area = QLabel("Drag files here or click 'Select Files' button")
+        self.drop_area.setObjectName("drag_drop_file_dialog_area")
         self._apply_drop_area_qss()
         if not getattr(self, _DRAG_DROP_THEME_FLAG, False):
             bind_theme(self, self._apply_drop_area_qss)
@@ -434,20 +435,14 @@ class DragDropFileDialog(QDialog):
         self.resize(self._target_size)
 
     def _apply_drop_area_qss(self) -> None:
-        _fill, hover, border, _text = selection_chrome_colors()
-        empty = drop_zone_qss(padding="40px", radius=10, focused=self._external_file_drag)
-        label_props = muted_caption_qss(bold=False, extra="text-align: center; font-size: 12px;")
         self.drop_area.setStyleSheet(
-            f"""
-            {empty}
-            QLabel {{
-                {label_props}
-            }}
-            QLabel:hover {{
-                border-color: {border};
-                background-color: {hover};
-            }}
-            """.strip()
+            drop_target_qss(
+                self,
+                focused=self._external_file_drag,
+                padding="40px",
+                selector="#drag_drop_file_dialog_area",
+                radius=10,
+            ),
         )
 
     def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001
@@ -667,6 +662,7 @@ def setup_ui(self) -> None:
         layout.addWidget(title_label)
 
         self.drop_area = QLabel("Drag files here or click 'Select Files' button")
+        self.drop_area.setObjectName("drag_drop_file_dialog_area")
         self._apply_drop_area_qss()
         if not getattr(self, _DRAG_DROP_THEME_FLAG, False):
             bind_theme(self, self._apply_drop_area_qss)

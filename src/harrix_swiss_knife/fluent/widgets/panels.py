@@ -10,9 +10,10 @@ from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPoint, QPropertyAnima
 from PySide6.QtGui import QFont, QIcon, QPainter
 from PySide6.QtWidgets import QDockWidget, QHBoxLayout, QVBoxLayout, QWidget
 
+from harrix_swiss_knife.apps.common.widgets.drop_zone_chrome import drop_target_qss
 from harrix_swiss_knife.apps.common.widgets.drop_zone_drag_feedback import watch_external_file_drag
 from harrix_swiss_knife.fluent.paint import antialiased_painter, paint_surface, with_alpha
-from harrix_swiss_knife.fluent.style import drop_zone_qss, lucide_qss_url
+from harrix_swiss_knife.fluent.style import lucide_qss_url
 from harrix_swiss_knife.fluent.theme import bind_theme, css, enable_fluent_theme, fluent_font, palette_for
 from harrix_swiss_knife.fluent.tokens import (
     ANIMATION_SLOW,
@@ -390,10 +391,15 @@ class FluentUploadArea(QWidget):
             self.files_dropped.emit([Path(path) for path in paths])
 
     def refresh_theme(self) -> None:
-        """Re-apply the dashed drop-zone chrome."""
+        """Re-apply soft idle / accent-focused drop-zone chrome."""
         focused = self._focused or self._external_file_drag
         self.setStyleSheet(
-            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=focused, padding="0px"),
+            drop_target_qss(
+                self,
+                focused=focused,
+                padding="0px",
+                selector="QWidget#fluent_upload_area",
+            ),
         )
 
     def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001

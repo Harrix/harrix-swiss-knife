@@ -46,11 +46,11 @@ from harrix_swiss_knife.apps.common.ui_chrome import (
     button_primary_qss,
     button_secondary_qss,
     button_success_qss,
-    drop_zone_qss,
     list_view_panel_qss,
     muted_caption_qss,
     soft_field_qss,
 )
+from harrix_swiss_knife.apps.common.widgets.drop_zone_chrome import soft_drop_target_qss
 from harrix_swiss_knife.fluent import widgets as fw
 from harrix_swiss_knife.fluent.system import ScreenCaptureManager, exponential_blur
 from harrix_swiss_knife.fluent.theme import FluentTheme, ThemeMode
@@ -139,9 +139,10 @@ def _apps_chrome_page() -> QWidget:
     apply_soft_item_selection(soft_list)
 
     drop = QLabel("Drop files here")
+    drop.setObjectName("gallery_drop_demo")
     drop.setAlignment(Qt.AlignmentFlag.AlignCenter)
     drop.setMinimumHeight(88)
-    drop.setStyleSheet(drop_zone_qss())
+    drop.setStyleSheet(soft_drop_target_qss(drop, padding="20px", selector="#gallery_drop_demo"))
 
     caption = QLabel("Muted caption · list context")
     caption.setStyleSheet(muted_caption_qss())

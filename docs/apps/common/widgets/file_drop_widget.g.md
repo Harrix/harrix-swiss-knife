@@ -115,29 +115,17 @@ class FileDropWidget(QWidget):
         self._external_file_drag = active
         self._refresh_drop_style()
 
-    def _quiet_idle_drop_qss(self) -> str:
-        """Match ImagePicker compact idle: soft hairline strip, not a permanent dashed card."""
-        if is_fluent_themed(self):
-            return fluent_soft_drop_zone_qss(palette_for(self), _DROP_SELECTOR, padding="20px")
-        muted = "#888"
-        return f"""
-{_DROP_SELECTOR} {{
-    border: 1px solid #dbdbdb;
-    border-radius: {RADIUS_CONTROL}px;
-    padding: 20px;
-    background-color: #fafafa;
-    color: {muted};
-}}
-""".strip()
-
     def _refresh_drop_style(self) -> None:
         selected = bool(self.file_path)
-        focused = self._external_file_drag and not selected
-        if not selected and not focused:
-            sheet = self._quiet_idle_drop_qss()
-        else:
-            sheet = drop_style(self, selected=selected, focused=focused)
-        self.file_label.setStyleSheet(sheet)
+        self.file_label.setStyleSheet(
+            drop_target_qss(
+                self,
+                selected=selected,
+                focused=self._external_file_drag and not selected,
+                padding="10px" if selected else "20px",
+                selector=_DROP_SELECTOR,
+            ),
+        )
 
     def _set_file(self, file_path: str) -> None:
         self.file_path = file_path
@@ -426,32 +414,20 @@ def set_file_paths(self, paths: list[str]) -> None:
 def drop_style(widget: QWidget, *, selected: bool, focused: bool = False) -> str
 ```
 
-Return selected/focused drop-zone QSS (idle uses soft strip on [`FileDropWidget`](#%EF%B8%8F-class-filedropwidget)).
+Return shared drop-zone QSS (kept for callers outside [`FileDropWidget`](#%EF%B8%8F-class-filedropwidget)).
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def drop_style(widget: QWidget, *, selected: bool, focused: bool = False) -> str:
-    if selected:
-        padding = "10px"
-        if is_fluent_themed(widget):
-            return fluent_drop_zone_qss(
-                palette_for(widget),
-                _DROP_SELECTOR,
-                selected=True,
-                padding=padding,
-            )
-        return drop_zone_qss(selector=_DROP_SELECTOR, selected=True, padding=padding)
-
-    if is_fluent_themed(widget):
-        return fluent_drop_zone_qss(
-            palette_for(widget),
-            _DROP_SELECTOR,
-            focused=focused,
-            padding="20px",
-        )
-    return drop_zone_qss(selector=_DROP_SELECTOR, focused=focused, padding="20px")
+    return drop_target_qss(
+        widget,
+        selected=selected,
+        focused=focused,
+        padding="10px" if selected else "20px",
+        selector=_DROP_SELECTOR,
+    )
 ```
 
 </details>

@@ -975,10 +975,15 @@ class FluentUploadArea(QWidget):
             self.files_dropped.emit([Path(path) for path in paths])
 
     def refresh_theme(self) -> None:
-        """Re-apply the dashed drop-zone chrome."""
+        """Re-apply soft idle / accent-focused drop-zone chrome."""
         focused = self._focused or self._external_file_drag
         self.setStyleSheet(
-            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=focused, padding="0px"),
+            drop_target_qss(
+                self,
+                focused=focused,
+                padding="0px",
+                selector="QWidget#fluent_upload_area",
+            ),
         )
 
     def _on_external_file_drag(self, active: bool) -> None:  # noqa: FBT001
@@ -1129,7 +1134,7 @@ def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
 def refresh_theme(self) -> None
 ```
 
-Re-apply the dashed drop-zone chrome.
+Re-apply soft idle / accent-focused drop-zone chrome.
 
 <details>
 <summary>Code:</summary>
@@ -1138,7 +1143,12 @@ Re-apply the dashed drop-zone chrome.
 def refresh_theme(self) -> None:
         focused = self._focused or self._external_file_drag
         self.setStyleSheet(
-            drop_zone_qss(palette_for(self), "QWidget#fluent_upload_area", focused=focused, padding="0px"),
+            drop_target_qss(
+                self,
+                focused=focused,
+                padding="0px",
+                selector="QWidget#fluent_upload_area",
+            ),
         )
 ```
 
