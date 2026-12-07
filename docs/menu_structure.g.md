@@ -90,6 +90,7 @@ def get_menu_structure() -> list[Any]:
                 "-",
                 OnConvertAvifToJpg,
                 OnConvertAvifToPng,
+                OnConvertMp4ToGif,
                 "-",
                 OnClearImages,
                 OnOpenImages,

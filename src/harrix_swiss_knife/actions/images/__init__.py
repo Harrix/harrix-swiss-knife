@@ -3,6 +3,7 @@
 from harrix_swiss_knife.actions.images.ask_screenshot_with_ai import OnAskScreenshotWithAI
 from harrix_swiss_knife.actions.images.clear_images import OnClearImages
 from harrix_swiss_knife.actions.images.convert_avif import OnConvertAvifToJpg, OnConvertAvifToPng
+from harrix_swiss_knife.actions.images.convert_mp4 import OnConvertMp4ToGif
 from harrix_swiss_knife.actions.images.open_images import OnOpenImages
 from harrix_swiss_knife.actions.images.open_optimized_images import OnOpenOptimizedImages
 from harrix_swiss_knife.actions.images.open_photos_in_viewer import OnOpenPhotosInViewer
@@ -26,6 +27,7 @@ __all__ = [
     "OnClearImages",
     "OnConvertAvifToJpg",
     "OnConvertAvifToPng",
+    "OnConvertMp4ToGif",
     "OnOpenImages",
     "OnOpenOptimizedImages",
     "OnOpenPhotosInViewer",
