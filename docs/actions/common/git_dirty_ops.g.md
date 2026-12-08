@@ -55,6 +55,7 @@ lang: en
 - [🔧 Function `repo_access_from_remote`](#-function-repo_access_from_remote)
 - [🔧 Function `scan_all_repo_statuses`](#-function-scan_all_repo_statuses)
 - [🔧 Function `scan_dirty_repos`](#-function-scan_dirty_repos)
+- [🔧 Function `statuses_needing_push`](#-function-statuses_needing_push)
 - [🔧 Function `unpushed_commit_count`](#-function-unpushed_commit_count)
 - [🔧 Function `visibility_from_github_payload`](#-function-visibility_from_github_payload)
 
@@ -1452,6 +1453,24 @@ def scan_dirty_repos(roots: list[Path]) -> list[DirtyRepoStatus]:
         if status is not None:
             ordered.append(status)
     return ordered
+```
+
+</details>
+
+## 🔧 Function `statuses_needing_push`
+
+```python
+def statuses_needing_push(statuses: Sequence[DirtyRepoStatus]) -> list[DirtyRepoStatus]
+```
+
+Return cloud repositories that still have commits not on the remote.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def statuses_needing_push(statuses: Sequence[DirtyRepoStatus]) -> list[DirtyRepoStatus]:
+    return [status for status in statuses if status.unpushed > 0 and status.access_kind != "local"]
 ```
 
 </details>

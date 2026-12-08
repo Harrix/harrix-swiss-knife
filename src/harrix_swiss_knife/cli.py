@@ -387,9 +387,9 @@ def file_group() -> None:
 
 @file_group.command("check-git-repos-needing-commit")
 def file_check_git_repos_needing_commit() -> None:
-    """List dirty Git repos under `paths_git_roots` (no commit UI)."""
+    """Alias for `hsk git status`."""
     action = OnGitCommit()
-    action(noninteractive=True)
+    action(noninteractive=True, cli_mode="status")
     _finish_timed_action(action)
 
 
@@ -411,6 +411,27 @@ def file_discard_git_changes(folder: Path, *, status_only: bool) -> None:
     """Discard uncommitted changes in all Git repos under FOLDER (same as tray action)."""
     action = OnDiscardGitChanges()
     action(folder_path=folder, noninteractive=True, status_only=status_only)
+    _finish_timed_action(action)
+
+
+@cli.group("git")
+def git_group() -> None:
+    """Git commit helpers for repositories under `paths_git_roots`."""
+
+
+@git_group.command("push-all-repositories")
+def git_push_all_repositories() -> None:
+    """Push every cloud repository under `paths_git_roots` with unpushed commits."""
+    action = OnGitCommit()
+    action(noninteractive=True, cli_mode="push-all-repositories")
+    _finish_timed_action(action)
+
+
+@git_group.command("status")
+def git_status() -> None:
+    """List repositories that need a commit or push under `paths_git_roots`."""
+    action = OnGitCommit()
+    action(noninteractive=True, cli_mode="status")
     _finish_timed_action(action)
 
 

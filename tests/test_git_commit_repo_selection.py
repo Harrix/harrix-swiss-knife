@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from harrix_swiss_knife.actions.common.git_dirty_ops import DirtyRepoStatus
-from harrix_swiss_knife.apps.git_commit.window import preferred_repo_after_refresh, statuses_needing_push
+from harrix_swiss_knife.actions.common.git_dirty_ops import DirtyRepoStatus, statuses_needing_push
+from harrix_swiss_knife.apps.git_commit.window import preferred_repo_after_refresh
 
 
 def test_preferred_repo_defaults_to_first_attention_without_current() -> None:

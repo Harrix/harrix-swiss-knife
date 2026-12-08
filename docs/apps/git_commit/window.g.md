@@ -20,7 +20,6 @@ lang: en
   - [⚙️ Method `stop_background_workers`](#%EF%B8%8F-method-stop_background_workers)
 - [🔧 Function `preferred_repo_after_refresh`](#-function-preferred_repo_after_refresh)
 - [🔧 Function `show_dirty_repos_commit_window`](#-function-show_dirty_repos_commit_window)
-- [🔧 Function `statuses_needing_push`](#-function-statuses_needing_push)
 - [🔧 Function `stop_active_git_commit_window`](#-function-stop_active_git_commit_window)
 
 </details>
@@ -108,18 +107,22 @@ class DirtyReposCommitWindow(QDialog):
         self._status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         header.addWidget(self._status_label, 1, Qt.AlignmentFlag.AlignVCenter)
         self._add_button = FluentPushButton("Add repositories", body, icon="folder-plus")
+        self._add_button.setObjectName("dirty_repos_commit_body_add_repositories")
         self._add_button.setToolTip("Add a repository or a folder to config.json")
         self._add_button.clicked.connect(self._on_add_repositories)
         header.addWidget(self._add_button)
         self._check_button = FluentPushButton("Check", body, icon="refresh-cw")
+        self._check_button.setObjectName("dirty_repos_commit_body_check")
         self._check_button.setToolTip("Re-check the selected repository")
         self._check_button.clicked.connect(self._check_current_repo)
         header.addWidget(self._check_button)
         self._rescan_button = FluentPushButton("Check all repositories", body, icon="refresh-cw")
+        self._rescan_button.setObjectName("dirty_repos_commit_body_check_all_repositories")
         self._rescan_button.setToolTip("Scan every repository under paths_git_roots")
         self._rescan_button.clicked.connect(self._rescan_all_repos)
         header.addWidget(self._rescan_button)
         self._push_all_button = FluentPushButton("Push all repositories", body, icon="arrow-up-from-line")
+        self._push_all_button.setObjectName("dirty_repos_commit_body_push_all_repositories")
         self._push_all_button.setToolTip("Push every listed repository that has commits not on the remote")
         self._push_all_button.clicked.connect(self._on_push_all_repositories)
         self._push_all_button.setVisible(False)
@@ -1683,18 +1686,22 @@ def __init__(
         self._status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         header.addWidget(self._status_label, 1, Qt.AlignmentFlag.AlignVCenter)
         self._add_button = FluentPushButton("Add repositories", body, icon="folder-plus")
+        self._add_button.setObjectName("dirty_repos_commit_body_add_repositories")
         self._add_button.setToolTip("Add a repository or a folder to config.json")
         self._add_button.clicked.connect(self._on_add_repositories)
         header.addWidget(self._add_button)
         self._check_button = FluentPushButton("Check", body, icon="refresh-cw")
+        self._check_button.setObjectName("dirty_repos_commit_body_check")
         self._check_button.setToolTip("Re-check the selected repository")
         self._check_button.clicked.connect(self._check_current_repo)
         header.addWidget(self._check_button)
         self._rescan_button = FluentPushButton("Check all repositories", body, icon="refresh-cw")
+        self._rescan_button.setObjectName("dirty_repos_commit_body_check_all_repositories")
         self._rescan_button.setToolTip("Scan every repository under paths_git_roots")
         self._rescan_button.clicked.connect(self._rescan_all_repos)
         header.addWidget(self._rescan_button)
         self._push_all_button = FluentPushButton("Push all repositories", body, icon="arrow-up-from-line")
+        self._push_all_button.setObjectName("dirty_repos_commit_body_push_all_repositories")
         self._push_all_button.setToolTip("Push every listed repository that has commits not on the remote")
         self._push_all_button.clicked.connect(self._on_push_all_repositories)
         self._push_all_button.setVisible(False)
@@ -2073,24 +2080,6 @@ def show_dirty_repos_commit_window(
     window.raise_()
     window.activateWindow()
     return window
-```
-
-</details>
-
-## 🔧 Function `statuses_needing_push`
-
-```python
-def statuses_needing_push(statuses: Sequence[DirtyRepoStatus]) -> list[DirtyRepoStatus]
-```
-
-Return cloud repositories that still have commits not on the remote.
-
-<details>
-<summary>Code:</summary>
-
-```python
-def statuses_needing_push(statuses: Sequence[DirtyRepoStatus]) -> list[DirtyRepoStatus]:
-    return [status for status in statuses if status.unpushed > 0 and status.access_kind != "local"]
 ```
 
 </details>

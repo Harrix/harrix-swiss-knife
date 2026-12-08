@@ -875,6 +875,11 @@ def scan_dirty_repos(roots: list[Path]) -> list[DirtyRepoStatus]:
     return ordered
 
 
+def statuses_needing_push(statuses: Sequence[DirtyRepoStatus]) -> list[DirtyRepoStatus]:
+    """Return cloud repositories that still have commits not on the remote."""
+    return [status for status in statuses if status.unpushed > 0 and status.access_kind != "local"]
+
+
 def unpushed_commit_count(repo: Path, *, fresh: bool = False) -> int:
     """Return how many commits on `HEAD` are missing from every remote-tracking ref.
 

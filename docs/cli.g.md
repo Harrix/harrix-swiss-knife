@@ -32,6 +32,9 @@ lang: en
 - [🔧 Function `file_group`](#-function-file_group)
 - [🔧 Function `file_check_git_repos_needing_commit`](#-function-file_check_git_repos_needing_commit)
 - [🔧 Function `file_discard_git_changes`](#-function-file_discard_git_changes)
+- [🔧 Function `git_group`](#-function-git_group)
+- [🔧 Function `git_push_all_repositories`](#-function-git_push_all_repositories)
+- [🔧 Function `git_status`](#-function-git_status)
 - [🔧 Function `markdown_group`](#-function-markdown_group)
 - [🔧 Function `markdown_add_from_template`](#-function-markdown_add_from_template)
 - [🔧 Function `markdown_beautify_md`](#-function-markdown_beautify_md)
@@ -515,7 +518,7 @@ def file_group() -> None:
 def file_check_git_repos_needing_commit() -> None
 ```
 
-List dirty Git repos under `paths_git_roots` (no commit UI).
+Alias for `hsk git status`.
 
 <details>
 <summary>Code:</summary>
@@ -523,7 +526,7 @@ List dirty Git repos under `paths_git_roots` (no commit UI).
 ```python
 def file_check_git_repos_needing_commit() -> None:
     action = OnGitCommit()
-    action(noninteractive=True)
+    action(noninteractive=True, cli_mode="status")
     _finish_timed_action(action)
 ```
 
@@ -544,6 +547,63 @@ Discard uncommitted changes in all Git repos under FOLDER (same as tray action).
 def file_discard_git_changes(folder: Path, *, status_only: bool) -> None:
     action = OnDiscardGitChanges()
     action(folder_path=folder, noninteractive=True, status_only=status_only)
+    _finish_timed_action(action)
+```
+
+</details>
+
+## 🔧 Function `git_group`
+
+```python
+def git_group() -> None
+```
+
+Git commit helpers for repositories under `paths_git_roots`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def git_group() -> None:
+```
+
+</details>
+
+## 🔧 Function `git_push_all_repositories`
+
+```python
+def git_push_all_repositories() -> None
+```
+
+Push every cloud repository under `paths_git_roots` with unpushed commits.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def git_push_all_repositories() -> None:
+    action = OnGitCommit()
+    action(noninteractive=True, cli_mode="push-all-repositories")
+    _finish_timed_action(action)
+```
+
+</details>
+
+## 🔧 Function `git_status`
+
+```python
+def git_status() -> None
+```
+
+List repositories that need a commit or push under `paths_git_roots`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def git_status() -> None:
+    action = OnGitCommit()
+    action(noninteractive=True, cli_mode="status")
     _finish_timed_action(action)
 ```
 

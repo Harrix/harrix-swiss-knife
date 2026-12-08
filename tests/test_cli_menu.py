@@ -133,7 +133,7 @@ def test_action_item_context_menu_omits_cli_and_combined_blob(
 
     monkeypatch.setattr(FluentMenu, "exec", _capture_exec)
     action = _action_with_identity("OnGitCommit", "Git commit")
-    setattr(action, "cli_copy_command", "hsk file check-git-repos-needing-commit")  # noqa: B010
+    setattr(action, "cli_copy_command", "hsk git status")  # noqa: B010
     show_action_item_context_menu(parent=host, global_pos=QPoint(0, 0), action=action, host_widget=host)
     assert len(shown) == 1
     labels = [item.text() for item in shown[0].actions() if not item.isSeparator()]
@@ -263,7 +263,7 @@ def test_tray_action_context_menu_has_cli_and_usage_stats(qapp: QApplication, mo
 
     monkeypatch.setattr(FluentMenu, "exec", _capture_exec)
     action = _action_with_identity("OnGitCommit", "Git commit")
-    setattr(action, "cli_copy_command", "hsk file check-git-repos-needing-commit")  # noqa: B010
+    setattr(action, "cli_copy_command", "hsk git status")  # noqa: B010
     show_tray_action_context_menu(parent=host, global_pos=QPoint(0, 0), action=action)
     assert len(shown) == 1
     labels = [item.text() for item in shown[0].actions() if not item.isSeparator()]

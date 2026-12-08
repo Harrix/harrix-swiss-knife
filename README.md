@@ -444,11 +444,18 @@ Folder arguments are optional (default: current directory) for commands that tak
 | ✂️   | `hsk site slice-html-template DIST THEME`                            | Slice built HTML into a pyssg theme folder               |
 | ✂️   | `hsk site slice-html-template DIST THEME --source-html article.html` | Custom shell HTML filename (default `article.html`)      |
 
+### `hsk git`
+
+| Icon | Command                            | Description                                                                   |
+| ---- | ---------------------------------- | ----------------------------------------------------------------------------- |
+| 📌   | `hsk git status`                   | List dirty / unpushed repos under `paths_git_roots`                           |
+| 📌   | `hsk git push-all-repositories`    | Push every cloud repo under `paths_git_roots` that still has unpushed commits |
+
 ### `hsk file` / `hsk text`
 
 | Icon | Command                                          | Description                                                            |
 | ---- | ------------------------------------------------ | ---------------------------------------------------------------------- |
-| 📌   | `hsk file check-git-repos-needing-commit`        | List dirty repos under `paths_git_roots` (CLI: status only)            |
+| 📌   | `hsk file check-git-repos-needing-commit`        | Alias for `hsk git status`                                             |
 | ↩️    | `hsk file discard-git-changes [FOLDER]`          | `git reset --hard` + `git clean -fd` in each Git repo under the folder |
 | ↩️    | `hsk file discard-git-changes [FOLDER] --status` | Only list repositories with uncommitted changes (no discard)           |
 | 🤖   | `hsk text fix-text-with-ai`                      | BotHub fix via dialog; result copied to clipboard                      |

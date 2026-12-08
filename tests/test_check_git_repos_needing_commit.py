@@ -20,6 +20,53 @@ def test_noninteractive_missing_roots(monkeypatch: pytest.MonkeyPatch) -> None:
     assert any("paths_git_roots" in line for line in action.result_lines)
 
 
+def test_noninteractive_push_all_repositories(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "GitHub"
+    root.mkdir()
+    public = root / "public-repo"
+    local = root / "local-repo"
+    public_status = DirtyRepoStatus(path=public, files=(), unpushed=2, access_kind="public")
+    local_status = DirtyRepoStatus(path=local, files=(), unpushed=3, access_kind="local")
+    pushed: list[Path] = []
+
+    action = OnGitCommit()
+    monkeypatch.setattr(action, "_configured_roots", lambda: [root.resolve()])
+    monkeypatch.setattr(
+        "harrix_swiss_knife.actions.apps.git_commit.scan_dirty_repos",
+        lambda _roots: [public_status, local_status],
+    )
+    monkeypatch.setattr(
+        "harrix_swiss_knife.actions.apps.git_commit.push_current_branch",
+        lambda repo: (pushed.append(repo) or True, "Pushed"),
+    )
+    monkeypatch.setattr(
+        "harrix_swiss_knife.actions.apps.git_commit.save_git_repos_all_clean",
+        lambda *, all_clean: all_clean,
+    )
+    action.execute(noninteractive=True, cli_mode="push-all-repositories")
+
+    assert pushed == [public]
+    assert any("Pushing 1 repository" in line for line in action.result_lines)
+    assert any("Pushed 1 repository" in line for line in action.result_lines)
+
+
+def test_noninteractive_push_all_repositories_when_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "GitHub"
+    root.mkdir()
+    action = OnGitCommit()
+    monkeypatch.setattr(action, "_configured_roots", lambda: [root.resolve()])
+    monkeypatch.setattr(
+        "harrix_swiss_knife.actions.apps.git_commit.scan_dirty_repos",
+        lambda _roots: [],
+    )
+    monkeypatch.setattr(
+        "harrix_swiss_knife.actions.apps.git_commit.save_git_repos_all_clean",
+        lambda *, all_clean: all_clean,
+    )
+    action.execute(noninteractive=True, cli_mode="push-all-repositories")
+    assert any("No repositories with unpushed commits" in line for line in action.result_lines)
+
+
 def test_noninteractive_reports_all_clean(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "GitHub"
     repo = root / "project"

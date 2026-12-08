@@ -4,11 +4,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from harrix_swiss_knife.actions.common.base import ActionBase
-from harrix_swiss_knife.actions.common.git_dirty_ops import DirtyRepoStatus, scan_all_repo_statuses, scan_dirty_repos
+from harrix_swiss_knife.actions.common.git_dirty_ops import (
+    DirtyRepoStatus,
+    push_current_branch,
+    scan_dirty_repos,
+    statuses_needing_push,
+)
 from harrix_swiss_knife.actions.common.maintenance_checklist_steps import save_git_repos_all_clean
+
+GitCommitCliMode = Literal["status", "push-all-repositories"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,13 +35,18 @@ class OnGitCommit(ActionBase):
     GitHub Desktop opens without blocking. Local repositories are not checked
     for unpushed commits.
 
+    CLI modes:
+
+    - `status` — list repositories that need a commit or push
+    - `push-all-repositories` — push every cloud repo with unpushed commits
+
     """
 
     icon = "📌"
     title = "Git commit"
     description = "Git: commit dirty repos and push public repos under paths_git_roots."
     cli_available = True
-    cli_hint = "file check-git-repos-needing-commit"
+    cli_hint = "git status | push-all-repositories"
     bold_title = False
     quick_launcher = True
 
@@ -43,6 +55,7 @@ class OnGitCommit(ActionBase):
         self,
         *_args: Any,
         noninteractive: bool = False,
+        cli_mode: GitCommitCliMode = "status",
         **_kwargs: Any,
     ) -> None:
         """Scan configured roots and open the Git commit window."""
@@ -54,8 +67,11 @@ class OnGitCommit(ActionBase):
             return
 
         if noninteractive:
-            dirty = self._scan_dirty_repos(roots)
-            self._report_scan(roots, dirty)
+            if cli_mode == "push-all-repositories":
+                self._push_all_repositories(roots)
+            else:
+                dirty = self._scan_dirty_repos(roots)
+                self._report_scan(roots, dirty)
             return
 
         self.start_thread(self.in_thread, self.thread_after, self.title)
@@ -63,6 +79,8 @@ class OnGitCommit(ActionBase):
     @ActionBase.handle_exceptions("opening git commit thread")
     def in_thread(self) -> list[DirtyRepoStatus]:
         """Scan roots on a worker thread (every repo, attention first)."""
+        from harrix_swiss_knife.actions.common.git_dirty_ops import scan_all_repo_statuses  # noqa: PLC0415
+
         return scan_all_repo_statuses(self._configured_roots())
 
     @ActionBase.handle_exceptions("opening git commit thread completion")
@@ -110,6 +128,32 @@ class OnGitCommit(ActionBase):
             seen.add(resolved)
             roots.append(resolved)
         return roots
+
+    def _push_all_repositories(self, roots: list[Path]) -> None:
+        statuses = self._scan_dirty_statuses(roots)
+        pushable = statuses_needing_push(statuses)
+        dirty = self._statuses_to_dirty(statuses)
+        self._report_scan(roots, dirty)
+        if not pushable:
+            self.add_line("✅ No repositories with unpushed commits")
+            return
+        noun = "repository" if len(pushable) == 1 else "repositories"
+        self.add_line(f"🔵 Pushing {len(pushable)} {noun}…")
+        ok_count = 0
+        for status in pushable:
+            ok, detail = push_current_branch(status.path)
+            if ok:
+                ok_count += 1
+                self.add_line(f"✅ {status.path.name}: pushed — {detail}")
+            else:
+                self.add_line(f"❌ {status.path.name}: {detail}")
+        failed_count = len(pushable) - ok_count
+        if failed_count == 0:
+            self.add_line(f"✅ Pushed {ok_count} {noun}")
+        elif ok_count == 0:
+            self.add_line(f"❌ Push failed for {failed_count} {noun}")
+        else:
+            self.add_line(f"🔶 Pushed {ok_count}; failed {failed_count}")
 
     def _report_scan(self, roots: list[Path], dirty: list[DirtyRepo]) -> None:
         save_git_repos_all_clean(all_clean=not dirty)
