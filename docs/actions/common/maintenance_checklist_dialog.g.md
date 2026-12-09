@@ -74,7 +74,7 @@ class MaintenanceChecklistDialog(QDialog):
             FluentText(
                 "Run update, sync, and check actions. Last run comes from action usage; "
                 "green cards ran today "
-                "(Git / Full PY also need last success; red stays on last failure); "
+                "(Git / Full PY green or red only from today's last result); "
                 "Done marks steps finished in this session.",
                 body,
                 role=TextRole.SECONDARY,
@@ -263,13 +263,14 @@ class MaintenanceChecklistDialog(QDialog):
         last_label = format_last_used(stamp)
         note = row.step.note
         description = f"Last run: {last_label}"
-        if class_name == CHECK_GIT_REPOS_STEP_CLASS:
+        today = is_last_used_today(stamp)
+        if today and class_name == CHECK_GIT_REPOS_STEP_CLASS:
             git_clean = load_git_repos_all_clean()
             if git_clean is True:
                 note = "All configured repos are clean"
             elif git_clean is False:
                 note = "Uncommitted changes or unpushed public repos"
-        elif class_name == CHECK_PYTHON_PROJECTS_STEP_CLASS:
+        elif today and class_name == CHECK_PYTHON_PROJECTS_STEP_CLASS:
             py_ok = load_py_check_all_passed()
             if py_ok is True:
                 note = "All configured projects passed"
@@ -322,18 +323,20 @@ class MaintenanceChecklistDialog(QDialog):
         """Return `(success, danger)` card tints for a checklist step.
 
         Ordinary steps are green only when last used today. Git commit and Full
-        PY also require a remembered success; red stays while the last result
-        was a failure, even if that run was on an earlier day.
+        PY are green or red only from today's last result; older runs stay
+        neutral.
 
         """
         today = is_last_used_today(stamp)
+        if not today:
+            return False, False
         if class_name == CHECK_GIT_REPOS_STEP_CLASS:
             clean = load_git_repos_all_clean()
-            return clean is True and today, clean is False
+            return clean is True, clean is False
         if class_name == CHECK_PYTHON_PROJECTS_STEP_CLASS:
             passed = load_py_check_all_passed()
-            return passed is True and today, passed is False
-        return today, False
+            return passed is True, passed is False
+        return True, False
 
     def _visible_row_count(self) -> int:
         return sum(1 for row in self._rows.values() if self._row_is_listed(row))
@@ -398,7 +401,7 @@ def __init__(
             FluentText(
                 "Run update, sync, and check actions. Last run comes from action usage; "
                 "green cards ran today "
-                "(Git / Full PY also need last success; red stays on last failure); "
+                "(Git / Full PY green or red only from today's last result); "
                 "Done marks steps finished in this session.",
                 body,
                 role=TextRole.SECONDARY,
