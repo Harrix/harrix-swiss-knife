@@ -83,6 +83,10 @@ class VisitedPlacesViewModel(
     /** Bumped whenever the map should recenter (I'm here / pick / first fix). */
     var cameraMoveToken by mutableIntStateOf(0)
         private set
+
+    /** Bumped when the user asks to fit today's Live trail; never from background refresh. */
+    var fitBoundsToken by mutableIntStateOf(0)
+        private set
     var currentLat by mutableStateOf<Double?>(null)
         private set
     var currentLng by mutableStateOf<Double?>(null)
@@ -399,14 +403,27 @@ class VisitedPlacesViewModel(
     }
 
     fun enablePickMode() {
-        pickMode = !pickMode
+        pickMode = true
         showConfirmSheet = false
-        statusMessageKey =
-            if (pickMode) {
-                StatusMessage.PickModeOn
-            } else {
-                null
-            }
+        statusMessageKey = StatusMessage.PickModeOn
+    }
+
+    fun cancelPickMode() {
+        pickMode = false
+        if (statusMessageKey == StatusMessage.PickModeOn) {
+            statusMessageKey = null
+        }
+    }
+
+    /** Fit the selected day's Live points; no-op when the trail layer is off or empty. */
+    fun fitVisibleRoute() {
+        if (!showLiveTrail) {
+            return
+        }
+        if (cells.none { it.source == VisitSource.Live }) {
+            return
+        }
+        fitBoundsToken += 1
     }
 
     fun onMapClick(

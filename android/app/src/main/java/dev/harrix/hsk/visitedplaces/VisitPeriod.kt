@@ -48,6 +48,21 @@ sealed class VisitPeriod {
                 DateRange(start, endExclusive)
             }
         }
+
+        /**
+         * Material calendar selection: one day keeps the Live trail; two different days
+         * become an aggregated range.
+         */
+        fun fromPickerSelection(
+            startLocalMs: Long,
+            endLocalMs: Long?,
+        ): VisitPeriod {
+            val start = VisitDay.startOfDay(startLocalMs)
+            if (endLocalMs == null || VisitDay.startOfDay(endLocalMs) == start) {
+                return day(start)
+            }
+            return range(start, endLocalMs)
+        }
     }
 }
 

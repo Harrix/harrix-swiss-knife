@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -18,6 +19,7 @@ import dev.harrix.hsk.visitedplaces.VisitedCell
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
@@ -47,6 +49,7 @@ fun VisitedPlacesMapView(
     onMapClick: (lat: Double, lng: Double) -> Unit,
     onCellClick: (cellId: String, source: VisitSource) -> Unit,
     modifier: Modifier = Modifier,
+    fitBoundsToken: Int = 0,
 ) {
     val context = LocalContext.current
     remember(Unit) {
@@ -55,7 +58,8 @@ fun VisitedPlacesMapView(
     }
     val mapView = remember { MapView(context) }
     var styleReady by remember { mutableStateOf(false) }
-    var lastCameraToken by remember { mutableStateOf(-1) }
+    var lastCameraToken by remember { mutableIntStateOf(-1) }
+    var lastFitToken by remember { mutableIntStateOf(0) }
     val pickModeState = rememberUpdatedState(pickMode)
     val onMapClickState = rememberUpdatedState(onMapClick)
     val onCellClickState = rememberUpdatedState(onCellClick)
@@ -140,6 +144,30 @@ fun VisitedPlacesMapView(
             map.animateCamera(
                 CameraUpdateFactory.newLatLngZoom(LatLng(cameraLat, cameraLng), 15.0),
             )
+        }
+    }
+
+    LaunchedEffect(fitBoundsToken, cells, styleReady) {
+        if (!styleReady || fitBoundsToken == 0 || fitBoundsToken == lastFitToken) {
+            return@LaunchedEffect
+        }
+        lastFitToken = fitBoundsToken
+        val live = cells.filter { it.source == VisitSource.Live }
+        if (live.isEmpty()) {
+            return@LaunchedEffect
+        }
+        mapView.getMapAsync { map ->
+            if (live.size == 1) {
+                map.animateCamera(
+                    CameraUpdateFactory.newLatLngZoom(LatLng(live[0].lat, live[0].lng), 15.0),
+                )
+                return@getMapAsync
+            }
+            val bounds =
+                LatLngBounds.Builder().apply {
+                    live.forEach { include(LatLng(it.lat, it.lng)) }
+                }.build()
+            map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, FIT_BOUNDS_PADDING_PX))
         }
     }
 
@@ -274,6 +302,7 @@ private fun colorFor(source: VisitSource): Int = when (source) {
 }
 
 private const val CELL_HIT_PAD_PX = 28f
+private const val FIT_BOUNDS_PADDING_PX = 96
 
 private val CELL_HIT_PRIORITY =
     listOf(

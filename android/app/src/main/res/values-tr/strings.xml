@@ -518,6 +518,17 @@
     <string name="visited_places_tracking_allow">İzin ver</string>
     <string name="visited_places_tracking_location_access">Yürüyüşleri kaydetmek için tam konum erişimi gerekir</string>
     <string name="visited_places_tracking_retry">Yeniden dene</string>
+    <string name="visited_places_status_off">Off</string>
+    <string name="visited_places_status_recording">Recording</string>
+    <string name="visited_places_status_waiting">Waiting for GPS</string>
+    <string name="visited_places_status_paused">Paused</string>
+    <string name="visited_places_status_starting">Starting…</string>
+    <string name="visited_places_search_cd">Search address</string>
+    <string name="visited_places_layers_cd">Map layers</string>
+    <string name="visited_places_add_cd">Add place</string>
+    <string name="visited_places_fit_route_cd">Show whole route</string>
+    <string name="visited_places_cancel_pick">Cancel pick</string>
+    <string name="visited_places_layers_title">Layers</string>
     <string name="visited_places_layer_live">Live (%1$d)</string>
     <string name="visited_places_layer_photos">Photos (%1$d)</string>
     <string name="visited_places_layer_google">Google (%1$d)</string>
@@ -561,7 +572,7 @@
     <string name="visited_places_period_all">All dates</string>
     <string name="visited_places_period_clear">Clear dates</string>
     <string name="visited_places_period_picker_title">Date filter</string>
-    <string name="visited_places_period_picker_hint">Pick a day for a Live trail, or a range to filter Live and Photos.</string>
+    <string name="visited_places_period_picker_hint">Pick one day for a walking trail, or two dates for a range.</string>
     <string name="visited_places_period_pick_day">Pick a day</string>
     <string name="visited_places_period_pick_range">Pick a date range</string>
     <string name="visited_places_period_day_label">Day: %1$s</string>

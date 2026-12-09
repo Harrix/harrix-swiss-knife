@@ -155,6 +155,17 @@
     <string name="visited_places_tracking_allow">Разрешить</string>
     <string name="visited_places_tracking_location_access">Для записи прогулок нужен доступ к точному местоположению</string>
     <string name="visited_places_tracking_retry">Повторить</string>
+    <string name="visited_places_status_off">Выкл.</string>
+    <string name="visited_places_status_recording">Запись</string>
+    <string name="visited_places_status_waiting">Ждём GPS</string>
+    <string name="visited_places_status_paused">Пауза</string>
+    <string name="visited_places_status_starting">Запуск…</string>
+    <string name="visited_places_search_cd">Поиск адреса</string>
+    <string name="visited_places_layers_cd">Слои карты</string>
+    <string name="visited_places_add_cd">Добавить место</string>
+    <string name="visited_places_fit_route_cd">Показать весь маршрут</string>
+    <string name="visited_places_cancel_pick">Отменить выбор</string>
+    <string name="visited_places_layers_title">Слои</string>
     <string name="visited_places_layer_live">Live (%1$d)</string>
     <string name="visited_places_layer_photos">Фото (%1$d)</string>
     <string name="visited_places_layer_google">Google (%1$d)</string>
@@ -198,7 +209,7 @@
     <string name="visited_places_period_all">Все даты</string>
     <string name="visited_places_period_clear">Сбросить даты</string>
     <string name="visited_places_period_picker_title">Фильтр по датам</string>
-    <string name="visited_places_period_picker_hint">Выберите день для маршрута Live или диапазон, чтобы отфильтровать Live и фото.</string>
+    <string name="visited_places_period_picker_hint">Выберите один день для маршрута или две даты для диапазона.</string>
     <string name="visited_places_period_pick_day">Выбрать день</string>
     <string name="visited_places_period_pick_range">Выбрать диапазон</string>
     <string name="visited_places_period_day_label">День: %1$s</string>

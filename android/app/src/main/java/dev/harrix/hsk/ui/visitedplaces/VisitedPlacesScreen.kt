@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,11 +35,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,10 +51,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -60,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +92,7 @@ import dev.harrix.hsk.visitedplaces.LiveSampleStats
 import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
 import dev.harrix.hsk.visitedplaces.PhotosPeriodMode
+import dev.harrix.hsk.visitedplaces.TrackingState
 import dev.harrix.hsk.visitedplaces.VisitDay
 import dev.harrix.hsk.visitedplaces.VisitPeriod
 import dev.harrix.hsk.visitedplaces.VisitSource
@@ -105,7 +111,19 @@ fun VisitedPlacesScreen(
 ) {
     val context = LocalContext.current
     var showImports by remember { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var showLayers by remember { mutableStateOf(false) }
+    var showTracking by remember { mutableStateOf(false) }
+    var showAddMenu by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val trackingState by viewModel.trackingState.collectAsStateWithLifecycle()
+    val trackingController =
+        rememberTrackingController(
+            requested = viewModel.trackingEnabled,
+            onTrackingChange = viewModel::updateTrackingEnabled,
+            takeNotificationPrompt = viewModel::takeNotificationPrompt,
+        )
+    val dayFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
 
     LifecycleResumeEffect(viewModel) {
         viewModel.onScreenResumed()
@@ -126,7 +144,13 @@ fun VisitedPlacesScreen(
             }
         }
 
-    BackHandler(onBack = onClose)
+    BackHandler(onBack = {
+        when {
+            viewModel.pickMode -> viewModel.cancelPickMode()
+            searchOpen -> searchOpen = false
+            else -> onClose()
+        }
+    })
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -152,6 +176,12 @@ fun VisitedPlacesScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { searchOpen = !searchOpen }) {
+                        Icon(
+                            if (searchOpen) LucideIcons.Close else LucideIcons.Search,
+                            contentDescription = stringResource(R.string.visited_places_search_cd),
+                        )
+                    }
                     IconButton(onClick = { showImports = true }) {
                         Icon(
                             LucideIcons.Folder,
@@ -168,106 +198,27 @@ fun VisitedPlacesScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
-            val trackingState by viewModel.trackingState.collectAsStateWithLifecycle()
-            TrackingControls(
-                requested = viewModel.trackingEnabled,
-                state = trackingState,
-                onTrackingChange = viewModel::updateTrackingEnabled,
-                takeNotificationPrompt = viewModel::takeNotificationPrompt,
+            CompactChromeRow(
+                periodLabel = periodChipLabel(viewModel.visitPeriod, dayFormat),
+                periodSelected = viewModel.visitPeriod !is VisitPeriod.All,
+                trackingLabel =
+                stringResource(
+                    shortTrackingStatus(
+                        viewModel.trackingEnabled,
+                        trackingState,
+                        trackingController.permissions.location,
+                    ),
+                ),
+                onOpenCalendar = viewModel::openPeriodPicker,
+                onOpenTracking = { showTracking = true },
+                onOpenLayers = { showLayers = true },
             )
-
-            Row(
-                modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = viewModel.layerLive,
-                    onClick = {
-                        viewModel.setLayer(VisitSource.Live, !viewModel.layerLive)
-                    },
-                    label = {
-                        Text(
-                            stringResource(
-                                R.string.visited_places_layer_live,
-                                viewModel.liveCount,
-                            ),
-                        )
-                    },
-                )
-                FilterChip(
-                    selected = viewModel.layerPhotos,
-                    onClick = {
-                        viewModel.setLayer(VisitSource.Photos, !viewModel.layerPhotos)
-                    },
-                    label = {
-                        Text(
-                            stringResource(
-                                R.string.visited_places_layer_photos,
-                                viewModel.photoCount,
-                            ),
-                        )
-                    },
-                )
-                FilterChip(
-                    selected = viewModel.layerGoogle,
-                    onClick = {
-                        viewModel.setLayer(VisitSource.Google, !viewModel.layerGoogle)
-                    },
-                    label = {
-                        Text(
-                            stringResource(
-                                R.string.visited_places_layer_google,
-                                viewModel.googleCount,
-                            ),
-                        )
-                    },
-                )
-            }
-
-            if (viewModel.layerLive || viewModel.layerPhotos) {
-                PeriodFilterRow(
-                    period = viewModel.visitPeriod,
-                    photosMode = viewModel.photosPeriodMode,
-                    showPhotosMode = viewModel.layerPhotos && viewModel.visitPeriod !is VisitPeriod.All,
-                    onOpenPicker = viewModel::openPeriodPicker,
-                    onClear = { viewModel.selectVisitPeriod(VisitPeriod.All) },
-                    onPhotosModeChange = viewModel::updatePhotosPeriodMode,
-                )
-            }
-
-            AddressSearchField(
-                query = viewModel.addressQuery,
-                searching = viewModel.addressSearching,
-                suggestions = viewModel.addressSuggestions,
-                onQueryChange = viewModel::updateAddressQuery,
-                onSearch = viewModel::searchAddress,
-                onSelectSuggestion = viewModel::selectAddressSuggestion,
-                onClearSuggestions = viewModel::clearAddressSuggestions,
-            )
-
-            statusText(viewModel)?.let { message ->
-                Text(
-                    text = message,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color =
-                    if (viewModel.pickMode || viewModel.statusMessageKey == VisitedPlacesViewModel.StatusMessage.PickModeOn) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
 
             Box(
                 modifier =
                 Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
+                    .fillMaxWidth(),
             ) {
                 VisitedPlacesMapView(
                     cells = viewModel.cells,
@@ -279,7 +230,126 @@ fun VisitedPlacesScreen(
                     onMapClick = viewModel::onMapClick,
                     onCellClick = viewModel::onCellClick,
                     modifier = Modifier.fillMaxSize(),
+                    fitBoundsToken = viewModel.fitBoundsToken,
                 )
+
+                if (searchOpen) {
+                    Surface(
+                        tonalElevation = 3.dp,
+                        shadowElevation = 2.dp,
+                        modifier =
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        AddressSearchField(
+                            query = viewModel.addressQuery,
+                            searching = viewModel.addressSearching,
+                            suggestions = viewModel.addressSuggestions,
+                            onQueryChange = viewModel::updateAddressQuery,
+                            onSearch = viewModel::searchAddress,
+                            onSelectSuggestion = {
+                                viewModel.selectAddressSuggestion(it)
+                                searchOpen = false
+                            },
+                            onClearSuggestions = viewModel::clearAddressSuggestions,
+                        )
+                    }
+                }
+
+                statusText(viewModel)?.let { message ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier =
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = if (searchOpen) 88.dp else 8.dp)
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color =
+                                if (viewModel.pickMode) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (viewModel.pickMode) {
+                                TextButton(onClick = viewModel::cancelPickMode) {
+                                    Text(stringResource(R.string.visited_places_cancel_pick))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(
+                    modifier =
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    if (viewModel.showLiveTrail &&
+                        viewModel.cells.any { it.source == VisitSource.Live }
+                    ) {
+                        SmallFloatingActionButton(
+                            onClick = viewModel::fitVisibleRoute,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ) {
+                            Icon(
+                                LucideIcons.FitScreen,
+                                contentDescription = stringResource(R.string.visited_places_fit_route_cd),
+                            )
+                        }
+                    }
+                    Box {
+                        FloatingActionButton(onClick = { showAddMenu = true }) {
+                            Icon(
+                                LucideIcons.Add,
+                                contentDescription = stringResource(R.string.visited_places_add_cd),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showAddMenu,
+                            onDismissRequest = { showAddMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.visited_places_im_here)) },
+                                onClick = {
+                                    showAddMenu = false
+                                    viewModel.markImHere()
+                                },
+                                leadingIcon = {
+                                    Icon(LucideIcons.MapPinned, contentDescription = null)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.visited_places_pick_on_map)) },
+                                onClick = {
+                                    showAddMenu = false
+                                    viewModel.enablePickMode()
+                                },
+                                leadingIcon = {
+                                    Icon(LucideIcons.Place, contentDescription = null)
+                                },
+                            )
+                        }
+                    }
+                }
+
                 viewModel.photoScanProgress?.let { progress ->
                     PhotoScanProgressCard(
                         progress = progress,
@@ -289,46 +359,47 @@ fun VisitedPlacesScreen(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(16.dp)
+                            .padding(end = 72.dp),
                     )
                 }
             }
+        }
+    }
 
-            Row(
-                modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = { viewModel.markImHere() },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        LucideIcons.MapPinned,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.visited_places_im_here))
-                }
-                if (viewModel.pickMode) {
-                    Button(
-                        onClick = { viewModel.enablePickMode() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(stringResource(R.string.visited_places_pick_on_map_active))
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = { viewModel.enablePickMode() },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(stringResource(R.string.visited_places_pick_on_map))
-                    }
-                }
-            }
+    if (showTracking) {
+        ModalBottomSheet(
+            onDismissRequest = { showTracking = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            TrackingSheetContent(
+                requested = viewModel.trackingEnabled,
+                state = trackingState,
+                controller = trackingController,
+                onTrackingChange = viewModel::updateTrackingEnabled,
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+
+    if (showLayers) {
+        ModalBottomSheet(
+            onDismissRequest = { showLayers = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            LayersSheetContent(
+                layerLive = viewModel.layerLive,
+                layerPhotos = viewModel.layerPhotos,
+                layerGoogle = viewModel.layerGoogle,
+                liveCount = viewModel.liveCount,
+                photoCount = viewModel.photoCount,
+                googleCount = viewModel.googleCount,
+                photosMode = viewModel.photosPeriodMode,
+                showPhotosMode = viewModel.layerPhotos && viewModel.visitPeriod !is VisitPeriod.All,
+                onLayerChange = viewModel::setLayer,
+                onPhotosModeChange = viewModel::updatePhotosPeriodMode,
+            )
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 
@@ -402,22 +473,11 @@ fun VisitedPlacesScreen(
     }
 
     if (viewModel.showPeriodPicker) {
-        ModalBottomSheet(
-            onDismissRequest = viewModel::dismissPeriodPicker,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            PeriodPickerSheetContent(
-                period = viewModel.visitPeriod,
-                onSelectAll = { viewModel.selectVisitPeriod(VisitPeriod.All) },
-                onSelectDay = { dayMs ->
-                    viewModel.selectVisitPeriod(VisitPeriod.day(dayMs))
-                },
-                onSelectRange = { startMs, endInclusiveMs ->
-                    viewModel.selectVisitPeriod(VisitPeriod.range(startMs, endInclusiveMs))
-                },
-                onDismiss = viewModel::dismissPeriodPicker,
-            )
-        }
+        UnifiedPeriodCalendarDialog(
+            period = viewModel.visitPeriod,
+            onSelect = viewModel::selectVisitPeriod,
+            onDismiss = viewModel::dismissPeriodPicker,
+        )
     }
 
     viewModel.cellPendingDelete?.let { cell ->
@@ -868,59 +928,101 @@ private fun DeleteCellSheetContent(
 }
 
 @Composable
-private fun PeriodFilterRow(
-    period: VisitPeriod,
+private fun CompactChromeRow(
+    periodLabel: String,
+    periodSelected: Boolean,
+    trackingLabel: String,
+    onOpenCalendar: () -> Unit,
+    onOpenTracking: () -> Unit,
+    onOpenLayers: () -> Unit,
+) {
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        FilterChip(
+            selected = periodSelected,
+            onClick = onOpenCalendar,
+            label = { Text(periodLabel, maxLines = 1) },
+            leadingIcon = {
+                Icon(
+                    LucideIcons.DateRange,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        TextButton(
+            onClick = onOpenTracking,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text(trackingLabel, maxLines = 1)
+        }
+        IconButton(onClick = onOpenLayers) {
+            Icon(
+                LucideIcons.Layers,
+                contentDescription = stringResource(R.string.visited_places_layers_cd),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LayersSheetContent(
+    layerLive: Boolean,
+    layerPhotos: Boolean,
+    layerGoogle: Boolean,
+    liveCount: Int,
+    photoCount: Int,
+    googleCount: Int,
     photosMode: PhotosPeriodMode,
     showPhotosMode: Boolean,
-    onOpenPicker: () -> Unit,
-    onClear: () -> Unit,
+    onLayerChange: (VisitSource, Boolean) -> Unit,
     onPhotosModeChange: (PhotosPeriodMode) -> Unit,
 ) {
-    val dayFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     Column(
         modifier =
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilterChip(
-                selected = period !is VisitPeriod.All,
-                onClick = onOpenPicker,
-                label = {
-                    Text(periodChipLabel(period, dayFormat))
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = LucideIcons.DateRange,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-            )
-            if (period !is VisitPeriod.All) {
-                TextButton(onClick = onClear) {
-                    Text(stringResource(R.string.visited_places_period_clear))
-                }
-            }
-        }
+        Text(
+            text = stringResource(R.string.visited_places_layers_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        FilterChip(
+            selected = layerLive,
+            onClick = { onLayerChange(VisitSource.Live, !layerLive) },
+            label = { Text(stringResource(R.string.visited_places_layer_live, liveCount)) },
+        )
+        FilterChip(
+            selected = layerPhotos,
+            onClick = { onLayerChange(VisitSource.Photos, !layerPhotos) },
+            label = { Text(stringResource(R.string.visited_places_layer_photos, photoCount)) },
+        )
+        FilterChip(
+            selected = layerGoogle,
+            onClick = { onLayerChange(VisitSource.Google, !layerGoogle) },
+            label = { Text(stringResource(R.string.visited_places_layer_google, googleCount)) },
+        )
         if (showPhotosMode) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = photosMode == PhotosPeriodMode.AllGrouped,
-                    onClick = { onPhotosModeChange(PhotosPeriodMode.AllGrouped) },
-                    label = { Text(stringResource(R.string.visited_places_photos_mode_all)) },
-                )
-                FilterChip(
-                    selected = photosMode == PhotosPeriodMode.FilteredByPeriod,
-                    onClick = { onPhotosModeChange(PhotosPeriodMode.FilteredByPeriod) },
-                    label = { Text(stringResource(R.string.visited_places_photos_mode_period)) },
-                )
-            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            FilterChip(
+                selected = photosMode == PhotosPeriodMode.AllGrouped,
+                onClick = { onPhotosModeChange(PhotosPeriodMode.AllGrouped) },
+                label = { Text(stringResource(R.string.visited_places_photos_mode_all)) },
+            )
+            FilterChip(
+                selected = photosMode == PhotosPeriodMode.FilteredByPeriod,
+                onClick = { onPhotosModeChange(PhotosPeriodMode.FilteredByPeriod) },
+                label = { Text(stringResource(R.string.visited_places_photos_mode_period)) },
+            )
         }
     }
 }
@@ -948,148 +1050,69 @@ private fun periodChipLabel(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PeriodPickerSheetContent(
+private fun UnifiedPeriodCalendarDialog(
     period: VisitPeriod,
-    onSelectAll: () -> Unit,
-    onSelectDay: (Long) -> Unit,
-    onSelectRange: (Long, Long) -> Unit,
+    onSelect: (VisitPeriod) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var showDayPicker by remember { mutableStateOf(false) }
-    var showRangePicker by remember { mutableStateOf(false) }
-    val dayFormat = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
+    val (initialStart, initialEnd) =
+        when (period) {
+            is VisitPeriod.DateRange -> period.startMs to (period.endExclusiveMs - 1L)
 
-    Column(
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            is VisitPeriod.SingleDay -> period.startMs to period.startMs
+
+            VisitPeriod.All -> {
+                val now = System.currentTimeMillis()
+                now to now
+            }
+        }
+    val rangePickerState =
+        rememberDateRangePickerState(
+            initialSelectedStartDateMillis = VisitDay.toUtcPickerMillis(initialStart),
+            initialSelectedEndDateMillis = VisitDay.toUtcPickerMillis(initialEnd),
+        )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val startUtc = rangePickerState.selectedStartDateMillis ?: return@TextButton
+                    val start = VisitDay.fromUtcPickerMillis(startUtc)
+                    val end =
+                        rangePickerState.selectedEndDateMillis?.let(VisitDay::fromUtcPickerMillis)
+                    onSelect(VisitPeriod.fromPickerSelection(start, end))
+                },
+                enabled = rangePickerState.selectedStartDateMillis != null,
+            ) {
+                Text(stringResource(R.string.visited_places_period_confirm))
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onSelect(VisitPeriod.All) }) {
+                    Text(stringResource(R.string.visited_places_period_all))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.visited_places_period_cancel))
+                }
+            }
+        },
     ) {
-        Text(
-            text = stringResource(R.string.visited_places_period_picker_title),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Text(
-            text = stringResource(R.string.visited_places_period_picker_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = periodChipLabel(period, dayFormat),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Button(
-            onClick = onSelectAll,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.visited_places_period_all))
-        }
-        OutlinedButton(
-            onClick = { showDayPicker = true },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.visited_places_period_pick_day))
-        }
-        OutlinedButton(
-            onClick = { showRangePicker = true },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.visited_places_period_pick_range))
-        }
-        TextButton(
-            onClick = onDismiss,
-            modifier = Modifier.align(Alignment.End),
-        ) {
-            Text(stringResource(R.string.visited_places_period_cancel))
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-    }
-
-    if (showDayPicker) {
-        val initial =
-            when (period) {
-                is VisitPeriod.SingleDay -> period.startMs
-                is VisitPeriod.DateRange -> period.startMs
-                VisitPeriod.All -> System.currentTimeMillis()
-            }
-        val datePickerState =
-            rememberDatePickerState(
-                initialSelectedDateMillis = VisitDay.toUtcPickerMillis(initial),
+        Column {
+            Text(
+                text = stringResource(R.string.visited_places_period_picker_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
-        DatePickerDialog(
-            onDismissRequest = { showDayPicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val selected = datePickerState.selectedDateMillis
-                        if (selected != null) {
-                            onSelectDay(VisitDay.fromUtcPickerMillis(selected))
-                        }
-                        showDayPicker = false
-                    },
-                ) {
-                    Text(stringResource(R.string.visited_places_period_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDayPicker = false }) {
-                    Text(stringResource(R.string.visited_places_period_cancel))
-                }
-            },
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    if (showRangePicker) {
-        val (initialStart, initialEnd) =
-            when (period) {
-                is VisitPeriod.DateRange -> period.startMs to (period.endExclusiveMs - 1L)
-
-                is VisitPeriod.SingleDay -> period.startMs to period.startMs
-
-                VisitPeriod.All -> {
-                    val now = System.currentTimeMillis()
-                    now to now
-                }
-            }
-        val rangePickerState =
-            rememberDateRangePickerState(
-                initialSelectedStartDateMillis = VisitDay.toUtcPickerMillis(initialStart),
-                initialSelectedEndDateMillis = VisitDay.toUtcPickerMillis(initialEnd),
-            )
-        DatePickerDialog(
-            onDismissRequest = { showRangePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val start = rangePickerState.selectedStartDateMillis
-                        val end = rangePickerState.selectedEndDateMillis
-                        if (start != null && end != null) {
-                            onSelectRange(
-                                VisitDay.fromUtcPickerMillis(start),
-                                VisitDay.fromUtcPickerMillis(end),
-                            )
-                        }
-                        showRangePicker = false
-                    },
-                    enabled =
-                    rangePickerState.selectedStartDateMillis != null &&
-                        rangePickerState.selectedEndDateMillis != null,
-                ) {
-                    Text(stringResource(R.string.visited_places_period_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRangePicker = false }) {
-                    Text(stringResource(R.string.visited_places_period_cancel))
-                }
-            },
-        ) {
             DateRangePicker(
                 state = rangePickerState,
+                title = {
+                    Text(
+                        text = stringResource(R.string.visited_places_period_picker_title),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    )
+                },
                 modifier =
                 Modifier
                     .fillMaxWidth()
