@@ -61,10 +61,12 @@ lang: en
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-6)
   - [⚙️ Method `add_item`](#%EF%B8%8F-method-add_item-1)
   - [⚙️ Method `current`](#%EF%B8%8F-method-current-2)
+  - [⚙️ Method `minimumSizeHint`](#%EF%B8%8F-method-minimumsizehint)
   - [⚙️ Method `mouseMoveEvent`](#%EF%B8%8F-method-mousemoveevent-2)
   - [⚙️ Method `mouseReleaseEvent`](#%EF%B8%8F-method-mousereleaseevent-2)
   - [⚙️ Method `paintEvent`](#%EF%B8%8F-method-paintevent-3)
   - [⚙️ Method `set_current`](#%EF%B8%8F-method-set_current-2)
+  - [⚙️ Method `sizeHint`](#%EF%B8%8F-method-sizehint-1)
 - [🏛️ Class `FluentSplitter`](#%EF%B8%8F-class-fluentsplitter)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-7)
   - [⚙️ Method `createHandle`](#%EF%B8%8F-method-createhandle)
@@ -1655,17 +1657,23 @@ class FluentPivot(QWidget):
         self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._animation.valueChanged.connect(self._on_animation)
         self.setMouseTracking(True)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(CONTROL_HEIGHT + SPACE_M)
         bind_theme(self, self.update)
 
     def add_item(self, text: str) -> None:
         """Append a tab."""
         self._items.append(text)
+        self.updateGeometry()
         self.update()
 
     def current(self) -> int:
         """Return the selected index."""
         return self._current
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """Return the same preferred size so layouts do not collapse the pivot."""
+        return self.sizeHint()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Track the hovered tab."""
@@ -1716,6 +1724,12 @@ class FluentPivot(QWidget):
         self.update()
         self.current_changed.emit(index)
 
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Return width for all tab labels plus the fixed pivot height."""
+        metrics = QFontMetrics(fluent_font(self.font(), TYPE_BODY_LARGE))
+        width = sum(metrics.horizontalAdvance(text) + 2 * SPACE_M for text in self._items)
+        return QSize(max(1, int(width)), CONTROL_HEIGHT + SPACE_M)
+
     def _index_at(self, x: float) -> int:
         for index, rect in enumerate(self._rects(QFontMetrics(fluent_font(self.font(), TYPE_BODY_LARGE)))):
             if rect.left() <= x <= rect.right():
@@ -1762,6 +1776,7 @@ def __init__(self, parent: QWidget | None = None, *, items: Sequence[str] = ()) 
         self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._animation.valueChanged.connect(self._on_animation)
         self.setMouseTracking(True)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(CONTROL_HEIGHT + SPACE_M)
         bind_theme(self, self.update)
 ```
@@ -1782,6 +1797,7 @@ Append a tab.
 ```python
 def add_item(self, text: str) -> None:
         self._items.append(text)
+        self.updateGeometry()
         self.update()
 ```
 
@@ -1801,6 +1817,24 @@ Return the selected index.
 ```python
 def current(self) -> int:
         return self._current
+```
+
+</details>
+
+### ⚙️ Method `minimumSizeHint`
+
+```python
+def minimumSizeHint(self) -> QSize
+```
+
+Return the same preferred size so layouts do not collapse the pivot.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.sizeHint()
 ```
 
 </details>
@@ -1906,6 +1940,26 @@ def set_current(self, index: int) -> None:
         self._current = index
         self.update()
         self.current_changed.emit(index)
+```
+
+</details>
+
+### ⚙️ Method `sizeHint`
+
+```python
+def sizeHint(self) -> QSize
+```
+
+Return width for all tab labels plus the fixed pivot height.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def sizeHint(self) -> QSize:  # noqa: N802
+        metrics = QFontMetrics(fluent_font(self.font(), TYPE_BODY_LARGE))
+        width = sum(metrics.horizontalAdvance(text) + 2 * SPACE_M for text in self._items)
+        return QSize(max(1, int(width)), CONTROL_HEIGHT + SPACE_M)
 ```
 
 </details>

@@ -257,11 +257,12 @@ class Ui_MainWindow(object):
         self.horizontalLayout_modes.setObjectName("horizontalLayout_modes")
         self.widget_scores_modes = QWidget(self.frame_header)
         self.widget_scores_modes.setObjectName("widget_scores_modes")
-        sizePolicy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        sizePolicy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.widget_scores_modes.sizePolicy().hasHeightForWidth())
         self.widget_scores_modes.setSizePolicy(sizePolicy)
+        self.widget_scores_modes.setMinimumSize(QSize(280, 44))
 
         self.horizontalLayout_modes.addWidget(self.widget_scores_modes)
 
@@ -612,11 +613,12 @@ def setupUi(self, main_window):
         self.horizontalLayout_modes.setObjectName("horizontalLayout_modes")
         self.widget_scores_modes = QWidget(self.frame_header)
         self.widget_scores_modes.setObjectName("widget_scores_modes")
-        sizePolicy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        sizePolicy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(self.widget_scores_modes.sizePolicy().hasHeightForWidth())
         self.widget_scores_modes.setSizePolicy(sizePolicy)
+        self.widget_scores_modes.setMinimumSize(QSize(280, 44))
 
         self.horizontalLayout_modes.addWidget(self.widget_scores_modes)
 

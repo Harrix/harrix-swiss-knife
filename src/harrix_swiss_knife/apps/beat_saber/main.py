@@ -1723,6 +1723,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
     def _setup_scores_mode_tabs(self) -> None:
         """Replace Scores mode radios with Fluent pivot tabs."""
         host = self.widget_scores_modes
+        host.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         layout = host.layout()
         if layout is None:
             layout = QHBoxLayout(host)
@@ -1740,6 +1741,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         pivot.current_changed.connect(self._on_scores_mode_tab_changed)
         layout.addWidget(pivot)
         layout.setAlignment(pivot, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        hint = pivot.sizeHint()
+        host.setMinimumSize(hint)
+        host.setFixedHeight(hint.height())
         self._scores_mode_pivot = pivot
         self.label_mode_caption.setText(_MODE_CAPTIONS[_SCORE_MODE_TABS[0][0]])
 

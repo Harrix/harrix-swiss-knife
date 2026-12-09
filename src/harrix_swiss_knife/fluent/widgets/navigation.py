@@ -590,17 +590,23 @@ class FluentPivot(QWidget):
         self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._animation.valueChanged.connect(self._on_animation)
         self.setMouseTracking(True)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(CONTROL_HEIGHT + SPACE_M)
         bind_theme(self, self.update)
 
     def add_item(self, text: str) -> None:
         """Append a tab."""
         self._items.append(text)
+        self.updateGeometry()
         self.update()
 
     def current(self) -> int:
         """Return the selected index."""
         return self._current
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """Return the same preferred size so layouts do not collapse the pivot."""
+        return self.sizeHint()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Track the hovered tab."""
@@ -650,6 +656,12 @@ class FluentPivot(QWidget):
         self._current = index
         self.update()
         self.current_changed.emit(index)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """Return width for all tab labels plus the fixed pivot height."""
+        metrics = QFontMetrics(fluent_font(self.font(), TYPE_BODY_LARGE))
+        width = sum(metrics.horizontalAdvance(text) + 2 * SPACE_M for text in self._items)
+        return QSize(max(1, int(width)), CONTROL_HEIGHT + SPACE_M)
 
     def _index_at(self, x: float) -> int:
         for index, rect in enumerate(self._rects(QFontMetrics(fluent_font(self.font(), TYPE_BODY_LARGE)))):
