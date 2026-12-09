@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from harrix_swiss_knife.actions.common.git_commit_suggestions import (
     CommitHistoryEntry,
@@ -181,6 +183,7 @@ class DirtyReposCommitWindow(QDialog):
         self._suggestion_filter = ""
         self._applying_suggestion = False
         self._busy = False
+        self._closing = False
         self._workers: list[_FnWorker] = []
         self._win11_caption = False
         self._suppress_file_signals = False
@@ -441,14 +444,21 @@ class DirtyReposCommitWindow(QDialog):
 
     def stop_background_workers(self) -> None:
         """Join Git/commit and Charts QThreads before this window is destroyed."""
+        self._closing = True
         self._refresh_timer.stop()
         self._splitter_save_timer.stop()
         self._close_busy_toast()
         self._charts_page.stop_background_work()
         for worker in list(self._workers):
+            # Drop queued finished_ok/failed before wait so close cannot touch
+            # already-deleted Fluent widgets from a late main-thread slot.
+            for signal in (worker.finished_ok, worker.failed, worker.finished):
+                with contextlib.suppress(RuntimeError, TypeError):
+                    signal.disconnect()
             if worker.isRunning() and not worker.wait(3000):
                 worker.terminate()
                 worker.wait(1000)
+            worker.deleteLater()
         self._workers.clear()
 
     def _accept_suggestion(self, text: str) -> None:
@@ -661,6 +671,8 @@ class DirtyReposCommitWindow(QDialog):
             self._toast("Copied relative path" if len(paths) == 1 else "Copied relative paths")
 
     def _current_repo(self) -> Path | None:
+        if not self._ui_alive():
+            return None
         item = self._repo_list.currentItem()
         if item is None:
             return None
@@ -1505,6 +1517,8 @@ class DirtyReposCommitWindow(QDialog):
         self._workers.append(worker)
 
         def finished(result: Any) -> None:
+            if not self._ui_alive():
+                return
             if busy_message is not None:
                 self._close_busy_toast()
             if busy:
@@ -1513,6 +1527,8 @@ class DirtyReposCommitWindow(QDialog):
             on_done(result)
 
         def failed(message: str) -> None:
+            if not self._ui_alive():
+                return
             if busy_message is not None:
                 self._close_busy_toast()
             if busy:
@@ -1664,7 +1680,13 @@ class DirtyReposCommitWindow(QDialog):
         toast = ToastNotification(message, duration=2000, parent=self)
         toast.present(activate=False)
 
+    def _ui_alive(self) -> bool:
+        """Return whether this window and its repo list are still usable."""
+        return not self._closing and isValid(self) and isValid(self._repo_list)
+
     def _update_commit_enabled(self) -> None:
+        if not self._ui_alive():
+            return
         enabled = (
             not self._busy
             and self._current_repo() is not None

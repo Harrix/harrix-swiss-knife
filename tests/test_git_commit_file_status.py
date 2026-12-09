@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
-from harrix_swiss_knife.apps.git_commit.window import _file_status_glyph, stop_active_git_commit_window
+from typing import TYPE_CHECKING, Any, cast
+
+from harrix_swiss_knife.apps.git_commit import window as git_commit_window
+from harrix_swiss_knife.apps.git_commit.window import (
+    DirtyReposCommitWindow,
+    _file_status_glyph,
+    stop_active_git_commit_window,
+)
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def test_deleted_uses_square_minus() -> None:
@@ -21,6 +31,16 @@ def test_modified_uses_square_letter_m() -> None:
 def test_stop_active_git_commit_window_noop_without_window() -> None:
     """Quit cleanup is safe when the Git commit window was never opened."""
     stop_active_git_commit_window()
+
+
+def test_ui_alive_false_when_closing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Closing must skip late worker UI updates before Fluent widgets die."""
+    window = DirtyReposCommitWindow.__new__(DirtyReposCommitWindow)
+    window._closing = True
+    cast("Any", window)._repo_list = object()
+    monkeypatch.setattr(git_commit_window, "isValid", lambda _obj: True)
+    assert window._ui_alive() is False
+    window._update_commit_enabled()
 
 
 def test_untracked_and_added_use_square_plus() -> None:
