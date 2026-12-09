@@ -163,6 +163,8 @@ class VisitedPlacesViewModel(
     init {
         refreshFromUi()
         if (trackingEnabled) {
+            // Toggle can stay ON after Android killed the FGS — restart collection.
+            VisitedPlacesLocationService.start(getApplication())
             startLiveRefreshLoop()
         }
         requestCurrentLocation(promptIfMismatch = true)

@@ -97,7 +97,7 @@ class LocationSampleFilterTest {
     }
 
     @Test
-    fun live_rejectsGpsJitterTooClose() {
+    fun live_rejectsTinyStandingJitter() {
         val last =
             LocationSampleFilter.AcceptedFix(
                 latitude = 55.7558,
@@ -105,11 +105,11 @@ class LocationSampleFilterTest {
                 timeMs = 1_000L,
                 cellId = "ucfv0",
             )
-        // ~5–8 m courtyard wander must not become another trail point.
+        // ~1–2 m fused wander while standing — keep off the trail, store as too_close.
         val result =
             LocationSampleFilter.evaluateLive(
-                latitude = 55.75585,
-                longitude = 37.61735,
+                latitude = 55.75581,
+                longitude = 37.61731,
                 accuracyMeters = 15f,
                 timeMs = 1_000L + 5_000L,
                 lastAccepted = last,
@@ -130,8 +130,8 @@ class LocationSampleFilterTest {
         // Same courtyard after overnight / long pause — must start a new day trail.
         val result =
             LocationSampleFilter.evaluateLive(
-                latitude = 55.75585,
-                longitude = 37.61735,
+                latitude = 55.75581,
+                longitude = 37.61731,
                 accuracyMeters = 15f,
                 timeMs = 1_000L + LocationSampleFilter.MinMoveBypassMs,
                 lastAccepted = last,
@@ -148,10 +148,10 @@ class LocationSampleFilterTest {
                 timeMs = 1_000L,
                 cellId = "ucfv0",
             )
-        // ~15 m — under the old 25 m gate but a real step across a geohash-9 cell.
+        // ~8 m courtyard step — must record for day trails (old 12–25 m gates dropped these).
         val result =
             LocationSampleFilter.evaluateLive(
-                latitude = 55.755935,
+                latitude = 55.75587,
                 longitude = 37.6173,
                 accuracyMeters = 15f,
                 timeMs = 1_000L + 20_000L,

@@ -541,6 +541,8 @@
     <string name="visited_places_live_reject_restore_hint">Promotes accuracy / jump / speed / too-close rejects onto the Live trail for the current date filter (or today). Too-close samples are spaced into a walk trail.</string>
     <string name="visited_places_open_app_settings">Open app settings</string>
     <string name="visited_places_notification_channel">Visited Places tracking</string>
+    <string name="visited_places_notification_channel_desc">Keeps Live walk tracking running in the background</string>
+    <string name="visited_places_notification_stats">Today: accepted %1$d · rejected %2$d (nearby %3$d · other %4$d)</string>
     <string name="visited_places_notification_title">Visited Places</string>
     <string name="visited_places_notification_text">Recording places you visit</string>
     <string name="visited_places_notification_stop">Stop</string>

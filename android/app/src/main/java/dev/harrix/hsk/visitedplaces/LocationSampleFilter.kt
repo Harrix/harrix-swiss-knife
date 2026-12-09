@@ -10,17 +10,11 @@ sealed class LocationFilterResult {
 }
 
 /**
- * Live-tracking reliability gates: accuracy, min move, implied speed, and short-window jumps.
+ * Live-tracking reliability gates: accuracy, implied speed, and short-window jumps.
  *
- * A small min-move threshold is required so GPS jitter while standing (courtyard / indoors)
- * does not paint a cloud of adjacent geohash-9 cells instead of a walking trail. Keep it
- * **below** a geohash-9 cell (~19 m): 25 m was rejecting real steps into the next cell and,
- * because [AcceptedFix] persists across days, wiped neighborhood walks that started near
- * yesterday's last point.
- *
- * After [MinMoveBypassMs] (overnight / long pause), accept even a nearby fix so a new day
- * near home can start a trail again. Overview map aggregation is separate (unique cells);
- * day trails need these spaced samples recorded.
+ * Do **not** reject neighborhood walks as "too close". Day trails need spaced walking
+ * samples; overview map aggregation is unique geohash cells (and optional display thinning).
+ * Only drop tiny fused GPS jitter (~a few metres) so standing still does not spam hits.
  *
  * Do **not** use an absolute max-distance cap independent of time: after a stretch of urban
  * GPS rejects (accuracy), the walker may be kilometres from [AcceptedFix]. A hard 2 km jump
@@ -31,11 +25,16 @@ object LocationSampleFilter {
     // Urban canyon fused fixes often report 80–150 m; 80 was rejecting most downtown samples.
     const val MaxAccuracyMeters: Float = 150f
 
-    // Below one geohash-9 cell so a real step into the next cell is kept; still drops ~1–8 m jitter.
+    /**
+     * Spacing used when thinning Live cells for overview / restore — not an ingest hard gate
+     * for real walking steps (geohash-9 ≈ 19 m).
+     */
     const val MinMoveMeters: Double = 12.0
 
-    // After a pause, allow a nearby fix (new day at home / resume after sitting) so the trail
-    // does not stay stuck on yesterday's lastAccepted until the walker moves 12+ m.
+    // True fused jitter while standing; walks into the next cell must still be accepted.
+    const val JitterMeters: Double = 3.0
+
+    // After a pause, allow a nearby fix (new day at home / resume after sitting).
     const val MinMoveBypassMs: Long = 3L * 60_000L
 
     // Walking + city transit margin; teleports still fail implied speed.
@@ -77,7 +76,8 @@ object LocationSampleFilter {
                 latitude,
                 longitude,
             )
-        if (distance < MinMoveMeters && dtMs < MinMoveBypassMs) {
+        // Keep only tiny standing jitter off the trail; real steps must record for day views.
+        if (distance < JitterMeters && dtMs < MinMoveBypassMs) {
             return LocationFilterResult.Reject("too_close")
         }
         // Instant fused spikes only — long gaps after poor GPS must be allowed to resume the trail.

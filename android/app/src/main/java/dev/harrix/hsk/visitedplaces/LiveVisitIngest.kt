@@ -6,7 +6,9 @@ import android.util.Log
  * Applies live filters and upserts accepted visits.
  *
  * Every accepted fix writes the cell immediately (no multi-sample dwell gate), so a short
- * walk still paints a trail. Accuracy/speed/jump filters still reject GPS spikes.
+ * walk still paints a trail. Only accuracy / jump / speed / tiny standing jitter are rejected
+ * (and stored in `live_reject`); neighborhood steps are kept for day trails. Overview map
+ * aggregation is unique cells, not an ingest min-move gate.
  */
 class LiveVisitIngest(
     private val database: VisitedPlacesDatabase,

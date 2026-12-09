@@ -27,12 +27,14 @@ import dev.harrix.hsk.R
 class VisitedPlacesLocationService : Service() {
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
     private lateinit var preferences: VisitedPlacesPreferences
+    private lateinit var database: VisitedPlacesDatabase
     private lateinit var ingest: LiveVisitIngest
 
     private val callback =
         object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 val locations = result.locations.ifEmpty { listOfNotNull(result.lastLocation) }
+                var changed = false
                 for (location in locations) {
                     val accepted =
                         ingest.onLocation(
@@ -43,9 +45,13 @@ class VisitedPlacesLocationService : Service() {
                             // that sorts before the last manual/"I'm here" and false-rejects speed.
                             timeMs = receiveTimeMs(location),
                         )
+                    changed = true
                     if (!accepted) {
                         Log.d(TAG, "live sample rejected: ${preferences.lastRejectReason}")
                     }
+                }
+                if (changed) {
+                    refreshNotification()
                 }
             }
         }
@@ -53,7 +59,7 @@ class VisitedPlacesLocationService : Service() {
     override fun onCreate() {
         super.onCreate()
         preferences = VisitedPlacesPreferences(this)
-        val database = VisitedPlacesDatabase(this)
+        database = VisitedPlacesDatabase(this)
         ingest = LiveVisitIngest(database, preferences)
         ensureChannel()
     }
@@ -65,12 +71,13 @@ class VisitedPlacesLocationService : Service() {
     ): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopTracking()
+                stopTracking(userRequested = true)
                 return START_NOT_STICKY
             }
 
             else -> startTracking()
         }
+        // Sticky so Android restarts us after a kill while tracking stays enabled.
         return START_STICKY
     }
 
@@ -83,7 +90,7 @@ class VisitedPlacesLocationService : Service() {
 
     private fun startTracking() {
         preferences.trackingEnabled = true
-        val notification = buildNotification()
+        val notification = buildNotification(todayStats())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -103,12 +110,15 @@ class VisitedPlacesLocationService : Service() {
         try {
             fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
         } catch (_: SecurityException) {
-            stopTracking()
+            Log.w(TAG, "location permission missing; stopping tracking")
+            stopTracking(userRequested = true)
         }
     }
 
-    private fun stopTracking() {
-        preferences.trackingEnabled = false
+    private fun stopTracking(userRequested: Boolean) {
+        if (userRequested) {
+            preferences.trackingEnabled = false
+        }
         runCatching { fused.removeLocationUpdates(callback) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -124,11 +134,24 @@ class VisitedPlacesLocationService : Service() {
                 CHANNEL_ID,
                 getString(R.string.visited_places_notification_channel),
                 NotificationManager.IMPORTANCE_LOW,
-            )
+            ).apply {
+                description = getString(R.string.visited_places_notification_channel_desc)
+                setShowBadge(false)
+            }
         manager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(): Notification {
+    private fun todayStats(): LiveSampleStats {
+        val start = VisitDay.startOfDay(System.currentTimeMillis())
+        return database.liveSampleStats(start, VisitDay.endOfDay(start))
+    }
+
+    private fun refreshNotification() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.notify(NOTIFICATION_ID, buildNotification(todayStats()))
+    }
+
+    private fun buildNotification(stats: LiveSampleStats): Notification {
         val openIntent =
             PendingIntent.getActivity(
                 this,
@@ -143,13 +166,26 @@ class VisitedPlacesLocationService : Service() {
                 Intent(this, VisitedPlacesLocationService::class.java).setAction(ACTION_STOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
+        val tooClose = stats.rejectsByReason["too_close"] ?: 0
+        val otherRejected = (stats.rejectedCount - tooClose).coerceAtLeast(0)
+        val text =
+            getString(
+                R.string.visited_places_notification_stats,
+                stats.acceptedCount,
+                stats.rejectedCount,
+                tooClose,
+                otherRejected,
+            )
         return NotificationCompat
             .Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(getString(R.string.visited_places_notification_title))
-            .setContentText(getString(R.string.visited_places_notification_text))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openIntent)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(
                 0,
                 getString(R.string.visited_places_notification_stop),
@@ -183,8 +219,8 @@ class VisitedPlacesLocationService : Service() {
         private const val INTERVAL_MS = 5_000L
         private const val MIN_INTERVAL_MS = 2_000L
 
-        // Slightly under LocationSampleFilter.MinMoveMeters so the OS still delivers walk steps.
-        private const val MIN_DISTANCE_METERS = 10f
+        // Deliver short walking steps; ingest only drops ~3 m standing jitter.
+        private const val MIN_DISTANCE_METERS = 5f
 
         fun start(context: Context) {
             val intent = Intent(context, VisitedPlacesLocationService::class.java)

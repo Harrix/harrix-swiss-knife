@@ -41,8 +41,8 @@ internal object VisitedPlacesLiveRejects {
     /**
      * Reasons worth promoting after a filter mistake.
      *
-     * Includes `too_close`: an over-strict min-move (especially across days) was dropping
-     * real neighborhood walks; restore spaces them with [LocationSampleFilter.MinMoveMeters].
+     * Includes `too_close` (standing jitter / older over-strict min-move rows); restore spaces
+     * them with [LocationSampleFilter.MinMoveMeters].
      */
     val RestorableReasons: Set<String> = setOf("accuracy", "jump", "speed", "too_close")
 
