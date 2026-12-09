@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 # Optional Tools row: hidden unless the checklist footer checkbox is on.
 UPDATE_HSK_STEP_CLASS = "OnUpdateHarrixSwissKnife"
 _SHOW_UPDATE_HSK_KEY = "maintenance_checklist_show_update_hsk"
-# Checks rows: green/red tint follows last scan result, not only last-run age.
+# Checks rows: green needs today's run + last success; red follows last failure.
 CHECK_GIT_REPOS_STEP_CLASS = "OnGitCommit"
 CHECK_PYTHON_PROJECTS_STEP_CLASS = "OnCheckPythonProjects"
 _GIT_REPOS_ALL_CLEAN_KEY = "maintenance_checklist_git_repos_all_clean"

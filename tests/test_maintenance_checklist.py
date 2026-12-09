@@ -123,8 +123,10 @@ def test_git_repos_step_tint_follows_all_clean_status(
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Git check card is green when clean and red when repos need a commit or a public push."""
+    """Git check card is green only when clean and last run today; red on last failure."""
     assert qapp is not None
+    today = datetime.now(UTC).astimezone().isoformat(timespec="seconds")
+    yesterday = (datetime.now(UTC).astimezone() - timedelta(days=1)).isoformat(timespec="seconds")
     monkeypatch.setattr(
         "harrix_swiss_knife.actions.common.maintenance_checklist_dialog.load_show_update_hsk_step",
         lambda: False,
@@ -137,6 +139,10 @@ def test_git_repos_step_tint_follows_all_clean_status(
         "harrix_swiss_knife.actions.common.maintenance_checklist_dialog.load_py_check_all_passed",
         lambda: None,
     )
+    monkeypatch.setattr(
+        "harrix_swiss_knife.actions.common.maintenance_checklist_dialog.last_used_for_class",
+        lambda class_name: today if class_name == CHECK_GIT_REPOS_STEP_CLASS else "",
+    )
     OnRunMaintenanceChecklist.clear_checklist_dialog()
     dialog = MaintenanceChecklistDialog()
     try:
@@ -145,6 +151,13 @@ def test_git_repos_step_tint_follows_all_clean_status(
         assert row.card._danger_tint is False
         assert row.card._title_label._role is TextRole.PRIMARY
         assert "All configured repos are clean" in row.card._description_label.text()
+        monkeypatch.setattr(
+            "harrix_swiss_knife.actions.common.maintenance_checklist_dialog.last_used_for_class",
+            lambda class_name: yesterday if class_name == CHECK_GIT_REPOS_STEP_CLASS else "",
+        )
+        dialog._refresh_row(CHECK_GIT_REPOS_STEP_CLASS)
+        assert row.card._success_tint is False
+        assert row.card._danger_tint is False
         monkeypatch.setattr(
             "harrix_swiss_knife.actions.common.maintenance_checklist_dialog.load_git_repos_all_clean",
             lambda: False,
@@ -315,8 +328,10 @@ def test_py_check_step_tint_follows_all_passed_status(
     qapp: QApplication,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Full PY check card is green when all passed and red when the last run failed."""
+    """Full PY check card is green only when passed and last run today; red on last failure."""
     assert qapp is not None
+    today = datetime.now(UTC).astimezone().isoformat(timespec="seconds")
+    yesterday = (datetime.now(UTC).astimezone() - timedelta(days=1)).isoformat(timespec="seconds")
     monkeypatch.setattr(
         "harrix_swiss_knife.actions.common.maintenance_checklist_dialog.load_show_update_hsk_step",
         lambda: False,
@@ -329,6 +344,10 @@ def test_py_check_step_tint_follows_all_passed_status(
         "harrix_swiss_knife.actions.common.maintenance_checklist_dialog.load_py_check_all_passed",
         lambda: True,
     )
+    monkeypatch.setattr(
+        "harrix_swiss_knife.actions.common.maintenance_checklist_dialog.last_used_for_class",
+        lambda class_name: today if class_name == CHECK_PYTHON_PROJECTS_STEP_CLASS else "",
+    )
     OnRunMaintenanceChecklist.clear_checklist_dialog()
     dialog = MaintenanceChecklistDialog()
     try:
@@ -337,6 +356,13 @@ def test_py_check_step_tint_follows_all_passed_status(
         assert row.card._danger_tint is False
         assert row.card._title_label._role is TextRole.PRIMARY
         assert "All configured projects passed" in row.card._description_label.text()
+        monkeypatch.setattr(
+            "harrix_swiss_knife.actions.common.maintenance_checklist_dialog.last_used_for_class",
+            lambda class_name: yesterday if class_name == CHECK_PYTHON_PROJECTS_STEP_CLASS else "",
+        )
+        dialog._refresh_row(CHECK_PYTHON_PROJECTS_STEP_CLASS)
+        assert row.card._success_tint is False
+        assert row.card._danger_tint is False
         monkeypatch.setattr(
             "harrix_swiss_knife.actions.common.maintenance_checklist_dialog.load_py_check_all_passed",
             lambda: False,

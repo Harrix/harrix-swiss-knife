@@ -74,7 +74,7 @@ class MaintenanceChecklistDialog(QDialog):
             FluentText(
                 "Run update, sync, and check actions. Last run comes from action usage; "
                 "green cards ran today "
-                "(Git / Full PY checks stay green on last success, red on failure); "
+                "(Git / Full PY also need last success; red stays on last failure); "
                 "Done marks steps finished in this session.",
                 body,
                 role=TextRole.SECONDARY,
@@ -319,14 +319,21 @@ class MaintenanceChecklistDialog(QDialog):
             row.run_button.setEnabled(not busy and self._row_is_listed(row))
 
     def _step_status_tints(self, class_name: str, *, stamp: str) -> tuple[bool, bool]:
-        """Return `(success, danger)` card tints for a checklist step."""
+        """Return `(success, danger)` card tints for a checklist step.
+
+        Ordinary steps are green only when last used today. Git commit and Full
+        PY also require a remembered success; red stays while the last result
+        was a failure, even if that run was on an earlier day.
+
+        """
+        today = is_last_used_today(stamp)
         if class_name == CHECK_GIT_REPOS_STEP_CLASS:
             clean = load_git_repos_all_clean()
-            return clean is True, clean is False
+            return clean is True and today, clean is False
         if class_name == CHECK_PYTHON_PROJECTS_STEP_CLASS:
             passed = load_py_check_all_passed()
-            return passed is True, passed is False
-        return is_last_used_today(stamp), False
+            return passed is True and today, passed is False
+        return today, False
 
     def _visible_row_count(self) -> int:
         return sum(1 for row in self._rows.values() if self._row_is_listed(row))
@@ -391,7 +398,7 @@ def __init__(
             FluentText(
                 "Run update, sync, and check actions. Last run comes from action usage; "
                 "green cards ran today "
-                "(Git / Full PY checks stay green on last success, red on failure); "
+                "(Git / Full PY also need last success; red stays on last failure); "
                 "Done marks steps finished in this session.",
                 body,
                 role=TextRole.SECONDARY,
