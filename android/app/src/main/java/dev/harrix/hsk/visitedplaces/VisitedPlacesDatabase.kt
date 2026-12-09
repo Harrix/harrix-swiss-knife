@@ -44,7 +44,6 @@ class VisitedPlacesDatabase(
         createPhotoHitTable(db)
         VisitedPlacesPhotoScan.createScannedTable(db)
         createSuppressedCellTable(db)
-        createMetaFlagTable(db)
         VisitedPlacesLiveHits.createTable(db)
         VisitedPlacesLiveRejects.createTable(db)
     }
@@ -81,10 +80,6 @@ class VisitedPlacesDatabase(
         if (oldVersion < 6) {
             createSuppressedCellTable(db)
         }
-        // v7: drop GPS-jitter Live clouds; keep a spaced walking trail.
-        if (oldVersion < 7) {
-            // Table shape unchanged; thinning runs after open via ensureLiveTrailThinned().
-        }
         // v8: per-sample Live hits so trails can be browsed by calendar day.
         if (oldVersion < 8) {
             VisitedPlacesLiveHits.createTable(db)
@@ -103,13 +98,10 @@ class VisitedPlacesDatabase(
         if (oldVersion < 11) {
             VisitedPlacesLiveRejects.createTable(db)
         }
-    }
-
-    override fun onOpen(db: SQLiteDatabase) {
-        super.onOpen(db)
-        // One-shot cleanup for installs that already wrote dense Live jitter before MinMoveMeters.
-        if (db.version >= 7) {
-            VisitedPlacesLiveTrail.ensureThinned(db)
+        // v12: preserve recorded Live coordinates. Pre-v8 upgrades created the latest table above.
+        if (oldVersion in 8 until 12) {
+            db.execSQL("ALTER TABLE live_hit ADD COLUMN lat REAL")
+            db.execSQL("ALTER TABLE live_hit ADD COLUMN lng REAL")
         }
     }
 
@@ -371,12 +363,17 @@ class VisitedPlacesDatabase(
         VisitedPlacesPhotoScan.markScanned(writableDatabase, mediaId)
     }
 
-    fun insertLiveHit(
-        cellId: String,
+    /** Keep coverage and chronological history in sync, even if a write fails. */
+    fun recordLiveHit(
+        latitude: Double,
+        longitude: Double,
         timeMs: Long,
+        dwellMs: Long = 0L,
         manual: Boolean = false,
-    ) {
-        VisitedPlacesLiveHits.insert(writableDatabase, cellId, timeMs, manual)
+    ): String = withTransaction {
+        val cellId = upsertVisit(VisitSource.Live, latitude, longitude, timeMs, dwellMs, manual = manual)
+        VisitedPlacesLiveHits.insert(writableDatabase, cellId, timeMs, manual, latitude, longitude)
+        cellId
     }
 
     fun insertLiveReject(
@@ -429,12 +426,7 @@ class VisitedPlacesDatabase(
 
     fun listLiveDaySummaries(): List<LiveDaySummary> = VisitedPlacesLiveHits.listDaySummaries(readableDatabase)
 
-    /**
-     * Live cells that have at least one hit in `[dayStartMs, dayEndMs)`.
-     *
-     * `firstSeenMs` / `lastSeenMs` / `visitCount` are scoped to that day so the trail
-     * order matches the walk that day.
-     */
+    /** One point per accepted hit, in walk order; older hits use their known cell centers. */
     fun listLiveCellsForDay(
         dayStartMs: Long,
         dayEndMs: Long,
@@ -568,17 +560,6 @@ class VisitedPlacesDatabase(
         )
     }
 
-    private fun createMetaFlagTable(db: SQLiteDatabase) {
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS meta_flag (
-              key TEXT PRIMARY KEY NOT NULL,
-              value INTEGER NOT NULL
-            )
-            """.trimIndent(),
-        )
-    }
-
     private fun getCell(
         db: SQLiteDatabase,
         cellId: String,
@@ -614,7 +595,7 @@ class VisitedPlacesDatabase(
 
     companion object {
         private const val DB_NAME = "visited_places.db"
-        private const val DB_VERSION = 11
+        private const val DB_VERSION = 12
     }
 }
 

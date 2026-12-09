@@ -18,6 +18,8 @@ data class LiveSampleStats(
     val acceptedCount: Int,
     val rejectedCount: Int,
     val rejectsByReason: Map<String, Int>,
+    /** Accepted samples whose cell had an earlier accepted hit, including on previous days. */
+    val repeatCount: Int = 0,
 ) {
     val totalCount: Int get() = acceptedCount + rejectedCount
 
@@ -41,8 +43,7 @@ internal object VisitedPlacesLiveRejects {
     /**
      * Reasons worth promoting after a filter mistake.
      *
-     * Includes `too_close` (standing jitter / older over-strict min-move rows); restore spaces
-     * them with [LocationSampleFilter.MinMoveMeters].
+     * Includes `too_close` rows from older versions with minimum-distance filters.
      */
     val RestorableReasons: Set<String> = setOf("accuracy", "jump", "speed", "too_close")
 
@@ -97,18 +98,33 @@ internal object VisitedPlacesLiveRejects {
         db.delete("live_reject", null, null)
     }
 
-    fun countAccepted(
+    private fun acceptedAndRepeatCounts(
         db: SQLiteDatabase,
         startMs: Long?,
         endExclusiveMs: Long?,
-    ): Int {
+    ): Pair<Int, Int> {
         val (where, args) = timeClause("time_ms", startMs, endExclusiveMs)
+        // Only group the selected interval. Probe the (cell_id, time_ms) index once per cell
+        // to decide whether even its first hit here was already a repeat.
         db
             .rawQuery(
-                "SELECT COUNT(*) FROM live_hit" + if (where.isEmpty()) "" else " WHERE $where",
+                """
+                SELECT COALESCE(SUM(n), 0),
+                       COALESCE(SUM(n - CASE WHEN EXISTS (
+                           SELECT 1 FROM live_hit earlier
+                           WHERE earlier.cell_id = period.cell_id AND earlier.time_ms < period.first_ms
+                       ) THEN 0 ELSE 1 END), 0)
+                FROM (
+                    SELECT cell_id, COUNT(*) AS n, MIN(time_ms) AS first_ms
+                    FROM live_hit
+                    ${if (where.isEmpty()) "" else "WHERE $where"}
+                    GROUP BY cell_id
+                ) period
+                """.trimIndent(),
                 args,
             ).use { cursor ->
-                return if (cursor.moveToFirst()) cursor.getInt(0) else 0
+                cursor.moveToFirst()
+                return cursor.getInt(0) to cursor.getInt(1)
             }
     }
 
@@ -117,7 +133,7 @@ internal object VisitedPlacesLiveRejects {
         startMs: Long?,
         endExclusiveMs: Long?,
     ): LiveSampleStats {
-        val accepted = countAccepted(db, startMs, endExclusiveMs)
+        val (accepted, repeats) = acceptedAndRepeatCounts(db, startMs, endExclusiveMs)
         val byReason = linkedMapOf<String, Int>()
         var rejected = 0
         val (where, args) = timeClause("time_ms", startMs, endExclusiveMs)
@@ -143,6 +159,7 @@ internal object VisitedPlacesLiveRejects {
             acceptedCount = accepted,
             rejectedCount = rejected,
             rejectsByReason = byReason,
+            repeatCount = repeats,
         )
     }
 
@@ -166,7 +183,7 @@ internal object VisitedPlacesLiveRejects {
                 args,
                 null,
                 null,
-                "time_ms ASC",
+                "time_ms ASC, id ASC",
             ).use { cursor ->
                 return readRejects(cursor)
             }
@@ -176,15 +193,15 @@ internal object VisitedPlacesLiveRejects {
         db: SQLiteDatabase,
         ids: Collection<Long>,
     ) {
-        if (ids.isEmpty()) {
-            return
+        // Older Android SQLite builds allow at most 999 bound arguments per statement.
+        for (chunk in ids.chunked(900)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            db.delete(
+                "live_reject",
+                "id IN ($placeholders)",
+                chunk.map { it.toString() }.toTypedArray(),
+            )
         }
-        val placeholders = ids.joinToString(",") { "?" }
-        db.delete(
-            "live_reject",
-            "id IN ($placeholders)",
-            ids.map { it.toString() }.toTypedArray(),
-        )
     }
 
     private fun pruneOlderThan(

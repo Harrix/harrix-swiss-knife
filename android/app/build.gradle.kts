@@ -595,6 +595,8 @@ dependencies {
     implementation(libs.play.services.location)
     implementation(libs.maplibre.android.sdk)
     testImplementation(libs.junit)
+    // Exercise Visited Places migrations, transactions, and map queries against Android SQLite.
+    testImplementation("org.robolectric:robolectric:4.15.1")
     // Real org.json for JVM unit tests (Android stub is not mocked).
     testImplementation("org.json:json:20240303")
     debugImplementation(libs.androidx.compose.ui.tooling)

@@ -12,7 +12,9 @@ internal object VisitedPlacesLiveHits {
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               cell_id TEXT NOT NULL,
               time_ms INTEGER NOT NULL,
-              manual INTEGER NOT NULL DEFAULT 0
+              manual INTEGER NOT NULL DEFAULT 0,
+              lat REAL,
+              lng REAL
             )
             """.trimIndent(),
         )
@@ -48,14 +50,18 @@ internal object VisitedPlacesLiveHits {
         cellId: String,
         timeMs: Long,
         manual: Boolean,
+        latitude: Double,
+        longitude: Double,
     ) {
         val values =
             ContentValues().apply {
                 put("cell_id", cellId)
                 put("time_ms", timeMs)
                 put("manual", if (manual) 1 else 0)
+                put("lat", latitude)
+                put("lng", longitude)
             }
-        db.insert("live_hit", null, values)
+        db.insertOrThrow("live_hit", null, values)
     }
 
     fun listForCell(
@@ -70,7 +76,7 @@ internal object VisitedPlacesLiveHits {
                 arrayOf(cellId),
                 null,
                 null,
-                "time_ms DESC",
+                "time_ms DESC, id DESC",
             ).use { cursor ->
                 val out = mutableListOf<LiveHit>()
                 while (cursor.moveToNext()) {
@@ -120,13 +126,42 @@ internal object VisitedPlacesLiveHits {
         db: SQLiteDatabase,
         dayStartMs: Long,
         dayEndMs: Long,
-    ): List<VisitedCell> = listCellsForPeriod(db, dayStartMs, dayEndMs)
+    ): List<VisitedCell> = db
+        .rawQuery(
+            """
+            SELECT h.cell_id, COALESCE(h.lat, c.lat), COALESCE(h.lng, c.lng), h.time_ms, h.manual
+            FROM live_hit h
+            -- Drive the join from this day's time index, not from all historical Live cells.
+            CROSS JOIN visited_cell c ON c.cell_id = h.cell_id AND c.source = 'live'
+            WHERE h.time_ms >= ? AND h.time_ms < ?
+            ORDER BY h.time_ms, h.id
+            """.trimIndent(),
+            arrayOf(dayStartMs.toString(), dayEndMs.toString()),
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val timeMs = cursor.getLong(3)
+                    add(
+                        VisitedCell(
+                            cellId = cursor.getString(0),
+                            source = VisitSource.Live,
+                            lat = cursor.getDouble(1),
+                            lng = cursor.getDouble(2),
+                            visitCount = 1,
+                            totalDwellMs = 0L,
+                            firstSeenMs = timeMs,
+                            lastSeenMs = timeMs,
+                            manual = cursor.getInt(4) != 0,
+                        ),
+                    )
+                }
+            }
+        }
 
     /**
      * Live cells that have at least one hit in `[startMs, endExclusiveMs)`.
      *
-     * `firstSeenMs` / `lastSeenMs` / `visitCount` are scoped to that period so a single-day
-     * trail order matches the walk that day.
+     * `firstSeenMs` / `lastSeenMs` / `visitCount` are scoped to that period.
      */
     fun listCellsForPeriod(
         db: SQLiteDatabase,
@@ -191,7 +226,7 @@ internal object VisitedPlacesLiveHits {
                 arrayOf(cellId, startMs.toString(), endExclusiveMs.toString()),
                 null,
                 null,
-                "time_ms DESC",
+                "time_ms DESC, id DESC",
             ).use { cursor ->
                 val out = mutableListOf<LiveHit>()
                 while (cursor.moveToNext()) {

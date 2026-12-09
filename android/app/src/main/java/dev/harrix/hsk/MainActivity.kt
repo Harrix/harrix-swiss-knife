@@ -21,6 +21,7 @@ import dev.harrix.hsk.speechtotext.SpeechToTextWidgetProvider
 import dev.harrix.hsk.ui.MainScreen
 import dev.harrix.hsk.ui.theme.AppLanguage
 import dev.harrix.hsk.ui.theme.HskAndroidTheme
+import dev.harrix.hsk.visitedplaces.VisitedPlacesTrackingBootstrap
 
 class MainActivity : AppCompatActivity() {
     private var pendingImageUriState = mutableStateOf<Uri?>(null)
@@ -98,6 +99,11 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        VisitedPlacesTrackingBootstrap.ensureRunning(this)
     }
 
     override fun onNewIntent(intent: Intent) {

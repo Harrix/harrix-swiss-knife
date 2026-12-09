@@ -213,12 +213,14 @@
             android:foregroundServiceType="location" />
 
         <receiver
+            android:name=".visitedplaces.VisitedPlacesStopReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".visitedplaces.VisitedPlacesBootReceiver"
-            android:exported="true"
-            android:directBootAware="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>

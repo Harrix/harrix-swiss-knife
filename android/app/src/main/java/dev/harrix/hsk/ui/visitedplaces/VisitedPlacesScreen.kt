@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -49,7 +48,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -57,7 +55,6 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -72,9 +69,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.harrix.hsk.R
 import dev.harrix.hsk.ui.HubUtilityIcons
@@ -108,55 +104,18 @@ fun VisitedPlacesScreen(
     viewModel: VisitedPlacesViewModel = viewModel(),
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     var showImports by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    DisposableEffect(lifecycleOwner) {
-        val observer =
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    viewModel.refreshFromUi()
-                }
-            }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onScreenResumed()
+        onPauseOrDispose { viewModel.onScreenPaused() }
     }
 
     fun hasFineLocation(): Boolean = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.ACCESS_FINE_LOCATION,
     ) == PackageManager.PERMISSION_GRANTED
-
-    fun hasBackgroundLocation(): Boolean = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        true
-    } else {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_BACKGROUND_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-    }
-
-    val finePermissionLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions(),
-        ) { grants ->
-            val granted =
-                grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                    grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-            if (granted) {
-                viewModel.requestCurrentLocation(promptIfMismatch = true)
-            }
-        }
-
-    val backgroundPermissionLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestPermission(),
-        ) { granted ->
-            if (granted && hasFineLocation()) {
-                viewModel.updateTrackingEnabled(true)
-            }
-        }
 
     val googleImportLauncher =
         rememberLauncherForActivityResult(
@@ -166,27 +125,6 @@ fun VisitedPlacesScreen(
                 viewModel.importGoogleUri(uri)
             }
         }
-
-    fun toggleTracking(enabled: Boolean) {
-        if (!enabled) {
-            viewModel.updateTrackingEnabled(false)
-            return
-        }
-        if (!hasFineLocation()) {
-            finePermissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                ),
-            )
-            return
-        }
-        if (!hasBackgroundLocation()) {
-            backgroundPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-            return
-        }
-        viewModel.updateTrackingEnabled(true)
-    }
 
     BackHandler(onBack = onClose)
 
@@ -230,34 +168,13 @@ fun VisitedPlacesScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
-            Row(
-                modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.visited_places_tracking),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text =
-                        if (viewModel.trackingEnabled) {
-                            stringResource(R.string.visited_places_tracking_on)
-                        } else {
-                            stringResource(R.string.visited_places_tracking_off)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = viewModel.trackingEnabled,
-                    onCheckedChange = { toggleTracking(it) },
-                )
-            }
+            val trackingState by viewModel.trackingState.collectAsStateWithLifecycle()
+            TrackingControls(
+                requested = viewModel.trackingEnabled,
+                state = trackingState,
+                onTrackingChange = viewModel::updateTrackingEnabled,
+                takeNotificationPrompt = viewModel::takeNotificationPrompt,
+            )
 
             Row(
                 modifier =

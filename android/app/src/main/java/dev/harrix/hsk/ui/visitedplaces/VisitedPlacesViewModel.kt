@@ -3,6 +3,7 @@ package dev.harrix.hsk.ui.visitedplaces
 import android.app.Application
 import android.content.ContentUris
 import android.content.Intent
+import android.database.sqlite.SQLiteException
 import android.location.Location
 import android.net.Uri
 import android.os.Handler
@@ -65,6 +66,7 @@ class VisitedPlacesViewModel(
 
     var trackingEnabled by mutableStateOf(preferences.trackingEnabled)
         private set
+    val trackingState = VisitedPlacesLocationService.state
     var layerLive by mutableStateOf(preferences.layerLive)
         private set
     var layerPhotos by mutableStateOf(preferences.layerPhotos)
@@ -161,17 +163,26 @@ class VisitedPlacesViewModel(
         get() = layerLive && visitPeriod.showsLiveTrail
 
     init {
-        refreshFromUi()
-        if (trackingEnabled) {
-            // Toggle can stay ON after Android killed the FGS — restart collection.
-            VisitedPlacesLocationService.start(getApplication())
-            startLiveRefreshLoop()
-        }
         requestCurrentLocation(promptIfMismatch = true)
+    }
+
+    fun onScreenResumed() {
+        refreshFromUi()
+        if (trackingEnabled) startLiveRefreshLoop()
+    }
+
+    fun onScreenPaused() = stopLiveRefreshLoop()
+
+    fun takeNotificationPrompt(): Boolean {
+        if (preferences.trackingNotificationsRequested) return false
+        preferences.trackingNotificationsRequested = true
+        return true
     }
 
     /** Reload map cells and layer counts (also used on resume / while tracking). */
     fun refreshFromUi() {
+        // The user can also stop recording directly from the notification.
+        trackingEnabled = preferences.trackingEnabled
         refreshCells()
         refreshStats()
     }
@@ -229,19 +240,22 @@ class VisitedPlacesViewModel(
         statusMessage = null
         statusMessageKey = null
         viewModelScope.launch {
-            val restored =
-                withContext(Dispatchers.IO) {
+            try {
+                val restored = withContext(Dispatchers.IO) {
                     ingest.restoreRejectsInPeriod(bounds.first, bounds.second)
                 }
-            statusMessage =
-                if (restored == 0) {
+                statusMessage = if (restored == 0) {
                     "No restorable Live rejects in this period"
                 } else {
                     "Restored $restored Live reject(s): ${VisitedPlacesLiveRejects.RestorableReasons.joinToString()}"
                 }
-            busy = false
-            refreshCells()
-            refreshStats()
+                refreshCells()
+                refreshStats()
+            } catch (e: SQLiteException) {
+                statusMessage = e.localizedMessage
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -269,6 +283,7 @@ class VisitedPlacesViewModel(
                 while (isActive) {
                     delay(LIVE_REFRESH_MS)
                     refreshFromUi()
+                    if (!trackingEnabled) break
                 }
             }
     }

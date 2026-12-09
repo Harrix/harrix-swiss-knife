@@ -97,7 +97,7 @@ class LocationSampleFilterTest {
     }
 
     @Test
-    fun live_rejectsTinyStandingJitter() {
+    fun live_acceptsFreshFixAtSameCoordinates() {
         val last =
             LocationSampleFilter.AcceptedFix(
                 latitude = 55.7558,
@@ -105,21 +105,26 @@ class LocationSampleFilterTest {
                 timeMs = 1_000L,
                 cellId = "ucfv0",
             )
-        // ~1–2 m fused wander while standing — keep off the trail, store as too_close.
         val result =
             LocationSampleFilter.evaluateLive(
-                latitude = 55.75581,
-                longitude = 37.61731,
+                latitude = last.latitude,
+                longitude = last.longitude,
                 accuracyMeters = 15f,
                 timeMs = 1_000L + 5_000L,
                 lastAccepted = last,
             )
-        assertTrue(result is LocationFilterResult.Reject)
-        assertEquals("too_close", (result as LocationFilterResult.Reject).reason)
+        assertTrue(result is LocationFilterResult.Accept)
     }
 
     @Test
-    fun live_acceptsNearbyFixAfterPauseBypass() {
+    fun live_rejectsImplausibleSpeedBelowJumpDistance() {
+        val last = LocationSampleFilter.AcceptedFix(55.0, 37.0, 1_000L, "u8v")
+        val result = LocationSampleFilter.evaluateLive(55.001, 37.0, 5f, 2_000L, last)
+        assertEquals(LocationFilterResult.Reject("speed"), result)
+    }
+
+    @Test
+    fun live_acceptsNearbyFixAfterPause() {
         val last =
             LocationSampleFilter.AcceptedFix(
                 latitude = 55.7558,
@@ -133,7 +138,7 @@ class LocationSampleFilterTest {
                 latitude = 55.75581,
                 longitude = 37.61731,
                 accuracyMeters = 15f,
-                timeMs = 1_000L + LocationSampleFilter.MinMoveBypassMs,
+                timeMs = 1_000L + 3L * 60_000L,
                 lastAccepted = last,
             )
         assertTrue(result is LocationFilterResult.Accept)

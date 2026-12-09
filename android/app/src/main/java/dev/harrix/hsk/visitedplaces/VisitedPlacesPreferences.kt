@@ -15,6 +15,12 @@ class VisitedPlacesPreferences(
             prefs.edit().putBoolean(KEY_TRACKING_ENABLED, value).apply()
         }
 
+    var trackingNotificationsRequested: Boolean
+        get() = prefs.getBoolean("tracking_notifications_requested", false)
+        set(value) {
+            prefs.edit().putBoolean("tracking_notifications_requested", value).apply()
+        }
+
     var layerLive: Boolean
         get() = prefs.getBoolean(KEY_LAYER_LIVE, true)
         set(value) {

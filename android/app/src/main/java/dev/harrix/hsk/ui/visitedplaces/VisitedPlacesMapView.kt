@@ -232,12 +232,9 @@ private fun applyLivePath(
     )
 }
 
-/** Connect consecutive Live cells when the gap is still a continuous walk. */
-private fun livePathFeatures(cells: List<VisitedCell>): Array<Feature> {
-    val ordered =
-        cells
-            .filter { it.source == VisitSource.Live }
-            .sortedBy { it.firstSeenMs }
+/** Day hits arrive in (time, id) order. Split on pauses, never on a return to a known cell. */
+internal fun livePathFeatures(cells: List<VisitedCell>): Array<Feature> {
+    val ordered = cells.filter { it.source == VisitSource.Live }
     if (ordered.size < 2) {
         return emptyArray()
     }

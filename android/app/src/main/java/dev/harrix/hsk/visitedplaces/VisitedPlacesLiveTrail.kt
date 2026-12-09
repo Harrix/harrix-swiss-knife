@@ -1,39 +1,9 @@
 package dev.harrix.hsk.visitedplaces
 
-import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 
-/** One-shot thinning of dense Live GPS jitter into a spaced walking trail. */
+/** Explicit thinning of dense Live GPS jitter into a spaced walking trail. */
 internal object VisitedPlacesLiveTrail {
-    private const val MetaLiveTrailThinned = "live_trail_thinned_v7"
-
-    fun ensureThinned(db: SQLiteDatabase) {
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS meta_flag (
-              key TEXT PRIMARY KEY NOT NULL,
-              value INTEGER NOT NULL
-            )
-            """.trimIndent(),
-        )
-        db
-            .rawQuery(
-                "SELECT value FROM meta_flag WHERE key = ? LIMIT 1",
-                arrayOf(MetaLiveTrailThinned),
-            ).use { cursor ->
-                if (cursor.moveToFirst() && cursor.getInt(0) == 1) {
-                    return
-                }
-            }
-        thin(db, LocationSampleFilter.MinMoveMeters)
-        val values =
-            ContentValues().apply {
-                put("key", MetaLiveTrailThinned)
-                put("value", 1)
-            }
-        db.insertWithOnConflict("meta_flag", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-    }
-
     fun thin(
         db: SQLiteDatabase,
         minMoveMeters: Double,

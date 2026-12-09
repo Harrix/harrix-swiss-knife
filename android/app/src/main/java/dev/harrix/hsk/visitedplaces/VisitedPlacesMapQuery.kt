@@ -49,13 +49,10 @@ class VisitedPlacesMapQuery(
         }
     }
 
-    private fun liveCells(period: VisitPeriod): List<VisitedCell> {
-        val bounds = period.bounds()
-        return if (bounds == null) {
-            database.listCells(setOf(VisitSource.Live))
-        } else {
-            database.listLiveCellsForPeriod(bounds.first, bounds.second)
-        }
+    private fun liveCells(period: VisitPeriod): List<VisitedCell> = when (period) {
+        VisitPeriod.All -> database.listCells(setOf(VisitSource.Live))
+        is VisitPeriod.SingleDay -> database.listLiveCellsForDay(period.startMs, period.endExclusiveMs)
+        is VisitPeriod.DateRange -> database.listLiveCellsForPeriod(period.startMs, period.endExclusiveMs)
     }
 
     private fun photoCells(
