@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animate
@@ -81,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.harrix.hsk.R
 import dev.harrix.hsk.ai.AiConfig
@@ -143,8 +145,16 @@ fun SpeechToTextScreen(
     onAutoStartRecordingConsume: () -> Unit = {},
     askMode: Boolean = false,
     onAskModeConsume: () -> Unit = {},
-    viewModel: SpeechToTextViewModel = viewModel(),
+    // Survive hub navigation: screen composition is disposed, Activity store is not.
+    viewModel: SpeechToTextViewModel =
+        viewModel(
+            viewModelStoreOwner =
+            checkNotNull(LocalActivity.current as? ViewModelStoreOwner) {
+                "SpeechToTextScreen requires an Activity ViewModelStoreOwner"
+            },
+        ),
 ) {
+    val context = LocalContext.current
     val composerPhase by viewModel.composerPhase
     val composerBusy by viewModel.composerBusy
     var errorMessage by viewModel.errorMessage
@@ -156,7 +166,6 @@ fun SpeechToTextScreen(
     val averageMsPerAudioSecond by viewModel.averageMsPerAudioSecond
     val waveformBuckets = viewModel.waveformBuckets
     val items = viewModel.items
-    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val copiedMessage = stringResource(R.string.speech_to_text_copied)
     val shareFailedMessage = stringResource(R.string.speech_to_text_share_failed)
@@ -172,7 +181,7 @@ fun SpeechToTextScreen(
     val selectedItem = items.firstOrNull { it.id == selectedItemId }
 
     fun leaveUtility() {
-        viewModel.leaveScreen()
+        viewModel.onNavigateAway()
         onClose()
     }
 

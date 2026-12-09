@@ -561,7 +561,19 @@ class SpeechToTextViewModel(
         hasApiKey.value = isAiConfigured()
     }
 
-    fun leaveScreen() {
+    /**
+     * Hub navigation only. Keep AI recognition / rewrite / ask jobs running; stop an open mic
+     * capture so audio is not recorded while the utility UI is gone.
+     */
+    fun onNavigateAway() {
+        if (composerPhase.value == ComposerPhase.Recording && !composerBusy.value) {
+            stopRecording()
+        }
+        hasApiKey.value = isAiConfigured()
+    }
+
+    /** Tear down when the Activity ViewModel store is cleared. */
+    private fun shutdown() {
         recognition.cancelAll()
         clearAskMode()
         items.forEachIndexed { index, item ->
@@ -658,7 +670,7 @@ class SpeechToTextViewModel(
     override fun onCleared() {
         audioRecorder.setEnvelopeListener(null)
         elapsedTickerJob?.cancel()
-        leaveScreen()
+        shutdown()
         super.onCleared()
     }
 
