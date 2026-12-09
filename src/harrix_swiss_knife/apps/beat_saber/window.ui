@@ -203,45 +203,12 @@
            <item>
             <layout class="QHBoxLayout" name="horizontalLayout_modes">
              <item>
-              <widget class="QRadioButton" name="radio_history">
-               <property name="text">
-                <string>History</string>
-               </property>
-               <property name="checked">
-                <bool>true</bool>
-               </property>
-               <property name="toolTip">
-                <string>Recent clear events from sync and import history.</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QRadioButton" name="radio_missing">
-               <property name="text">
-                <string>Missing</string>
-               </property>
-               <property name="toolTip">
-                <string>Highlight charts you still need; already cleared rows stay visible but pale.</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QRadioButton" name="radio_compare">
-               <property name="text">
-                <string>Compare</string>
-               </property>
-               <property name="toolTip">
-                <string>Compare PC and Quest ranks; charts with no clear on either stay pale.</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QRadioButton" name="radio_places">
-               <property name="text">
-                <string>Places</string>
-               </property>
-               <property name="toolTip">
-                <string>Leaderboard places imported from screenshots, with freshness against local dat scores.</string>
+              <widget class="QWidget" name="widget_scores_modes">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
                </property>
               </widget>
              </item>

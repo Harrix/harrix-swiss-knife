@@ -55,7 +55,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMenuBar,
-    QRadioButton,
     QSizePolicy,
     QSpacerItem,
     QTabWidget,
@@ -68,8 +67,8 @@ from PySide6.QtWidgets import (
 class Ui_MainWindow(object):
     # setupUi
 
-    def retranslateUi(self, MainWindow):
-        MainWindow.setWindowTitle(QCoreApplication.translate("MainWindow", "Beat Saber tracker", None))
+    def retranslateUi(self, main_window):
+        main_window.setWindowTitle(QCoreApplication.translate("MainWindow", "Beat Saber tracker", None))
         self.action_sync_pc.setText(QCoreApplication.translate("MainWindow", "Sync from PC", None))
         self.action_sync_quest.setText(QCoreApplication.translate("MainWindow", "Sync from Quest", None))
         self.action_import_backups.setText(QCoreApplication.translate("MainWindow", "Import backups\u2026", None))
@@ -155,38 +154,7 @@ class Ui_MainWindow(object):
         self.combo_place_sort.setItemText(0, QCoreApplication.translate("MainWindow", "Best place", None))
         self.combo_place_sort.setItemText(1, QCoreApplication.translate("MainWindow", "Newest screenshot", None))
         self.combo_place_sort.setItemText(2, QCoreApplication.translate("MainWindow", "Stale first", None))
-        self.radio_history.setText(QCoreApplication.translate("MainWindow", "History", None))
-        # if QT_CONFIG(tooltip)
-        self.radio_history.setToolTip(
-            QCoreApplication.translate("MainWindow", "Recent clear events from sync and import history.", None)
-        )
-        # endif // QT_CONFIG(tooltip)
-        self.radio_missing.setText(QCoreApplication.translate("MainWindow", "Missing", None))
-        # if QT_CONFIG(tooltip)
-        self.radio_missing.setToolTip(
-            QCoreApplication.translate(
-                "MainWindow", "Highlight charts you still need; already cleared rows stay visible but pale.", None
-            )
-        )
-        # endif // QT_CONFIG(tooltip)
-        self.radio_compare.setText(QCoreApplication.translate("MainWindow", "Compare", None))
-        # if QT_CONFIG(tooltip)
-        self.radio_compare.setToolTip(
-            QCoreApplication.translate(
-                "MainWindow", "Compare PC and Quest ranks; charts with no clear on either stay pale.", None
-            )
-        )
-        # endif // QT_CONFIG(tooltip)
-        self.radio_places.setText(QCoreApplication.translate("MainWindow", "Places", None))
-        # if QT_CONFIG(tooltip)
-        self.radio_places.setToolTip(
-            QCoreApplication.translate(
-                "MainWindow",
-                "Leaderboard places imported from screenshots, with freshness against local dat scores.",
-                None,
-            )
-        )
-        # endif // QT_CONFIG(tooltip)
+
         self.label_mode_caption.setText(
             QCoreApplication.translate("MainWindow", "History: recent clear events from sync and import.", None)
         )
@@ -204,43 +172,43 @@ class Ui_MainWindow(object):
         self.menuSaves.setTitle(QCoreApplication.translate("MainWindow", "Saves", None))
         self.menuHelp.setTitle(QCoreApplication.translate("MainWindow", "Help", None))
 
-    def setupUi(self, MainWindow):
-        if not MainWindow.objectName():
-            MainWindow.setObjectName("main_window")
-        MainWindow.resize(1100, 700)
-        self.action_sync_pc = QAction(MainWindow)
+    def setupUi(self, main_window):
+        if not main_window.objectName():
+            main_window.setObjectName("main_window")
+        main_window.resize(1100, 700)
+        self.action_sync_pc = QAction(main_window)
         self.action_sync_pc.setObjectName("action_sync_pc")
-        self.action_sync_quest = QAction(MainWindow)
+        self.action_sync_quest = QAction(main_window)
         self.action_sync_quest.setObjectName("action_sync_quest")
-        self.action_import_backups = QAction(MainWindow)
+        self.action_import_backups = QAction(main_window)
         self.action_import_backups.setObjectName("action_import_backups")
-        self.action_import_pc_places = QAction(MainWindow)
+        self.action_import_pc_places = QAction(main_window)
         self.action_import_pc_places.setObjectName("action_import_pc_places")
-        self.action_import_quest_places = QAction(MainWindow)
+        self.action_import_quest_places = QAction(main_window)
         self.action_import_quest_places.setObjectName("action_import_quest_places")
-        self.action_refresh_catalog = QAction(MainWindow)
+        self.action_refresh_catalog = QAction(main_window)
         self.action_refresh_catalog.setObjectName("action_refresh_catalog")
-        self.action_download_covers = QAction(MainWindow)
+        self.action_download_covers = QAction(main_window)
         self.action_download_covers.setObjectName("action_download_covers")
-        self.action_download_album_covers = QAction(MainWindow)
+        self.action_download_album_covers = QAction(main_window)
         self.action_download_album_covers.setObjectName("action_download_album_covers")
-        self.action_refresh_views = QAction(MainWindow)
+        self.action_refresh_views = QAction(main_window)
         self.action_refresh_views.setObjectName("action_refresh_views")
-        self.action_export_pc = QAction(MainWindow)
+        self.action_export_pc = QAction(main_window)
         self.action_export_pc.setObjectName("action_export_pc")
-        self.action_export_quest = QAction(MainWindow)
+        self.action_export_quest = QAction(main_window)
         self.action_export_quest.setObjectName("action_export_quest")
-        self.action_import_pc = QAction(MainWindow)
+        self.action_import_pc = QAction(main_window)
         self.action_import_pc.setObjectName("action_import_pc")
-        self.action_import_quest = QAction(MainWindow)
+        self.action_import_quest = QAction(main_window)
         self.action_import_quest.setObjectName("action_import_quest")
-        self.action_backup_db = QAction(MainWindow)
+        self.action_backup_db = QAction(main_window)
         self.action_backup_db.setObjectName("action_backup_db")
-        self.actionExit = QAction(MainWindow)
-        self.actionExit.setObjectName("action_exit")
-        self.actionAbout = QAction(MainWindow)
-        self.actionAbout.setObjectName("action_about")
-        self.centralWidget = QWidget(MainWindow)
+        self.actionExit = QAction(main_window)
+        self.actionExit.setObjectName("actionExit")
+        self.actionAbout = QAction(main_window)
+        self.actionAbout.setObjectName("actionAbout")
+        self.centralWidget = QWidget(main_window)
         self.centralWidget.setObjectName("centralWidget")
         self.verticalLayout_root = QVBoxLayout(self.centralWidget)
         self.verticalLayout_root.setSpacing(0)
@@ -322,26 +290,15 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_modes = QHBoxLayout()
         self.horizontalLayout_modes.setObjectName("horizontalLayout_modes")
-        self.radio_history = QRadioButton(self.frame_header)
-        self.radio_history.setObjectName("radio_history")
-        self.radio_history.setChecked(True)
+        self.widget_scores_modes = QWidget(self.frame_header)
+        self.widget_scores_modes.setObjectName("widget_scores_modes")
+        sizePolicy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        sizePolicy.setHorizontalStretch(0)
+        sizePolicy.setVerticalStretch(0)
+        sizePolicy.setHeightForWidth(self.widget_scores_modes.sizePolicy().hasHeightForWidth())
+        self.widget_scores_modes.setSizePolicy(sizePolicy)
 
-        self.horizontalLayout_modes.addWidget(self.radio_history)
-
-        self.radio_missing = QRadioButton(self.frame_header)
-        self.radio_missing.setObjectName("radio_missing")
-
-        self.horizontalLayout_modes.addWidget(self.radio_missing)
-
-        self.radio_compare = QRadioButton(self.frame_header)
-        self.radio_compare.setObjectName("radio_compare")
-
-        self.horizontalLayout_modes.addWidget(self.radio_compare)
-
-        self.radio_places = QRadioButton(self.frame_header)
-        self.radio_places.setObjectName("radio_places")
-
-        self.horizontalLayout_modes.addWidget(self.radio_places)
+        self.horizontalLayout_modes.addWidget(self.widget_scores_modes)
 
         self.horizontalSpacer_modes = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
@@ -382,11 +339,11 @@ class Ui_MainWindow(object):
         self.verticalLayout_charts.setContentsMargins(0, 0, 0, 0)
         self.widget_charts_host = QWidget(self.tab_charts)
         self.widget_charts_host.setObjectName("widget_charts_host")
-        sizePolicy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        sizePolicy.setHorizontalStretch(0)
-        sizePolicy.setVerticalStretch(0)
-        sizePolicy.setHeightForWidth(self.widget_charts_host.sizePolicy().hasHeightForWidth())
-        self.widget_charts_host.setSizePolicy(sizePolicy)
+        sizePolicy1 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        sizePolicy1.setHorizontalStretch(0)
+        sizePolicy1.setVerticalStretch(0)
+        sizePolicy1.setHeightForWidth(self.widget_charts_host.sizePolicy().hasHeightForWidth())
+        self.widget_charts_host.setSizePolicy(sizePolicy1)
 
         self.verticalLayout_charts.addWidget(self.widget_charts_host)
 
@@ -394,19 +351,19 @@ class Ui_MainWindow(object):
 
         self.verticalLayout_root.addWidget(self.tabWidget)
 
-        MainWindow.setCentralWidget(self.centralWidget)
-        self.menuBar = QMenuBar(MainWindow)
+        main_window.setCentralWidget(self.centralWidget)
+        self.menuBar = QMenuBar(main_window)
         self.menuBar.setObjectName("menuBar")
         self.menuBar.setGeometry(QRect(0, 0, 1100, 22))
         self.menuFile = QMenu(self.menuBar)
-        self.menuFile.setObjectName("menu_file")
+        self.menuFile.setObjectName("menuFile")
         self.menuSync = QMenu(self.menuBar)
-        self.menuSync.setObjectName("menu_sync")
+        self.menuSync.setObjectName("menuSync")
         self.menuSaves = QMenu(self.menuBar)
-        self.menuSaves.setObjectName("menu_saves")
+        self.menuSaves.setObjectName("menuSaves")
         self.menuHelp = QMenu(self.menuBar)
-        self.menuHelp.setObjectName("menu_help")
-        MainWindow.setMenuBar(self.menuBar)
+        self.menuHelp.setObjectName("menuHelp")
+        main_window.setMenuBar(self.menuBar)
 
         self.menuBar.addAction(self.menuFile.menuAction())
         self.menuBar.addAction(self.menuSync.menuAction())
@@ -429,8 +386,8 @@ class Ui_MainWindow(object):
         self.menuSaves.addAction(self.action_backup_db)
         self.menuHelp.addAction(self.actionAbout)
 
-        self.retranslateUi(MainWindow)
+        self.retranslateUi(main_window)
 
         self.tabWidget.setCurrentIndex(0)
 
-        QMetaObject.connectSlotsByName(MainWindow)
+        QMetaObject.connectSlotsByName(main_window)

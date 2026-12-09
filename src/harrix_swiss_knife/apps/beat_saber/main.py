@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QHBoxLayout,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
@@ -102,6 +103,7 @@ from harrix_swiss_knife.beat_saber_saves.pack import (
 )
 from harrix_swiss_knife.beat_saber_saves.paths import default_export_zip_path, pc_saves_dir, quest_remote_files_dir
 from harrix_swiss_knife.fluent.app_chrome import style_fluent_table
+from harrix_swiss_knife.fluent.widgets import FluentPivot
 from harrix_swiss_knife.installer.icon_assets import apply_window_icon
 from harrix_swiss_knife.integrations.bothub import BothubRequestState
 from harrix_swiss_knife.paths import get_config_path_str
@@ -160,6 +162,24 @@ _MODE_CAPTIONS = {
     "compare": "Compare: PC vs Quest; charts with no clear on either stay pale.",
     "places": "Places: leaderboard screenshots imported from Quest or PC.",
 }
+_SCORE_MODE_TABS: tuple[tuple[str, str, str], ...] = (
+    ("history", "History", "Recent clear events from sync and import history."),
+    (
+        "missing",
+        "Missing",
+        "Highlight charts you still need; already cleared rows stay visible but pale.",
+    ),
+    (
+        "compare",
+        "Compare",
+        "Compare PC and Quest ranks; charts with no clear on either stay pale.",
+    ),
+    (
+        "places",
+        "Places",
+        "Leaderboard places imported from screenshots, with freshness against local dat scores.",
+    ),
+)
 
 
 class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
@@ -189,6 +209,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._charts_panel: BeatSaberChartsPanel | None = None
         self._scores_splitter: QSplitter | None = None
         self._places_preview: PlacesScreenshotPreview | None = None
+        self._scores_mode_pivot: FluentPivot | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
         self._app_config: dict[str, Any] = h.dev.config_load(get_config_path_str())
@@ -870,6 +891,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         """Open song detail on double-click."""
         self._on_open_song_from_scores()
 
+    def _on_scores_mode_tab_changed(self, index: int) -> None:
+        """Update the pivot tooltip and refresh Scores for the selected mode tab."""
+        if 0 <= index < len(_SCORE_MODE_TABS) and self._scores_mode_pivot is not None:
+            self._scores_mode_pivot.setToolTip(_SCORE_MODE_TABS[index][2])
+        self._on_mode_changed()
+
     def _on_scores_search_commit(self) -> None:
         """Apply the debounced Scores search filter."""
         if self.tabWidget.currentWidget() is self.tab_scores:
@@ -1543,12 +1570,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         return index - 1
 
     def _selected_mode(self) -> str:
-        if self.radio_missing.isChecked():
-            return "missing"
-        if self.radio_compare.isChecked():
-            return "compare"
-        if self.radio_places.isChecked():
-            return "places"
+        pivot = self._scores_mode_pivot
+        if pivot is None:
+            return "history"
+        index = pivot.current()
+        if 0 <= index < len(_SCORE_MODE_TABS):
+            return _SCORE_MODE_TABS[index][0]
         return "history"
 
     def _selected_place_sort(self) -> str:
@@ -1693,6 +1720,29 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._charts_panel.set_app_config(self._app_config)
         layout.addWidget(self._charts_panel)
 
+    def _setup_scores_mode_tabs(self) -> None:
+        """Replace Scores mode radios with Fluent pivot tabs."""
+        host = self.widget_scores_modes
+        layout = host.layout()
+        if layout is None:
+            layout = QHBoxLayout(host)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                widget.deleteLater()
+
+        pivot = FluentPivot(host, items=[label for _mode, label, _tip in _SCORE_MODE_TABS])
+        pivot.setObjectName("scoresModePivot")
+        pivot.setToolTip(_SCORE_MODE_TABS[0][2])
+        pivot.current_changed.connect(self._on_scores_mode_tab_changed)
+        layout.addWidget(pivot)
+        layout.setAlignment(pivot, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self._scores_mode_pivot = pivot
+        self.label_mode_caption.setText(_MODE_CAPTIONS[_SCORE_MODE_TABS[0][0]])
+
     def _setup_scores_table(self) -> None:
         table = self.tableView_scores
         layout = self.verticalLayout_scores
@@ -1771,14 +1821,11 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.line_search.setToolTip("Filter Scores by song title or pack name")
         self._scores_search_timer.timeout.connect(self._on_scores_search_commit)
         self.line_search.textChanged.connect(self._on_scores_search_text_changed)
-        self.radio_history.toggled.connect(self._on_mode_changed)
-        self.radio_missing.toggled.connect(self._on_mode_changed)
-        self.radio_compare.toggled.connect(self._on_mode_changed)
-        self.radio_places.toggled.connect(self._on_mode_changed)
         self.tabWidget.currentChanged.connect(self._on_tab_changed)
         self.label_mode_caption.setStyleSheet(muted_caption_qss())
 
         self._pack_scores_header_controls()
+        self._setup_scores_mode_tabs()
         self._setup_albums_list()
         self._setup_scores_table()
         self._setup_charts_tab()
