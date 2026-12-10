@@ -209,6 +209,8 @@ class VisitedPlacesLocationService : Service() {
             LocationRequest
                 .Builder(Priority.PRIORITY_HIGH_ACCURACY, INTERVAL_MS)
                 .setMinUpdateIntervalMillis(MIN_INTERVAL_MS)
+                // Below ingest MinMoveMeters so walking steps still arrive; standing GPS often stays under this.
+                .setMinUpdateDistanceMeters(MIN_DELIVERY_DISTANCE_METERS)
                 .setWaitForAccurateLocation(false)
                 .build()
         fused.requestLocationUpdates(request, listener, Looper.getMainLooper()).addOnCompleteListener { task ->
@@ -348,6 +350,7 @@ class VisitedPlacesLocationService : Service() {
         // Dense enough for a neighborhood walk trail (geohash-9 ≈ 19 m cells).
         private const val INTERVAL_MS = 5_000L
         private const val MIN_INTERVAL_MS = 2_000L
+        private const val MIN_DELIVERY_DISTANCE_METERS = 10f
 
         private val mutableState = MutableStateFlow(TrackingState.Stopped)
         val state: StateFlow<TrackingState> = mutableState.asStateFlow()

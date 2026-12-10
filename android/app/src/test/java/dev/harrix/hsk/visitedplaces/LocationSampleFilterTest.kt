@@ -97,7 +97,7 @@ class LocationSampleFilterTest {
     }
 
     @Test
-    fun live_acceptsFreshFixAtSameCoordinates() {
+    fun live_rejectsStandingJitterUnderMinMoveWithoutNeedingDbNoise() {
         val last =
             LocationSampleFilter.AcceptedFix(
                 latitude = 55.7558,
@@ -105,7 +105,7 @@ class LocationSampleFilterTest {
                 timeMs = 1_000L,
                 cellId = "ucfv0",
             )
-        val result =
+        val same =
             LocationSampleFilter.evaluateLive(
                 latitude = last.latitude,
                 longitude = last.longitude,
@@ -113,7 +113,27 @@ class LocationSampleFilterTest {
                 timeMs = 1_000L + 5_000L,
                 lastAccepted = last,
             )
-        assertTrue(result is LocationFilterResult.Accept)
+        assertEquals("too_close", (same as LocationFilterResult.Reject).reason)
+        // ~11 m east — still under MinMoveMeters (20).
+        val near =
+            LocationSampleFilter.evaluateLive(
+                latitude = last.latitude,
+                longitude = last.longitude + 0.00015,
+                accuracyMeters = 15f,
+                timeMs = 1_000L + 10_000L,
+                lastAccepted = last,
+            )
+        assertEquals("too_close", (near as LocationFilterResult.Reject).reason)
+        // ~28 m east — enough to record the next trail step.
+        val moved =
+            LocationSampleFilter.evaluateLive(
+                latitude = last.latitude,
+                longitude = last.longitude + 0.0004,
+                accuracyMeters = 15f,
+                timeMs = 1_000L + 15_000L,
+                lastAccepted = last,
+            )
+        assertTrue(moved is LocationFilterResult.Accept)
     }
 
     @Test
@@ -124,7 +144,7 @@ class LocationSampleFilterTest {
     }
 
     @Test
-    fun live_acceptsNearbyFixAfterPause() {
+    fun live_stillRejectsSameCourtyardAfterLongPause() {
         val last =
             LocationSampleFilter.AcceptedFix(
                 latitude = 55.7558,
@@ -132,7 +152,7 @@ class LocationSampleFilterTest {
                 timeMs = 1_000L,
                 cellId = "ucfv0",
             )
-        // Same courtyard after overnight / long pause — must start a new day trail.
+        // Overnight GPS at the same desk must not grow the trail or reject table.
         val result =
             LocationSampleFilter.evaluateLive(
                 latitude = 55.75581,
@@ -141,11 +161,11 @@ class LocationSampleFilterTest {
                 timeMs = 1_000L + 3L * 60_000L,
                 lastAccepted = last,
             )
-        assertTrue(result is LocationFilterResult.Accept)
+        assertEquals("too_close", (result as LocationFilterResult.Reject).reason)
     }
 
     @Test
-    fun live_acceptsShortWalkIntoNextGeohashCell() {
+    fun live_acceptsShortWalkPastMinMove() {
         val last =
             LocationSampleFilter.AcceptedFix(
                 latitude = 55.7558,
@@ -153,10 +173,10 @@ class LocationSampleFilterTest {
                 timeMs = 1_000L,
                 cellId = "ucfv0",
             )
-        // ~8 m courtyard step — must record for day trails (old 12–25 m gates dropped these).
+        // ~25 m courtyard step — past MinMoveMeters, keep the trail point.
         val result =
             LocationSampleFilter.evaluateLive(
-                latitude = 55.75587,
+                latitude = 55.75602,
                 longitude = 37.6173,
                 accuracyMeters = 15f,
                 timeMs = 1_000L + 20_000L,

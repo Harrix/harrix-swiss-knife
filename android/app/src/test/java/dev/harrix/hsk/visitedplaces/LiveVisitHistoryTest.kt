@@ -6,6 +6,7 @@ import dev.harrix.hsk.ui.visitedplaces.livePathFeatures
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.maplibre.geojson.LineString
@@ -76,6 +77,17 @@ class LiveVisitHistoryTest {
         database.recordLiveHit(newLat, a.second, day.startMs + 1)
         assertEquals(listOf(a.first, newLat), cells(day).map { it.lat })
         assertEquals(1, database.liveSampleStats().repeatCount)
+    }
+
+    @Test
+    fun standingJitterIsNotAcceptedOrPersistedAsReject() {
+        val prefs = VisitedPlacesPreferences(app)
+        val ingest = LiveVisitIngest(database, prefs)
+        assertTrue(ingest.onLocation(a.first, a.second, 10f, day.startMs))
+        assertEquals(false, ingest.onLocation(a.first, a.second + 0.00005, 10f, day.startMs + 5_000L))
+        assertEquals(1, database.liveSampleStats(day.startMs, day.endExclusiveMs).acceptedCount)
+        assertEquals(0, database.liveSampleStats(day.startMs, day.endExclusiveMs).rejectedCount)
+        assertEquals("too_close", prefs.lastRejectReason)
     }
 
     @Test

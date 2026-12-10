@@ -5,9 +5,9 @@ import android.util.Log
 /**
  * Applies live filters and upserts accepted visits.
  *
- * Every accepted fix writes the cell immediately (no multi-sample dwell gate), so a short
- * walk still paints a trail. Repeated coordinates belong to the day history just like new
- * cells; only the overview is grouped by cell.
+ * Accepted fixes write immediately (no multi-sample dwell gate). Standing GPS jitter under
+ * [LocationSampleFilter.MinMoveMeters] is dropped without growing `live_reject`. Leaving and
+ * returning still paints A–B–A because the return is compared to the last accepted move.
  */
 class LiveVisitIngest(
     private val database: VisitedPlacesDatabase,
@@ -57,8 +57,13 @@ class LiveVisitIngest(
     }
 
     internal fun recordReject(latitude: Double, longitude: Double, accuracyMeters: Float?, timeMs: Long, reason: String) {
-        database.insertLiveReject(latitude, longitude, accuracyMeters, timeMs, reason)
         preferences.saveLastReject(reason, timeMs)
+        // Standing jitter and cached fused samples are expected noise — log only.
+        if (reason in EphemeralRejectReasons) {
+            Log.d(TAG, "skip $reason acc=$accuracyMeters t=$timeMs")
+            return
+        }
+        database.insertLiveReject(latitude, longitude, accuracyMeters, timeMs, reason)
         Log.d(TAG, "reject $reason acc=$accuracyMeters t=$timeMs")
     }
 
@@ -80,5 +85,8 @@ class LiveVisitIngest(
 
     companion object {
         private const val TAG = "VisitedPlacesTrack"
+
+        /** High-rate noise while standing or replaying cached fixes — never persist rows. */
+        internal val EphemeralRejectReasons: Set<String> = setOf("too_close", "stale")
     }
 }
