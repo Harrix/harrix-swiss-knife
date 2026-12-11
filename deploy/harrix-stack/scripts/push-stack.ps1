@@ -9,16 +9,25 @@ param(
 $ErrorActionPreference = "Stop"
 $LocalStack = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Upload = "/tmp/harrix-stack-upload"
+$Utf8NoBom = New-Object System.Text.UTF8Encoding $false
 
-# PowerShell appends CRLF to piped text, so the remote side strips `\r` before bash runs it.
+# Write a LF script without BOM, then feed it to remote bash (avoids PowerShell BOM/CRLF traps).
 function Invoke-Remote([string]$Script) {
-    $Script | ssh -o BatchMode=yes $HostAlias "tr -d '\r' | bash -s"
-    if ($LASTEXITCODE -ne 0) { throw "Remote command failed on $HostAlias" }
+    $tmp = Join-Path $env:TEMP ("hsk-remote-" + [guid]::NewGuid().ToString("N") + ".sh")
+    try {
+        $normalized = ($Script -replace "`r`n", "`n" -replace "`r", "`n")
+        [System.IO.File]::WriteAllText($tmp, $normalized, $Utf8NoBom)
+        cmd /c "type `"$tmp`" | ssh -o BatchMode=yes $HostAlias bash -s"
+        if ($LASTEXITCODE -ne 0) { throw "Remote command failed on $HostAlias" }
+    }
+    finally {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    }
 }
 
 Invoke-Remote "rm -rf $Upload && mkdir -p $Upload $RemoteDir"
 
-$items = @("docker-compose.yml", "Caddyfile", ".env.example", "README.md", "api", "git", "host", "scripts", "www-seed")
+$items = @("docker-compose.yml", "Caddyfile", ".env.example", "README.md", "api", "git", "host", "coming-soon", "scripts", "www-seed")
 foreach ($item in $items) {
     scp -r -q (Join-Path $LocalStack $item) "${HostAlias}:$Upload/"
     if ($LASTEXITCODE -ne 0) { throw "Upload of $item failed" }

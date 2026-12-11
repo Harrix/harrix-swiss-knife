@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Harrix — скоро</title>
+    <style>
+      :root {
+        --ink: #1a1d21;
+        --muted: #5c6370;
+        --brand: #3a78bc;
+        --brand-ink: #2a5687;
+        --surface: #f3f7fb;
+        --hairline: #e0e0e0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 2rem 1.25rem;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(ellipse 80% 50% at 50% -10%, #d6e6f5 0%, transparent 55%),
+          linear-gradient(180deg, #f8fafc 0%, var(--surface) 100%);
+      }
+      main {
+        width: min(32rem, 100%);
+        text-align: center;
+      }
+      .mark {
+        display: inline-block;
+        margin: 0 0 1.25rem;
+        font-size: 0.85rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--brand-ink);
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: clamp(1.75rem, 4vw, 2.25rem);
+        font-weight: 650;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0;
+        font-size: 1.05rem;
+        line-height: 1.55;
+        color: var(--muted);
+      }
+      .en {
+        margin-top: 0.85rem;
+        font-size: 0.95rem;
+      }
+      .rule {
+        width: 3rem;
+        height: 2px;
+        margin: 1.5rem auto;
+        background: var(--brand);
+        border-radius: 1px;
+      }
+      a {
+        color: var(--brand);
+        text-decoration: none;
+      }
+      a:hover {
+        color: var(--brand-ink);
+        text-decoration: underline;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="mark">harrix.dev</p>
+      <h1>Сайт ещё не готов</h1>
+      <p>Идёт сборка и наполнение. Загляните позже.</p>
+      <div class="rule" aria-hidden="true"></div>
+      <p class="en">This site is under construction. Please check back later.</p>
+    </main>
+  </body>
+</html>

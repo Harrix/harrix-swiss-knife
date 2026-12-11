@@ -8,6 +8,7 @@ Docker Compose + Git deploy for <https://harrix.dev> (Time4VPS, Ubuntu 24.04; Cl
 ## Contents
 
 - [TLS and Cloudflare](#tls-and-cloudflare)
+- [Coming soon / preview](#coming-soon--preview)
 - [Install or update](#install-or-update)
 - [HSK settings](#hsk-settings)
 - [API (`/api`)](#api-api)
@@ -37,6 +38,18 @@ Cloudflare holds the domain and DNS only (grey cloud / DNS only). A/AAAA records
 Caddy obtains and renews Let's Encrypt certificates automatically (HTTP-01 on port 80). Do not point an orange-cloud proxy at this stack unless you switch TLS back to a Cloudflare Origin CA setup.
 
 CAA at the DNS zone should allow `letsencrypt.org` (already set for `harrix.dev`).
+
+## Coming soon / preview
+
+While `COMING_SOON=1` in `/opt/harrix-stack/.env`, Caddy serves `coming-soon/index.html` to visitors. The generated site in `/var/www/harrix.dev` stays deployed; Git push from HSK is unchanged.
+
+Preview the real site in your browser:
+
+1. Open `https://harrix.dev/_preview?token=<PREVIEW_TOKEN>` (token from `.env`).
+2. Caddy sets an HttpOnly cookie for 30 days and redirects to `/`.
+3. Turn the stub back on for this browser: `https://harrix.dev/_preview/off`.
+
+Disable the gate for everyone: set `COMING_SOON=0`, then `docker compose up -d` (or re-run `push-stack.ps1`). Edit the stub HTML in `coming-soon/` and redeploy the stack (not the site Git repo).
 
 ## Install or update
 

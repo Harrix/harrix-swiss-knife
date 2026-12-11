@@ -1,8 +1,38 @@
 # Direct origin TLS via Let's Encrypt (DNS only at Cloudflare; no orange-cloud proxy).
 # ACME HTTP-01 uses :80; browsers then get a public certificate on :443.
+#
+# Coming soon gate (COMING_SOON=1): visitors without a preview cookie see /coming-soon.
+# Unlock:  https://harrix.dev/_preview?token=<PREVIEW_TOKEN>
+# Lock:    https://harrix.dev/_preview/off
 
 (site) {
 	encode gzip zstd
+
+	# Unlock full site for this browser (HttpOnly cookie = PREVIEW_TOKEN).
+	handle /_preview {
+		@valid_token query token={$PREVIEW_TOKEN}
+		handle @valid_token {
+			header Set-Cookie "harrix_preview={$PREVIEW_TOKEN}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"
+			redir * / 302
+		}
+		respond "Invalid or missing preview token." 403
+	}
+
+	handle /_preview/off {
+		header Set-Cookie "harrix_preview=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+		redir * / 302
+	}
+
+	# Stub for everyone else while COMING_SOON=1 (adapt-time env from compose).
+	@show_stub {
+		expression `"{$COMING_SOON}" == "1" && {http.request.cookie.harrix_preview} != "{$PREVIEW_TOKEN}"`
+	}
+	handle @show_stub {
+		root * /coming-soon
+		rewrite * /index.html
+		header Cache-Control "no-store"
+		file_server
+	}
 
 	# Reserved for FastAPI (search / sync). Enable api profile and uncomment:
 	# handle /api/* {

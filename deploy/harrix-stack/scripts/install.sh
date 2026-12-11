@@ -85,6 +85,14 @@ if [[ ! -f "${STACK_DIR}/.env" ]]; then
   sed "s/^DOMAIN=.*/DOMAIN=${DOMAIN}/" "${STACK_DIR}/.env.example" >"${STACK_DIR}/.env"
 fi
 
+# Ensure coming-soon gate keys exist; generate PREVIEW_TOKEN when unset / placeholder.
+grep -q '^COMING_SOON=' "${STACK_DIR}/.env" || echo 'COMING_SOON=1' >>"${STACK_DIR}/.env"
+if ! grep -q '^PREVIEW_TOKEN=' "${STACK_DIR}/.env"; then
+  echo "PREVIEW_TOKEN=$(openssl rand -hex 24)" >>"${STACK_DIR}/.env"
+elif grep -qE '^PREVIEW_TOKEN=(change-me)?$' "${STACK_DIR}/.env"; then
+  sed -i "s|^PREVIEW_TOKEN=.*|PREVIEW_TOKEN=$(openssl rand -hex 24)|" "${STACK_DIR}/.env"
+fi
+
 echo "==> Freeing ports 80/443 from host web servers"
 for svc in nginx apache2 caddy; do
   if systemctl is-active --quiet "${svc}" 2>/dev/null; then

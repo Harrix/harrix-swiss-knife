@@ -12,9 +12,12 @@ services:
       - "443:443"
     environment:
       DOMAIN: ${DOMAIN:-harrix.dev}
+      COMING_SOON: ${COMING_SOON:-1}
+      PREVIEW_TOKEN: ${PREVIEW_TOKEN:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./certs:/certs:ro
+      - ./coming-soon:/coming-soon:ro
       - /var/www/harrix.dev:/srv:ro
       - caddy_data:/data
       - caddy_config:/config
