@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import MagicMock
 
 from harrix_swiss_knife.apps.git_commit import window as git_commit_window
 from harrix_swiss_knife.apps.git_commit.window import (
@@ -31,6 +32,20 @@ def test_modified_uses_square_letter_m() -> None:
 def test_stop_active_git_commit_window_noop_without_window() -> None:
     """Quit cleanup is safe when the Git commit window was never opened."""
     stop_active_git_commit_window()
+
+
+def test_sync_busy_chrome_disables_commit_tabs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Git toast job must block repository, file, and tab interaction."""
+    window = DirtyReposCommitWindow.__new__(DirtyReposCommitWindow)
+    window._busy = True
+    tab = MagicMock()
+    window.tabWidget = tab
+    monkeypatch.setattr(window, "_ui_alive", lambda: True)
+    window._sync_busy_chrome()
+    window._busy = False
+    window._sync_busy_chrome()
+    enabled_calls = [call.args[0] for call in tab.setEnabled.call_args_list]
+    assert enabled_calls == [False, True]
 
 
 def test_ui_alive_false_when_closing(monkeypatch: pytest.MonkeyPatch) -> None:

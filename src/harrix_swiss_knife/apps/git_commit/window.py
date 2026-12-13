@@ -1752,6 +1752,12 @@ class DirtyReposCommitWindow(QDialog):
             return
         item.setForeground(palette.text_secondary)
 
+    def _sync_busy_chrome(self) -> None:
+        """Block the Commit and Charts pages while a Git toast job is running."""
+        if not self._ui_alive():
+            return
+        self.tabWidget.setEnabled(not self._busy)
+
     def _sync_suggestions_empty(self) -> None:
         """Show a hint when the suggestions list has no rows."""
         if self._suggestions.count():
@@ -1776,6 +1782,7 @@ class DirtyReposCommitWindow(QDialog):
     def _update_commit_enabled(self) -> None:
         if not self._ui_alive():
             return
+        self._sync_busy_chrome()
         enabled = (
             not self._busy
             and self._current_repo() is not None
