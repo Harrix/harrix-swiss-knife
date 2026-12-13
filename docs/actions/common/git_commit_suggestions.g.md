@@ -12,6 +12,7 @@ lang: en
 ## Contents
 
 - [🏛️ Class `CommitHistoryEntry`](#%EF%B8%8F-class-commithistoryentry)
+- [🔧 Function `canonical_commit_subject`](#-function-canonical_commit_subject)
 - [🔧 Function `load_commit_history`](#-function-load_commit_history)
 - [🔧 Function `load_quick_paste_phrases`](#-function-load_quick_paste_phrases)
 - [🔧 Function `order_suggestions_for_filter`](#-function-order_suggestions_for_filter)
@@ -36,6 +37,27 @@ class CommitHistoryEntry:
 
     subject: str
     paths: frozenset[str]
+```
+
+</details>
+
+## 🔧 Function `canonical_commit_subject`
+
+```python
+def canonical_commit_subject(subject: str) -> str
+```
+
+Rewrite known misspellings in a commit subject.
+
+Git history and Quick Paste can still contain `Promts.md`; suggestions
+should only offer the correct `Prompts.md` filename.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def canonical_commit_subject(subject: str) -> str:
+    return subject.replace("Promts.md", "Prompts.md")
 ```
 
 </details>
@@ -189,7 +211,7 @@ def rank_commit_subjects(
     result: list[str] = []
 
     def add(subject: str) -> None:
-        text = subject.strip()
+        text = canonical_commit_subject(subject.strip())
         if not text or text in seen:
             return
         seen.add(text)

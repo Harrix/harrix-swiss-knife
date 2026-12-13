@@ -20,6 +20,16 @@ class CommitHistoryEntry:
     paths: frozenset[str]
 
 
+def canonical_commit_subject(subject: str) -> str:
+    """Rewrite known misspellings in a commit subject.
+
+    Git history and Quick Paste can still contain `Promts.md`; suggestions
+    should only offer the correct `Prompts.md` filename.
+
+    """
+    return subject.replace("Promts.md", "Prompts.md")
+
+
 def load_commit_history(repo: Path, *, limit: int = _DEFAULT_HISTORY_LIMIT) -> list[CommitHistoryEntry]:
     """Return recent commits with path sets (newest first)."""
     repo = repo.resolve()
@@ -110,7 +120,7 @@ def rank_commit_subjects(
     result: list[str] = []
 
     def add(subject: str) -> None:
-        text = subject.strip()
+        text = canonical_commit_subject(subject.strip())
         if not text or text in seen:
             return
         seen.add(text)
