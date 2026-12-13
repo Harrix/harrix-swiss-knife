@@ -45,6 +45,16 @@ def test_parse_commit_history_log() -> None:
     assert entries[1].paths == frozenset({"README.md"})
 
 
+def test_rank_boosts_prompts_phrase_for_promts_file() -> None:
+    ranked = rank_commit_subjects(
+        {"Promts/Promts.md"},
+        [],
+        ["Add", "⬆️ Update Prompts.md", "⬆️ Update packages"],
+    )
+    assert ranked[0] == "⬆️ Update Prompts.md"
+    assert "⬆️ Update Promts.md" not in ranked
+
+
 def test_rank_checkbox_set_changes_exact_match() -> None:
     history = [
         CommitHistoryEntry("only uv", frozenset({"uv.lock"})),

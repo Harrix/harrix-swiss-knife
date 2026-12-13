@@ -10,6 +10,10 @@ from harrix_swiss_knife.actions.common.git_cmd import git_run
 from harrix_swiss_knife.keyboard_layout_search import command_matches_search
 
 _DEFAULT_HISTORY_LIMIT = 100
+_FILENAME_ALIASES = {
+    "promts.md": "Prompts.md",
+    "prompts.md": "Promts.md",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +32,20 @@ def canonical_commit_subject(subject: str) -> str:
 
     """
     return subject.replace("Promts.md", "Prompts.md")
+
+
+def filenames_for_suggestion_match(paths: frozenset[str] | set[str]) -> set[str]:
+    """Return basenames plus known aliases (`Promts.md` ↔ `Prompts.md`)."""
+    names: set[str] = set()
+    for path in paths:
+        name = path.replace("\\", "/").rsplit("/", 1)[-1].strip()
+        if not name:
+            continue
+        names.add(name)
+        alias = _FILENAME_ALIASES.get(name.casefold())
+        if alias:
+            names.add(alias)
+    return names
 
 
 def load_commit_history(repo: Path, *, limit: int = _DEFAULT_HISTORY_LIMIT) -> list[CommitHistoryEntry]:
@@ -110,12 +128,15 @@ def rank_commit_subjects(
     history: list[CommitHistoryEntry],
     quick_paste: list[str],
 ) -> list[str]:
-    """Order subjects: same-files history, frequency, then Quick Paste.
+    """Order subjects: same-files history, name matches, frequency, then Quick Paste.
 
     Dedupes by exact subject; preserves first-seen order within each tier.
+    Selected basenames also boost Quick Paste phrases that mention them
+    (`Promts.md` matches `Update Prompts.md`).
 
     """
     selected = frozenset(path.replace("\\", "/") for path in selected_paths if path.strip())
+    selected_names = filenames_for_suggestion_match(selected)
     seen: set[str] = set()
     result: list[str] = []
 
@@ -125,6 +146,10 @@ def rank_commit_subjects(
             return
         seen.add(text)
         result.append(text)
+
+    def mentions_selected(subject: str) -> bool:
+        text = canonical_commit_subject(subject).casefold()
+        return any(name.casefold() in text for name in selected_names)
 
     if selected:
         for entry in history:
@@ -137,6 +162,15 @@ def rank_commit_subjects(
                 continue
             if selected <= entry.paths or entry.paths <= selected:
                 add(entry.subject)
+        for entry in history:
+            if filenames_for_suggestion_match(entry.paths) & selected_names:
+                add(entry.subject)
+        for entry in history:
+            if mentions_selected(entry.subject):
+                add(entry.subject)
+        for phrase in quick_paste:
+            if mentions_selected(phrase):
+                add(phrase)
 
     remaining_subjects = [entry.subject.strip() for entry in history if entry.subject.strip()]
     counts = Counter(remaining_subjects)

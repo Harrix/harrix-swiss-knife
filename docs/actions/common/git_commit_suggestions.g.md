@@ -13,6 +13,7 @@ lang: en
 
 - [🏛️ Class `CommitHistoryEntry`](#%EF%B8%8F-class-commithistoryentry)
 - [🔧 Function `canonical_commit_subject`](#-function-canonical_commit_subject)
+- [🔧 Function `filenames_for_suggestion_match`](#-function-filenames_for_suggestion_match)
 - [🔧 Function `load_commit_history`](#-function-load_commit_history)
 - [🔧 Function `load_quick_paste_phrases`](#-function-load_quick_paste_phrases)
 - [🔧 Function `order_suggestions_for_filter`](#-function-order_suggestions_for_filter)
@@ -58,6 +59,33 @@ should only offer the correct `Prompts.md` filename.
 ```python
 def canonical_commit_subject(subject: str) -> str:
     return subject.replace("Promts.md", "Prompts.md")
+```
+
+</details>
+
+## 🔧 Function `filenames_for_suggestion_match`
+
+```python
+def filenames_for_suggestion_match(paths: frozenset[str] | set[str]) -> set[str]
+```
+
+Return basenames plus known aliases (`Promts.md` ↔ `Prompts.md`).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def filenames_for_suggestion_match(paths: frozenset[str] | set[str]) -> set[str]:
+    names: set[str] = set()
+    for path in paths:
+        name = path.replace("\\", "/").rsplit("/", 1)[-1].strip()
+        if not name:
+            continue
+        names.add(name)
+        alias = _FILENAME_ALIASES.get(name.casefold())
+        if alias:
+            names.add(alias)
+    return names
 ```
 
 </details>
@@ -193,9 +221,11 @@ def parse_commit_history_log(stdout: str) -> list[CommitHistoryEntry]:
 def rank_commit_subjects(selected_paths: set[str] | frozenset[str], history: list[CommitHistoryEntry], quick_paste: list[str]) -> list[str]
 ```
 
-Order subjects: same-files history, frequency, then Quick Paste.
+Order subjects: same-files history, name matches, frequency, then Quick Paste.
 
 Dedupes by exact subject; preserves first-seen order within each tier.
+Selected basenames also boost Quick Paste phrases that mention them
+(`Promts.md` matches `Update Prompts.md`).
 
 <details>
 <summary>Code:</summary>
@@ -207,6 +237,7 @@ def rank_commit_subjects(
     quick_paste: list[str],
 ) -> list[str]:
     selected = frozenset(path.replace("\\", "/") for path in selected_paths if path.strip())
+    selected_names = filenames_for_suggestion_match(selected)
     seen: set[str] = set()
     result: list[str] = []
 
@@ -216,6 +247,10 @@ def rank_commit_subjects(
             return
         seen.add(text)
         result.append(text)
+
+    def mentions_selected(subject: str) -> bool:
+        text = canonical_commit_subject(subject).casefold()
+        return any(name.casefold() in text for name in selected_names)
 
     if selected:
         for entry in history:
@@ -228,6 +263,15 @@ def rank_commit_subjects(
                 continue
             if selected <= entry.paths or entry.paths <= selected:
                 add(entry.subject)
+        for entry in history:
+            if filenames_for_suggestion_match(entry.paths) & selected_names:
+                add(entry.subject)
+        for entry in history:
+            if mentions_selected(entry.subject):
+                add(entry.subject)
+        for phrase in quick_paste:
+            if mentions_selected(phrase):
+                add(phrase)
 
     remaining_subjects = [entry.subject.strip() for entry in history if entry.subject.strip()]
     counts = Counter(remaining_subjects)
