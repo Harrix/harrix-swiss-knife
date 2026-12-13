@@ -394,6 +394,25 @@ class DirtyReposCommitWindow(QDialog):
             self._suggestions.addItem(item)
         self._sync_suggestions_empty()
 
+    def _apply_updated_statuses(
+        self,
+        updated: Sequence[DirtyRepoStatus],
+        *,
+        prefer: Path | None = None,
+        announce_all_clean: bool = False,
+    ) -> None:
+        """Merge freshly scanned repositories into the list and rebuild the UI."""
+        if not updated:
+            return
+        had_attention = any(status.needs_attention for status in self._statuses)
+        statuses = replace_repo_statuses(self._statuses, updated, prefer_first=prefer)
+        self._set_statuses(statuses)
+        attention_left = any(status.needs_attention for status in statuses)
+        save_git_repos_all_clean(all_clean=not attention_left)
+        if announce_all_clean and had_attention and not attention_left:
+            self._toast("Nothing left to commit or push")
+            self._emit_line("✅ Nothing left to commit or push")
+
     def _apply_visibility_statuses(self, found: dict[Path, tuple[str, int]]) -> None:
         """Store cloud unpushed counts discovered while resolving visibility."""
         updated: list[DirtyRepoStatus] = []
@@ -480,11 +499,7 @@ class DirtyReposCommitWindow(QDialog):
 
         def done(status: DirtyRepoStatus) -> None:
             self._history_by_repo.pop(repo, None)
-            statuses = [item for item in self._statuses if item.path != repo]
-            statuses.append(status)
-            ordered = order_repo_statuses(statuses, prefer_first=repo)
-            self._set_statuses(ordered)
-            save_git_repos_all_clean(all_clean=not any(row.needs_attention for row in ordered))
+            self._apply_updated_statuses([status], prefer=repo)
             if status.needs_attention:
                 self._toast(f"{label}: {status.list_label()}")
                 self._emit_line(f"✅ {label}: {status.list_label()}")
@@ -629,38 +644,26 @@ class DirtyReposCommitWindow(QDialog):
         self._run_worker(work, done, busy=False)
 
     def _load_repo_details_async(self, repo: Path) -> None:
-        def work() -> tuple[list[ChangedFile], list[CommitHistoryEntry]]:
-            files = list_changed_files(repo)
+        generation = self._visibility_generation
+
+        def work() -> tuple[DirtyRepoStatus, list[CommitHistoryEntry]]:
+            status = build_repo_status(repo, resolve_visibility=False, fresh_unpushed=True)
             history = self._history_by_repo.get(repo)
             if history is None:
                 history = load_commit_history(repo)
-            return files, history
+            return status, history
 
-        def done(payload: tuple[list[ChangedFile], list[CommitHistoryEntry]]) -> None:
-            files, history = payload
+        def done(payload: tuple[DirtyRepoStatus, list[CommitHistoryEntry]]) -> None:
+            if generation != self._visibility_generation:
+                return
+            status, history = payload
             self._history_by_repo[repo] = history
+            self._patch_repo_status(status)
             if self._current_repo() != repo:
                 return
-            if not files:
-                status = self._current_status()
-                if status is not None and is_cloud_access(status.access_kind) and status.unpushed > 0:
-                    self._populate_files([])
-                    self._clear_suggestions()
-                    self._show_unpushed_note(status)
-                    return
-                if status is not None and status.needs_attention:
-                    self._refresh_known_dirty(prefer=repo)
-                    return
-                self._populate_files([])
-                self._clear_suggestions()
-                self._show_diff_text("")
-                self._update_commit_enabled()
-                return
-            self._populate_files(files)
-            self._rebuild_suggestions()
-            self._load_diff_async()
+            self._show_status_details(status)
 
-        self._run_worker(work, done)
+        self._run_worker(work, done, busy=False)
 
     def _matching_suggestion_rows(self) -> list[int]:
         rows: list[int] = []
@@ -751,17 +754,23 @@ class DirtyReposCommitWindow(QDialog):
         subject = self._subject.text().strip()
         if not paths or not subject:
             return
+        self._visibility_generation += 1
 
-        def work() -> tuple[bool, str]:
-            return commit_selected_paths(repo, paths, subject)
+        def work() -> tuple[bool, str, DirtyRepoStatus | None]:
+            ok, detail = commit_selected_paths(repo, paths, subject)
+            if not ok:
+                return False, detail, None
+            return True, detail, build_repo_status(repo, resolve_visibility=False, fresh_unpushed=True)
 
-        def done(result: tuple[bool, str]) -> None:
-            ok, detail = result
+        def done(result: tuple[bool, str, DirtyRepoStatus | None]) -> None:
+            ok, detail, status = result
             if ok:
                 self._toast(f"Committed {repo.name}")
                 self._emit_line(f"✅ {repo.name}: committed — {detail}")
                 self._subject.clear()
-                self._refresh_known_dirty(prefer=repo)
+                self._history_by_repo.pop(repo, None)
+                if status is not None:
+                    self._apply_updated_statuses([status], prefer=repo, announce_all_clean=True)
                 self._refresh_commit_summary()
             else:
                 self._toast(detail)
@@ -781,16 +790,18 @@ class DirtyReposCommitWindow(QDialog):
         subject = self._subject.text().strip()
         if not paths or not subject:
             return
+        self._visibility_generation += 1
 
-        def work() -> tuple[bool, str, bool | None]:
+        def work() -> tuple[bool, str, bool | None, DirtyRepoStatus | None]:
             ok, detail = commit_selected_paths(repo, paths, subject)
             if not ok:
-                return False, detail, None
+                return False, detail, None, None
             push_ok, push_detail = push_current_branch(repo)
-            return True, push_detail, push_ok
+            status = build_repo_status(repo, resolve_visibility=False, fresh_unpushed=True)
+            return True, push_detail, push_ok, status
 
-        def done(result: tuple[bool, str, bool | None]) -> None:
-            ok, detail, pushed = result
+        def done(result: tuple[bool, str, bool | None, DirtyRepoStatus | None]) -> None:
+            ok, detail, pushed, status = result
             if not ok:
                 self._toast(detail)
                 self._emit_line(f"❌ {repo.name}: {detail}")
@@ -803,7 +814,9 @@ class DirtyReposCommitWindow(QDialog):
                 self._toast(f"Committed {repo.name}; push failed")
                 self._emit_line(f"✅ {repo.name}: committed")
                 self._emit_line(f"❌ {repo.name}: push failed — {detail}")
-            self._refresh_known_dirty(prefer=repo)
+            self._history_by_repo.pop(repo, None)
+            if status is not None:
+                self._apply_updated_statuses([status], prefer=repo, announce_all_clean=True)
             self._refresh_commit_summary()
 
         self._run_worker(work, done, busy_message=f"Committing and pushing {repo.name}…")
@@ -834,18 +847,23 @@ class DirtyReposCommitWindow(QDialog):
         self._refresh_timer.stop()
         self.tabWidget.setCurrentIndex(0)
 
-        def work() -> tuple[bool, str]:
-            return discard_changed_paths_in_subprocess(repo, paths)
+        def work() -> tuple[bool, str, DirtyRepoStatus | None]:
+            ok, detail = discard_changed_paths_in_subprocess(repo, paths)
+            if not ok:
+                return False, detail, None
+            return True, detail, build_repo_status(repo, resolve_visibility=False, fresh_unpushed=True)
 
-        def done(result: tuple[bool, str]) -> None:
+        def done(result: tuple[bool, str, DirtyRepoStatus | None]) -> None:
             if not self._refresh_timer.isActive():
                 self._refresh_timer.start()
             self.tabWidget.setCurrentIndex(0)
-            ok, detail = result
+            ok, detail, status = result
             if ok:
                 self._toast(f"Discarded {len(paths)} {noun}")
                 self._emit_line(f"↩️ {repo.name}: discarded — {detail}")
-                self._refresh_known_dirty(prefer=repo)
+                self._history_by_repo.pop(repo, None)
+                if status is not None:
+                    self._apply_updated_statuses([status], prefer=repo, announce_all_clean=True)
             else:
                 self._toast(detail)
                 self._emit_line(f"❌ {repo.name}: {detail}")
@@ -891,26 +909,38 @@ class DirtyReposCommitWindow(QDialog):
         self._refresh_timer.stop()
         self.tabWidget.setCurrentIndex(0)
 
-        def work() -> list[tuple[Path, bool, str]]:
-            results: list[tuple[Path, bool, str]] = []
+        def work() -> list[tuple[Path, bool, str, DirtyRepoStatus | None]]:
+            results: list[tuple[Path, bool, str, DirtyRepoStatus | None]] = []
             for repo in dirty_repos:
                 paths = [changed.path for changed in list_changed_files(repo)]
                 if not paths:
-                    results.append((repo, True, "No uncommitted changes"))
+                    results.append(
+                        (
+                            repo,
+                            True,
+                            "No uncommitted changes",
+                            build_repo_status(repo, resolve_visibility=False, fresh_unpushed=True),
+                        ),
+                    )
                     continue
                 ok, detail = discard_changed_paths_in_subprocess(repo, paths)
-                results.append((repo, ok, detail))
+                status = build_repo_status(repo, resolve_visibility=False, fresh_unpushed=True) if ok else None
+                results.append((repo, ok, detail, status))
             return results
 
-        def done(results: list[tuple[Path, bool, str]]) -> None:
+        def done(results: list[tuple[Path, bool, str, DirtyRepoStatus | None]]) -> None:
             if not self._refresh_timer.isActive():
                 self._refresh_timer.start()
             self.tabWidget.setCurrentIndex(0)
             ok_count = 0
-            for repo, ok, detail in results:
+            updated: list[DirtyRepoStatus] = []
+            for repo, ok, detail, status in results:
                 if ok:
                     ok_count += 1
                     self._emit_line(f"↩️ {repo.name}: discarded — {detail}")
+                    self._history_by_repo.pop(repo, None)
+                    if status is not None:
+                        updated.append(status)
                 else:
                     self._emit_line(f"❌ {repo.name}: {detail}")
             failed_count = len(results) - ok_count
@@ -921,7 +951,7 @@ class DirtyReposCommitWindow(QDialog):
             else:
                 self._toast(f"Discarded {ok_count}; failed {failed_count}")
             prefer = dirty_repos[0] if dirty_repos else None
-            self._refresh_known_dirty(prefer=prefer)
+            self._apply_updated_statuses(updated, prefer=prefer, announce_all_clean=True)
 
         def failed(_message: str) -> None:
             if not self._refresh_timer.isActive():
@@ -991,16 +1021,21 @@ class DirtyReposCommitWindow(QDialog):
         if status is None or self._busy or status.access_kind == "local" or status.unpushed <= 0:
             return
         repo = status.path
+        self._visibility_generation += 1
 
-        def work() -> tuple[bool, str]:
-            return push_current_branch(repo)
+        def work() -> tuple[bool, str, DirtyRepoStatus | None]:
+            ok, detail = push_current_branch(repo)
+            if not ok:
+                return False, detail, None
+            return True, detail, build_repo_status(repo, resolve_visibility=False, fresh_unpushed=True)
 
-        def done(result: tuple[bool, str]) -> None:
-            ok, detail = result
+        def done(result: tuple[bool, str, DirtyRepoStatus | None]) -> None:
+            ok, detail, fresh = result
             if ok:
                 self._toast(f"Pushed {repo.name}")
                 self._emit_line(f"✅ {repo.name}: pushed — {detail}")
-                self._refresh_known_dirty(prefer=repo)
+                if fresh is not None:
+                    self._apply_updated_statuses([fresh], prefer=repo, announce_all_clean=True)
             else:
                 self._toast(detail)
                 self._emit_line(f"❌ {repo.name}: {detail}")
@@ -1017,20 +1052,25 @@ class DirtyReposCommitWindow(QDialog):
             return
         repos = [status.path for status in pushable]
         noun = "repository" if len(repos) == 1 else "repositories"
+        self._visibility_generation += 1
 
-        def work() -> list[tuple[Path, bool, str]]:
-            results: list[tuple[Path, bool, str]] = []
+        def work() -> list[tuple[Path, bool, str, DirtyRepoStatus | None]]:
+            results: list[tuple[Path, bool, str, DirtyRepoStatus | None]] = []
             for repo in repos:
                 ok, detail = push_current_branch(repo)
-                results.append((repo, ok, detail))
+                status = build_repo_status(repo, resolve_visibility=False, fresh_unpushed=True) if ok else None
+                results.append((repo, ok, detail, status))
             return results
 
-        def done(results: list[tuple[Path, bool, str]]) -> None:
+        def done(results: list[tuple[Path, bool, str, DirtyRepoStatus | None]]) -> None:
             ok_count = 0
-            for repo, ok, detail in results:
+            updated: list[DirtyRepoStatus] = []
+            for repo, ok, detail, status in results:
                 if ok:
                     ok_count += 1
                     self._emit_line(f"✅ {repo.name}: pushed — {detail}")
+                    if status is not None:
+                        updated.append(status)
                 else:
                     self._emit_line(f"❌ {repo.name}: {detail}")
             failed_count = len(results) - ok_count
@@ -1041,7 +1081,7 @@ class DirtyReposCommitWindow(QDialog):
             else:
                 self._toast(f"Pushed {ok_count}; failed {failed_count}")
             prefer = repos[0] if repos else None
-            self._refresh_known_dirty(prefer=prefer)
+            self._apply_updated_statuses(updated, prefer=prefer, announce_all_clean=True)
             self._refresh_commit_summary()
 
         self._run_worker(
@@ -1063,6 +1103,9 @@ class DirtyReposCommitWindow(QDialog):
             return
         path = current.data(_REPO_ROLE)
         if isinstance(path, Path):
+            status = self._current_status()
+            if status is not None:
+                self._show_status_details(status)
             self._load_repo_details_async(path)
 
     def _on_repo_context_menu(self, pos: QPoint) -> None:
@@ -1112,6 +1155,33 @@ class DirtyReposCommitWindow(QDialog):
             local=summary.yesterday.local,
             other=summary.yesterday.other,
         )
+
+    def _patch_repo_status(self, status: DirtyRepoStatus) -> None:
+        """Update one repository; rebuild the list only when its section changes."""
+        old = next((row for row in self._statuses if row.path == status.path), None)
+        if old is None:
+            self._apply_updated_statuses([status], prefer=status.path)
+            return
+        if old == status:
+            return
+        if old.needs_attention != status.needs_attention:
+            self._apply_updated_statuses([status], prefer=self._current_repo())
+            return
+        self._statuses = [status if row.path == status.path else row for row in self._statuses]
+        if not self._ui_alive():
+            return
+        for row in range(self._repo_list.count()):
+            item = self._repo_list.item(row)
+            if item is None:
+                continue
+            path = item.data(_REPO_ROLE)
+            if path != status.path:
+                continue
+            item.setText(status.list_label())
+            self._style_repo_item(item, status)
+            break
+        self._set_status_text()
+        self._update_commit_enabled()
 
     def _polish_commit_summary(self) -> None:
         """Restyle the commit summary when the theme changes."""
@@ -1514,6 +1584,24 @@ class DirtyReposCommitWindow(QDialog):
         else:
             self._diff_empty.setText("No diff to show.\nSelect a changed file to view its diff.")
         self._right_stack.setCurrentWidget(self._diff_empty)
+
+    def _show_status_details(self, status: DirtyRepoStatus) -> None:
+        """Fill files, suggestions, and the right pane from a cached repository status."""
+        files = list(status.files)
+        if not files:
+            if is_cloud_access(status.access_kind) and status.unpushed > 0:
+                self._populate_files([])
+                self._clear_suggestions()
+                self._show_unpushed_note(status)
+                return
+            self._populate_files([])
+            self._clear_suggestions()
+            self._show_diff_text("")
+            self._update_commit_enabled()
+            return
+        self._populate_files(files)
+        self._rebuild_suggestions()
+        self._load_diff_async()
 
     def _show_unpushed_note(self, status: DirtyRepoStatus) -> None:
         """Explain a clean cloud repository and offer to push its commits."""

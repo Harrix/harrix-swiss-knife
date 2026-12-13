@@ -801,6 +801,19 @@ def refresh_repo_statuses(repos: list[Path], *, prefer_first: Path | None = None
     )
 
 
+def replace_repo_statuses(
+    statuses: Sequence[DirtyRepoStatus],
+    updated: Sequence[DirtyRepoStatus],
+    *,
+    prefer_first: Path | None = None,
+) -> list[DirtyRepoStatus]:
+    """Overwrite rows in `statuses` whose path matches `updated`, then reorder."""
+    by_path = {status.path: status for status in statuses}
+    for status in updated:
+        by_path[status.path] = status
+    return order_repo_statuses(list(by_path.values()), prefer_first=prefer_first)
+
+
 def repo_access_from_remote(remote_url: str, *, visibility: str | None = None) -> RepoAccess:
     """Build a `RepoAccess` from a remote URL and an optional visibility."""
     text = remote_url.strip()

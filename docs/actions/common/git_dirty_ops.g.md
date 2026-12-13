@@ -52,6 +52,7 @@ lang: en
 - [🔧 Function `push_current_branch`](#-function-push_current_branch)
 - [🔧 Function `read_repo_access`](#-function-read_repo_access)
 - [🔧 Function `refresh_repo_statuses`](#-function-refresh_repo_statuses)
+- [🔧 Function `replace_repo_statuses`](#-function-replace_repo_statuses)
 - [🔧 Function `repo_access_from_remote`](#-function-repo_access_from_remote)
 - [🔧 Function `scan_all_repo_statuses`](#-function-scan_all_repo_statuses)
 - [🔧 Function `scan_dirty_repos`](#-function-scan_dirty_repos)
@@ -1344,6 +1345,32 @@ def refresh_repo_statuses(repos: list[Path], *, prefer_first: Path | None = None
         [by_path[repo] for repo in ordered if repo in by_path],
         prefer_first=prefer_first,
     )
+```
+
+</details>
+
+## 🔧 Function `replace_repo_statuses`
+
+```python
+def replace_repo_statuses(statuses: Sequence[DirtyRepoStatus], updated: Sequence[DirtyRepoStatus], *, prefer_first: Path | None = None) -> list[DirtyRepoStatus]
+```
+
+Overwrite rows in `statuses` whose path matches `updated`, then reorder.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def replace_repo_statuses(
+    statuses: Sequence[DirtyRepoStatus],
+    updated: Sequence[DirtyRepoStatus],
+    *,
+    prefer_first: Path | None = None,
+) -> list[DirtyRepoStatus]:
+    by_path = {status.path: status for status in statuses}
+    for status in updated:
+        by_path[status.path] = status
+    return order_repo_statuses(list(by_path.values()), prefer_first=prefer_first)
 ```
 
 </details>

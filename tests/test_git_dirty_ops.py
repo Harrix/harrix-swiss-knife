@@ -34,6 +34,7 @@ from harrix_swiss_knife.actions.common.git_dirty_ops import (
     push_current_branch,
     read_repo_access,
     refresh_repo_statuses,
+    replace_repo_statuses,
     repo_access_from_remote,
     scan_dirty_repos,
     unpushed_commit_count,
@@ -489,6 +490,24 @@ def test_refresh_repo_statuses_keeps_clean_after_attention(tmp_path: Path) -> No
     assert paths == [dirty.resolve(), clean.resolve()]
     assert statuses[0].needs_attention is True
     assert statuses[1].needs_attention is False
+
+
+def test_replace_repo_statuses_overwrites_matching_path() -> None:
+    dirty = Path("/repos/notes")
+    other = Path("/repos/archive")
+    previous = DirtyRepoStatus(
+        path=dirty,
+        files=(ChangedFile(path="a.md", status=" M"),),
+        unpushed=0,
+        access_kind="public",
+    )
+    clean = DirtyRepoStatus(path=dirty, files=(), unpushed=0, access_kind="public")
+    rest = DirtyRepoStatus(path=other, files=(), unpushed=1, access_kind="public")
+    statuses = replace_repo_statuses([previous, rest], [clean], prefer_first=dirty)
+    by_path = {row.path: row for row in statuses}
+    assert by_path[dirty].files == ()
+    assert by_path[other].unpushed == 1
+    assert statuses[0].path == other
 
 
 def test_repo_access_from_remote_marks_local_remote_and_visibility() -> None:
