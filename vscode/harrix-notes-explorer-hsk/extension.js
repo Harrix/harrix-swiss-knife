@@ -73,6 +73,8 @@ class FolderExpansionMemory {
     );
     /** When true, read/write sets even if `rememberFolderExpansion` is off (collapse modes). */
     this._sessionOverride = false;
+    /** Ignore expand/collapse view events while applying a collapse mode. */
+    this._ignoreViewEvents = 0;
     /** @type {ReturnType<typeof setTimeout> | null} */
     this._saveTimer = null;
   }
@@ -108,6 +110,9 @@ class FolderExpansionMemory {
 
   /** @param {string} folderPath */
   recordExpand(folderPath) {
+    if (this._ignoreViewEvents > 0) {
+      return;
+    }
     if (!getRememberFolderExpansion() && !this._sessionOverride) {
       return;
     }
@@ -119,6 +124,9 @@ class FolderExpansionMemory {
 
   /** @param {string} folderPath */
   recordCollapse(folderPath) {
+    if (this._ignoreViewEvents > 0) {
+      return;
+    }
     if (!getRememberFolderExpansion() && !this._sessionOverride) {
       return;
     }
@@ -131,6 +139,15 @@ class FolderExpansionMemory {
   /** Enable set-based expansion for collapse-mode apply (works with remember off). */
   beginSessionOverride() {
     this._sessionOverride = true;
+  }
+
+  /** Ignore TreeView expand/collapse events (programmatic collapse modes). */
+  beginUiBatch() {
+    this._ignoreViewEvents += 1;
+  }
+
+  endUiBatch() {
+    this._ignoreViewEvents = Math.max(0, this._ignoreViewEvents - 1);
   }
 
   _scheduleSave() {

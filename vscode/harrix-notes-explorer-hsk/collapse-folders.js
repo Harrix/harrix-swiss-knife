@@ -76,6 +76,8 @@ const MODE_ITEMS = [
  *   recordCollapse: (folderPath: string) => void,
  *   flush: () => Thenable<void>,
  *   beginSessionOverride?: () => void,
+ *   beginUiBatch?: () => void,
+ *   endUiBatch?: () => void,
  * }} expansionMemory
  * @property {(p: string) => string} normalizeFsPath
  * @property {() => string | undefined} getActiveMarkdownFsPath
@@ -318,19 +320,48 @@ async function applyCollapseMode(mode) {
   }
 
   expansionMemory.beginSessionOverride?.();
-  syncExpansionMemory(expansionMemory, provider, toExpand, normalizeFsPath);
-  await expansionMemory.flush();
+  expansionMemory.beginUiBatch?.();
+  try {
+    syncExpansionMemory(expansionMemory, provider, toExpand, normalizeFsPath);
+    await expansionMemory.flush();
 
+    // Stable TreeItem.id keeps prior UI expansion across refresh — collapse after
+    // refresh, then reveal only the folders that should stay open.
+    provider.refresh();
+    await delay(40);
+    await collapseTreeView(view);
+    await delay(20);
+
+    if (toExpand.size === 0) {
+      return;
+    }
+
+    // Parents must expand before children exist in the tree; do a few depth passes.
+    const maxDepth = Math.max(0, ...Array.from(toExpand, (folderPath) => provider.folderDepthForPath(folderPath)));
+    const passes = Math.min(Math.max(maxDepth + 1, 1), 8);
+    for (let pass = 0; pass < passes; pass += 1) {
+      await revealFolders(view, provider, toExpand);
+      await delay(25);
+    }
+  } finally {
+    expansionMemory.endUiBatch?.();
+  }
+}
+
+/**
+ * @param {import('vscode').TreeView<import('vscode').TreeItem>} view
+ */
+async function collapseTreeView(view) {
   try {
     await view.collapseAll();
   } catch {
     // TreeView.collapseAll may throw if the view is not ready
   }
-  provider.refresh();
-
-  // Let the tree rebuild roots before revealing.
-  await delay(30);
-  await revealFolders(view, provider, toExpand);
+  try {
+    await vscode.commands.executeCommand('workbench.actions.treeView.harrixNotesExplorerHsk.collapseAll');
+  } catch {
+    // Command id varies by VS Code version; ignore if missing
+  }
 }
 
 /**
