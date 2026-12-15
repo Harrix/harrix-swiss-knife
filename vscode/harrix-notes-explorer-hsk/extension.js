@@ -16,6 +16,7 @@ const { activateNewNote } = require('./new-note');
 const noteMeta = require('./note-meta');
 const { activateIconsBrowse, refreshIconsBrowseIfOpen } = require('./icons-browse');
 const { activatePinnedBrowse, refreshPinnedBrowseIfOpen } = require('./pinned-browse');
+const { activateCollapseFolders } = require('./collapse-folders');
 const { activateVisualEditor } = require('./visual-editor');
 const { isMarpMarkdown, renderMarpPreviewHtml, renderMarpPresentWebview } = require('./marp-deck');
 const { isJupyterMarkdown, renderJupyterPreviewHtml } = require('./jupyter-notebook');
@@ -70,6 +71,8 @@ class FolderExpansionMemory {
     this.collapsed = new Set(
       Array.isArray(stored?.collapsed) ? stored.collapsed.map((x) => normalizeFsPath(String(x))) : [],
     );
+    /** When true, read/write sets even if `rememberFolderExpansion` is off (collapse modes). */
+    this._sessionOverride = false;
     /** @type {ReturnType<typeof setTimeout> | null} */
     this._saveTimer = null;
   }
@@ -78,7 +81,7 @@ class FolderExpansionMemory {
    * @param {string} folderPath
    */
   isExpanded(folderPath) {
-    if (!getRememberFolderExpansion()) {
+    if (!getRememberFolderExpansion() && !this._sessionOverride) {
       return false;
     }
     const key = normalizeFsPath(folderPath);
@@ -96,7 +99,7 @@ class FolderExpansionMemory {
    * @param {string} folderPath
    */
   isWorkspaceRootExpanded(folderPath) {
-    if (!getRememberFolderExpansion()) {
+    if (!getRememberFolderExpansion() && !this._sessionOverride) {
       return true;
     }
     const key = normalizeFsPath(folderPath);
@@ -105,7 +108,7 @@ class FolderExpansionMemory {
 
   /** @param {string} folderPath */
   recordExpand(folderPath) {
-    if (!getRememberFolderExpansion()) {
+    if (!getRememberFolderExpansion() && !this._sessionOverride) {
       return;
     }
     const key = normalizeFsPath(folderPath);
@@ -116,13 +119,18 @@ class FolderExpansionMemory {
 
   /** @param {string} folderPath */
   recordCollapse(folderPath) {
-    if (!getRememberFolderExpansion()) {
+    if (!getRememberFolderExpansion() && !this._sessionOverride) {
       return;
     }
     const key = normalizeFsPath(folderPath);
     this.expanded.delete(key);
     this.collapsed.add(key);
     this._scheduleSave();
+  }
+
+  /** Enable set-based expansion for collapse-mode apply (works with remember off). */
+  beginSessionOverride() {
+    this._sessionOverride = true;
   }
 
   _scheduleSave() {
@@ -3949,10 +3957,21 @@ async function activateWorkbench(context) {
   registerMarkdownRelativeLinkDropProvider(context, provider);
   const view = vscode.window.createTreeView('harrixNotesExplorerHsk', {
     treeDataProvider: provider,
-    showCollapseAll: true,
+    // Custom collapse modes replace the built-in Collapse All control.
+    showCollapseAll: false,
     dragAndDropController: createNoteAssetsDragAndDrop(provider),
   });
   context.subscriptions.push(view);
+
+  activateCollapseFolders({
+    context,
+    view,
+    provider,
+    expansionMemory,
+    normalizeFsPath,
+    getActiveMarkdownFsPath,
+    getNoteTreeParentDir,
+  });
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {

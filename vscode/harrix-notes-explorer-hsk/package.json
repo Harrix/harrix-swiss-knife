@@ -141,6 +141,27 @@
           "default": true,
           "markdownDescription": "Remember which folders were expanded or collapsed in **Harrix Notes (HSK)** for this workspace (stored in workspace state). After reload or reopening VS Code, the tree restores those folders. Set to `false` to always start with every folder collapsed and not persist expansion."
         },
+        "harrixNotesExplorerHsk.collapseFolders.defaultMode": {
+          "type": "string",
+          "default": "level1Keep",
+          "enum": [
+            "all",
+            "level1",
+            "level2",
+            "level1Keep",
+            "keepCurrentNote",
+            "expandAll"
+          ],
+          "enumDescriptions": [
+            "Collapse every folder.",
+            "Expand workspace roots only (first-level children visible, collapsed).",
+            "Expand roots and their child folders (second level).",
+            "Like first level, but also expand folders marked Always expand (context menu).",
+            "Collapse all except the folder path to the active markdown note.",
+            "Expand every folder under workspace roots."
+          ],
+          "markdownDescription": "Default action for the **Collapse Folders** toolbar button in **Harrix Notes (HSK)**. Use **Collapse / Expand Folders…** to pick another mode once. Mark folders with **Always expand on collapse to first level** in the folder context menu for the `level1Keep` mode."
+        },
         "harrixNotesExplorerHsk.autoReveal": {
           "type": "boolean",
           "default": true,
@@ -403,6 +424,58 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "harrixNotesExplorerHsk.collapseFolders",
+        "title": "Collapse Folders (Default Mode)",
+        "category": "Harrix Notes HSK",
+        "icon": "$(collapse-all)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.collapseFoldersMenu",
+        "title": "Collapse / Expand Folders…",
+        "category": "Harrix Notes HSK",
+        "icon": "$(list-filter)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.collapseFolders.all",
+        "title": "Collapse All Folders",
+        "category": "Harrix Notes HSK"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.collapseFolders.level1",
+        "title": "Collapse to First Level",
+        "category": "Harrix Notes HSK"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.collapseFolders.level2",
+        "title": "Collapse to Second Level",
+        "category": "Harrix Notes HSK"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.collapseFolders.level1Keep",
+        "title": "Collapse to First Level (Keep Always-Expand)",
+        "category": "Harrix Notes HSK"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.collapseFolders.keepCurrentNote",
+        "title": "Collapse All Except Current Note Path",
+        "category": "Harrix Notes HSK"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.collapseFolders.expandAll",
+        "title": "Expand All Folders",
+        "category": "Harrix Notes HSK"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.addAlwaysExpandFolder",
+        "title": "Always Expand on Collapse to First Level",
+        "category": "Harrix Notes HSK"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.removeAlwaysExpandFolder",
+        "title": "Remove Always Expand",
+        "category": "Harrix Notes HSK"
+      },
+      {
         "command": "harrixNotesExplorerHsk.openIconsBrowse",
         "title": "Notes Icons Browse",
         "category": "Harrix Notes HSK",
@@ -654,6 +727,16 @@
     "menus": {
       "view/title": [
         {
+          "command": "harrixNotesExplorerHsk.collapseFolders",
+          "when": "view == harrixNotesExplorerHsk",
+          "group": "navigation@0"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFoldersMenu",
+          "when": "view == harrixNotesExplorerHsk",
+          "group": "navigation@0"
+        },
+        {
           "command": "harrixNotesExplorerHsk.openIconsBrowse",
           "when": "view == harrixNotesExplorerHsk",
           "group": "navigation@1"
@@ -672,6 +755,36 @@
           "command": "harrixNotesExplorerHsk.hideAllNoteAssets",
           "when": "view == harrixNotesExplorerHsk",
           "group": "1_attachments"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFolders.all",
+          "when": "view == harrixNotesExplorerHsk",
+          "group": "2_collapse@1"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFolders.level1",
+          "when": "view == harrixNotesExplorerHsk",
+          "group": "2_collapse@2"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFolders.level2",
+          "when": "view == harrixNotesExplorerHsk",
+          "group": "2_collapse@3"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFolders.level1Keep",
+          "when": "view == harrixNotesExplorerHsk",
+          "group": "2_collapse@4"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFolders.keepCurrentNote",
+          "when": "view == harrixNotesExplorerHsk",
+          "group": "2_collapse@5"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFolders.expandAll",
+          "when": "view == harrixNotesExplorerHsk",
+          "group": "2_collapse@6"
         }
       ],
       "editor/title": [
@@ -895,6 +1008,16 @@
           "command": "harrixNotesExplorerHsk.togglePinItem",
           "when": "view == harrixNotesExplorerHsk && (viewItem =~ /^(git)?notesFolder/ || (viewItem =~ /^(git)?note/ && !(viewItem =~ /Asset/)))",
           "group": "0_open@2"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.addAlwaysExpandFolder",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(git)?notesFolder/ && !harrixNotesExplorerHsk.selectedFolderAlwaysExpand",
+          "group": "0_open@3"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.removeAlwaysExpandFolder",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(git)?notesFolder/ && harrixNotesExplorerHsk.selectedFolderAlwaysExpand",
+          "group": "0_open@3"
         },
         {
           "command": "harrixNotesExplorerHsk.createNote",
