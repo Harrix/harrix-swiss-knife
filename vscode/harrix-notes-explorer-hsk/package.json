@@ -14,7 +14,8 @@
   "scripts": {
     "format": "biome check --write .",
     "check": "biome check .",
-    "test": "node --test notes-listing.test.js"
+    "test": "node --test notes-listing.test.js",
+    "sync-icons": "node sync-command-lucide-icons.js"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.6"
@@ -401,7 +402,10 @@
         {
           "id": "harrixNotesExplorerHsk",
           "name": "Harrix Notes (HSK)",
-          "icon": "$(notebook)"
+          "icon": {
+            "light": "media/icons/lucide/notebook.svg",
+            "dark": "media/icons/lucide/notebook.svg"
+          }
         }
       ]
     },
@@ -421,307 +425,538 @@
         "command": "harrixNotesExplorerHsk.refresh",
         "title": "Refresh Harrix Notes (HSK)",
         "category": "Harrix Notes HSK",
-        "icon": "$(refresh)"
+        "icon": {
+          "light": "media/icons/lucide/refresh-cw.svg",
+          "dark": "media/icons/lucide/refresh-cw.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.collapseFolders",
         "title": "Collapse Folders (Default Mode)",
         "category": "Harrix Notes HSK",
-        "icon": "$(collapse-all)"
+        "icon": {
+          "light": "media/icons/lucide/fold-vertical.svg",
+          "dark": "media/icons/lucide/fold-vertical.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.collapseFoldersMenu",
         "title": "Collapse / Expand Folders…",
         "category": "Harrix Notes HSK",
-        "icon": "$(list-filter)"
+        "icon": {
+          "light": "media/icons/lucide/list-filter.svg",
+          "dark": "media/icons/lucide/list-filter.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.collapseFolders.all",
         "title": "Collapse All Folders",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/chevrons-down-up.svg",
+          "dark": "media/icons/lucide/chevrons-down-up.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.collapseFolders.level1",
         "title": "Collapse to First Level",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/list-tree.svg",
+          "dark": "media/icons/lucide/list-tree.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.collapseFolders.level2",
         "title": "Collapse to Second Level",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/folder-tree.svg",
+          "dark": "media/icons/lucide/folder-tree.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.collapseFolders.level1Keep",
         "title": "Collapse to First Level (Keep Always-Expand)",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/bookmark.svg",
+          "dark": "media/icons/lucide/bookmark.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.collapseFolders.keepCurrentNote",
         "title": "Collapse All Except Current Note Path",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/file-text.svg",
+          "dark": "media/icons/lucide/file-text.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.collapseFolders.expandAll",
         "title": "Expand All Folders",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/unfold-vertical.svg",
+          "dark": "media/icons/lucide/unfold-vertical.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.addAlwaysExpandFolder",
         "title": "Always Expand on Collapse to First Level",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/bookmark.svg",
+          "dark": "media/icons/lucide/bookmark.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.removeAlwaysExpandFolder",
         "title": "Remove Always Expand",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/bookmark-x.svg",
+          "dark": "media/icons/lucide/bookmark-x.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.openIconsBrowse",
         "title": "Notes Icons Browse",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/view-icons-browse.svg",
-          "dark": "media/icons/view-icons-browse.svg"
+          "light": "media/icons/lucide/layout-grid.svg",
+          "dark": "media/icons/lucide/layout-grid.svg"
         }
       },
       {
         "command": "harrixNotesExplorerHsk.openPinnedBrowse",
         "title": "Notes Pinned",
         "category": "Harrix Notes HSK",
-        "icon": "$(pinned)"
+        "icon": {
+          "light": "media/icons/lucide/pin.svg",
+          "dark": "media/icons/lucide/pin.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.pinItem",
         "title": "Pin",
         "category": "Harrix Notes HSK",
-        "icon": "$(pin)"
+        "icon": {
+          "light": "media/icons/lucide/pin.svg",
+          "dark": "media/icons/lucide/pin.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.unpinItem",
         "title": "Unpin",
         "category": "Harrix Notes HSK",
-        "icon": "$(pinned)"
+        "icon": {
+          "light": "media/icons/lucide/pin-off.svg",
+          "dark": "media/icons/lucide/pin-off.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.togglePinItem",
         "title": "Pin / Unpin",
         "category": "Harrix Notes HSK",
-        "icon": "$(pin)"
+        "icon": {
+          "light": "media/icons/lucide/pin.svg",
+          "dark": "media/icons/lucide/pin.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.revealInOS",
         "title": "Reveal in File Explorer",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/folder-open.svg",
+          "dark": "media/icons/lucide/folder-open.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.openMediaExternally",
         "title": "Open Media in System Player",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/external-link.svg",
+          "dark": "media/icons/lucide/external-link.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.copyPath",
         "title": "Copy Path",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/clipboard-copy.svg",
+          "dark": "media/icons/lucide/clipboard-copy.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.copyFilename",
         "title": "Copy Filename",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/clipboard.svg",
+          "dark": "media/icons/lucide/clipboard.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.openInTerminal",
         "title": "Open in Integrated Terminal",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/terminal.svg",
+          "dark": "media/icons/lucide/terminal.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.findInFolder",
         "title": "Find in Folder...",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/folder-search.svg",
+          "dark": "media/icons/lucide/folder-search.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.cut",
         "title": "Cut",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/scissors.svg",
+          "dark": "media/icons/lucide/scissors.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.copy",
         "title": "Copy",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/copy.svg",
+          "dark": "media/icons/lucide/copy.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.paste",
         "title": "Paste",
         "category": "Harrix Notes HSK",
-        "enablement": "harrixNotesExplorerHsk.canPaste"
+        "enablement": "harrixNotesExplorerHsk.canPaste",
+        "icon": {
+          "light": "media/icons/lucide/clipboard-paste.svg",
+          "dark": "media/icons/lucide/clipboard-paste.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.openNote",
-        "title": "Open"
+        "title": "Open",
+        "icon": {
+          "light": "media/icons/lucide/file-text.svg",
+          "dark": "media/icons/lucide/file-text.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.openNoteInEditor",
-        "title": "Open in Editor"
+        "title": "Open in Editor",
+        "icon": {
+          "light": "media/icons/lucide/square-pen.svg",
+          "dark": "media/icons/lucide/square-pen.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.openNoteInPreview",
-        "title": "Open in Preview"
+        "title": "Open in Preview",
+        "icon": {
+          "light": "media/icons/lucide/eye.svg",
+          "dark": "media/icons/lucide/eye.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.openNoteInVisualEditor",
         "title": "Open in Visual Editor",
         "category": "Harrix Notes HSK",
-        "icon": "$(symbol-color)"
+        "icon": {
+          "light": "media/icons/lucide/palette.svg",
+          "dark": "media/icons/lucide/palette.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.showNoteAssets",
         "title": "Show Attachments",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/paperclip.svg",
+          "dark": "media/icons/lucide/paperclip.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.hideNoteAssets",
         "title": "Hide Attachments",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/eye-off.svg",
+          "dark": "media/icons/lucide/eye-off.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.reloadNoteAssets",
         "title": "Reload Attachments",
         "category": "Harrix Notes HSK",
-        "icon": "$(refresh)"
+        "icon": {
+          "light": "media/icons/lucide/refresh-cw.svg",
+          "dark": "media/icons/lucide/refresh-cw.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.hideAllNoteAssets",
         "title": "Hide All Attachments",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/paperclip.svg",
+          "dark": "media/icons/lucide/paperclip.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.openMarkdownPreviewTabInEditor",
         "title": "Switch Preview to Source",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/code.svg",
+          "dark": "media/icons/lucide/code.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.createNote",
         "title": "New Note…",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/file-plus.svg",
+          "dark": "media/icons/lucide/file-plus.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.createMarpNote",
         "title": "New Marp Presentation…",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/presentation.svg",
+          "dark": "media/icons/lucide/presentation.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.createJupyterNote",
         "title": "New Jupyter Notebook…",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/notebook-pen.svg",
+          "dark": "media/icons/lucide/notebook-pen.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.presentMarp",
         "title": "Present Marp Slideshow",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/play.svg",
+          "dark": "media/icons/lucide/play.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.createFolder",
         "title": "New Folder…",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/folder-plus.svg",
+          "dark": "media/icons/lucide/folder-plus.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.addFolderInNote",
         "title": "Add Folder in Note…",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/folder-plus.svg",
+          "dark": "media/icons/lucide/folder-plus.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.addFileInNote",
         "title": "Add File in Note…",
-        "category": "Harrix Notes HSK"
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/file-plus.svg",
+          "dark": "media/icons/lucide/file-plus.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.renameItem",
-        "title": "Rename…"
+        "title": "Rename…",
+        "icon": {
+          "light": "media/icons/lucide/pencil.svg",
+          "dark": "media/icons/lucide/pencil.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.deleteItem",
-        "title": "Delete"
+        "title": "Delete",
+        "icon": {
+          "light": "media/icons/lucide/trash-2.svg",
+          "dark": "media/icons/lucide/trash-2.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.openMergedNote",
-        "title": "Show Merged Note"
+        "title": "Show Merged Note",
+        "icon": {
+          "light": "media/icons/lucide/layers.svg",
+          "dark": "media/icons/lucide/layers.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.beautifyMd",
         "title": "Beautify Markdown in Folder ꟲᴸᴵ",
-        "category": "Harrix Notes (HSK)"
+        "category": "Harrix Notes (HSK)",
+        "icon": {
+          "light": "media/icons/lucide/wand-sparkles.svg",
+          "dark": "media/icons/lucide/wand-sparkles.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.regenerateGMd",
         "title": "Regenerate .g.md in Folder ꟲᴸᴵ",
-        "category": "Harrix Notes (HSK)"
+        "category": "Harrix Notes (HSK)",
+        "icon": {
+          "light": "media/icons/lucide/refresh-cw.svg",
+          "dark": "media/icons/lucide/refresh-cw.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-        "title": "Beautify Markdown and Regenerate .g.md in Folder ꟲᴸᴵ"
+        "title": "Beautify Markdown and Regenerate .g.md in Folder ꟲᴸᴵ",
+        "icon": {
+          "light": "media/icons/lucide/sparkles.svg",
+          "dark": "media/icons/lucide/sparkles.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
         "title": "Check Markdown in Folder ꟲᴸᴵ",
-        "category": "Harrix Notes (HSK)"
+        "category": "Harrix Notes (HSK)",
+        "icon": {
+          "light": "media/icons/lucide/list-checks.svg",
+          "dark": "media/icons/lucide/list-checks.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
         "title": "Optimize Images in Folder ꟲᴸᴵ",
-        "category": "Harrix Notes (HSK)"
+        "category": "Harrix Notes (HSK)",
+        "icon": {
+          "light": "media/icons/lucide/image.svg",
+          "dark": "media/icons/lucide/image.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
         "title": "Optimize Images in Folder (No Size Limit) ꟲᴸᴵ",
-        "category": "Harrix Notes (HSK)"
+        "category": "Harrix Notes (HSK)",
+        "icon": {
+          "light": "media/icons/lucide/images.svg",
+          "dark": "media/icons/lucide/images.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
         "title": "Beautify Markdown and Optimize Images in Folder ꟲᴸᴵ",
-        "category": "Harrix Notes (HSK)"
+        "category": "Harrix Notes (HSK)",
+        "icon": {
+          "light": "media/icons/lucide/wand-sparkles.svg",
+          "dark": "media/icons/lucide/wand-sparkles.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
         "title": "Beautify Markdown and Optimize Images in Folder (No Size Limit) ꟲᴸᴵ",
-        "category": "Harrix Notes (HSK)"
+        "category": "Harrix Notes (HSK)",
+        "icon": {
+          "light": "media/icons/lucide/images.svg",
+          "dark": "media/icons/lucide/images.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
         "title": "Beautify Markdown and Regenerate .g.md in Folder and Optimize Images in Folder ꟲᴸᴵ",
-        "category": "Harrix Notes (HSK)"
+        "category": "Harrix Notes (HSK)",
+        "icon": {
+          "light": "media/icons/lucide/sparkles.svg",
+          "dark": "media/icons/lucide/sparkles.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
         "title": "Beautify Markdown and Regenerate .g.md in Folder and Optimize Images in Folder (No Size Limit) ꟲᴸᴵ",
-        "category": "Harrix Notes (HSK)"
+        "category": "Harrix Notes (HSK)",
+        "icon": {
+          "light": "media/icons/lucide/images.svg",
+          "dark": "media/icons/lucide/images.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.convertToSiteArticleLink",
         "title": "Convert to Site Article Dual Link ꟲᴸᴵ",
-        "category": "Harrix Notes (HSK)"
+        "category": "Harrix Notes (HSK)",
+        "icon": {
+          "light": "media/icons/lucide/link-2.svg",
+          "dark": "media/icons/lucide/link-2.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-        "title": "Discard Git Changes in Folder…"
+        "title": "Discard Git Changes in Folder…",
+        "icon": {
+          "light": "media/icons/lucide/undo-2.svg",
+          "dark": "media/icons/lucide/undo-2.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.discardGitChangesInNote",
-        "title": "Discard Git Changes in Note…"
+        "title": "Discard Git Changes in Note…",
+        "icon": {
+          "light": "media/icons/lucide/undo-2.svg",
+          "dark": "media/icons/lucide/undo-2.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.newDiaryNote",
-        "title": "New Diary Note ꟲᴸᴵ"
+        "title": "New Diary Note ꟲᴸᴵ",
+        "icon": {
+          "light": "media/icons/lucide/book-open.svg",
+          "dark": "media/icons/lucide/book-open.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.newDreamNote",
-        "title": "New Dream Note ꟲᴸᴵ"
+        "title": "New Dream Note ꟲᴸᴵ",
+        "icon": {
+          "light": "media/icons/lucide/moon.svg",
+          "dark": "media/icons/lucide/moon.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.newCasesNote",
-        "title": "New Cases Note ꟲᴸᴵ"
+        "title": "New Cases Note ꟲᴸᴵ",
+        "icon": {
+          "light": "media/icons/lucide/briefcase.svg",
+          "dark": "media/icons/lucide/briefcase.svg"
+        }
       },
       {
         "command": "harrixNotesExplorerHsk.addFromTemplate",
-        "title": "Add from Template… ꟲᴸᴵ"
+        "title": "Add from Template… ꟲᴸᴵ",
+        "icon": {
+          "light": "media/icons/lucide/layout-template.svg",
+          "dark": "media/icons/lucide/layout-template.svg"
+        }
       }
     ],
     "menus": {
