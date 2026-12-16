@@ -157,11 +157,11 @@
             "Collapse every folder.",
             "Expand workspace roots only (first-level children visible, collapsed).",
             "Expand roots and their child folders (second level).",
-            "Like first level, but also expand folders marked Always expand (context menu).",
+            "Like first level, plus folders marked Always Expand (Keep Always-Expand). Always Collapse folders stay closed.",
             "Collapse all except the folder path to the active markdown note.",
             "Expand every folder under workspace roots."
           ],
-          "markdownDescription": "Default action for the **Collapse Folders** toolbar button in **Harrix Notes (HSK)**. Use **Collapse / Expand Folders…** to pick another mode once. Mark folders with **Always expand on collapse to first level** in the folder context menu for the `level1Keep` mode."
+          "markdownDescription": "Default action for the **Collapse Folders** toolbar button in **Harrix Notes (HSK)**. Use **Collapse / Expand Folders…** to pick another mode once. On a folder, mark **Always Expand (Keep Always-Expand)** or **Always Collapse (Keep Always-Collapse)** (only one mark at a time) for the `level1Keep` mode."
         },
         "harrixNotesExplorerHsk.autoReveal": {
           "type": "boolean",
@@ -506,7 +506,7 @@
       },
       {
         "command": "harrixNotesExplorerHsk.addAlwaysExpandFolder",
-        "title": "Always Expand on Collapse to First Level",
+        "title": "Always Expand (Keep Always-Expand)",
         "category": "Harrix Notes HSK",
         "icon": {
           "light": "media/icons/lucide/bookmark.light.svg",
@@ -520,6 +520,24 @@
         "icon": {
           "light": "media/icons/lucide/bookmark-x.light.svg",
           "dark": "media/icons/lucide/bookmark-x.svg"
+        }
+      },
+      {
+        "command": "harrixNotesExplorerHsk.addAlwaysCollapseFolder",
+        "title": "Always Collapse (Keep Always-Collapse)",
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/fold-vertical.light.svg",
+          "dark": "media/icons/lucide/fold-vertical.svg"
+        }
+      },
+      {
+        "command": "harrixNotesExplorerHsk.removeAlwaysCollapseFolder",
+        "title": "Remove Always Collapse",
+        "category": "Harrix Notes HSK",
+        "icon": {
+          "light": "media/icons/lucide/unfold-vertical.light.svg",
+          "dark": "media/icons/lucide/unfold-vertical.svg"
         }
       },
       {
@@ -1427,6 +1445,16 @@
           "command": "harrixNotesExplorerHsk.removeAlwaysExpandFolder",
           "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(gitNotesFolder|notesFolder)/ && viewItem =~ /AlwaysExpand/",
           "group": "0_open@3"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.addAlwaysCollapseFolder",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(gitNotesFolder|notesFolder)/ && !(viewItem =~ /AlwaysCollapse/)",
+          "group": "0_open@4"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.removeAlwaysCollapseFolder",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(gitNotesFolder|notesFolder)/ && viewItem =~ /AlwaysCollapse/",
+          "group": "0_open@4"
         },
         {
           "command": "harrixNotesExplorerHsk.createNote",

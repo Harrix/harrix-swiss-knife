@@ -10,7 +10,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { execFile } = require('node:child_process');
 const { buildIconsBrowseContextMenu } = require('./icons-browse-menu');
-const { isAlwaysExpandFolder } = require('./collapse-folders');
+const { isAlwaysCollapseFolder, isAlwaysExpandFolder } = require('./collapse-folders');
 const listing = require('./icons-browse-listing');
 const noteMeta = require('./note-meta');
 
@@ -576,6 +576,7 @@ function postState() {
       isWorkspaceRoot: entry.isWorkspaceRoot === true,
       isPinned: isPathPinned(entry.path),
       isAlwaysExpand: entry.kind === 'folder' && isAlwaysExpandFolder(entry.path),
+      isAlwaysCollapse: entry.kind === 'folder' && isAlwaysCollapseFolder(entry.path),
     }),
   }));
   const iconStyle = getNotesIconStyleFromConfig();
@@ -984,6 +985,7 @@ function postContextMenu(msg) {
     background,
     isPinned: isPathPinned(targetPath),
     isAlwaysExpand: (background || kind === 'folder') && isAlwaysExpandFolder(targetPath),
+    isAlwaysCollapse: (background || kind === 'folder') && isAlwaysCollapseFolder(targetPath),
   });
   void panel.webview.postMessage({
     type: 'contextMenu',

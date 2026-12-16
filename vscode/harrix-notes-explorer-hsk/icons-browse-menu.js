@@ -51,6 +51,8 @@ const CMD = {
   revealInOS: 'harrixNotesExplorerHsk.revealInOS',
   addAlwaysExpandFolder: 'harrixNotesExplorerHsk.addAlwaysExpandFolder',
   removeAlwaysExpandFolder: 'harrixNotesExplorerHsk.removeAlwaysExpandFolder',
+  addAlwaysCollapseFolder: 'harrixNotesExplorerHsk.addAlwaysCollapseFolder',
+  removeAlwaysCollapseFolder: 'harrixNotesExplorerHsk.removeAlwaysCollapseFolder',
 };
 
 /**
@@ -91,6 +93,7 @@ function sep() {
  *   background?: boolean,
  *   isPinned?: boolean,
  *   isAlwaysExpand?: boolean,
+ *   isAlwaysCollapse?: boolean,
  * }} [opts]
  * @returns {Array<{ type: 'item', command: string, title: string } | { type: 'separator' }>}
  */
@@ -100,13 +103,30 @@ function buildIconsBrowseContextMenu(contextValue, opts) {
   const openNotesInPreview = opts?.openNotesInPreview !== false;
   const isWorkspaceRoot = opts?.isWorkspaceRoot === true;
   const pinned = opts?.isPinned === true;
-  const alwaysExpand = opts?.isAlwaysExpand === true || String(contextValue || '').includes('AlwaysExpand');
+  const cv = String(contextValue || '');
+  const alwaysExpand = opts?.isAlwaysExpand === true || cv.includes('AlwaysExpand');
+  const alwaysCollapse = opts?.isAlwaysCollapse === true || cv.includes('AlwaysCollapse');
   /** @type {Array<{ type: 'item', command: string, title: string } | { type: 'separator' }>} */
   const out = [];
 
   const pushPin = () => {
     out.push(item(pinned ? CMD.unpinItem : CMD.pinItem, pinned ? 'Unpin' : 'Pin'));
     out.push(sep());
+  };
+
+  const pushKeepMarks = () => {
+    out.push(
+      item(
+        alwaysExpand ? CMD.removeAlwaysExpandFolder : CMD.addAlwaysExpandFolder,
+        alwaysExpand ? 'Remove Always Expand' : 'Always Expand (Keep Always-Expand)',
+      ),
+    );
+    out.push(
+      item(
+        alwaysCollapse ? CMD.removeAlwaysCollapseFolder : CMD.addAlwaysCollapseFolder,
+        alwaysCollapse ? 'Remove Always Collapse' : 'Always Collapse (Keep Always-Collapse)',
+      ),
+    );
   };
 
   const pushCommonNav = () => {
@@ -204,12 +224,7 @@ function buildIconsBrowseContextMenu(contextValue, opts) {
 
   if (base.startsWith('notesFolder')) {
     pushPin();
-    out.push(
-      item(
-        alwaysExpand ? CMD.removeAlwaysExpandFolder : CMD.addAlwaysExpandFolder,
-        alwaysExpand ? 'Remove Always Expand' : 'Always Expand on Collapse to First Level',
-      ),
-    );
+    pushKeepMarks();
     out.push(sep());
     out.push(item(CMD.createNote, 'New Note…'));
     out.push(item(CMD.createMarpNote, 'New Marp Presentation…'));

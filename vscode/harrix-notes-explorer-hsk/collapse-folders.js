@@ -5,7 +5,8 @@
  * - `all` — collapse every folder
  * - `level1` — expand workspace roots only (first-level children visible, collapsed)
  * - `level2` — expand roots and their child folders
- * - `level1Keep` — like `level1`, plus always-expand folders (and ancestors)
+ * - `level1Keep` — like `level1`, plus Always-Expand folders (and ancestors);
+ *   Always-Collapse folders stay collapsed unless needed as ancestors of Always-Expand
  * - `keepCurrentNote` — collapse all except the path to the active note
  * - `expandAll` — expand every folder under workspace roots
  */
@@ -18,9 +19,13 @@ const notesListing = require('./notes-listing');
 const CONFIG_SECTION = 'harrixNotesExplorerHsk';
 const DEFAULT_MODE_KEY = 'collapseFolders.defaultMode';
 const ALWAYS_EXPAND_STATE_KEY = 'harrixNotesExplorerHsk.alwaysExpandFolders.v1';
+const ALWAYS_COLLAPSE_STATE_KEY = 'harrixNotesExplorerHsk.alwaysCollapseFolders.v1';
 const CTX_SELECTED_ALWAYS_EXPAND = 'harrixNotesExplorerHsk.selectedFolderAlwaysExpand';
+const CTX_SELECTED_ALWAYS_COLLAPSE = 'harrixNotesExplorerHsk.selectedFolderAlwaysCollapse';
 /** Appended to folder `contextValue` when the folder is in the always-expand list. */
 const ALWAYS_EXPAND_CONTEXT_SUFFIX = 'AlwaysExpand';
+/** Appended to folder `contextValue` when the folder is in the always-collapse list. */
+const ALWAYS_COLLAPSE_CONTEXT_SUFFIX = 'AlwaysCollapse';
 
 /** @typedef {'all' | 'level1' | 'level2' | 'level1Keep' | 'keepCurrentNote' | 'expandAll'} CollapseMode */
 
@@ -43,8 +48,8 @@ const MODE_ITEMS = [
   },
   {
     id: 'level1Keep',
-    label: 'Collapse to first level (keep always-expand)',
-    description: 'Default: first level + folders marked Always expand',
+    label: 'Collapse to first level (Keep Always-Expand)',
+    description: 'Default: first level + Always-Expand; Always-Collapse stays closed',
   },
   {
     id: 'keepCurrentNote',
@@ -88,18 +93,26 @@ const MODE_ITEMS = [
 
 /** @type {CollapseFoldersDeps | undefined} */
 let deps;
-/** @type {AlwaysExpandStore | undefined} */
+/** @type {FolderMarkStore | undefined} */
 let alwaysExpandStore;
+/** @type {FolderMarkStore | undefined} */
+let alwaysCollapseStore;
 
-class AlwaysExpandStore {
+/**
+ * Workspace-state set of folder paths for Always-Expand or Always-Collapse.
+ * A folder may be in at most one of the two lists.
+ */
+class FolderMarkStore {
   /**
    * @param {import('vscode').ExtensionContext} context
    * @param {(p: string) => string} normalizeFsPath
+   * @param {string} stateKey
    */
-  constructor(context, normalizeFsPath) {
+  constructor(context, normalizeFsPath, stateKey) {
     this._context = context;
     this._normalize = normalizeFsPath;
-    const stored = context.workspaceState.get(ALWAYS_EXPAND_STATE_KEY);
+    this._stateKey = stateKey;
+    const stored = context.workspaceState.get(stateKey);
     this._paths = new Set(Array.isArray(stored) ? stored.map((x) => this._normalize(String(x))).filter(Boolean) : []);
   }
 
@@ -142,7 +155,7 @@ class AlwaysExpandStore {
   }
 
   async _save() {
-    await this._context.workspaceState.update(ALWAYS_EXPAND_STATE_KEY, Array.from(this._paths));
+    await this._context.workspaceState.update(this._stateKey, Array.from(this._paths));
   }
 }
 
@@ -151,7 +164,8 @@ class AlwaysExpandStore {
  */
 function activateCollapseFolders(nextDeps) {
   deps = nextDeps;
-  alwaysExpandStore = new AlwaysExpandStore(nextDeps.context, nextDeps.normalizeFsPath);
+  alwaysExpandStore = new FolderMarkStore(nextDeps.context, nextDeps.normalizeFsPath, ALWAYS_EXPAND_STATE_KEY);
+  alwaysCollapseStore = new FolderMarkStore(nextDeps.context, nextDeps.normalizeFsPath, ALWAYS_COLLAPSE_STATE_KEY);
   const { context, view } = nextDeps;
 
   context.subscriptions.push(
@@ -197,30 +211,22 @@ function activateCollapseFolders(nextDeps) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('harrixNotesExplorerHsk.addAlwaysExpandFolder', async (treeItem) => {
-      const folderPath = folderPathFromTreeArg(treeItem);
-      if (!folderPath || !alwaysExpandStore) {
-        return;
-      }
-      const added = await alwaysExpandStore.add(folderPath);
-      if (added) {
-        vscode.window.setStatusBarMessage(`Always expand: ${path.basename(folderPath)}`, 2500);
-      }
-      await updateSelectedAlwaysExpandContext(folderPath);
-      deps?.provider.refresh();
+      await setFolderKeepMark(folderPathFromTreeArg(treeItem), 'expand');
     }),
   );
   context.subscriptions.push(
     vscode.commands.registerCommand('harrixNotesExplorerHsk.removeAlwaysExpandFolder', async (treeItem) => {
-      const folderPath = folderPathFromTreeArg(treeItem);
-      if (!folderPath || !alwaysExpandStore) {
-        return;
-      }
-      const removed = await alwaysExpandStore.remove(folderPath);
-      if (removed) {
-        vscode.window.setStatusBarMessage(`Removed always expand: ${path.basename(folderPath)}`, 2500);
-      }
-      await updateSelectedAlwaysExpandContext(folderPath);
-      deps?.provider.refresh();
+      await clearFolderKeepMark(folderPathFromTreeArg(treeItem), 'expand');
+    }),
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('harrixNotesExplorerHsk.addAlwaysCollapseFolder', async (treeItem) => {
+      await setFolderKeepMark(folderPathFromTreeArg(treeItem), 'collapse');
+    }),
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand('harrixNotesExplorerHsk.removeAlwaysCollapseFolder', async (treeItem) => {
+      await clearFolderKeepMark(folderPathFromTreeArg(treeItem), 'collapse');
     }),
   );
 
@@ -231,7 +237,7 @@ function activateCollapseFolders(nextDeps) {
         el && typeof (/** @type {{ dirPath?: string }} */ (el).dirPath) === 'string'
           ? /** @type {{ dirPath: string }} */ (el).dirPath
           : undefined;
-      void updateSelectedAlwaysExpandContext(folderPath);
+      void updateSelectedFolderKeepContext(folderPath);
     }),
   );
 
@@ -239,11 +245,13 @@ function activateCollapseFolders(nextDeps) {
     dispose: () => {
       deps = undefined;
       alwaysExpandStore = undefined;
+      alwaysCollapseStore = undefined;
       void vscode.commands.executeCommand('setContext', CTX_SELECTED_ALWAYS_EXPAND, false);
+      void vscode.commands.executeCommand('setContext', CTX_SELECTED_ALWAYS_COLLAPSE, false);
     },
   });
 
-  void updateSelectedAlwaysExpandContext(undefined);
+  void updateSelectedFolderKeepContext(undefined);
 }
 
 /**
@@ -283,7 +291,7 @@ async function pickAndRunCollapseMode() {
  * @param {CollapseMode} mode
  */
 async function applyCollapseMode(mode) {
-  if (!deps || !alwaysExpandStore) {
+  if (!deps || !alwaysExpandStore || !alwaysCollapseStore) {
     return;
   }
   const { view, provider, expansionMemory, normalizeFsPath, getActiveMarkdownFsPath, getNoteTreeParentDir } = deps;
@@ -322,6 +330,8 @@ async function applyCollapseMode(mode) {
       }
     }
   }
+
+  applyAlwaysCollapseOverrides(toExpand, normalizeFsPath);
 
   expansionMemory.beginSessionOverride?.();
   expansionMemory.beginUiBatch?.();
@@ -542,26 +552,113 @@ function isAlwaysExpandFolder(folderPath) {
 }
 
 /**
- * Mark folder `contextValue` when the path is in the always-expand list (menu when-clauses).
+ * @param {string | undefined} folderPath
+ * @returns {boolean}
+ */
+function isAlwaysCollapseFolder(folderPath) {
+  return Boolean(folderPath && alwaysCollapseStore?.has(folderPath));
+}
+
+/**
+ * Mark folder `contextValue` for Always-Expand or Always-Collapse (menu when-clauses).
+ * Only one suffix is applied — the marks are mutually exclusive.
  *
  * @param {string} contextValue
  * @param {string | undefined} folderPath
  * @returns {string}
  */
 function withAlwaysExpandContextValue(contextValue, folderPath) {
-  const base = String(contextValue || '').replace(new RegExp(`${ALWAYS_EXPAND_CONTEXT_SUFFIX}$`), '');
-  if (!base || !isAlwaysExpandFolder(folderPath)) {
+  const suffixRe = new RegExp(`(${ALWAYS_EXPAND_CONTEXT_SUFFIX}|${ALWAYS_COLLAPSE_CONTEXT_SUFFIX})$`);
+  const base = String(contextValue || '').replace(suffixRe, '');
+  if (!base) {
     return base;
   }
-  return `${base}${ALWAYS_EXPAND_CONTEXT_SUFFIX}`;
+  if (isAlwaysExpandFolder(folderPath)) {
+    return `${base}${ALWAYS_EXPAND_CONTEXT_SUFFIX}`;
+  }
+  if (isAlwaysCollapseFolder(folderPath)) {
+    return `${base}${ALWAYS_COLLAPSE_CONTEXT_SUFFIX}`;
+  }
+  return base;
+}
+
+/**
+ * Drop Always-Collapse folders from the expand set, except ancestors needed to
+ * reach Always-Expand folders (those stay open so the expand mark can work).
+ *
+ * @param {Set<string>} toExpand
+ * @param {(p: string) => string} normalizeFsPath
+ */
+function applyAlwaysCollapseOverrides(toExpand, normalizeFsPath) {
+  if (!alwaysCollapseStore || !alwaysExpandStore || !deps) {
+    return;
+  }
+  /** @type {Set<string>} */
+  const requiredAncestors = new Set();
+  for (const folderPath of alwaysExpandStore.list()) {
+    if (!fs.existsSync(folderPath)) {
+      continue;
+    }
+    addFolderAndAncestors(folderPath, requiredAncestors, deps.provider, normalizeFsPath);
+  }
+  for (const folderPath of alwaysCollapseStore.list()) {
+    const key = normalizeFsPath(folderPath);
+    if (requiredAncestors.has(key)) {
+      continue;
+    }
+    toExpand.delete(key);
+  }
+}
+
+/**
+ * @param {'expand' | 'collapse'} mark
+ * @param {string | undefined} folderPath
+ */
+async function setFolderKeepMark(folderPath, mark) {
+  if (!folderPath || !alwaysExpandStore || !alwaysCollapseStore) {
+    return;
+  }
+  if (mark === 'expand') {
+    await alwaysCollapseStore.remove(folderPath);
+    const added = await alwaysExpandStore.add(folderPath);
+    if (added) {
+      vscode.window.setStatusBarMessage(`Always Expand (Keep Always-Expand): ${path.basename(folderPath)}`, 2500);
+    }
+  } else {
+    await alwaysExpandStore.remove(folderPath);
+    const added = await alwaysCollapseStore.add(folderPath);
+    if (added) {
+      vscode.window.setStatusBarMessage(`Always Collapse (Keep Always-Collapse): ${path.basename(folderPath)}`, 2500);
+    }
+  }
+  await updateSelectedFolderKeepContext(folderPath);
+  deps?.provider.refresh();
+}
+
+/**
+ * @param {'expand' | 'collapse'} mark
+ * @param {string | undefined} folderPath
+ */
+async function clearFolderKeepMark(folderPath, mark) {
+  if (!folderPath || !alwaysExpandStore || !alwaysCollapseStore) {
+    return;
+  }
+  const store = mark === 'expand' ? alwaysExpandStore : alwaysCollapseStore;
+  const removed = await store.remove(folderPath);
+  if (removed) {
+    const label = mark === 'expand' ? 'Always Expand' : 'Always Collapse';
+    vscode.window.setStatusBarMessage(`Removed ${label}: ${path.basename(folderPath)}`, 2500);
+  }
+  await updateSelectedFolderKeepContext(folderPath);
+  deps?.provider.refresh();
 }
 
 /**
  * @param {string | undefined} folderPath
  */
-async function updateSelectedAlwaysExpandContext(folderPath) {
-  const on = isAlwaysExpandFolder(folderPath);
-  await vscode.commands.executeCommand('setContext', CTX_SELECTED_ALWAYS_EXPAND, on);
+async function updateSelectedFolderKeepContext(folderPath) {
+  await vscode.commands.executeCommand('setContext', CTX_SELECTED_ALWAYS_EXPAND, isAlwaysExpandFolder(folderPath));
+  await vscode.commands.executeCommand('setContext', CTX_SELECTED_ALWAYS_COLLAPSE, isAlwaysCollapseFolder(folderPath));
 }
 
 /**
@@ -576,6 +673,8 @@ module.exports = {
   MODE_ITEMS,
   getDefaultCollapseMode,
   isAlwaysExpandFolder,
+  isAlwaysCollapseFolder,
   withAlwaysExpandContextValue,
   ALWAYS_EXPAND_CONTEXT_SUFFIX,
+  ALWAYS_COLLAPSE_CONTEXT_SUFFIX,
 };

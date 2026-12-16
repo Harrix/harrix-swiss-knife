@@ -28,6 +28,8 @@ const COMMAND_LUCIDE = {
   'harrixNotesExplorerHsk.collapseFolders.expandAll': 'unfold-vertical',
   'harrixNotesExplorerHsk.addAlwaysExpandFolder': 'bookmark',
   'harrixNotesExplorerHsk.removeAlwaysExpandFolder': 'bookmark-x',
+  'harrixNotesExplorerHsk.addAlwaysCollapseFolder': 'fold-vertical',
+  'harrixNotesExplorerHsk.removeAlwaysCollapseFolder': 'unfold-vertical',
   'harrixNotesExplorerHsk.openIconsBrowse': 'layout-grid',
   'harrixNotesExplorerHsk.openPinnedBrowse': 'pin',
   'harrixNotesExplorerHsk.pinItem': 'pin',
