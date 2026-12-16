@@ -800,12 +800,13 @@ def test_preview_footer_wraps_buttons_and_keeps_inline_status(qapp: QApplication
     image = QImage(8, 8, QImage.Format.Format_RGB32)
     image.fill(Qt.GlobalColor.cyan)
     window = show_screenshot_preview(image)
-    window.resize(520, 400)
+    window.resize(1200, 500)
     qapp.processEvents()
     assert window._status_label.isVisible()
     assert window.status_message()
-    assert window._status_label.geometry().right() <= window._buttons_host.geometry().left() + 2
+    assert window._status_label.geometry().bottom() <= window._buttons_host.geometry().top() + 2
     visible_actions = [button for button in window._action_buttons if button.isVisible()]
+    assert window._buttons_host.width() >= window.width() // 2
     for button in visible_actions:
         assert button.width() >= button.sizeHint().width() - 2
         assert "…" not in button.text() or button.text().endswith("…")

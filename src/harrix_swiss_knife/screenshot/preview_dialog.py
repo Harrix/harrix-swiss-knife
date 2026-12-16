@@ -299,21 +299,20 @@ class ScreenshotPreviewWindow(QMainWindow):
         footer.setSpacing(SPACE_XS)
         footer.setContentsMargins(0, 0, 0, 0)
 
-        footer_row = QHBoxLayout()
-        footer_row.setSpacing(SPACE_S)
-        footer_row.setContentsMargins(0, 0, 0, 0)
+        # Full-width button row (FlowLayout needs the whole footer width).
+        # Thin status line above it replaces the old full-window QStatusBar strip.
         self._status_label = FluentText(
             _STATUS_HINT,
             central,
             role=TextRole.SECONDARY,
-            word_wrap=True,
+            word_wrap=False,
         )
         self._status_label.setObjectName("screenshotFooterStatus")
-        self._status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        footer_row.addWidget(self._status_label, stretch=1, alignment=Qt.AlignmentFlag.AlignVCenter)
+        self._status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._status_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        footer.addWidget(self._status_label)
 
         buttons_host = QWidget(central)
-        buttons_host.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         self._buttons = FlowLayout(
             buttons_host,
             h_spacing=SPACE_XS,
@@ -356,8 +355,7 @@ class ScreenshotPreviewWindow(QMainWindow):
             self._close_current_tab,
         )
         self._buttons_host = buttons_host
-        footer_row.addWidget(buttons_host, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        footer.addLayout(footer_row)
+        footer.addWidget(buttons_host)
 
         self._crop_bar = QWidget(central)
         crop_row = QHBoxLayout(self._crop_bar)

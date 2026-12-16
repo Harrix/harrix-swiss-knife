@@ -161,18 +161,22 @@ class ScreenshotPreviewWindow(QMainWindow):
         footer_row = QHBoxLayout()
         footer_row.setSpacing(SPACE_S)
         footer_row.setContentsMargins(0, 0, 0, 0)
+        # Compact hint on the left only — buttons keep the remaining width so
+        # FlowLayout stays in a horizontal row instead of a stacked column.
         self._status_label = FluentText(
             _STATUS_HINT,
             central,
             role=TextRole.SECONDARY,
-            word_wrap=True,
+            word_wrap=False,
         )
         self._status_label.setObjectName("screenshotFooterStatus")
-        self._status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        footer_row.addWidget(self._status_label, stretch=1, alignment=Qt.AlignmentFlag.AlignVCenter)
+        self._status_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self._status_label.setMaximumWidth(280)
+        self._status_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        footer_row.addWidget(self._status_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
         buttons_host = QWidget(central)
-        buttons_host.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+        buttons_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self._buttons = FlowLayout(
             buttons_host,
             h_spacing=SPACE_XS,
@@ -215,7 +219,7 @@ class ScreenshotPreviewWindow(QMainWindow):
             self._close_current_tab,
         )
         self._buttons_host = buttons_host
-        footer_row.addWidget(buttons_host, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        footer_row.addWidget(buttons_host, stretch=1)
         footer.addLayout(footer_row)
 
         self._crop_bar = QWidget(central)
@@ -237,8 +241,6 @@ class ScreenshotPreviewWindow(QMainWindow):
         content.addLayout(footer)
         body.addLayout(content, stretch=1)
         root.addLayout(body, stretch=1)
-        # Keep hints in the footer row; do not reserve a full-width QStatusBar strip.
-        self.setStatusBar(None)
 
         install_documented_shortcut(
             self,
@@ -1406,18 +1408,22 @@ def __init__(self, parent: QWidget | None = None) -> None:
         footer_row = QHBoxLayout()
         footer_row.setSpacing(SPACE_S)
         footer_row.setContentsMargins(0, 0, 0, 0)
+        # Compact hint on the left only — buttons keep the remaining width so
+        # FlowLayout stays in a horizontal row instead of a stacked column.
         self._status_label = FluentText(
             _STATUS_HINT,
             central,
             role=TextRole.SECONDARY,
-            word_wrap=True,
+            word_wrap=False,
         )
         self._status_label.setObjectName("screenshotFooterStatus")
-        self._status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        footer_row.addWidget(self._status_label, stretch=1, alignment=Qt.AlignmentFlag.AlignVCenter)
+        self._status_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self._status_label.setMaximumWidth(280)
+        self._status_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        footer_row.addWidget(self._status_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
         buttons_host = QWidget(central)
-        buttons_host.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+        buttons_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self._buttons = FlowLayout(
             buttons_host,
             h_spacing=SPACE_XS,
@@ -1460,7 +1466,7 @@ def __init__(self, parent: QWidget | None = None) -> None:
             self._close_current_tab,
         )
         self._buttons_host = buttons_host
-        footer_row.addWidget(buttons_host, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        footer_row.addWidget(buttons_host, stretch=1)
         footer.addLayout(footer_row)
 
         self._crop_bar = QWidget(central)
@@ -1482,8 +1488,6 @@ def __init__(self, parent: QWidget | None = None) -> None:
         content.addLayout(footer)
         body.addLayout(content, stretch=1)
         root.addLayout(body, stretch=1)
-        # Keep hints in the footer row; do not reserve a full-width QStatusBar strip.
-        self.setStatusBar(None)
 
         install_documented_shortcut(
             self,
