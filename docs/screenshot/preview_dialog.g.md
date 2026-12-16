@@ -161,18 +161,13 @@ class ScreenshotPreviewWindow(QMainWindow):
         footer_row = QHBoxLayout()
         footer_row.setSpacing(SPACE_S)
         footer_row.setContentsMargins(0, 0, 0, 0)
-        # Compact hint on the left only — buttons keep the remaining width so
-        # FlowLayout stays in a horizontal row instead of a stacked column.
-        self._status_label = FluentText(
-            _STATUS_HINT,
-            central,
-            role=TextRole.SECONDARY,
-            word_wrap=False,
-        )
+        # Idle hint is hidden; only mode/result messages show beside the buttons.
+        self._status_label = FluentText("", central, role=TextRole.SECONDARY, word_wrap=False)
         self._status_label.setObjectName("screenshotFooterStatus")
         self._status_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-        self._status_label.setMaximumWidth(280)
+        self._status_label.setMaximumWidth(360)
         self._status_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self._status_label.hide()
         footer_row.addWidget(self._status_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
         buttons_host = QWidget(central)
@@ -417,7 +412,9 @@ class ScreenshotPreviewWindow(QMainWindow):
         self._refit_tools_host()
 
     def status_message(self) -> str:
-        """Return the current footer status hint text."""
+        """Return the current footer status text, or empty when idle."""
+        if self._status_label.isHidden():
+            return ""
         return self._status_label.text()
 
     def _add_ask_menu_button(self) -> None:
@@ -1151,8 +1148,19 @@ class ScreenshotPreviewWindow(QMainWindow):
         refresh_win11_caption(self)
 
     def _set_status(self, text: str) -> None:
-        """Show a one-line hint or result beside the footer action buttons."""
+        """Show a compact mode/result hint left of the footer buttons.
+
+        The idle F1 tip is omitted so the footer stays a single button row until
+        there is something useful to report.
+
+        """
+        idle = not text.strip() or text == _STATUS_HINT
+        if idle:
+            self._status_label.clear()
+            self._status_label.hide()
+            return
         self._status_label.setText(text)
+        self._status_label.show()
 
     def _set_tab_text(self, index: int, text: str) -> None:
         self._tabs.setTabText(index, text)
@@ -1408,18 +1416,13 @@ def __init__(self, parent: QWidget | None = None) -> None:
         footer_row = QHBoxLayout()
         footer_row.setSpacing(SPACE_S)
         footer_row.setContentsMargins(0, 0, 0, 0)
-        # Compact hint on the left only — buttons keep the remaining width so
-        # FlowLayout stays in a horizontal row instead of a stacked column.
-        self._status_label = FluentText(
-            _STATUS_HINT,
-            central,
-            role=TextRole.SECONDARY,
-            word_wrap=False,
-        )
+        # Idle hint is hidden; only mode/result messages show beside the buttons.
+        self._status_label = FluentText("", central, role=TextRole.SECONDARY, word_wrap=False)
         self._status_label.setObjectName("screenshotFooterStatus")
         self._status_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-        self._status_label.setMaximumWidth(280)
+        self._status_label.setMaximumWidth(360)
         self._status_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self._status_label.hide()
         footer_row.addWidget(self._status_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
         buttons_host = QWidget(central)
@@ -1742,13 +1745,15 @@ def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
 def status_message(self) -> str
 ```
 
-Return the current footer status hint text.
+Return the current footer status text, or empty when idle.
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def status_message(self) -> str:
+        if self._status_label.isHidden():
+            return ""
         return self._status_label.text()
 ```
 

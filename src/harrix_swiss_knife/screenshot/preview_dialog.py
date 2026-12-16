@@ -299,20 +299,20 @@ class ScreenshotPreviewWindow(QMainWindow):
         footer.setSpacing(SPACE_XS)
         footer.setContentsMargins(0, 0, 0, 0)
 
-        # Full-width button row (FlowLayout needs the whole footer width).
-        # Thin status line above it replaces the old full-window QStatusBar strip.
-        self._status_label = FluentText(
-            _STATUS_HINT,
-            central,
-            role=TextRole.SECONDARY,
-            word_wrap=False,
-        )
+        footer_row = QHBoxLayout()
+        footer_row.setSpacing(SPACE_S)
+        footer_row.setContentsMargins(0, 0, 0, 0)
+        # Idle hint is hidden; only mode/result messages show beside the buttons.
+        self._status_label = FluentText("", central, role=TextRole.SECONDARY, word_wrap=False)
         self._status_label.setObjectName("screenshotFooterStatus")
-        self._status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._status_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self._status_label.setMaximumWidth(360)
         self._status_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        footer.addWidget(self._status_label)
+        self._status_label.hide()
+        footer_row.addWidget(self._status_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
         buttons_host = QWidget(central)
+        buttons_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self._buttons = FlowLayout(
             buttons_host,
             h_spacing=SPACE_XS,
@@ -355,7 +355,8 @@ class ScreenshotPreviewWindow(QMainWindow):
             self._close_current_tab,
         )
         self._buttons_host = buttons_host
-        footer.addWidget(buttons_host)
+        footer_row.addWidget(buttons_host, stretch=1)
+        footer.addLayout(footer_row)
 
         self._crop_bar = QWidget(central)
         crop_row = QHBoxLayout(self._crop_bar)
@@ -552,7 +553,9 @@ class ScreenshotPreviewWindow(QMainWindow):
         self._refit_tools_host()
 
     def status_message(self) -> str:
-        """Return the current footer status hint text."""
+        """Return the current footer status text, or empty when idle."""
+        if self._status_label.isHidden():
+            return ""
         return self._status_label.text()
 
     def _add_ask_menu_button(self) -> None:
@@ -1286,8 +1289,19 @@ class ScreenshotPreviewWindow(QMainWindow):
         refresh_win11_caption(self)
 
     def _set_status(self, text: str) -> None:
-        """Show a one-line hint or result beside the footer action buttons."""
+        """Show a compact mode/result hint left of the footer buttons.
+
+        The idle F1 tip is omitted so the footer stays a single button row until
+        there is something useful to report.
+
+        """
+        idle = not text.strip() or text == _STATUS_HINT
+        if idle:
+            self._status_label.clear()
+            self._status_label.hide()
+            return
         self._status_label.setText(text)
+        self._status_label.show()
 
     def _set_tab_text(self, index: int, text: str) -> None:
         self._tabs.setTabText(index, text)

@@ -42,6 +42,7 @@ from harrix_swiss_knife.screenshot.preview_canvas import _ZOOM_STEP, ScreenshotP
 from harrix_swiss_knife.screenshot.preview_dialog import (
     _MIN_WINDOW_WIDTH,
     _SAVE_FILE_FILTERS,
+    _STATUS_HINT,
     ScreenshotPreviewWindow,
     _filter_for_format,
     _format_from_selected_filter,
@@ -802,15 +803,21 @@ def test_preview_footer_wraps_buttons_and_keeps_inline_status(qapp: QApplication
     window = show_screenshot_preview(image)
     window.resize(1200, 500)
     qapp.processEvents()
+    assert not window._status_label.isVisible()
+    assert window.status_message() == ""
+    window._set_status("Copied to clipboard")
+    qapp.processEvents()
     assert window._status_label.isVisible()
-    assert window.status_message()
-    assert window._status_label.geometry().bottom() <= window._buttons_host.geometry().top() + 2
+    assert window.status_message() == "Copied to clipboard"
+    assert window._status_label.geometry().right() <= window._buttons_host.geometry().left() + 2
     visible_actions = [button for button in window._action_buttons if button.isVisible()]
     assert window._buttons_host.width() >= window.width() // 2
     for button in visible_actions:
         assert button.width() >= button.sizeHint().width() - 2
         assert "…" not in button.text() or button.text().endswith("…")
         assert button.width() >= button.fontMetrics().horizontalAdvance(button.text()[:8])
+    window._set_status(_STATUS_HINT)
+    assert not window._status_label.isVisible()
     # Narrow window: buttons still keep their natural width (wrap instead of clip).
     window.resize(_MIN_WINDOW_WIDTH, 400)
     qapp.processEvents()
