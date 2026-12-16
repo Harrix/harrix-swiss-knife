@@ -53,8 +53,10 @@ lang: en
   - [⚙️ Method `send_backward`](#%EF%B8%8F-method-send_backward)
   - [⚙️ Method `send_to_back`](#%EF%B8%8F-method-send_to_back)
   - [⚙️ Method `set_document`](#%EF%B8%8F-method-set_document)
+  - [⚙️ Method `set_snap_enabled`](#%EF%B8%8F-method-set_snap_enabled)
   - [⚙️ Method `set_style`](#%EF%B8%8F-method-set_style)
   - [⚙️ Method `set_tool`](#%EF%B8%8F-method-set_tool)
+  - [⚙️ Method `snap_enabled (property)`](#%EF%B8%8F-method-snap_enabled-property)
   - [⚙️ Method `tool (property)`](#%EF%B8%8F-method-tool-property)
   - [⚙️ Method `undo`](#%EF%B8%8F-method-undo)
   - [⚙️ Method `wheelEvent`](#%EF%B8%8F-method-wheelevent)
@@ -95,6 +97,7 @@ class ScreenshotPreviewCanvas(QWidget):
     color_picked = Signal(QColor)
     text_editing_changed = Signal(bool)
     copy_text_from_image_requested = Signal()
+    snap_enabled_changed = Signal(bool)
 
     def __init__(self, image: QImage, parent: QWidget | None = None) -> None:
         """Create a canvas for `image` at fit zoom."""
@@ -133,6 +136,7 @@ class ScreenshotPreviewCanvas(QWidget):
         self._snap_y_edges: list[int] = []
         self._snap_x_guide: float | None = None
         self._snap_y_guide: float | None = None
+        self._snap_enabled = True
         self._eyedrop_hover: tuple[QPointF, QColor] | None = None
         self._text_editor: QPlainTextEdit | None = None
         self._text_edit_index: int | None = None
@@ -764,6 +768,17 @@ class ScreenshotPreviewCanvas(QWidget):
         self._rebuild_snap_edges()
         self._refresh_pixmap()
 
+    def set_snap_enabled(self, enabled: bool) -> None:  # noqa: FBT001
+        """Enable or disable magnetic snapping to annotation and image edges."""
+        on = bool(enabled)
+        if self._snap_enabled == on:
+            return
+        self._snap_enabled = on
+        if not on:
+            self._clear_snap_guides()
+        self.snap_enabled_changed.emit(on)
+        self.update()
+
     def set_style(
         self,
         style: AnnotationStyle | None = None,
@@ -824,6 +839,11 @@ class ScreenshotPreviewCanvas(QWidget):
             self._refresh_pixmap()
         else:
             self.update()
+
+    @property
+    def snap_enabled(self) -> bool:
+        """Whether magnetic edge snapping is enabled (Alt still temporarily disables)."""
+        return self._snap_enabled
 
     @property
     def tool(self) -> AnnotationTool:
@@ -1006,6 +1026,11 @@ class ScreenshotPreviewCanvas(QWidget):
         apply_menu_icon_size(menu)
         copy_text.setToolTip("Recognize text with AI and copy Markdown to the clipboard")
         copy_text.triggered.connect(lambda _checked=False: self.copy_text_from_image_requested.emit())
+        snap = add_lucide_action(menu, "Snap to edges", "magnet")
+        snap.setCheckable(True)
+        snap.setChecked(self._snap_enabled)
+        snap.setToolTip("Magnetically align annotations and crop to edges (Alt: hold to disable)")
+        snap.toggled.connect(self.set_snap_enabled)
         menu.addSeparator()
         to_front = add_lucide_action(menu, "Bring to front", "bring-to-front")
         to_front.setShortcut(QKeySequence(Qt.Key.Key_Home))
@@ -1055,31 +1080,35 @@ class ScreenshotPreviewCanvas(QWidget):
             document.save_undo_checkpoint()
             self._edit_history_saved = True
         points = apply_annotation_edit(annotation, handle, origin, press, image_pos, shift=shift)
-        exclude = self._selection() if handle == "move" else {index}
-        xs, ys = self._annotation_snap_guides(exclude_indices=exclude)
-        snapped = snap_annotation_edit(
-            annotation,
-            handle,
-            points,
-            xs,
-            ys,
-            threshold=_EDGE_SNAP_THRESHOLD,
-            shift=shift,
-        )
-        self._snap_x_guide = snapped.x_guide
-        self._snap_y_guide = snapped.y_guide
-        document.update_annotation_points(index, snapped.points)
+        if self._magnetic_snap_active():
+            exclude = self._selection() if handle == "move" else {index}
+            xs, ys = self._annotation_snap_guides(exclude_indices=exclude)
+            snapped = snap_annotation_edit(
+                annotation,
+                handle,
+                points,
+                xs,
+                ys,
+                threshold=_EDGE_SNAP_THRESHOLD,
+                shift=shift,
+            )
+            self._snap_x_guide = snapped.x_guide
+            self._snap_y_guide = snapped.y_guide
+            points = snapped.points
+        else:
+            self._clear_snap_guides()
+        document.update_annotation_points(index, points)
         origins = self._edit_group_origins
         if handle == "move" and origins and origin:
-            dx = snapped.points[0].x() - origin[0].x()
-            dy = snapped.points[0].y() - origin[0].y()
+            dx = points[0].x() - origin[0].x()
+            dy = points[0].y() - origin[0].y()
             for other, other_points in origins.items():
                 document.update_annotation_points(
                     other,
                     [QPointF(point.x() + dx, point.y() + dy) for point in other_points],
                 )
         elif annotation.tool == AnnotationTool.STEP and handle != "move":
-            radius = step_circle_radius(snapped.points)
+            radius = step_circle_radius(points)
             for other_index, points in step_points_for_shared_radius(
                 document.annotations,
                 radius,
@@ -1230,6 +1259,9 @@ class ScreenshotPreviewCanvas(QWidget):
         shift: bool,
     ) -> QPointF:
         end = constrain_shape_end(tool, start, image_pos, shift=shift)
+        if not self._magnetic_snap_active():
+            self._clear_snap_guides()
+            return end
         xs, ys = self._annotation_snap_guides()
         snapped, x_guide, y_guide = snap_shape_end(
             tool,
@@ -1259,6 +1291,8 @@ class ScreenshotPreviewCanvas(QWidget):
             return None
         bounds = self._crop_edit_bounds()
         rect = QRect(self._crop_origin, self._crop_current).normalized()
+        if not self._magnetic_snap_active():
+            return rect.intersected(bounds) if bounds.isValid() else rect
         return snap_all_edges(
             rect,
             self._snap_x_edges,
@@ -1296,15 +1330,18 @@ class ScreenshotPreviewCanvas(QWidget):
                     bounds=bounds,
                     min_size=_MIN_CROP,
                 )
-                self._crop_rect = snap_rect_to_edges(
-                    transformed,
-                    self._crop_edit_handle,
-                    self._snap_x_edges,
-                    self._snap_y_edges,
-                    threshold=_EDGE_SNAP_THRESHOLD,
-                    bounds=bounds,
-                    min_size=_MIN_CROP,
-                )
+                if self._magnetic_snap_active():
+                    self._crop_rect = snap_rect_to_edges(
+                        transformed,
+                        self._crop_edit_handle,
+                        self._snap_x_edges,
+                        self._snap_y_edges,
+                        threshold=_EDGE_SNAP_THRESHOLD,
+                        bounds=bounds,
+                        min_size=_MIN_CROP,
+                    )
+                else:
+                    self._crop_rect = transformed
                 self.update()
                 return
             handle = hit_test_selection_handle(self._crop_rect, image_pos)
@@ -1503,6 +1540,12 @@ class ScreenshotPreviewCanvas(QWidget):
         right = round(image_rect.left() + (rect.right() + 1) * scale_x) - 1
         bottom = round(image_rect.top() + (rect.bottom() + 1) * scale_y) - 1
         return QRect(QPoint(left, top), QPoint(right, bottom)).normalized()
+
+    def _magnetic_snap_active(self) -> bool:
+        """Return whether edge snapping applies (toolbar setting, Alt temporarily off)."""
+        if not self._snap_enabled:
+            return False
+        return not bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.AltModifier)
 
     def _open_text_editor(self, *, text: str, style: AnnotationStyle, image_rect: QRectF) -> None:
         self._style = copy_annotation_style(style)
@@ -1724,6 +1767,9 @@ class ScreenshotPreviewCanvas(QWidget):
         return abs(self._zoom - 1.0) > _ZOOM_UNCHANGED
 
     def _snap_pointer(self, image_pos: QPointF, *, exclude_index: int | None = None) -> QPointF:
+        if not self._magnetic_snap_active():
+            self._clear_snap_guides()
+            return QPointF(image_pos)
         xs, ys = self._annotation_snap_guides(
             exclude_indices={exclude_index} if exclude_index is not None else None,
         )
@@ -1955,6 +2001,7 @@ def __init__(self, image: QImage, parent: QWidget | None = None) -> None:
         self._snap_y_edges: list[int] = []
         self._snap_x_guide: float | None = None
         self._snap_y_guide: float | None = None
+        self._snap_enabled = True
         self._eyedrop_hover: tuple[QPointF, QColor] | None = None
         self._text_editor: QPlainTextEdit | None = None
         self._text_edit_index: int | None = None
@@ -3141,6 +3188,31 @@ def set_document(self, document: AnnotationDocument | None) -> None:
 
 </details>
 
+### ⚙️ Method `set_snap_enabled`
+
+```python
+def set_snap_enabled(self, enabled: bool) -> None
+```
+
+Enable or disable magnetic snapping to annotation and image edges.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_snap_enabled(self, enabled: bool) -> None:  # noqa: FBT001
+        on = bool(enabled)
+        if self._snap_enabled == on:
+            return
+        self._snap_enabled = on
+        if not on:
+            self._clear_snap_guides()
+        self.snap_enabled_changed.emit(on)
+        self.update()
+```
+
+</details>
+
 ### ⚙️ Method `set_style`
 
 ```python
@@ -3226,6 +3298,24 @@ def set_tool(self, tool: AnnotationTool) -> None:
             self._refresh_pixmap()
         else:
             self.update()
+```
+
+</details>
+
+### ⚙️ Method `snap_enabled (property)`
+
+```python
+def snap_enabled(self) -> bool
+```
+
+Whether magnetic edge snapping is enabled (Alt still temporarily disables).
+
+<details>
+<summary>Code:</summary>
+
+```python
+def snap_enabled(self) -> bool:
+        return self._snap_enabled
 ```
 
 </details>

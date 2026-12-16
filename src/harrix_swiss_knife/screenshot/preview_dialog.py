@@ -123,6 +123,7 @@ _SAVE_DESKTOP_BUTTON_LABEL = "Save to desktop"
 _SAVE_ALL_DESKTOP_BUTTON_ICON = "images"
 _SAVE_ALL_DESKTOP_BUTTON_LABEL = "Save all to desktop"
 _LAST_SAVE_DIR_KEY = "screenshot_last_save_dir"
+_SNAP_ENABLED_KEY = "screenshot_annotation_snap"
 _ScreenshotFormat = Literal["png", "jpeg", "avif_hq", "avif_optimized"]
 _SAVE_FORMATS: tuple[tuple[_ScreenshotFormat, str, str], ...] = (
     ("png", "PNG", "PNG Image (*.png)"),
@@ -262,6 +263,18 @@ class ScreenshotPreviewWindow(QMainWindow):
         self._undo_button = _annotation_tool_button("undo-2", "Undo", tools_host)
         self._undo_button.clicked.connect(self._undo)
         tools_layout.addWidget(self._undo_button)
+
+        self._snap_enabled = _load_snap_enabled()
+        self._snap_button = _annotation_tool_button(
+            "magnet",
+            "Snap to edges (Alt: hold to disable)",
+            tools_host,
+        )
+        self._snap_button.setCheckable(True)
+        self._snap_button.setChecked(self._snap_enabled)
+        self._snap_button.toggled.connect(self._on_snap_toggled)
+        tools_layout.addWidget(self._snap_button)
+        self._sync_snap_button_tooltip()
 
         self._color_menu = FluentMenu("", tools_host)
         self._color_button = FluentToolButton("", tools_host, menu=self._color_menu)
@@ -477,6 +490,8 @@ class ScreenshotPreviewWindow(QMainWindow):
         tab.canvas.color_picked.connect(self._on_color_picked)
         tab.canvas.text_editing_changed.connect(self._on_text_editing_changed)
         tab.canvas.copy_text_from_image_requested.connect(self._copy_text_from_image)
+        tab.canvas.set_snap_enabled(self._snap_enabled)
+        tab.canvas.snap_enabled_changed.connect(self._on_canvas_snap_enabled_changed)
         tab.canvas.set_style(style=settings_to_annotation_style(self._text_settings))
         tab.canvas.set_style(color=self._annotation_color)
         index = self._tabs.addTab(tab, self._tab_label(None, self._tabs.count() + 1))
@@ -896,6 +911,10 @@ class ScreenshotPreviewWindow(QMainWindow):
         """Whether closing should ask about unsaved work."""
         return preview_needs_close_confirm(self._iter_tabs())
 
+    def _on_canvas_snap_enabled_changed(self, enabled: bool) -> None:  # noqa: FBT001
+        """Keep the toolbar magnet button and other tabs in sync with a canvas toggle."""
+        self._set_snap_enabled(enabled=enabled, persist=True, status=True)
+
     def _on_caption_tab_changed(self, index: int) -> None:
         if index < 0 or self._tabs.currentIndex() == index:
             return
@@ -954,6 +973,9 @@ class ScreenshotPreviewWindow(QMainWindow):
         current.dirty = True
         count = len(current.document.annotations)
         self._set_status(f"Annotations: {count} · Delete removes · Ctrl+Z undo")
+
+    def _on_snap_toggled(self, checked: bool) -> None:  # noqa: FBT001
+        self._set_snap_enabled(enabled=checked, persist=True, status=True)
 
     def _on_tab_changed(self, _index: int) -> None:
         tab = self._current_tab()
@@ -1387,6 +1409,23 @@ class ScreenshotPreviewWindow(QMainWindow):
             button.hide()
         self._relayout_footer_actions()
 
+    def _set_snap_enabled(self, *, enabled: bool, persist: bool, status: bool) -> None:
+        """Apply magnetic snap setting to the toolbar, all tabs, and optional persistence."""
+        on = bool(enabled)
+        self._snap_enabled = on
+        self._snap_button.blockSignals(True)  # noqa: FBT003
+        self._snap_button.setChecked(on)
+        self._snap_button.blockSignals(False)  # noqa: FBT003
+        self._sync_snap_button_tooltip()
+        for tab in self._iter_tabs():
+            tab.canvas.blockSignals(True)  # noqa: FBT003
+            tab.canvas.set_snap_enabled(on)
+            tab.canvas.blockSignals(False)  # noqa: FBT003
+        if persist:
+            _save_snap_enabled(enabled=on)
+        if status:
+            self._set_status("Snap to edges on" if on else "Snap to edges off")
+
     def _set_status(self, text: str) -> None:
         """Show a compact mode/result hint left of the footer buttons.
 
@@ -1441,6 +1480,7 @@ class ScreenshotPreviewWindow(QMainWindow):
                     ShortcutHelpEntry("Enter", "Confirm crop when a crop region is ready", "Tools"),
                     ShortcutHelpEntry("Shift+click", "Select several annotations", "Tools"),
                     ShortcutHelpEntry("Shift (while drawing)", "Constrain shapes / angles", "Tools"),
+                    ShortcutHelpEntry("Alt (while drawing)", "Temporarily disable snap to edges", "Tools"),
                     ShortcutHelpEntry("Ctrl+wheel", "Zoom the canvas", "View"),
                     ShortcutHelpEntry("Middle-drag", "Pan the canvas", "View"),
                     ShortcutHelpEntry("Ctrl+drag", "Pan the canvas", "View"),
@@ -1480,6 +1520,12 @@ class ScreenshotPreviewWindow(QMainWindow):
                 bar.setCurrentIndex(current)
         finally:
             bar.blockSignals(False)  # noqa: FBT003
+
+    def _sync_snap_button_tooltip(self) -> None:
+        if self._snap_enabled:
+            self._snap_button.setToolTip("Snap to edges (Alt: hold to disable)")
+        else:
+            self._snap_button.setToolTip("Snap to edges — off (click to enable)")
 
     def _tab_label(self, saved_name: str | None, number: int) -> str:
         return saved_name or f"Screenshot {number}"
@@ -1829,6 +1875,22 @@ def _load_last_save_dir() -> Path | None:
     return path
 
 
+def _load_snap_enabled() -> bool:
+    """Return whether annotation edge snap is enabled (default on)."""
+    try:
+        loaded = h.dev.config_load(get_config_path_str(), is_temp=True)
+    except (FileNotFoundError, OSError, TypeError, ValueError):
+        return True
+    if not isinstance(loaded, dict):
+        return True
+    raw = loaded.get(_SNAP_ENABLED_KEY)
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        return raw.strip().lower() not in {"0", "false", "no", "off"}
+    return True
+
+
 def _max_side_pixel_size(width: int, height: int, max_side: int) -> tuple[int, int] | None:
     """Return a size whose longest side is `max_side`, keeping the aspect ratio."""
     longest = max(width, height)
@@ -1864,6 +1926,14 @@ def _remember_last_save_dir(folder: Path) -> None:
             get_config_path_str(),
             is_temp=True,
         )
+    except (FileNotFoundError, OSError, TypeError, ValueError):
+        return
+
+
+def _save_snap_enabled(*, enabled: bool) -> None:
+    """Persist annotation edge snap into `config-temp.json`."""
+    try:
+        h.dev.config_update_value(_SNAP_ENABLED_KEY, enabled, get_config_path_str(), is_temp=True)
     except (FileNotFoundError, OSError, TypeError, ValueError):
         return
 

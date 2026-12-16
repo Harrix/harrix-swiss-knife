@@ -237,6 +237,12 @@ def test_context_menu_enables_commands_for_selection(qapp: QApplication) -> None
     assert not labels["Paste"].isEnabled()
     assert "Copy text from image" in labels
     assert not labels["Copy text from image"].icon().isNull()
+    assert "Snap to edges" in labels
+    assert labels["Snap to edges"].isCheckable()
+    assert labels["Snap to edges"].isChecked()
+    canvas.set_snap_enabled(False)
+    assert not canvas.snap_enabled
+    assert not canvas._magnetic_snap_active()
     _click(canvas, QPointF(45, 40), Qt.KeyboardModifier.NoModifier)
     assert canvas.copy_selected()
     selected = canvas._annotation_menu()
