@@ -37,7 +37,7 @@ class ConvertAvifActionBase(ActionBase):
     icon = "🖼️"
     bold_title = False
     cli_available = False
-    quick_launcher = True
+    quick_launcher = False
     output_format: ClassVar[AvifConvertFormat]
     _dialog_title: ClassVar[str]
     _toast_label: ClassVar[str]

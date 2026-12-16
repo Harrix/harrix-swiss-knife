@@ -17,7 +17,7 @@ def test_convert_mp4_to_gif_action_metadata() -> None:
     action = OnConvertMp4ToGif()
     assert action.title == "Convert MP4 to GIF…"
     assert action.icon == "🎥"
-    assert action.quick_launcher is True
+    assert action.quick_launcher is False
 
 
 def test_convert_mp4_to_gif_rejects_non_mp4(tmp_path: Path) -> None:

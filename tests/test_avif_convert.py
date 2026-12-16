@@ -15,7 +15,7 @@ def test_convert_avif_action_metadata() -> None:
     jpg = OnConvertAvifToJpg()
     assert jpg.title == "Convert AVIF to JPG…"
     assert jpg.icon == "🖼️"
-    assert jpg.quick_launcher is True
+    assert jpg.quick_launcher is False
     assert jpg.output_format == "jpeg"
 
     png = OnConvertAvifToPng()

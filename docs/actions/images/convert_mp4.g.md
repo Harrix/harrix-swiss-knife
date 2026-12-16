@@ -36,7 +36,7 @@ class OnConvertMp4ToGif(ActionBase):
     title = "Convert MP4 to GIF…"
     bold_title = False
     cli_available = False
-    quick_launcher = True
+    quick_launcher = False
 
     @ActionBase.handle_exceptions("converting MP4 to GIF")
     def execute(self, *args: Any, **kwargs: Any) -> None:  # noqa: ARG002

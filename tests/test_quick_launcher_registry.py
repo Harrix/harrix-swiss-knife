@@ -36,9 +36,6 @@ def test_collect_quick_launcher_actions_finds_marked_actions() -> None:
         "OnCheckSiteBlocking",
         "OnCloseAllAdobe",
         "OnCommands",
-        "OnConvertAvifToJpg",
-        "OnConvertAvifToPng",
-        "OnConvertMp4ToGif",
         "OnFixTextWithAI",
         "OnFixTextWithAIFromClipboard",
         "OnFlipSlashes",
@@ -57,7 +54,7 @@ def test_collect_quick_launcher_actions_finds_marked_actions() -> None:
         "OnSnippets",
         "OnSpeechToTextWithAI",
     }
-    assert len(actions) == 24
+    assert len(actions) == 21
 
 
 def test_collect_quick_launcher_actions_sorted_by_title() -> None:
