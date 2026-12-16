@@ -10,6 +10,7 @@ from PySide6.QtGui import QAction, QFont, QMouseEvent
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QListWidget, QPushButton, QWidget
 
 import harrix_swiss_knife.qt_widget_identity_menu as identity_menu
+from harrix_swiss_knife.cli_menu import CLI_MENU_SUFFIX
 from harrix_swiss_knife.fluent.widgets.card_base import FluentInteractiveCard
 from harrix_swiss_knife.fluent.widgets.menus import FluentMenu
 from harrix_swiss_knife.qt_widget_identity_menu import (
@@ -74,6 +75,13 @@ def test_ensure_action_object_name_from_text(qapp: QApplication) -> None:  # noq
     assert action.objectName() == "action_refresh_views"
     assert action_object_name_for_copy(action) == "action_refresh_views"
     assert action_text_for_copy(action) == "Refresh views"
+
+
+def test_ensure_action_object_name_strips_cli_suffix(qapp: QApplication) -> None:  # noqa: ARG001
+    action = QAction(f"Sync Saved Commands between editors…{CLI_MENU_SUFFIX}", None)
+    assert ensure_action_object_name(action) == "action_sync_saved_commands_between_editors"
+    assert action.objectName() == "action_sync_saved_commands_between_editors"
+    assert action_text_for_copy(action) == "Sync Saved Commands between editors…"
 
 
 def test_ensure_skips_when_name_already_set(qapp: QApplication) -> None:  # noqa: ARG001

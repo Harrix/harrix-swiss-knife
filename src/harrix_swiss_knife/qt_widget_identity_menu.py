@@ -298,9 +298,20 @@ def widget_text_for_copy(widget: QWidget) -> str | None:
 
 
 def _action_visible_text(action: QAction) -> str:
-    """Return menu text without Qt mnemonic markers (`&File` → `File`)."""
+    r"""Return menu text without Qt mnemonic markers (`&File` → `File`).
+
+    Also drops the tray CLI badge (`CLI_MENU_SUFFIX`): those superscript letters
+    are `\w` under Unicode and would otherwise leak into auto object names.
+
+    """
+    # Imported lazily: `cli_menu` imports this module for identity actions.
+    from harrix_swiss_knife.cli_menu import CLI_MENU_SUFFIX  # noqa: PLC0415
+
     raw = action.text().replace("&&", "\0").replace("&", "").replace("\0", "&")
-    return _WHITESPACE_RE.sub(" ", raw).strip()
+    text = _WHITESPACE_RE.sub(" ", raw).strip()
+    if CLI_MENU_SUFFIX and text.endswith(CLI_MENU_SUFFIX):
+        text = text[: -len(CLI_MENU_SUFFIX)].rstrip()
+    return text
 
 
 def _allocate_object_name(base: str) -> str:
