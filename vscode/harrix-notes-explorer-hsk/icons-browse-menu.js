@@ -4,6 +4,7 @@
  * `Open in Notes Icons Browse` stays on the Harrix Notes (HSK) tree only.
  */
 
+const { contributes } = require('./package.json');
 const CMD = {
   openNote: 'harrixNotesExplorerHsk.openNote',
   openNoteInEditor: 'harrixNotesExplorerHsk.openNoteInEditor',
@@ -17,10 +18,6 @@ const CMD = {
   createFolder: 'harrixNotesExplorerHsk.createFolder',
   addFolderInNote: 'harrixNotesExplorerHsk.addFolderInNote',
   addFileInNote: 'harrixNotesExplorerHsk.addFileInNote',
-  newDiaryNote: 'harrixNotesExplorerHsk.newDiaryNote',
-  newDreamNote: 'harrixNotesExplorerHsk.newDreamNote',
-  newCasesNote: 'harrixNotesExplorerHsk.newCasesNote',
-  addFromTemplate: 'harrixNotesExplorerHsk.addFromTemplate',
   showNoteAssets: 'harrixNotesExplorerHsk.showNoteAssets',
   hideNoteAssets: 'harrixNotesExplorerHsk.hideNoteAssets',
   reloadNoteAssets: 'harrixNotesExplorerHsk.reloadNoteAssets',
@@ -33,17 +30,6 @@ const CMD = {
   cut: 'harrixNotesExplorerHsk.cut',
   copy: 'harrixNotesExplorerHsk.copy',
   paste: 'harrixNotesExplorerHsk.paste',
-  checkMarkdownInFolder: 'harrixNotesExplorerHsk.checkMarkdownInFolder',
-  beautifyMd: 'harrixNotesExplorerHsk.beautifyMd',
-  regenerateGMd: 'harrixNotesExplorerHsk.regenerateGMd',
-  beautifyRegenerateGMd: 'harrixNotesExplorerHsk.beautifyRegenerateGMd',
-  beautifyMdOptimizeImagesFolder: 'harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder',
-  beautifyMdOptimizeImagesFolderNoSizeLimit: 'harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit',
-  beautifyRegenerateGMdOptimizeImagesFolder: 'harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder',
-  beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit:
-    'harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit',
-  optimizeImagesFolder: 'harrixNotesExplorerHsk.optimizeImagesFolder',
-  optimizeImagesFolderNoSizeLimit: 'harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit',
   discardGitChangesInFolder: 'harrixNotesExplorerHsk.discardGitChangesInFolder',
   discardGitChangesInNote: 'harrixNotesExplorerHsk.discardGitChangesInNote',
   renameItem: 'harrixNotesExplorerHsk.renameItem',
@@ -54,6 +40,17 @@ const CMD = {
   addAlwaysCollapseFolder: 'harrixNotesExplorerHsk.addAlwaysCollapseFolder',
   removeAlwaysCollapseFolder: 'harrixNotesExplorerHsk.removeAlwaysCollapseFolder',
 };
+
+// Optional actions come from the installed manifest. The public build omits them.
+const titles = new Map(contributes.commands.map(({ command, title }) => [command, title]));
+const folderActions = contributes.menus['view/item/context']
+  .filter(
+    ({ group, command }) =>
+      group?.startsWith('2_notesCli@') &&
+      command !== CMD.discardGitChangesInNote &&
+      command !== CMD.discardGitChangesInFolder,
+  )
+  .map(({ command }) => item(command, titles.get(command)));
 
 /**
  * @param {string} contextValue
@@ -165,55 +162,37 @@ function buildIconsBrowseContextMenu(contextValue, opts) {
     out.push(item(CMD.revealInOS, 'Reveal in File Explorer'));
   };
 
-  const pushFolderCli = () => {
+  const pushFolderActions = () => {
+    if (!isGit && !folderActions.length) return;
     out.push(sep());
-    out.push(item(CMD.checkMarkdownInFolder, 'Check Markdown in Folder ꟲᴸᴵ'));
-    out.push(item(CMD.beautifyMd, 'Beautify Markdown in Folder ꟲᴸᴵ'));
-    out.push(item(CMD.regenerateGMd, 'Regenerate .g.md in Folder ꟲᴸᴵ'));
-    out.push(item(CMD.beautifyRegenerateGMd, 'Beautify Markdown and Regenerate .g.md in Folder ꟲᴸᴵ'));
-    out.push(item(CMD.optimizeImagesFolder, 'Optimize Images in Folder ꟲᴸᴵ'));
-    out.push(item(CMD.optimizeImagesFolderNoSizeLimit, 'Optimize Images in Folder (No Size Limit) ꟲᴸᴵ'));
-    out.push(item(CMD.beautifyMdOptimizeImagesFolder, 'Beautify Markdown and Optimize Images in Folder ꟲᴸᴵ'));
-    out.push(
-      item(
-        CMD.beautifyMdOptimizeImagesFolderNoSizeLimit,
-        'Beautify Markdown and Optimize Images in Folder (No Size Limit) ꟲᴸᴵ',
-      ),
-    );
-    out.push(
-      item(
-        CMD.beautifyRegenerateGMdOptimizeImagesFolder,
-        'Beautify Markdown and Regenerate .g.md in Folder and Optimize Images in Folder ꟲᴸᴵ',
-      ),
-    );
-    out.push(
-      item(
-        CMD.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit,
-        'Beautify Markdown and Regenerate .g.md in Folder and Optimize Images in Folder (No Size Limit) ꟲᴸᴵ',
-      ),
-    );
+    out.push(...folderActions);
     if (isGit) {
       out.push(item(CMD.discardGitChangesInFolder, 'Discard Git Changes in Folder…'));
     }
   };
 
-  if (opts?.background === true) {
+  const pushNewNotes = () => {
     out.push(item(CMD.createNote, 'New Note…'));
     out.push(item(CMD.createMarpNote, 'New Marp Presentation…'));
     out.push(item(CMD.createJupyterNote, 'New Jupyter Notebook…'));
+  };
+
+  const pushCreateActions = () => {
+    pushNewNotes();
     out.push(item(CMD.createFolder, 'New Folder…'));
-    if (base.includes('Diary')) {
-      out.push(item(CMD.newDiaryNote, 'New Diary Note ꟲᴸᴵ'));
+    for (const [kind, action] of [
+      ['Diary', 'newDiaryNote'],
+      ['Dreams', 'newDreamNote'],
+      ['Cases', 'newCasesNote'],
+      ['TemplateTarget', 'addFromTemplate'],
+    ]) {
+      const command = `harrixNotesExplorerHsk.${action}`;
+      if (base.includes(kind) && titles.has(command)) out.push(item(command, titles.get(command)));
     }
-    if (base.includes('Dreams')) {
-      out.push(item(CMD.newDreamNote, 'New Dream Note ꟲᴸᴵ'));
-    }
-    if (base.includes('Cases')) {
-      out.push(item(CMD.newCasesNote, 'New Cases Note ꟲᴸᴵ'));
-    }
-    if (base.includes('TemplateTarget')) {
-      out.push(item(CMD.addFromTemplate, 'Add from Template… ꟲᴸᴵ'));
-    }
+  };
+
+  if (opts?.background === true) {
+    pushCreateActions();
     pushPaste();
     out.push(sep());
     pushCommonNav();
@@ -226,27 +205,12 @@ function buildIconsBrowseContextMenu(contextValue, opts) {
     pushPin();
     pushKeepMarks();
     out.push(sep());
-    out.push(item(CMD.createNote, 'New Note…'));
-    out.push(item(CMD.createMarpNote, 'New Marp Presentation…'));
-    out.push(item(CMD.createJupyterNote, 'New Jupyter Notebook…'));
-    out.push(item(CMD.createFolder, 'New Folder…'));
-    if (base.includes('Diary')) {
-      out.push(item(CMD.newDiaryNote, 'New Diary Note ꟲᴸᴵ'));
-    }
-    if (base.includes('Dreams')) {
-      out.push(item(CMD.newDreamNote, 'New Dream Note ꟲᴸᴵ'));
-    }
-    if (base.includes('Cases')) {
-      out.push(item(CMD.newCasesNote, 'New Cases Note ꟲᴸᴵ'));
-    }
-    if (base.includes('TemplateTarget')) {
-      out.push(item(CMD.addFromTemplate, 'Add from Template… ꟲᴸᴵ'));
-    }
+    pushCreateActions();
     if (base.includes('WithMerged')) {
       out.push(sep());
       out.push(item(CMD.openMergedNote, 'Show Merged Note'));
     }
-    pushFolderCli();
+    pushFolderActions();
     out.push(sep());
     pushCommonNav();
     pushCutCopyPaste();
@@ -264,9 +228,7 @@ function buildIconsBrowseContextMenu(contextValue, opts) {
     }
     out.push(item(CMD.openNoteInVisualEditor, 'Open in Visual Editor'));
     out.push(sep());
-    out.push(item(CMD.createNote, 'New Note…'));
-    out.push(item(CMD.createMarpNote, 'New Marp Presentation…'));
-    out.push(item(CMD.createJupyterNote, 'New Jupyter Notebook…'));
+    pushNewNotes();
     out.push(item(CMD.addFolderInNote, 'Add Folder in Note…'));
     out.push(item(CMD.addFileInNote, 'Add File in Note…'));
 
@@ -282,7 +244,7 @@ function buildIconsBrowseContextMenu(contextValue, opts) {
     }
 
     if (base.includes('NamedFolder')) {
-      pushFolderCli();
+      pushFolderActions();
     }
     if (isGit) {
       out.push(sep());

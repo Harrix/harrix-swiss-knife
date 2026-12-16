@@ -1,5 +1,3 @@
-'use strict';
-
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { commands, configuration, menus } = require('./package.json').contributes;
@@ -17,7 +15,10 @@ test('Lucide stays enabled by default and alternative icons do not duplicate pal
     assert.match(icon, /^\$\([\w-]+\)$/);
     assert.match(original.icon.light, /lucide\/.+\.light\.svg$/);
     assert.match(original.icon.dark, /lucide\/.+\.svg$/);
-    assert.deepEqual(menus.commandPalette.filter((item) => item.command === command), [{ command, when: 'false' }]);
+    assert.deepEqual(
+      menus.commandPalette.filter((item) => item.command === command),
+      [{ command, when: 'false' }],
+    );
   }
 });
 
@@ -35,7 +36,10 @@ for (const [menu, group] of [
       assert.ok(item.when.startsWith(`config.${setting} && `));
       const command = `${item.command}.defaultIcon`;
       assert.ok(byId.has(command));
-      assert.deepEqual(buttons.find((button) => button.command === command), { ...item, command, when: `!${item.when}` });
+      assert.deepEqual(
+        buttons.find((button) => button.command === command),
+        { ...item, command, when: `!${item.when}` },
+      );
     }
   });
 }

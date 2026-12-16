@@ -14,7 +14,7 @@
   "scripts": {
     "format": "biome check --write .",
     "check": "biome check .",
-    "test": "node --test notes-listing.test.js command-icons.test.js",
+    "test": "node --test",
     "sync-icons": "node sync-command-lucide-icons.js"
   },
   "devDependencies": {
@@ -1212,6 +1212,22 @@
       ],
       "commandPalette": [
         {
+          "command": "harrixNotesExplorerHsk.removeAlwaysCollapseFolder",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.addAlwaysCollapseFolder",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.removeAlwaysExpandFolder",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.addAlwaysExpandFolder",
+          "when": "false"
+        },
+        {
           "command": "harrixNotesExplorerHsk.openNote",
           "when": "false"
         },
@@ -1423,17 +1439,12 @@
       "view/item/context": [
         {
           "command": "harrixNotesExplorerHsk.openIconsBrowse",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "0_open@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.openIconsBrowse",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "0_open@1"
         },
         {
           "command": "harrixNotesExplorerHsk.togglePinItem",
-          "when": "view == harrixNotesExplorerHsk && (viewItem =~ /^(gitNotesFolder|notesFolder)/ || (viewItem =~ /^(gitNote|note)/ && !(viewItem =~ /Asset/)))",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$)/",
           "group": "0_open@2"
         },
         {
@@ -1458,87 +1469,42 @@
         },
         {
           "command": "harrixNotesExplorerHsk.createNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "1_create@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.createNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "1_create@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.createNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "1_create@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.createNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)(WithMerged)?(Diary|Dreams|Cases)?(AlwaysExpand|AlwaysCollapse)?$|note(HasAttachments|WithAssets)?(NamedFolder)?$)/",
           "group": "1_create@1"
         },
         {
           "command": "harrixNotesExplorerHsk.newDiaryNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(notesFolder|gitNotesFolder)(WithMerged)?Diary/",
           "group": "1_create@3"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.createNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "1_create@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.createNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "1_create@1"
         },
         {
           "command": "harrixNotesExplorerHsk.newDreamNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(notesFolder|gitNotesFolder)(WithMerged)?Dreams/",
           "group": "1_create@3"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.createNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "1_create@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.createNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "1_create@1"
         },
         {
           "command": "harrixNotesExplorerHsk.newCasesNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(notesFolder|gitNotesFolder)(WithMerged)?Cases/",
           "group": "1_create@3"
         },
         {
           "command": "harrixNotesExplorerHsk.addFromTemplate",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "1_create@4"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.addFromTemplate",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(notesFolder|gitNotesFolder)TemplateTarget/",
           "group": "1_create@4"
         },
         {
           "command": "harrixNotesExplorerHsk.createFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged || viewItem == noteAssetFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|noteAssetFolder$)/",
           "group": "1_create@2"
         },
         {
-          "command": "harrixNotesExplorerHsk.createNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder)",
-          "group": "1_create@1"
-        },
-        {
           "command": "harrixNotesExplorerHsk.createMarpNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged || viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|note(HasAttachments|WithAssets)?(NamedFolder)?$)/",
           "group": "1_create@1.5"
         },
         {
           "command": "harrixNotesExplorerHsk.createJupyterNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged || viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|note(HasAttachments|WithAssets)?(NamedFolder)?$)/",
           "group": "1_create@1.55"
         },
         {
@@ -1553,758 +1519,173 @@
         },
         {
           "command": "harrixNotesExplorerHsk.copyPath",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder || viewItem == noteAssetFile || viewItem == noteAssetFolder || viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$|noteAsset(File|Folder)$)/",
           "group": "navigation@1"
         },
         {
           "command": "harrixNotesExplorerHsk.copyFilename",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder || viewItem == noteAssetFile || viewItem == noteAssetFolder || viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$|noteAsset(File|Folder)$)/",
           "group": "navigation@2"
         },
         {
           "command": "harrixNotesExplorerHsk.openInTerminal",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder || viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$)/",
           "group": "terminal"
         },
         {
           "command": "harrixNotesExplorerHsk.findInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder || viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$)/",
           "group": "4_search"
         },
         {
           "command": "harrixNotesExplorerHsk.cut",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder || viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$)/",
           "group": "5_cutcopypaste@1"
         },
         {
           "command": "harrixNotesExplorerHsk.copy",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder || viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$)/",
           "group": "5_cutcopypaste@2"
         },
         {
           "command": "harrixNotesExplorerHsk.paste",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder || viewItem == notesFolder || viewItem == notesFolderWithMerged || viewItem == notesFolderDiary || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderDreams || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderCases || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTarget || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolder || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderDiary || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderDreams || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderCases || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTargetWithMerged)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$)/",
           "group": "5_cutcopypaste@3"
         },
         {
           "command": "harrixNotesExplorerHsk.openNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$/",
           "group": "0_open@0"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInEditor",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder) && config.harrixNotesExplorerHsk.openNotesInPreview",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$/ && config.harrixNotesExplorerHsk.openNotesInPreview",
           "group": "0_open@1"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInPreview",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder) && !config.harrixNotesExplorerHsk.openNotesInPreview",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$/ && !config.harrixNotesExplorerHsk.openNotesInPreview",
           "group": "0_open@1"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInVisualEditor",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$/",
           "group": "0_open@2"
         },
         {
-          "command": "harrixNotesExplorerHsk.openNoteInEditor",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && config.harrixNotesExplorerHsk.openNotesInPreview",
-          "group": "0_open@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.openNoteInPreview",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && !config.harrixNotesExplorerHsk.openNotesInPreview",
-          "group": "0_open@1"
-        },
-        {
           "command": "harrixNotesExplorerHsk.showNoteAssets",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteHasAttachments || viewItem == gitNoteHasAttachments || viewItem == noteHasAttachmentsNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)HasAttachments(NamedFolder)?$/",
           "group": "1_attachments@1"
         },
         {
           "command": "harrixNotesExplorerHsk.hideNoteAssets",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteWithAssets || viewItem == gitNoteWithAssets || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)WithAssets(NamedFolder)?$/",
           "group": "1_attachments@1"
         },
         {
           "command": "harrixNotesExplorerHsk.reloadNoteAssets",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteWithAssets || viewItem == gitNoteWithAssets || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)WithAssets(NamedFolder)?$/",
           "group": "1_attachments@2"
         },
         {
           "command": "harrixNotesExplorerHsk.hideAllNoteAssets",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteWithAssets || viewItem == gitNoteWithAssets || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)WithAssets(NamedFolder)?$/",
           "group": "1_attachments@3"
         },
         {
           "command": "harrixNotesExplorerHsk.discardGitChangesInNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^gitNote(HasAttachments|WithAssets)?(NamedFolder)?$/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^((notesFolder|gitNotesFolder)|(note|gitNote)(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@1"
         },
         {
           "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(gitNotesFolder|gitNote(HasAttachments|WithAssets)?NamedFolder$)/",
           "group": "2_notesCli@2"
         },
         {
           "command": "harrixNotesExplorerHsk.openMergedNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(notesFolder|gitNotesFolder)(TemplateTarget)?WithMerged/",
           "group": "navigation"
         },
         {
           "command": "harrixNotesExplorerHsk.openMergedNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "navigation"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.openMergedNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "navigation"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.openMergedNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "navigation"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.openMergedNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "navigation"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.checkMarkdownInFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.regenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolder || viewItem == gitNotesFolder)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == gitNotesFolderWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDiary || viewItem == gitNotesFolderDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDiary)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderDreams || viewItem == gitNotesFolderDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedDreams)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderCases || viewItem == gitNotesFolderCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMergedCases || viewItem == gitNotesFolderWithMergedCases)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTarget || viewItem == gitNotesFolderTemplateTarget)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.optimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolder",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.beautifyRegenerateGMdOptimizeImagesFolderNoSizeLimit",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "2_notesCli@1"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem == gitNotesFolder",
-          "group": "2_notesCli@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem == gitNotesFolderWithMerged",
-          "group": "2_notesCli@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem == gitNotesFolderDiary",
-          "group": "2_notesCli@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem == gitNotesFolderWithMergedDiary",
-          "group": "2_notesCli@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem == gitNotesFolderDreams",
-          "group": "2_notesCli@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem == gitNotesFolderWithMergedDreams",
-          "group": "2_notesCli@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem == gitNotesFolderCases",
-          "group": "2_notesCli@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem == gitNotesFolderWithMergedCases",
-          "group": "2_notesCli@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem == gitNotesFolderTemplateTarget",
-          "group": "2_notesCli@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem == gitNotesFolderTemplateTargetWithMerged",
-          "group": "2_notesCli@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.openMergedNote",
-          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTargetWithMerged))",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && viewItem =~ /^(notesFolder|gitNotesFolder)(TemplateTarget)?WithMerged/)",
           "group": "inline"
         },
         {
           "command": "harrixNotesExplorerHsk.openMergedNote.defaultIcon",
-          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTargetWithMerged))",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && viewItem =~ /^(notesFolder|gitNotesFolder)(TemplateTarget)?WithMerged/)",
           "group": "inline"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInEditor",
-          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && config.harrixNotesExplorerHsk.openNotesInPreview)",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$/ && config.harrixNotesExplorerHsk.openNotesInPreview)",
           "group": "inline"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInEditor.defaultIcon",
-          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && config.harrixNotesExplorerHsk.openNotesInPreview)",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$/ && config.harrixNotesExplorerHsk.openNotesInPreview)",
           "group": "inline"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInPreview",
-          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && !config.harrixNotesExplorerHsk.openNotesInPreview)",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$/ && !config.harrixNotesExplorerHsk.openNotesInPreview)",
           "group": "inline"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInPreview.defaultIcon",
-          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && !config.harrixNotesExplorerHsk.openNotesInPreview)",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && viewItem =~ /^(note|gitNote)(HasAttachments|WithAssets)?(NamedFolder)?$/ && !config.harrixNotesExplorerHsk.openNotesInPreview)",
           "group": "inline"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.openMergedNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTargetWithMerged)",
-          "group": "navigation"
         },
         {
           "command": "harrixNotesExplorerHsk.renameItem",

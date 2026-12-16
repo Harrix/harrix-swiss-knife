@@ -33,32 +33,24 @@ This extension can be built **with** or **without** integration to `hsk`. All CL
 
 ## Not part of the CLI layer
 
-These stay in `extension.js` for a public build:
+`extension.js` wires the following modules together in both builds:
 
-- Git discard commands (`discardGitChangesInFolder`, `discardGitChangesInNote`) — use `git` directly
-- `addFolderInNote`, `addFileInNote`, `createFolder` — local filesystem only
+- `notes-provider.js`, `notes-listing.js`, `tree-state.js`, `tree-navigation.js` — tree data, expansion and editor synchronization
+- `git-commands.js` — Git discard commands use `git` directly
+- `file-commands.js`, `note-commands.js`, `tree-transfer.js`, `note-drop.js` — file and note actions, clipboard and drag-and-drop
 - `openIconsBrowse` / Icons Browse webview panel — local filesystem only (`icons-browse.js`, `icons-browse-menu.js`)
 - `iconStyle` (`harrix` / `material`) + bundled `media/icons/*.svg` (same as Harrix Notes Android)
 - `openMergedNote`, merged `*.g.md` tree rules — file open only (beautify/regenerate is CLI)
-- Note titles, preview copy, drag-and-drop, folder expansion, etc.
+- `note-display.js`, `markdown-preview.js`, `preview-media.js` — titles, icons, preview and media
 
-`NotesProvider._templateTargets` / `setTemplateTargets` remain in `extension.js` but are only filled from `harrix-cli.js`. After removing CLI, clear template usage in `getChildren` / `createFolderItem` or leave an empty map.
+`NotesProvider` defaults to an empty template map and ordinary `notesFolder` / `notesFolderWithMerged` contexts. Only `activateHarrixCliIntegration` installs the CLI folder context resolver and loads template targets.
 
 ## Public build checklist
 
-1. Delete [`harrix-cli.js`](harrix-cli.js).
-2. In [`extension.js`](extension.js):
-   - Remove `const harrixCli = require('./harrix-cli');`
-   - Remove `harrixCli.activateHarrixCliIntegration({ ... });`
-   - Replace `harrixCli.folderListedWithoutMarkdown(...)` with `false` or remove the extra folder filter branch.
-   - Replace `harrixCli.isSpecialNotesFolderName(...)` with `false` where used.
-   - In `createFolderItem`, set `contextValue` without `harrixCli.resolveNotesFolderContextValue` (use only `notesFolder` / `notesFolderWithMerged`).
-   - Optionally remove `templateItems`, `getTemplatesForFolder`, `setTemplateTargets` from `NotesProvider`.
-3. In [`package.json`](package.json): remove entries listed in [`package.harrix-cli.contributes.json`](package.harrix-cli.contributes.json) (settings, commands, menu items, `viewItem` values for Diary/Dreams/Cases/templates).
-4. In [`icons-browse-menu.js`](icons-browse-menu.js): remove the same CLI command IDs and `out.push(item(CMD.…))` rows (Beautify / Regenerate / Check MD / Optimize images / Diary / Dreams / Cases / template). Keep Git discard.
-5. Remove `_harrixCli` from `package.json` if present.
-6. Delete this file and `package.harrix-cli.contributes.json` if you no longer need the checklist.
-7. Reload VS Code / reinstall the extension.
+1. Keep CLI commands and settings in [`package.harrix-cli.contributes.json`](package.harrix-cli.contributes.json). Keep the CLI import and activation call in `extension.js` so the exporter can remove them.
+2. Run `hsk vscode format`, `hsk vscode check` and `npm test` in the extension project.
+3. Confirm the public working tree is clean. `hsk vscode sync-notes-explorer` replaces it with the public build, excluding CLI files, commands, settings and menu items.
+4. Set `HNE_TEST_EXTENSION_DIR` to the exported directory and run `node --test extension.test.js` from this directory to check the public build.
 
 ## Core (not CLI) — New note
 

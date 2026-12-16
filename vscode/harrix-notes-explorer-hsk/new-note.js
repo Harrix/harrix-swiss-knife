@@ -257,7 +257,7 @@ function writeNewNoteFiles(baseDir, rawName, content) {
   const noteDir = path.join(path.resolve(baseDir), folderStem);
   const noteMd = path.join(noteDir, `${folderStem}.md`);
   fs.mkdirSync(noteDir, { recursive: true });
-  fs.writeFileSync(noteMd, content, 'utf8');
+  fs.writeFileSync(noteMd, content, { encoding: 'utf8', flag: 'wx' });
   return noteMd;
 }
 
@@ -285,8 +285,7 @@ async function pickBeginningTemplate(templates) {
 /**
  * @typedef {object} NewNoteDeps
  * @property {import('vscode').ExtensionContext} context
- * @property {{ refresh: () => void }} provider
- * @property {string} [rootPath]
+ * @property {import('./notes-provider').NotesProvider} provider
  * @property {(uri: unknown) => string | undefined} uriToFsPath
  * @property {(fsPath: string) => boolean} isDirectoryPath
  * @property {(fsPath: string) => boolean} isFilePath
@@ -299,185 +298,70 @@ async function pickBeginningTemplate(templates) {
  * @param {NewNoteDeps} deps
  */
 function activateNewNote(deps) {
-  const { context, provider, rootPath, uriToFsPath, isDirectoryPath, isFilePath } = deps;
+  const variants = [
+    { command: 'createNote', title: 'New Note', placeHolder: 'My-note' },
+    { command: 'createMarpNote', title: 'New Marp Presentation', placeHolder: 'My-presentation', marp: true },
+    { command: 'createJupyterNote', title: 'New Jupyter Notebook', placeHolder: 'My-notebook', jupyter: true },
+  ];
+  for (const variant of variants) {
+    deps.context.subscriptions.push(
+      vscode.commands.registerCommand(`harrixNotesExplorerHsk.${variant.command}`, (arg) =>
+        createNote(deps, variant, arg),
+      ),
+    );
+  }
+}
 
-  context.subscriptions.push(
-    vscode.commands.registerCommand('harrixNotesExplorerHsk.createNote', async (treeItemOrUri) => {
-      const itemUri = treeItemOrUri?.resourceUri ?? treeItemOrUri;
-      const fsPath = uriToFsPath(itemUri);
+/**
+ * @param {NewNoteDeps} deps
+ * @param {{title: string, placeHolder: string, marp?: boolean, jupyter?: boolean}} variant
+ * @param {import('vscode').Uri | import('vscode').TreeItem | undefined} arg
+ */
+async function createNote(deps, variant, arg) {
+  const { provider, uriToFsPath, isDirectoryPath, isFilePath } = deps;
+  const fsPath = uriToFsPath(arg && 'resourceUri' in arg ? arg.resourceUri : arg);
+  let baseDir = provider.rootPath;
+  if (fsPath && isDirectoryPath(fsPath)) baseDir = fsPath;
+  else if (fsPath && isFilePath(fsPath)) baseDir = path.dirname(fsPath);
+  if (!baseDir) {
+    vscode.window.showErrorMessage('Select a folder in Harrix Notes (HSK).');
+    return;
+  }
 
-      const baseDir =
-        fsPath && isDirectoryPath(fsPath)
-          ? fsPath
-          : fsPath && isFilePath(fsPath)
-            ? path.dirname(fsPath)
-            : typeof rootPath === 'string' && rootPath
-              ? rootPath
-              : '';
+  const { title, placeHolder } = variant;
+  const name = (
+    await vscode.window.showInputBox({ title, prompt: 'Enter note name (without extension)', placeHolder })
+  )?.trim();
+  if (!name) return;
+  const headingStem = name.replace(/\.md$/i, '');
+  if (!headingStem.trim() || ['.', '..'].includes(headingStem) || /[\\/]/.test(headingStem)) {
+    vscode.window.showErrorMessage('Enter a note name, not a path.');
+    return;
+  }
+  const selected = await pickBeginningTemplate(getBeginningTemplates());
+  if (!selected) return;
 
-      if (!baseDir) {
-        vscode.window.showErrorMessage('Select a folder in Harrix Notes (HSK).');
-        return;
+  try {
+    const content = buildNewNoteContent(selected.content, headingStem, variant);
+    const noteMd = writeNewNoteFiles(baseDir, name, content);
+    const noteDir = path.dirname(noteMd);
+    if (variant.marp) {
+      fs.mkdirSync(path.join(noteDir, 'img'), { recursive: true });
+    } else if (variant.jupyter) {
+      const filesDir = path.join(noteDir, 'files');
+      fs.mkdirSync(filesDir, { recursive: true });
+      const notebook = path.join(filesDir, `${path.basename(noteDir)}.ipynb`);
+      if (!fs.existsSync(notebook)) {
+        fs.writeFileSync(notebook, emptyNotebookJson(headingStem), { encoding: 'utf8', flag: 'wx' });
       }
-
-      const name = await vscode.window.showInputBox({
-        title: 'New Note',
-        prompt: 'Enter note name (without extension)',
-        placeHolder: 'My-note',
-      });
-      if (!name) {
-        return;
-      }
-
-      const safeName = name.trim();
-      if (!safeName) {
-        return;
-      }
-
-      const templates = getBeginningTemplates();
-      const selected = await pickBeginningTemplate(templates);
-      if (!selected) {
-        return;
-      }
-
-      let headingStem = safeName;
-      if (headingStem.toLowerCase().endsWith('.md')) {
-        headingStem = headingStem.slice(0, -3);
-      }
-
-      try {
-        const content = buildNewNoteContent(selected.content, headingStem);
-        const noteMd = writeNewNoteFiles(baseDir, safeName, content);
-        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(noteMd));
-        await vscode.window.showTextDocument(doc);
-        provider.refresh();
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        vscode.window.showErrorMessage(`New Note failed: ${msg}`);
-      }
-    }),
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('harrixNotesExplorerHsk.createMarpNote', async (treeItemOrUri) => {
-      const itemUri = treeItemOrUri?.resourceUri ?? treeItemOrUri;
-      const fsPath = uriToFsPath(itemUri);
-
-      const baseDir =
-        fsPath && isDirectoryPath(fsPath)
-          ? fsPath
-          : fsPath && isFilePath(fsPath)
-            ? path.dirname(fsPath)
-            : typeof rootPath === 'string' && rootPath
-              ? rootPath
-              : '';
-
-      if (!baseDir) {
-        vscode.window.showErrorMessage('Select a folder in Harrix Notes (HSK).');
-        return;
-      }
-
-      const name = await vscode.window.showInputBox({
-        title: 'New Marp Presentation',
-        prompt: 'Enter note name (without extension)',
-        placeHolder: 'My-presentation',
-      });
-      if (!name) {
-        return;
-      }
-
-      const safeName = name.trim();
-      if (!safeName) {
-        return;
-      }
-
-      const templates = getBeginningTemplates();
-      const selected = await pickBeginningTemplate(templates);
-      if (!selected) {
-        return;
-      }
-
-      let headingStem = safeName;
-      if (headingStem.toLowerCase().endsWith('.md')) {
-        headingStem = headingStem.slice(0, -3);
-      }
-
-      try {
-        const content = buildNewNoteContent(selected.content, headingStem, { marp: true });
-        const noteMd = writeNewNoteFiles(baseDir, safeName, content);
-        const imgDir = path.join(path.dirname(noteMd), 'img');
-        fs.mkdirSync(imgDir, { recursive: true });
-        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(noteMd));
-        await vscode.window.showTextDocument(doc);
-        provider.refresh();
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        vscode.window.showErrorMessage(`New Presentation failed: ${msg}`);
-      }
-    }),
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('harrixNotesExplorerHsk.createJupyterNote', async (treeItemOrUri) => {
-      const itemUri = treeItemOrUri?.resourceUri ?? treeItemOrUri;
-      const fsPath = uriToFsPath(itemUri);
-
-      const baseDir =
-        fsPath && isDirectoryPath(fsPath)
-          ? fsPath
-          : fsPath && isFilePath(fsPath)
-            ? path.dirname(fsPath)
-            : typeof rootPath === 'string' && rootPath
-              ? rootPath
-              : '';
-
-      if (!baseDir) {
-        vscode.window.showErrorMessage('Select a folder in Harrix Notes (HSK).');
-        return;
-      }
-
-      const name = await vscode.window.showInputBox({
-        title: 'New Jupyter Notebook',
-        prompt: 'Enter note name (without extension)',
-        placeHolder: 'My-notebook',
-      });
-      if (!name) {
-        return;
-      }
-
-      const safeName = name.trim();
-      if (!safeName) {
-        return;
-      }
-
-      const templates = getBeginningTemplates();
-      const selected = await pickBeginningTemplate(templates);
-      if (!selected) {
-        return;
-      }
-
-      let headingStem = safeName;
-      if (headingStem.toLowerCase().endsWith('.md')) {
-        headingStem = headingStem.slice(0, -3);
-      }
-
-      try {
-        const content = buildNewNoteContent(selected.content, headingStem, { jupyter: true });
-        const noteMd = writeNewNoteFiles(baseDir, safeName, content);
-        const noteDir = path.dirname(noteMd);
-        const filesDir = path.join(noteDir, 'files');
-        fs.mkdirSync(filesDir, { recursive: true });
-        const ipynbName = `${path.basename(noteDir)}.ipynb`;
-        fs.writeFileSync(path.join(filesDir, ipynbName), emptyNotebookJson(headingStem), 'utf8');
-        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(noteMd));
-        await vscode.window.showTextDocument(doc);
-        provider.refresh();
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        vscode.window.showErrorMessage(`New Notebook failed: ${msg}`);
-      }
-    }),
-  );
+    }
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(noteMd));
+    await vscode.window.showTextDocument(doc);
+    provider.refresh();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    vscode.window.showErrorMessage(`${title} failed: ${msg}`);
+  }
 }
 
 module.exports = {

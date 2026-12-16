@@ -282,11 +282,11 @@ function resolveNotesFolderContextValue(opts) {
 /**
  * @typedef {object} HarrixCliDeps
  * @property {import('vscode').ExtensionContext} context
- * @property {{ refresh: () => void, getTemplatesForFolder: (folderPath: string) => Array<{id: string, title: string}>, setTemplateTargets: (map: Map<string, Array<{id: string, title: string}>>) => void }} provider
+ * @property {import('./notes-provider').NotesProvider} provider
  * @property {(uri: unknown) => string | undefined} uriToFsPath
  * @property {(fsPath: string) => boolean} isDirectoryPath
  * @property {(fsPath: string) => boolean} isFilePath
- * @property {(fsPath: string) => boolean} normalizeFsPath
+ * @property {(fsPath: string) => string} normalizeFsPath
  * @property {(uri: unknown) => string | undefined} resolveNotesFolderFsPath
  */
 
@@ -556,6 +556,7 @@ async function convertToSiteArticleLinkCommand() {
 
 function activateHarrixCliIntegration(deps) {
   const { context, provider, uriToFsPath, isDirectoryPath, normalizeFsPath } = deps;
+  provider.resolveFolderContext = resolveNotesFolderContextValue;
 
   context.subscriptions.push(
     vscode.commands.registerCommand('harrixNotesExplorerHsk.newDiaryNote', async (treeItemOrUri) => {
@@ -856,7 +857,7 @@ function activateHarrixCliIntegration(deps) {
 
 /**
  * @param {HarrixCliDeps['provider']} provider
- * @param {(fsPath: string) => boolean} normalizeFsPath
+ * @param {(fsPath: string) => string} normalizeFsPath
  */
 async function loadTemplateTargetsIntoProvider(provider, normalizeFsPath) {
   const templates = await runHarrixMarkdownListTemplates();

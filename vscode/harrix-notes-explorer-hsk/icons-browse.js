@@ -9,6 +9,8 @@ const vscode = require('vscode');
 const path = require('node:path');
 const fs = require('node:fs');
 const { execFile } = require('node:child_process');
+const { setupBrowsePanel, browseImageDirs, browseIconState } = require('./browse-common');
+const { normalizePath } = require('./pinned-items');
 const { buildIconsBrowseContextMenu } = require('./icons-browse-menu');
 const { isAlwaysCollapseFolder, isAlwaysExpandFolder } = require('./collapse-folders');
 const listing = require('./icons-browse-listing');
@@ -104,7 +106,6 @@ function activateIconsBrowse(nextDeps) {
   context.subscriptions.push(
     vscode.window.registerWebviewPanelSerializer(PANEL_VIEW_TYPE, {
       async deserializeWebviewPanel(webviewPanel, _state) {
-        panel = webviewPanel;
         const restored = restoreSavedFolderPath(provider);
         const startPath =
           restored === undefined ? (provider.rootEntries.length === 1 ? provider.rootEntries[0].path : null) : restored;
@@ -203,49 +204,8 @@ async function showIconsBrowsePanel(startFolderPath) {
     return;
   }
 
-  panel = vscode.window.createWebviewPanel(
-    PANEL_VIEW_TYPE,
-    'Notes Icons Browse',
-    { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
-    {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      localResourceRoots: webviewResourceRoots(),
-    },
-  );
-
-  wirePanel(panel);
+  wirePanel();
   postState();
-}
-
-/**
- * @param {import('vscode').WebviewPanel} webviewPanel
- */
-function wirePanel(webviewPanel) {
-  if (!deps) {
-    return;
-  }
-  webviewPanel.webview.options = {
-    enableScripts: true,
-    localResourceRoots: webviewResourceRoots(),
-  };
-  webviewPanel.webview.html = getHtml(webviewPanel.webview, deps.context.extensionUri);
-
-  webviewPanel.onDidDispose(
-    () => {
-      panel = undefined;
-    },
-    null,
-    deps.context.subscriptions,
-  );
-
-  webviewPanel.webview.onDidReceiveMessage(
-    async (message) => {
-      await handleWebviewMessage(message);
-    },
-    null,
-    deps.context.subscriptions,
-  );
 }
 
 /**
@@ -299,14 +259,6 @@ function buildCrumbsForStart(startFolderPath, provider) {
     result.push({ path: cur, name: part });
   }
   return result;
-}
-
-/**
- * @param {string} p
- */
-function normalizePath(p) {
-  const resolved = path.resolve(String(p));
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
 function currentDirPath() {
@@ -528,23 +480,14 @@ function postState() {
   const cutPaths = new Set(
     (typeof deps.getCutPaths === 'function' ? deps.getCutPaths() : []).map((cutPath) => normalizePath(cutPath)),
   );
-  const openNotesInPreview =
-    vscode.workspace.getConfiguration('harrixNotesExplorerHsk').get('openNotesInPreview') !== false;
+  const config = vscode.workspace.getConfiguration('harrixNotesExplorerHsk');
+  const openNotesInPreview = config.get('openNotesInPreview') !== false;
   const browse = getBrowseOptionsFromConfig();
   const listed = listing.applyListingOptions(
     rawEntries.map((entry) => enrichBrowseEntry(entry, browse)),
     browse,
   );
-  const imageDirs = dirPath
-    ? [dirPath]
-    : [
-        ...new Set(
-          listed
-            .flatMap((entry) => [entry.thumbnailImagePath, entry.featuredIconPath])
-            .map((imagePath) => (imagePath ? path.dirname(imagePath) : ''))
-            .filter(Boolean),
-        ),
-      ];
+  const imageDirs = dirPath ? [dirPath] : browseImageDirs(listed);
   panel.webview.options = {
     enableScripts: true,
     localResourceRoots: webviewResourceRoots(imageDirs),
@@ -579,38 +522,16 @@ function postState() {
       isAlwaysCollapse: entry.kind === 'folder' && isAlwaysCollapseFolder(entry.path),
     }),
   }));
-  const iconStyle = getNotesIconStyleFromConfig();
-  const folderIcon = panel.webview
-    .asWebviewUri(vscode.Uri.joinPath(deps.context.extensionUri, 'media', 'icons', 'it__folder_01.svg'))
-    .toString();
-  const noteIcon = panel.webview
-    .asWebviewUri(vscode.Uri.joinPath(deps.context.extensionUri, 'media', 'icons', 'it__file-text_01.svg'))
-    .toString();
   void panel.webview.postMessage({
     type: 'state',
     crumbs,
     entries,
     folderTree: browse.layout === 'tree' ? buildFolderTree(browse) : [],
     currentFolder,
-    iconStyle,
+    ...browseIconState(vscode, panel.webview, deps.context.extensionUri, config),
     browse,
-    icons: {
-      folder: folderIcon,
-      note: noteIcon,
-    },
   });
   persistCurrentFolder();
-}
-
-/**
- * @returns {'harrix' | 'material'}
- */
-function getNotesIconStyleFromConfig() {
-  const config = vscode.workspace.getConfiguration('harrixNotesExplorerHsk');
-  const raw = String(config.get('iconStyle') || 'harrix')
-    .trim()
-    .toLowerCase();
-  return raw === 'material' ? 'material' : 'harrix';
 }
 
 /**
@@ -1054,60 +975,41 @@ function buildTreeArgForIconsBrowse(msg) {
 }
 
 /**
- * @param {import('vscode').Webview} webview
- * @param {import('vscode').Uri} extensionUri
+ * @param {import('vscode').WebviewPanel} [restoredPanel]
  */
-function getHtml(webview, extensionUri) {
-  const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'icons-browse.css'));
-  const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'icons-browse.js'));
-  const csp = [
-    `default-src 'none'`,
-    `style-src ${webview.cspSource}`,
-    `script-src ${webview.cspSource}`,
-    `img-src ${webview.cspSource} data:`,
-    `font-src ${webview.cspSource}`,
-  ].join('; ');
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="${csp}" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="stylesheet" href="${cssUri}" />
-  <title>Notes Icons Browse</title>
-</head>
-<body>
-  <header class="chrome">
-    <button type="button" id="backBtn" title="Back">Back</button>
+function wirePanel(restoredPanel) {
+  if (!deps) {
+    return;
+  }
+  panel = setupBrowsePanel(
+    vscode,
+    deps.context,
+    {
+      viewType: PANEL_VIEW_TYPE,
+      title: 'Notes Icons Browse',
+      assetName: 'icons-browse',
+      localResourceRoots: webviewResourceRoots(),
+      onDispose: () => {
+        panel = undefined;
+      },
+      onMessage: handleWebviewMessage,
+      statusText: 'Loading…',
+      extraMenus: '\n  <div id="sortMenu" class="ctx-menu sort-menu" hidden role="menu"></div>',
+      header: `<button type="button" id="backBtn" title="Back">Back</button>
     <button type="button" id="homeBtn" title="Home">Home</button>
     <div class="tree-expand-actions" id="treeExpandActions" hidden>
       <button type="button" id="expandAllBtn" title="Expand all">Expand all</button>
       <button type="button" id="collapseAllBtn" title="Collapse all">Collapse all</button>
     </div>
-    <nav class="breadcrumbs" id="crumbs" aria-label="Path"></nav>
-    <div class="chrome-actions">
-      <button type="button" id="sortViewBtn" class="icon-btn" title="Sort and view" aria-label="Sort and view" aria-haspopup="true" aria-expanded="false">
+    <nav class="breadcrumbs" id="crumbs" aria-label="Path"></nav>`,
+      actions: `<button type="button" id="sortViewBtn" class="icon-btn" title="Sort and view" aria-label="Sort and view" aria-haspopup="true" aria-expanded="false">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
           <path d="M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z"/>
         </svg>
-      </button>
-      <button type="button" id="refreshBtn" class="icon-btn" title="Refresh" aria-label="Refresh">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-          <path d="M17.65 6.35A7.95 7.95 0 0 0 12 4V1L7 6l5 5V7c2.76 0 5 2.24 5 5a4.99 4.99 0 0 1-.86 2.82l1.46 1.46A6.97 6.97 0 0 0 19 12c0-1.94-.78-3.7-2.35-5.65zM6 12c0-.85.17-1.66.48-2.4L4.95 8.07A6.97 6.97 0 0 0 5 12c0 1.94.78 3.7 2.35 5.65A7.95 7.95 0 0 0 12 20v3l5-5-5-5v3c-2.76 0-5-2.24-5-5z"/>
-        </svg>
-      </button>
-    </div>
-  </header>
-  <main class="main">
-    <div id="status" class="status" hidden>Loading…</div>
-    <div id="grid" class="grid" role="list"></div>
-  </main>
-  <div id="ctxMenu" class="ctx-menu" hidden role="menu"></div>
-  <div id="sortMenu" class="ctx-menu sort-menu" hidden role="menu"></div>
-  <script src="${jsUri}"></script>
-</body>
-</html>`;
+      </button>`,
+    },
+    restoredPanel,
+  );
 }
 
 module.exports = {

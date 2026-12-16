@@ -65,6 +65,20 @@ function folderListedWithoutMarkdown(folderName, templateTargetCount) {
   return isSpecialNotesFolderName(folderName) || templateTargetCount > 0;
 }
 
+function isScannableDirectory(entry) {
+  return entry.isDirectory() && !SKIP_MARKDOWN_SCAN_DIR_NAMES.has(entry.name.toLowerCase());
+}
+
+function canCollapseFolder(dir, name, isSpecial) {
+  if (!fs.existsSync(path.join(dir, `${name}.md`))) return false;
+  const entries = safeReaddir(dir);
+  const visibleMd = entries.filter((e) => e.isFile() && isMd(e.name) && !isMergedTemplateGmd(e.name, name));
+  return (
+    visibleMd.length === 1 &&
+    !entries.some((e) => isScannableDirectory(e) && (isSpecial(e.name) || hasMarkdownRecursive(path.join(dir, e.name))))
+  );
+}
+
 /**
  * Folder is listable when it has a `.md` note or a descendant folder that does
  * (`@hsk-sync:notes-browse`, same idea as Android `directoryHasMarkdownNotes`).
@@ -82,7 +96,7 @@ function hasMarkdownRecursive(dir, depth = 0) {
     }
   }
   for (const entry of entries) {
-    if (entry.isDirectory() && !SKIP_MARKDOWN_SCAN_DIR_NAMES.has(entry.name.toLowerCase())) {
+    if (isScannableDirectory(entry)) {
       if (hasMarkdownRecursive(path.join(dir, entry.name), depth + 1)) {
         return true;
       }
@@ -113,7 +127,7 @@ function collectNotesDirChildSpecs(dir, opts) {
 
   const entries = safeReaddir(dir);
   const folders = entries
-    .filter((e) => e.isDirectory())
+    .filter(isScannableDirectory)
     .filter(
       (e) =>
         hasMarkdownRecursive(path.join(dir, e.name)) ||
@@ -128,22 +142,8 @@ function collectNotesDirChildSpecs(dir, opts) {
 
   for (const folder of folders) {
     const folderPath = path.join(dir, folder.name);
-    const sub = safeReaddir(folderPath);
-    const subVisibleMd = sub.filter((e) => e.isFile() && isMd(e.name) && !isMergedTemplateGmd(e.name, folder.name));
-    const subFolders = sub
-      .filter((e) => e.isDirectory())
-      .filter(
-        (e) =>
-          (!SKIP_MARKDOWN_SCAN_DIR_NAMES.has(e.name.toLowerCase()) &&
-            hasMarkdownRecursive(path.join(folderPath, e.name))) ||
-          isSpecial(e.name),
-      );
-
-    const sameNameMdPath = path.join(folderPath, `${folder.name}.md`);
-    const hasSameNameMd = fs.existsSync(sameNameMdPath);
-
-    if (hasSameNameMd && subVisibleMd.length === 1 && subFolders.length === 0) {
-      specs.push({ kind: 'note', path: sameNameMdPath, name: folder.name });
+    if (canCollapseFolder(folderPath, folder.name, isSpecial)) {
+      specs.push({ kind: 'note', path: path.join(folderPath, `${folder.name}.md`), name: folder.name });
     } else {
       specs.push({ kind: 'folder', path: folderPath, name: folder.name });
     }
@@ -170,12 +170,7 @@ function isCollapsedFolderNote(filePath, normalizeFsPath, isSpecialFolderName) {
   if (normalizeFsPath(sameNameMdPath) !== normalizeFsPath(filePath)) {
     return false;
   }
-  const sub = safeReaddir(noteDir);
-  const subVisibleMd = sub.filter((e) => e.isFile() && isMd(e.name) && !isMergedTemplateGmd(e.name, folderName));
-  const subFolders = sub.filter(
-    (e) => e.isDirectory() && (hasMarkdownRecursive(path.join(noteDir, e.name)) || isSpecial(e.name)),
-  );
-  return subVisibleMd.length === 1 && subFolders.length === 0;
+  return canCollapseFolder(noteDir, folderName, isSpecial);
 }
 
 /**

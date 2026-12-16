@@ -1,11 +1,9 @@
-'use strict';
-
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { collectNotesDirChildSpecs } = require('./notes-listing');
+const { collectNotesDirChildSpecs, getNoteTreeParentDir } = require('./notes-listing');
 
 /**
  * @param {string} root
@@ -17,6 +15,20 @@ function writeFile(root, relativePath, contents = '') {
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, contents, 'utf8');
 }
+
+test('listing and parent lookup ignore tool directories at every depth', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hsk-notes-parent-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeFile(root, 'node_modules/pkg/README.md');
+  writeFile(root, 'Topic/Topic.md');
+  writeFile(root, 'Topic/.git/README.md');
+  const note = path.join(root, 'Topic', 'Topic.md');
+  assert.deepEqual(collectNotesDirChildSpecs(root), [{ kind: 'note', name: 'Topic', path: note }]);
+  assert.equal(getNoteTreeParentDir(note, path.normalize), root);
+  writeFile(root, 'Topic/Sub/Other.md');
+  assert.equal(collectNotesDirChildSpecs(root)[0].kind, 'folder');
+  assert.equal(getNoteTreeParentDir(note, path.normalize), path.dirname(note));
+});
 
 test('Notes-Diaries lists categories, not Dreams year notes', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hsk-notes-listing-'));
@@ -37,10 +49,7 @@ test('Notes-Diaries lists categories, not Dreams year notes', () => {
     const specs = collectNotesDirChildSpecs(diaries);
     const byName = Object.fromEntries(specs.map((s) => [s.name, s]));
 
-    assert.deepEqual(
-      specs.map((s) => s.name).sort(),
-      ['Congratulations', 'Diary', 'Dreams', 'Memories', 'Text'],
-    );
+    assert.deepEqual(specs.map((s) => s.name).sort(), ['Congratulations', 'Diary', 'Dreams', 'Memories', 'Text']);
     assert.equal(byName.Congratulations.kind, 'note');
     assert.equal(byName.Diary.kind, 'folder');
     assert.equal(byName.Dreams.kind, 'folder');
