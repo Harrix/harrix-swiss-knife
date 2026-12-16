@@ -49,6 +49,8 @@ const CMD = {
   renameItem: 'harrixNotesExplorerHsk.renameItem',
   deleteItem: 'harrixNotesExplorerHsk.deleteItem',
   revealInOS: 'harrixNotesExplorerHsk.revealInOS',
+  addAlwaysExpandFolder: 'harrixNotesExplorerHsk.addAlwaysExpandFolder',
+  removeAlwaysExpandFolder: 'harrixNotesExplorerHsk.removeAlwaysExpandFolder',
 };
 
 /**
@@ -88,6 +90,7 @@ function sep() {
  *   isWorkspaceRoot?: boolean,
  *   background?: boolean,
  *   isPinned?: boolean,
+ *   isAlwaysExpand?: boolean,
  * }} [opts]
  * @returns {Array<{ type: 'item', command: string, title: string } | { type: 'separator' }>}
  */
@@ -97,6 +100,7 @@ function buildIconsBrowseContextMenu(contextValue, opts) {
   const openNotesInPreview = opts?.openNotesInPreview !== false;
   const isWorkspaceRoot = opts?.isWorkspaceRoot === true;
   const pinned = opts?.isPinned === true;
+  const alwaysExpand = opts?.isAlwaysExpand === true || String(contextValue || '').includes('AlwaysExpand');
   /** @type {Array<{ type: 'item', command: string, title: string } | { type: 'separator' }>} */
   const out = [];
 
@@ -200,6 +204,13 @@ function buildIconsBrowseContextMenu(contextValue, opts) {
 
   if (base.startsWith('notesFolder')) {
     pushPin();
+    out.push(
+      item(
+        alwaysExpand ? CMD.removeAlwaysExpandFolder : CMD.addAlwaysExpandFolder,
+        alwaysExpand ? 'Remove Always Expand' : 'Always Expand on Collapse to First Level',
+      ),
+    );
+    out.push(sep());
     out.push(item(CMD.createNote, 'New Note…'));
     out.push(item(CMD.createMarpNote, 'New Marp Presentation…'));
     out.push(item(CMD.createJupyterNote, 'New Jupyter Notebook…'));

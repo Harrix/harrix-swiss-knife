@@ -1415,17 +1415,17 @@
         },
         {
           "command": "harrixNotesExplorerHsk.togglePinItem",
-          "when": "view == harrixNotesExplorerHsk && (viewItem =~ /^(git)?notesFolder/ || (viewItem =~ /^(git)?note/ && !(viewItem =~ /Asset/)))",
+          "when": "view == harrixNotesExplorerHsk && (viewItem =~ /^(gitNotesFolder|notesFolder)/ || (viewItem =~ /^(gitNote|note)/ && !(viewItem =~ /Asset/)))",
           "group": "0_open@2"
         },
         {
           "command": "harrixNotesExplorerHsk.addAlwaysExpandFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(git)?notesFolder/ && !harrixNotesExplorerHsk.selectedFolderAlwaysExpand",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(gitNotesFolder|notesFolder)/ && !(viewItem =~ /AlwaysExpand/)",
           "group": "0_open@3"
         },
         {
           "command": "harrixNotesExplorerHsk.removeAlwaysExpandFolder",
-          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(git)?notesFolder/ && harrixNotesExplorerHsk.selectedFolderAlwaysExpand",
+          "when": "view == harrixNotesExplorerHsk && viewItem =~ /^(gitNotesFolder|notesFolder)/ && viewItem =~ /AlwaysExpand/",
           "group": "0_open@3"
         },
         {

@@ -19,6 +19,8 @@ const CONFIG_SECTION = 'harrixNotesExplorerHsk';
 const DEFAULT_MODE_KEY = 'collapseFolders.defaultMode';
 const ALWAYS_EXPAND_STATE_KEY = 'harrixNotesExplorerHsk.alwaysExpandFolders.v1';
 const CTX_SELECTED_ALWAYS_EXPAND = 'harrixNotesExplorerHsk.selectedFolderAlwaysExpand';
+/** Appended to folder `contextValue` when the folder is in the always-expand list. */
+const ALWAYS_EXPAND_CONTEXT_SUFFIX = 'AlwaysExpand';
 
 /** @typedef {'all' | 'level1' | 'level2' | 'level1Keep' | 'keepCurrentNote' | 'expandAll'} CollapseMode */
 
@@ -204,6 +206,7 @@ function activateCollapseFolders(nextDeps) {
         vscode.window.setStatusBarMessage(`Always expand: ${path.basename(folderPath)}`, 2500);
       }
       await updateSelectedAlwaysExpandContext(folderPath);
+      deps?.provider.refresh();
     }),
   );
   context.subscriptions.push(
@@ -217,6 +220,7 @@ function activateCollapseFolders(nextDeps) {
         vscode.window.setStatusBarMessage(`Removed always expand: ${path.basename(folderPath)}`, 2500);
       }
       await updateSelectedAlwaysExpandContext(folderPath);
+      deps?.provider.refresh();
     }),
   );
 
@@ -531,9 +535,32 @@ function folderPathFromTreeArg(treeItem) {
 
 /**
  * @param {string | undefined} folderPath
+ * @returns {boolean}
+ */
+function isAlwaysExpandFolder(folderPath) {
+  return Boolean(folderPath && alwaysExpandStore?.has(folderPath));
+}
+
+/**
+ * Mark folder `contextValue` when the path is in the always-expand list (menu when-clauses).
+ *
+ * @param {string} contextValue
+ * @param {string | undefined} folderPath
+ * @returns {string}
+ */
+function withAlwaysExpandContextValue(contextValue, folderPath) {
+  const base = String(contextValue || '').replace(new RegExp(`${ALWAYS_EXPAND_CONTEXT_SUFFIX}$`), '');
+  if (!base || !isAlwaysExpandFolder(folderPath)) {
+    return base;
+  }
+  return `${base}${ALWAYS_EXPAND_CONTEXT_SUFFIX}`;
+}
+
+/**
+ * @param {string | undefined} folderPath
  */
 async function updateSelectedAlwaysExpandContext(folderPath) {
-  const on = Boolean(folderPath && alwaysExpandStore?.has(folderPath));
+  const on = isAlwaysExpandFolder(folderPath);
   await vscode.commands.executeCommand('setContext', CTX_SELECTED_ALWAYS_EXPAND, on);
 }
 
@@ -548,4 +575,7 @@ module.exports = {
   activateCollapseFolders,
   MODE_ITEMS,
   getDefaultCollapseMode,
+  isAlwaysExpandFolder,
+  withAlwaysExpandContextValue,
+  ALWAYS_EXPAND_CONTEXT_SUFFIX,
 };

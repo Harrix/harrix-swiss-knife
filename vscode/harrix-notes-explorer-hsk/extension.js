@@ -16,7 +16,7 @@ const { activateNewNote } = require('./new-note');
 const noteMeta = require('./note-meta');
 const { activateIconsBrowse, refreshIconsBrowseIfOpen } = require('./icons-browse');
 const { activatePinnedBrowse, refreshPinnedBrowseIfOpen } = require('./pinned-browse');
-const { activateCollapseFolders } = require('./collapse-folders');
+const { activateCollapseFolders, withAlwaysExpandContextValue } = require('./collapse-folders');
 const { activateVisualEditor } = require('./visual-editor');
 const { isMarpMarkdown, renderMarpPreviewHtml, renderMarpPresentWebview } = require('./marp-deck');
 const { isJupyterMarkdown, renderJupyterPreviewHtml } = require('./jupyter-notebook');
@@ -2704,6 +2704,9 @@ class NotesProvider {
       const base = item.contextValue;
       item.contextValue = `git${base.charAt(0).toUpperCase()}${base.slice(1)}`;
     }
+    // Git prefix capitalizes `notesFolder` → `gitNotesFolder`; menu when-clauses must
+    // match that form. Always-expand is encoded in contextValue (not setContext alone).
+    item.contextValue = withAlwaysExpandContextValue(item.contextValue, folderPath);
     const isCut = treeClipboard.isCutPath(folderPath);
     if (this.isFolderBusy(folderPath)) {
       item.iconPath = new vscode.ThemeIcon('loading~spin');
