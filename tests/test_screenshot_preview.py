@@ -254,6 +254,40 @@ def test_context_menu_enables_commands_for_selection(qapp: QApplication) -> None
     canvas.close()
 
 
+def test_crop_mode_keeps_snap_toggle_in_tools_rail(qapp: QApplication) -> None:
+    """Crop hides drawing tools but leaves magnetic snap available in the rail."""
+    image = QImage(40, 20, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.red)
+    window = show_screenshot_preview(image)
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, on=True)
+    qapp.processEvents()
+    crop = window._tool_buttons[AnnotationTool.CROP]
+    crop.click()
+    qapp.processEvents()
+    assert window._crop_bar.isVisible()
+    assert window._tools_host.isVisible()
+    assert window._snap_button.isVisible()
+    assert window._snap_button.isEnabled()
+    assert not crop.isVisible()
+    assert not window._undo_button.isVisible()
+    assert not window._color_button.isVisible()
+    assert not window._tool_buttons[AnnotationTool.ARROW].isVisible()
+
+    window._snap_button.setChecked(False)
+    qapp.processEvents()
+    tab = window._current_tab()
+    assert tab is not None
+    assert not tab.canvas.snap_enabled
+
+    window._cancel_crop()
+    qapp.processEvents()
+    assert not window._crop_bar.isVisible()
+    assert crop.isVisible()
+    assert window._snap_button.isVisible()
+    assert window._undo_button.isVisible()
+    window.close()
+
+
 def test_crop_tool_selects_full_image_by_default(qapp: QApplication) -> None:  # noqa: ARG001
     image = QImage(40, 20, QImage.Format.Format_RGB32)
     image.fill(Qt.GlobalColor.red)

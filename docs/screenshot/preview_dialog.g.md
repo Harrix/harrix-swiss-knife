@@ -1248,8 +1248,13 @@ class ScreenshotPreviewWindow(QMainWindow):
             tab.canvas.set_style(color=self._annotation_color)
 
     def _set_crop_chrome_visible(self, *, active: bool) -> None:
-        """Show only OK/Cancel while cropping; hide the normal tool and action bars."""
-        self._tools_host.setVisible(not active)
+        """Show OK/Cancel while cropping; keep snap in the tools rail, hide the rest."""
+        for button in self._tool_buttons.values():
+            button.setVisible(not active)
+        self._undo_button.setVisible(not active)
+        self._color_button.setVisible(not active)
+        self._snap_button.setVisible(True)
+        self._tools_host.setVisible(True)
         self._buttons_host.setVisible(not active)
         self._crop_bar.setVisible(active)
         if active:
