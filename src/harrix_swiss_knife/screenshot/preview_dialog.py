@@ -80,7 +80,6 @@ from harrix_swiss_knife.fluent.widgets.menus import FluentMenu, FluentMenuBar
 from harrix_swiss_knife.fluent.widgets.text_base import FluentText
 from harrix_swiss_knife.installer.icon_assets import apply_window_icon
 from harrix_swiss_knife.paths import get_config_path_str, get_temp_config_path
-from harrix_swiss_knife.qt_flow_layout import FlowLayout
 from harrix_swiss_knife.qt_lucide_icon import (
     AI_BUTTON_ICON,
     AI_BUTTON_ICON_COLOR,
@@ -311,15 +310,20 @@ class ScreenshotPreviewWindow(QMainWindow):
         self._status_label.hide()
         footer_row.addWidget(self._status_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        buttons_host = QWidget(central)
-        buttons_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self._buttons = FlowLayout(
-            buttons_host,
-            h_spacing=SPACE_XS,
-            v_spacing=SPACE_XS,
-            alignment=Qt.AlignmentFlag.AlignRight,
-        )
+        buttons_host = _ScreenshotFooterActionsHost(central, self._relayout_footer_actions)
+        buttons_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._buttons_host = buttons_host
+        self._buttons = QHBoxLayout(buttons_host)
+        self._buttons.setContentsMargins(0, 0, 0, 0)
+        self._buttons.setSpacing(SPACE_XS)
+        self._buttons.addStretch(1)
         self._action_buttons: list[FluentPushButton | FluentPrimaryButton | FluentSplitButton] = []
+        self._footer_unavailable: set[QWidget] = set()
+        self._more_menu = FluentMenu("", self)
+        self._more = FluentToolButton("", buttons_host, icon="ellipsis", menu=self._more_menu)
+        self._more.setToolTip("More")
+        self._more.setFixedSize(CONTROL_HEIGHT, CONTROL_HEIGHT)
+        self._more.hide()
         self._add_footer_button(
             FluentPushButton(COPY_BUTTON_LABEL, icon=COPY_BUTTON_ICON),
             self._copy_to_clipboard,
@@ -336,6 +340,7 @@ class ScreenshotPreviewWindow(QMainWindow):
             "Save every tab as YYYY-MM-DD_NN in Desktop/Screenshots. Choose PNG, JPEG, or AVIF.",
             self._save_all_to_desktop,
         )
+        self._footer_unavailable.add(self._save_all_desktop_button)
         self._save_all_desktop_button.hide()
         self._add_save_menu_button(
             _SAVE_BUTTON_LABEL,
@@ -354,7 +359,8 @@ class ScreenshotPreviewWindow(QMainWindow):
             FluentPrimaryButton(OK_BUTTON_LABEL, icon=OK_BUTTON_ICON),
             self._close_current_tab,
         )
-        self._buttons_host = buttons_host
+        ok_index = self._buttons.indexOf(self._action_buttons[-1])
+        self._buttons.insertWidget(ok_index, self._more)
         footer_row.addWidget(buttons_host, stretch=1)
         footer.addLayout(footer_row)
 
@@ -587,6 +593,24 @@ class ScreenshotPreviewWindow(QMainWindow):
         button.clicked.connect(slot)
         self._buttons.addWidget(button)
         self._action_buttons.append(button)
+
+    def _add_footer_overflow_entry(
+        self,
+        button: FluentPushButton | FluentPrimaryButton | FluentSplitButton,
+    ) -> None:
+        """Mirror a hidden footer button (and its split menu) into the More menu."""
+        icon_name = getattr(button, "_icon_name", "") or ""
+        source_menu = button.menu() if isinstance(button, FluentSplitButton) else None
+        if source_menu is None or not source_menu.actions():
+            self._more_menu.add_lucide_action(button.text(), icon_name, button.click)
+            return
+        submenu = self._more_menu.addMenu(button.icon(), button.text())
+        default = submenu.addAction(button.icon(), button.text())
+        default.triggered.connect(button.click)
+        submenu.addSeparator()
+        for action in source_menu.actions():
+            proxy = submenu.addAction(action.icon(), action.text())
+            proxy.triggered.connect(action.trigger)
 
     def _add_recognize_menu_button(self) -> None:
         """Add a footer split button for text and table recognition."""
@@ -1020,6 +1044,40 @@ class ScreenshotPreviewWindow(QMainWindow):
                 continue
             self._set_tab_text(index, self._tab_label(None, index + 1))
 
+    def _relayout_footer_actions(self) -> None:
+        """Keep one footer row; move actions that do not fit into the More menu."""
+        if not isValid(self) or not hasattr(self, "_action_buttons") or not self._action_buttons:
+            return
+        if self._buttons_host.width() <= 0:
+            return
+        ok_button = self._action_buttons[-1]
+        candidates = [button for button in self._action_buttons[:-1] if button not in self._footer_unavailable]
+        widths = [max(button.sizeHint().width(), CONTROL_HEIGHT) for button in candidates]
+        more_width = CONTROL_HEIGHT
+        ok_width = max(ok_button.sizeHint().width(), CONTROL_HEIGHT)
+        spacing = SPACE_XS
+        host_width = self._buttons_host.width()
+        show_count = len(candidates)
+        while show_count >= 0:
+            overflow = show_count < len(candidates)
+            item_count = show_count + int(overflow) + 1
+            used = sum(widths[:show_count]) + (more_width if overflow else 0) + ok_width
+            used += max(0, item_count - 1) * spacing
+            if used <= host_width or show_count == 0:
+                break
+            show_count -= 1
+        self._more_menu.clear()
+        for index, button in enumerate(candidates):
+            if index < show_count:
+                button.show()
+                continue
+            button.hide()
+            self._add_footer_overflow_entry(button)
+        for button in self._footer_unavailable:
+            button.hide()
+        ok_button.show()
+        self._more.setVisible(bool(self._more_menu.actions()))
+
     def _resize_custom(self) -> None:
         tab = self._current_tab()
         if tab is None:
@@ -1285,8 +1343,17 @@ class ScreenshotPreviewWindow(QMainWindow):
             self._text_bar_host.hide()
         multi = self._tabs.count() > 1
         self._tab_bar.setVisible(not active and multi)
-        self._save_all_desktop_button.setVisible(not active and multi)
+        self._set_footer_button_available(self._save_all_desktop_button, available=not active and multi)
         refresh_win11_caption(self)
+
+    def _set_footer_button_available(self, button: QWidget, *, available: bool) -> None:
+        """Include or exclude a footer action from the overflow layout."""
+        if available:
+            self._footer_unavailable.discard(button)
+        else:
+            self._footer_unavailable.add(button)
+            button.hide()
+        self._relayout_footer_actions()
 
     def _set_status(self, text: str) -> None:
         """Show a compact mode/result hint left of the footer buttons.
@@ -1401,7 +1468,7 @@ class ScreenshotPreviewWindow(QMainWindow):
         self._sync_caption_tab_bar()
         multi = self._tabs.count() > 1
         self._tab_bar.setVisible(multi)
-        self._save_all_desktop_button.setVisible(multi)
+        self._set_footer_button_available(self._save_all_desktop_button, available=multi)
         refresh_win11_caption(self)
 
     def _update_window_title(self) -> None:
@@ -1509,6 +1576,18 @@ class _ReduceSizeDialog(QDialog):
     def _update_ok(self) -> None:
         width, height = self.size_pixels()
         self._ok.setEnabled(width < self._source_w or height < self._source_h)
+
+
+class _ScreenshotFooterActionsHost(QWidget):
+    """Right-aligned footer actions host that reflows overflow into a More menu."""
+
+    def __init__(self, parent: QWidget | None, on_resize: Callable[[], None]) -> None:
+        super().__init__(parent)
+        self._on_resize = on_resize
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._on_resize()
 
 
 class _ScreenshotTab(QWidget):

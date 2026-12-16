@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from harrix_swiss_knife.apps.common.qt_main_window import compute_app_window_geometry
-from harrix_swiss_knife.fluent.tokens import CONTROL_HEIGHT
+from harrix_swiss_knife.fluent.tokens import CONTROL_HEIGHT, SPACE_XS
 from harrix_swiss_knife.fluent.widgets.buttons import FluentSplitButton
 from harrix_swiss_knife.screenshot import preview_canvas as canvas_module
 from harrix_swiss_knife.screenshot import preview_dialog as preview_dialog_module
@@ -797,11 +797,11 @@ def test_preview_close_prompts_when_single_tab_is_dirty(
     assert preview_dialog_module._preview_holder["window"] is None
 
 
-def test_preview_footer_wraps_buttons_and_keeps_inline_status(qapp: QApplication) -> None:
+def test_preview_footer_overflow_menu_and_inline_status(qapp: QApplication) -> None:
     image = QImage(8, 8, QImage.Format.Format_RGB32)
     image.fill(Qt.GlobalColor.cyan)
     window = show_screenshot_preview(image)
-    window.resize(1200, 500)
+    window.showNormal()
     qapp.processEvents()
     assert not window._status_label.isVisible()
     assert window.status_message() == ""
@@ -810,20 +810,34 @@ def test_preview_footer_wraps_buttons_and_keeps_inline_status(qapp: QApplication
     assert window._status_label.isVisible()
     assert window.status_message() == "Copied to clipboard"
     assert window._status_label.geometry().right() <= window._buttons_host.geometry().left() + 2
-    visible_actions = [button for button in window._action_buttons if button.isVisible()]
-    assert window._buttons_host.width() >= window.width() // 2
-    for button in visible_actions:
+    window._set_status(_STATUS_HINT)
+    qapp.processEvents()
+    assert not window._status_label.isVisible()
+    available = [button for button in window._action_buttons if button not in window._footer_unavailable]
+    # Drive host width directly: window chrome may maximize/clamp resize in tests.
+    window._buttons_host.setFixedWidth(1200)
+    window._relayout_footer_actions()
+    qapp.processEvents()
+    assert all(button.isVisible() for button in available)
+    assert not window._more.isVisible()
+    for button in available:
         assert button.width() >= button.sizeHint().width() - 2
         assert "…" not in button.text() or button.text().endswith("…")
         assert button.width() >= button.fontMetrics().horizontalAdvance(button.text()[:8])
-    window._set_status(_STATUS_HINT)
-    assert not window._status_label.isVisible()
-    # Narrow window: buttons still keep their natural width (wrap instead of clip).
-    window.resize(_MIN_WINDOW_WIDTH, 400)
+    window._buttons_host.setFixedWidth(_MIN_WINDOW_WIDTH - 40)
+    window._relayout_footer_actions()
     qapp.processEvents()
-    for button in visible_actions:
-        assert button.width() >= button.sizeHint().width() - 2
-    assert window._buttons.heightForWidth(window._buttons.geometry().width()) >= visible_actions[-1].sizeHint().height()
+    ok_button = window._action_buttons[-1]
+    assert ok_button.isVisible()
+    assert window._more.isVisible()
+    assert window._more_menu.actions()
+    assert window._buttons_host.height() <= CONTROL_HEIGHT + SPACE_XS * 2 + 8
+    for button in window._action_buttons:
+        if button is ok_button or button.isHidden():
+            continue
+        assert button.geometry().top() == ok_button.geometry().top()
+    window._buttons_host.setMinimumWidth(0)
+    window._buttons_host.setMaximumWidth(16777215)
     window.close()
 
 
