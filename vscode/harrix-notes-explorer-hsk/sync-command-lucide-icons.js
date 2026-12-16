@@ -80,6 +80,57 @@ const COMMAND_LUCIDE = {
   'harrixNotesExplorerHsk.addFromTemplate': 'layout-template',
 };
 
+const DEFAULT_ICONS = {
+  collapseFolders: 'collapse-all',
+  collapseFoldersMenu: 'list-filter',
+  openIconsBrowse: 'extensions',
+  openPinnedBrowse: 'pinned',
+  refresh: 'refresh',
+  pinItem: 'pin',
+  unpinItem: 'pinned',
+  openNoteInVisualEditor: 'symbol-color',
+  openNoteInEditor: 'edit',
+  openNoteInPreview: 'open-preview',
+  presentMarp: 'play',
+  openMergedNote: 'layers',
+};
+
+const ICON_SETTING = 'config.harrixNotesExplorerHsk.useLucideIcons';
+const DEFAULT_SUFFIX = '.defaultIcon';
+
+// VS Code binds an icon to a command, not a menu entry. Give only visible
+// buttons a second command, hidden from the palette, with the same arguments.
+function syncDefaultIconButtons({ commands, menus }) {
+  const originals = new Map(commands.map((cmd) => [cmd.command, cmd]));
+  const aliases = new Set();
+  menus.commandPalette = menus.commandPalette.filter((entry) => !entry.command.endsWith(DEFAULT_SUFFIX));
+  for (const [menu, group] of [
+    ['view/title', 'navigation'],
+    ['editor/title', 'navigation'],
+    ['view/item/context', 'inline'],
+  ]) {
+    menus[menu] = menus[menu].flatMap((entry) => {
+      if (entry.command.endsWith(DEFAULT_SUFFIX)) return [];
+      if (entry.group?.split('@')[0] !== group) return [entry];
+      const original = originals.get(entry.command);
+      const icon = DEFAULT_ICONS[entry.command.split('.').pop()];
+      if (!original || !icon) throw new Error(`Missing default icon for ${entry.command}`);
+      const command = entry.command + DEFAULT_SUFFIX;
+      if (!aliases.has(command)) {
+        aliases.add(command);
+        commands.push({ ...original, command, icon: `$(${icon})` });
+        menus.commandPalette.push({ command, when: 'false' });
+      }
+      const prefix = `${ICON_SETTING} && `;
+      const when = entry.when.startsWith(prefix) ? entry.when : `${prefix}(${entry.when})`;
+      return [
+        { ...entry, when },
+        { ...entry, command, when: `!${when}` },
+      ];
+    });
+  }
+}
+
 /**
  * @param {string} lucideName
  * @returns {{ light: string, dark: string }}
@@ -130,10 +181,11 @@ function main() {
   }
 
   const pkg = JSON.parse(fs.readFileSync(PACKAGE_JSON, 'utf8'));
-  const commands = pkg?.contributes?.commands;
-  if (!Array.isArray(commands)) {
+  if (!Array.isArray(pkg?.contributes?.commands)) {
     throw new Error('package.json contributes.commands missing');
   }
+  const commands = pkg.contributes.commands.filter((cmd) => !cmd.command.endsWith(DEFAULT_SUFFIX));
+  pkg.contributes.commands = commands;
 
   let updated = 0;
   let missingMap = 0;
@@ -147,6 +199,7 @@ function main() {
     cmd.icon = iconContribution(lucideName);
     updated += 1;
   }
+  syncDefaultIconButtons(pkg.contributes);
 
   // Keep the explorer view on a codicon: custom SVG here can break the section
   // title / activity-bar glyph in Cursor and leave the tree looking empty.

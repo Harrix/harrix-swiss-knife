@@ -3938,7 +3938,21 @@ function activate(context) {
   return plugin;
 }
 
+// The manifest switches button IDs via config.* when clauses. Keep the original
+// handlers (including tree selection and editor URI arguments) for both icons.
+function registerDefaultIconCommands(context) {
+  const suffix = '.defaultIcon';
+  for (const { command } of context.extension.packageJSON.contributes.commands) {
+    if (!command.endsWith(suffix)) continue;
+    const original = command.slice(0, -suffix.length);
+    context.subscriptions.push(
+      vscode.commands.registerCommand(command, (...args) => vscode.commands.executeCommand(original, ...args)),
+    );
+  }
+}
+
 async function activateWorkbench(context) {
+  registerDefaultIconCommands(context);
   registerOpenMediaExternallyCommand(context);
   registerPreviewCopyConfigRefresh(context);
   activateVisualEditor(context, {

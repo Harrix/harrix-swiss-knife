@@ -14,7 +14,7 @@
   "scripts": {
     "format": "biome check --write .",
     "check": "biome check .",
-    "test": "node --test notes-listing.test.js",
+    "test": "node --test notes-listing.test.js command-icons.test.js",
     "sync-icons": "node sync-command-lucide-icons.js"
   },
   "devDependencies": {
@@ -182,6 +182,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "When a file or folder name is a year (`2026`) or a date (`2026-10-11`, `2026.10.11`, `20261011`, `11.10.2026`, or `2026-10`), sort those items **newest first** in **Harrix Notes (HSK)** and **Notes Icons Browse** (name sort). Turn off to use A–Z order for those names too."
+        },
+        "harrixNotesExplorerHsk.useLucideIcons": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Use Lucide icons for **Harrix Notes (HSK)** toolbar buttons, editor actions and inline tree actions. Turn off to use the current VS Code product icon theme. For folder and note icons, see `#harrixNotesExplorerHsk.iconStyle#`."
         },
         "harrixNotesExplorerHsk.iconStyle": {
           "type": "string",
@@ -954,33 +959,127 @@
           "light": "media/icons/lucide/layout-template.light.svg",
           "dark": "media/icons/lucide/layout-template.svg"
         }
+      },
+      {
+        "command": "harrixNotesExplorerHsk.collapseFolders.defaultIcon",
+        "title": "Collapse Folders (Default Mode)",
+        "category": "Harrix Notes HSK",
+        "icon": "$(collapse-all)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.collapseFoldersMenu.defaultIcon",
+        "title": "Collapse / Expand Folders…",
+        "category": "Harrix Notes HSK",
+        "icon": "$(list-filter)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.openIconsBrowse.defaultIcon",
+        "title": "Notes Icons Browse",
+        "category": "Harrix Notes HSK",
+        "icon": "$(extensions)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.openPinnedBrowse.defaultIcon",
+        "title": "Notes Pinned",
+        "category": "Harrix Notes HSK",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.refresh.defaultIcon",
+        "title": "Refresh Harrix Notes (HSK)",
+        "category": "Harrix Notes HSK",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.pinItem.defaultIcon",
+        "title": "Pin",
+        "category": "Harrix Notes HSK",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.unpinItem.defaultIcon",
+        "title": "Unpin",
+        "category": "Harrix Notes HSK",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.openNoteInVisualEditor.defaultIcon",
+        "title": "Open in Visual Editor",
+        "category": "Harrix Notes HSK",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.openNoteInEditor.defaultIcon",
+        "title": "Open in Editor",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.presentMarp.defaultIcon",
+        "title": "Present Marp Slideshow",
+        "category": "Harrix Notes HSK",
+        "icon": "$(play)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.openMergedNote.defaultIcon",
+        "title": "Show Merged Note",
+        "icon": "$(layers)"
+      },
+      {
+        "command": "harrixNotesExplorerHsk.openNoteInPreview.defaultIcon",
+        "title": "Open in Preview",
+        "icon": "$(open-preview)"
       }
     ],
     "menus": {
       "view/title": [
         {
           "command": "harrixNotesExplorerHsk.collapseFolders",
-          "when": "view == harrixNotesExplorerHsk",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
+          "group": "navigation@0"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFolders.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
           "group": "navigation@0"
         },
         {
           "command": "harrixNotesExplorerHsk.collapseFoldersMenu",
-          "when": "view == harrixNotesExplorerHsk",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
+          "group": "navigation@0"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFoldersMenu.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
           "group": "navigation@0"
         },
         {
           "command": "harrixNotesExplorerHsk.openIconsBrowse",
-          "when": "view == harrixNotesExplorerHsk",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openIconsBrowse.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
           "group": "navigation@1"
         },
         {
           "command": "harrixNotesExplorerHsk.openPinnedBrowse",
-          "when": "view == harrixNotesExplorerHsk",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
+          "group": "navigation@2"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openPinnedBrowse.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
           "group": "navigation@2"
         },
         {
           "command": "harrixNotesExplorerHsk.refresh",
-          "when": "view == harrixNotesExplorerHsk",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
+          "group": "navigation@3"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.refresh.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
           "group": "navigation@3"
         },
         {
@@ -1022,32 +1121,62 @@
       "editor/title": [
         {
           "command": "harrixNotesExplorerHsk.pinItem",
-          "when": "resourceLangId == markdown && !harrixNotesExplorerHsk.activeNotePinned",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown && !harrixNotesExplorerHsk.activeNotePinned)",
+          "group": "navigation@15"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.pinItem.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown && !harrixNotesExplorerHsk.activeNotePinned)",
           "group": "navigation@15"
         },
         {
           "command": "harrixNotesExplorerHsk.unpinItem",
-          "when": "resourceLangId == markdown && harrixNotesExplorerHsk.activeNotePinned",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown && harrixNotesExplorerHsk.activeNotePinned)",
+          "group": "navigation@15"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.unpinItem.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown && harrixNotesExplorerHsk.activeNotePinned)",
           "group": "navigation@15"
         },
         {
           "command": "harrixNotesExplorerHsk.openPinnedBrowse",
-          "when": "resourceLangId == markdown",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown)",
+          "group": "navigation@16"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openPinnedBrowse.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown)",
           "group": "navigation@16"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInVisualEditor",
-          "when": "resourceLangId == markdown && activeCustomEditorId != 'harrixNotesExplorerHsk.visualMarkdown'",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown && activeCustomEditorId != 'harrixNotesExplorerHsk.visualMarkdown')",
+          "group": "navigation@20"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openNoteInVisualEditor.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown && activeCustomEditorId != 'harrixNotesExplorerHsk.visualMarkdown')",
           "group": "navigation@20"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInEditor",
-          "when": "activeCustomEditorId == 'harrixNotesExplorerHsk.visualMarkdown'",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (activeCustomEditorId == 'harrixNotesExplorerHsk.visualMarkdown')",
+          "group": "navigation@20"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openNoteInEditor.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (activeCustomEditorId == 'harrixNotesExplorerHsk.visualMarkdown')",
           "group": "navigation@20"
         },
         {
           "command": "harrixNotesExplorerHsk.presentMarp",
-          "when": "resourceLangId == markdown",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown)",
+          "group": "navigation@25"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.presentMarp.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown)",
           "group": "navigation@25"
         }
       ],
@@ -1223,6 +1352,54 @@
         {
           "command": "harrixNotesExplorerHsk.copyFilename",
           "when": "resourceLangId == markdown"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFolders.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.collapseFoldersMenu.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openIconsBrowse.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openPinnedBrowse.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.refresh.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.pinItem.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.unpinItem.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openNoteInVisualEditor.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openNoteInEditor.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.presentMarp.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openMergedNote.defaultIcon",
+          "when": "false"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openNoteInPreview.defaultIcon",
+          "when": "false"
         }
       ],
       "view/item/context": [
@@ -2068,20 +2245,33 @@
         },
         {
           "command": "harrixNotesExplorerHsk.openMergedNote",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTargetWithMerged)",
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTargetWithMerged))",
+          "group": "inline"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openMergedNote.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == notesFolderWithMerged || viewItem == notesFolderWithMergedDiary || viewItem == notesFolderWithMergedDreams || viewItem == notesFolderWithMergedCases || viewItem == notesFolderTemplateTargetWithMerged || viewItem == gitNotesFolderWithMerged || viewItem == gitNotesFolderWithMergedDiary || viewItem == gitNotesFolderWithMergedDreams || viewItem == gitNotesFolderWithMergedCases || viewItem == gitNotesFolderTemplateTargetWithMerged))",
           "group": "inline"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInEditor",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && config.harrixNotesExplorerHsk.openNotesInPreview",
-          "group": "inline",
-          "icon": "$(edit)"
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && config.harrixNotesExplorerHsk.openNotesInPreview)",
+          "group": "inline"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openNoteInEditor.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && config.harrixNotesExplorerHsk.openNotesInPreview)",
+          "group": "inline"
         },
         {
           "command": "harrixNotesExplorerHsk.openNoteInPreview",
-          "when": "view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && !config.harrixNotesExplorerHsk.openNotesInPreview",
-          "group": "inline",
-          "icon": "$(open-preview)"
+          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && !config.harrixNotesExplorerHsk.openNotesInPreview)",
+          "group": "inline"
+        },
+        {
+          "command": "harrixNotesExplorerHsk.openNoteInPreview.defaultIcon",
+          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk && (viewItem == note || viewItem == noteHasAttachments || viewItem == noteWithAssets || viewItem == noteNamedFolder || viewItem == noteHasAttachmentsNamedFolder || viewItem == noteWithAssetsNamedFolder || viewItem == gitNote || viewItem == gitNoteHasAttachments || viewItem == gitNoteWithAssets || viewItem == gitNoteNamedFolder || viewItem == gitNoteHasAttachmentsNamedFolder || viewItem == gitNoteWithAssetsNamedFolder) && !config.harrixNotesExplorerHsk.openNotesInPreview)",
+          "group": "inline"
         },
         {
           "command": "harrixNotesExplorerHsk.openMergedNote",
