@@ -604,12 +604,17 @@ class ScreenshotPreviewWindow(QMainWindow):
         if source_menu is None or not source_menu.actions():
             self._more_menu.add_lucide_action(button.text(), icon_name, button.click)
             return
-        submenu = self._more_menu.addMenu(button.icon(), button.text())
-        default = submenu.addAction(button.icon(), button.text())
-        default.triggered.connect(button.click)
+        submenu = self._more_menu.add_sub_menu(button.text(), icon_name)
+        submenu.add_lucide_action(button.text(), icon_name, button.click)
         submenu.addSeparator()
         for action in source_menu.actions():
-            proxy = submenu.addAction(action.icon(), action.text())
+            lucide_name = action.property("hskLucideIcon")
+            if isinstance(lucide_name, str) and lucide_name:
+                submenu.add_lucide_action(action.text(), lucide_name, action.trigger)
+                continue
+            proxy = submenu.addAction(action.text())
+            if not action.icon().isNull():
+                proxy.setIcon(action.icon())
             proxy.triggered.connect(action.trigger)
 
     def _add_recognize_menu_button(self) -> None:

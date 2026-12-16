@@ -831,6 +831,8 @@ def test_preview_footer_overflow_menu_and_inline_status(qapp: QApplication) -> N
     assert ok_button.isVisible()
     assert window._more.isVisible()
     assert window._more_menu.actions()
+    for action in window._more_menu.actions():
+        assert not action.icon().isNull(), action.text()
     assert window._buttons_host.height() <= CONTROL_HEIGHT + SPACE_XS * 2 + 8
     for button in window._action_buttons:
         if button is ok_button or button.isHidden():

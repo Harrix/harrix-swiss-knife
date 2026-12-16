@@ -90,22 +90,28 @@ function iconContribution(lucideName) {
 }
 
 /**
- * Adapt a Lucide outline SVG for VS Code command icons (toolbar + context menus).
+ * Adapt a Lucide outline SVG for VS Code / Cursor command icons.
  *
- * VS Code paints these as a mask: the SVG must be an opaque black stencil at 16×16.
- * `currentColor` / missing size often leaves empty icon slots in menus.
+ * Toolbar and context menus may paint the SVG as a CSS mask: opaque white is
+ * visible and black is treated as transparent. `currentColor` / missing 16×16
+ * size often leaves empty icon slots in menus.
  *
  * @param {string} svg
+ * @param {string} [ink="#ffffff"] Mask / glyph ink color.
  * @returns {string}
  */
-function prepareVsCodeCommandSvg(svg) {
+function prepareVsCodeCommandSvg(svg, ink = '#ffffff') {
   let out = svg.trim();
   out = out.replace(/\sclass="[^"]*"/g, '');
-  out = out.replace(/stroke="currentColor"/gi, 'stroke="#000000"');
-  out = out.replace(/fill="currentColor"/gi, 'fill="#000000"');
+  out = out.replace(/stroke="currentColor"/gi, `stroke="${ink}"`);
+  out = out.replace(/fill="currentColor"/gi, `fill="${ink}"`);
+  out = out.replace(/stroke="#(?:000000|ffffff)"/gi, `stroke="${ink}"`);
+  out = out.replace(/fill="#(?:000000|ffffff)"/gi, `fill="${ink}"`);
   out = out.replace(/\swidth="[^"]*"/, '');
   out = out.replace(/\sheight="[^"]*"/, '');
-  out = out.replace(/<svg\b/, '<svg width="16" height="16"');
+  if (!/\swidth="/.test(out)) {
+    out = out.replace(/<svg\b/, `<svg width="16" height="16"`);
+  }
   if (!out.endsWith('\n')) {
     out += '\n';
   }
