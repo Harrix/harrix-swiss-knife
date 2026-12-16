@@ -38,7 +38,13 @@ class OnRecognizeTextWithAI(ActionBase):
 
     @ActionBase.handle_exceptions("recognizing text with AI")
     def execute(self, *args: Any, **kwargs: Any) -> None:  # noqa: ARG002
-        """Select images (or use `image_paths`), recognize text with AI, and show Markdown."""
+        """Select images (or use `image_paths`), recognize text with AI, and show Markdown.
+
+        Pass `clipboard_only=True` to copy Markdown to the clipboard and skip the
+        result dialog (used by the screenshot preview context menu). Optional
+        `on_clipboard_done` is called with the Markdown (or `""` when empty).
+
+        """
         image_paths = kwargs.get("image_paths")
         if image_paths:
             selected = [Path(path) for path in image_paths]
@@ -47,6 +53,9 @@ class OnRecognizeTextWithAI(ActionBase):
         if not selected:
             return
 
+        self._clipboard_only = bool(kwargs.get("clipboard_only"))
+        done = kwargs.get("on_clipboard_done")
+        self._on_clipboard_done: Callable[[str], None] | None = done if callable(done) else None
         self._image_paths = [Path(path) for path in selected]
         self._markdown_base = default_markdown_base(self._image_paths)
         self._sections: list[str] = []
@@ -56,11 +65,20 @@ class OnRecognizeTextWithAI(ActionBase):
     def _finish_markdown(self) -> None:
         markdown = combine_markdown_sections(self._sections).strip()
         if not markdown:
+            if self._clipboard_only:
+                self.show_toast("No text recognized")
+                if self._on_clipboard_done is not None:
+                    self._on_clipboard_done("")
+                return
             self.show_result()
             return
 
         self.text_to_clipboard(markdown)
         self.add_line("📋 Markdown copied to clipboard")
+        if self._clipboard_only:
+            if self._on_clipboard_done is not None:
+                self._on_clipboard_done(markdown)
+            return
         default_name = suggest_markdown_filename(self._image_paths)
         present_recognized_text(
             self,
@@ -123,6 +141,10 @@ def execute(self, *args: Any, **kwargs: Any) -> None
 
 Select images (or use `image_paths`), recognize text with AI, and show Markdown.
 
+Pass `clipboard_only=True` to copy Markdown to the clipboard and skip the
+result dialog (used by the screenshot preview context menu). Optional
+`on_clipboard_done` is called with the Markdown (or `""` when empty).
+
 <details>
 <summary>Code:</summary>
 
@@ -136,6 +158,9 @@ def execute(self, *args: Any, **kwargs: Any) -> None:  # noqa: ARG002
         if not selected:
             return
 
+        self._clipboard_only = bool(kwargs.get("clipboard_only"))
+        done = kwargs.get("on_clipboard_done")
+        self._on_clipboard_done: Callable[[str], None] | None = done if callable(done) else None
         self._image_paths = [Path(path) for path in selected]
         self._markdown_base = default_markdown_base(self._image_paths)
         self._sections: list[str] = []

@@ -235,6 +235,8 @@ def test_context_menu_enables_commands_for_selection(qapp: QApplication) -> None
     assert labels["Delete all"].isEnabled()
     assert not labels["Copy"].isEnabled()
     assert not labels["Paste"].isEnabled()
+    assert "Copy text from image" in labels
+    assert not labels["Copy text from image"].icon().isNull()
     _click(canvas, QPointF(45, 40), Qt.KeyboardModifier.NoModifier)
     assert canvas.copy_selected()
     selected = canvas._annotation_menu()

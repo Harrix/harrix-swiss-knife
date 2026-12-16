@@ -336,6 +336,7 @@ class ScreenshotPreviewWindow(QMainWindow):
         tab.canvas.color_hovered.connect(self._on_color_hovered)
         tab.canvas.color_picked.connect(self._on_color_picked)
         tab.canvas.text_editing_changed.connect(self._on_text_editing_changed)
+        tab.canvas.copy_text_from_image_requested.connect(self._copy_text_from_image)
         tab.canvas.set_style(style=settings_to_annotation_style(self._text_settings))
         tab.canvas.set_style(color=self._annotation_color)
         index = self._tabs.addTab(tab, self._tab_label(None, self._tabs.count() + 1))
@@ -644,6 +645,32 @@ class ScreenshotPreviewWindow(QMainWindow):
         if tab is None or tab.canvas.is_text_editing or not tab.canvas.copy_selected():
             return
         self._set_status("Copied · Ctrl+V paste")
+
+    def _copy_text_from_image(self) -> None:
+        """Recognize text with AI, copy Markdown to the clipboard, keep the editor open."""
+        path = self._save_temp_png()
+        if path is None:
+            self._set_status("Could not prepare image for recognition")
+            return
+        self._set_status("Recognizing text…")
+
+        def on_done(markdown: str) -> None:
+            if not isValid(self):
+                return
+            self._set_status("Text copied to clipboard" if markdown.strip() else "No text recognized")
+
+        def run() -> None:
+            from harrix_swiss_knife.actions.images.recognize_text_with_ai import (  # noqa: PLC0415
+                OnRecognizeTextWithAI,
+            )
+
+            OnRecognizeTextWithAI()(
+                image_paths=[path],
+                clipboard_only=True,
+                on_clipboard_done=on_done,
+            )
+
+        QTimer.singleShot(0, run)
 
     def _copy_to_clipboard(self) -> None:
         tab = self._current_tab()
@@ -1678,6 +1705,7 @@ def add_image(self, image: QImage) -> None:
         tab.canvas.color_hovered.connect(self._on_color_hovered)
         tab.canvas.color_picked.connect(self._on_color_picked)
         tab.canvas.text_editing_changed.connect(self._on_text_editing_changed)
+        tab.canvas.copy_text_from_image_requested.connect(self._copy_text_from_image)
         tab.canvas.set_style(style=settings_to_annotation_style(self._text_settings))
         tab.canvas.set_style(color=self._annotation_color)
         index = self._tabs.addTab(tab, self._tab_label(None, self._tabs.count() + 1))

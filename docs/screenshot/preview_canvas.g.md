@@ -74,9 +74,9 @@ class ScreenshotPreviewCanvas(QWidget)
 Show an image fitted with aspect ratio; Ctrl+wheel and Ctrl++ / Ctrl+- zoom.
 
 Middle-drag or Ctrl+left-drag pans the screenshot on the canvas. Left-drag
-draws with the active [`AnnotationTool`](annotations.g.md#%EF%B8%8F-class-annotationtool) when a document is attached. Crop
+draws with the active `AnnotationTool` when a document is attached. Crop
 mode uses the same dimmed blue selection frame as region capture. Right-click
-opens annotation edit commands (undo, cut/copy/paste, layer order).
+opens annotation edit commands (undo, cut/copy/paste, copy text via AI, layer order).
 Double-click on the image in the view tool returns a zoomed image to that
 opening size; at the opening size, a small image is fitted into the view.
 Double-click in the empty margin beside the image pans it to the matching
@@ -94,6 +94,7 @@ class ScreenshotPreviewCanvas(QWidget):
     color_hovered = Signal(object)
     color_picked = Signal(QColor)
     text_editing_changed = Signal(bool)
+    copy_text_from_image_requested = Signal()
 
     def __init__(self, image: QImage, parent: QWidget | None = None) -> None:
         """Create a canvas for `image` at fit zoom."""
@@ -999,6 +1000,12 @@ class ScreenshotPreviewCanvas(QWidget):
         duplicate.setShortcut(QKeySequence("Ctrl+D"))
         duplicate.setEnabled(has_selection)
         duplicate.triggered.connect(lambda _checked=False: self.duplicate_selected())
+        menu.addSeparator()
+        copy_text = menu.addAction("Copy text from image")
+        apply_lucide_action_icon(copy_text, AI_BUTTON_ICON, color=AI_BUTTON_ICON_COLOR)
+        apply_menu_icon_size(menu)
+        copy_text.setToolTip("Recognize text with AI and copy Markdown to the clipboard")
+        copy_text.triggered.connect(lambda _checked=False: self.copy_text_from_image_requested.emit())
         menu.addSeparator()
         to_front = add_lucide_action(menu, "Bring to front", "bring-to-front")
         to_front.setShortcut(QKeySequence(Qt.Key.Key_Home))
