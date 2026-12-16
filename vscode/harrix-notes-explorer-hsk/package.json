@@ -402,10 +402,7 @@
         {
           "id": "harrixNotesExplorerHsk",
           "name": "Harrix Notes (HSK)",
-          "icon": {
-            "light": "media/icons/lucide/notebook.svg",
-            "dark": "media/icons/lucide/notebook.svg"
-          }
+          "icon": "$(notebook)"
         }
       ]
     },

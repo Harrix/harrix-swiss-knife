@@ -80,12 +80,9 @@ const COMMAND_LUCIDE = {
   'harrixNotesExplorerHsk.addFromTemplate': 'layout-template',
 };
 
-/** Extra Lucide names used by the explorer view contribution icon. */
-const EXTRA_LUCIDE = ['notebook'];
-
 /**
  * @param {string} lucideName
- * @returns {string}
+ * @returns {{ light: string, dark: string }}
  */
 function iconContribution(lucideName) {
   const rel = `media/icons/lucide/${lucideName}.svg`;
@@ -113,7 +110,7 @@ function ensureLucideSvg(lucideName) {
 }
 
 function main() {
-  const needed = new Set([...Object.values(COMMAND_LUCIDE), ...EXTRA_LUCIDE]);
+  const needed = new Set(Object.values(COMMAND_LUCIDE));
   for (const name of needed) {
     ensureLucideSvg(name);
   }
@@ -137,16 +134,17 @@ function main() {
     updated += 1;
   }
 
+  // Keep the explorer view on a codicon: custom SVG here can break the section
+  // title / activity-bar glyph in Cursor and leave the tree looking empty.
   const views = pkg?.contributes?.views?.explorer;
   if (Array.isArray(views)) {
     for (const view of views) {
       if (view.id === 'harrixNotesExplorerHsk') {
-        view.icon = iconContribution('notebook');
+        view.icon = '$(notebook)';
       }
     }
   }
 
-  // Drop obsolete hand-drawn browse icon path if still referenced elsewhere — keep file for now.
   fs.writeFileSync(PACKAGE_JSON, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
   console.log(`Synced ${needed.size} Lucide SVG(s) → ${path.relative(EXT_ROOT, OUT_DIR)}`);
   console.log(`Updated icons on ${updated} command(s); ${missingMap} unmapped.`);

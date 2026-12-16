@@ -3940,11 +3940,6 @@ function activate(context) {
 
 async function activateWorkbench(context) {
   registerOpenMediaExternallyCommand(context);
-  try {
-    await startOpenMediaHttpServer();
-  } catch (err) {
-    console.error('[Harrix Notes HSK] open-media HTTP server failed:', err);
-  }
   registerPreviewCopyConfigRefresh(context);
   activateVisualEditor(context, {
     noteUriFromTreeArg,
@@ -3957,6 +3952,11 @@ async function activateWorkbench(context) {
   const rootEntries = getWorkspaceRootEntries();
   if (rootEntries.length === 0) {
     registerMarkdownRelativeLinkDropProvider(context);
+    try {
+      await startOpenMediaHttpServer();
+    } catch (err) {
+      console.error('[Harrix Notes HSK] open-media HTTP server failed:', err);
+    }
     return;
   }
   const rootPath = rootEntries[0].path;
@@ -3972,6 +3972,7 @@ async function activateWorkbench(context) {
 
   const provider = new NotesProvider(rootEntries, expansionMemory, assetsVisibility);
   registerMarkdownRelativeLinkDropProvider(context, provider);
+  // Create the tree before awaited I/O so `onView` activation never leaves an empty section.
   const view = vscode.window.createTreeView('harrixNotesExplorerHsk', {
     treeDataProvider: provider,
     // Custom collapse modes replace the built-in Collapse All control.
@@ -3980,15 +3981,25 @@ async function activateWorkbench(context) {
   });
   context.subscriptions.push(view);
 
-  activateCollapseFolders({
-    context,
-    view,
-    provider,
-    expansionMemory,
-    normalizeFsPath,
-    getActiveMarkdownFsPath,
-    getNoteTreeParentDir,
-  });
+  try {
+    activateCollapseFolders({
+      context,
+      view,
+      provider,
+      expansionMemory,
+      normalizeFsPath,
+      getActiveMarkdownFsPath,
+      getNoteTreeParentDir,
+    });
+  } catch (err) {
+    console.error('[Harrix Notes HSK] collapse folders setup failed:', err);
+  }
+
+  try {
+    await startOpenMediaHttpServer();
+  } catch (err) {
+    console.error('[Harrix Notes HSK] open-media HTTP server failed:', err);
+  }
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
