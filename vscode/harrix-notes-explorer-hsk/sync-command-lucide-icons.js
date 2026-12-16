@@ -90,6 +90,29 @@ function iconContribution(lucideName) {
 }
 
 /**
+ * Adapt a Lucide outline SVG for VS Code command icons (toolbar + context menus).
+ *
+ * VS Code paints these as a mask: the SVG must be an opaque black stencil at 16×16.
+ * `currentColor` / missing size often leaves empty icon slots in menus.
+ *
+ * @param {string} svg
+ * @returns {string}
+ */
+function prepareVsCodeCommandSvg(svg) {
+  let out = svg.trim();
+  out = out.replace(/\sclass="[^"]*"/g, '');
+  out = out.replace(/stroke="currentColor"/gi, 'stroke="#000000"');
+  out = out.replace(/fill="currentColor"/gi, 'fill="#000000"');
+  out = out.replace(/\swidth="[^"]*"/, '');
+  out = out.replace(/\sheight="[^"]*"/, '');
+  out = out.replace(/<svg\b/, '<svg width="16" height="16"');
+  if (!out.endsWith('\n')) {
+    out += '\n';
+  }
+  return out;
+}
+
+/**
  * @param {string} lucideName
  */
 function ensureLucideSvg(lucideName) {
@@ -97,13 +120,14 @@ function ensureLucideSvg(lucideName) {
   const dest = path.join(OUT_DIR, `${lucideName}.svg`);
   const src = path.join(HSK_LUCIDE, `${lucideName}.svg`);
   if (fs.existsSync(src)) {
-    let svg = fs.readFileSync(src, 'utf8');
-    // Keep stroke theming; drop fixed pixel size so VS Code scales the icon.
-    svg = svg.replace(/\swidth="24"/, '').replace(/\sheight="24"/, '');
+    const svg = prepareVsCodeCommandSvg(fs.readFileSync(src, 'utf8'));
     fs.writeFileSync(dest, svg, 'utf8');
     return;
   }
   if (fs.existsSync(dest)) {
+    // Re-normalize previously copied icons (e.g. after format rules change).
+    const svg = prepareVsCodeCommandSvg(fs.readFileSync(dest, 'utf8'));
+    fs.writeFileSync(dest, svg, 'utf8');
     return;
   }
   throw new Error(`Missing Lucide SVG: ${lucideName} (looked in ${src})`);
