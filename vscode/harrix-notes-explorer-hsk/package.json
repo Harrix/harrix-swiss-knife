@@ -423,7 +423,7 @@
         "title": "Refresh Harrix Notes (HSK)",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/refresh-cw.svg",
+          "light": "media/icons/lucide/refresh-cw.light.svg",
           "dark": "media/icons/lucide/refresh-cw.svg"
         }
       },
@@ -432,7 +432,7 @@
         "title": "Collapse Folders (Default Mode)",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/fold-vertical.svg",
+          "light": "media/icons/lucide/fold-vertical.light.svg",
           "dark": "media/icons/lucide/fold-vertical.svg"
         }
       },
@@ -441,7 +441,7 @@
         "title": "Collapse / Expand Folders…",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/list-filter.svg",
+          "light": "media/icons/lucide/list-filter.light.svg",
           "dark": "media/icons/lucide/list-filter.svg"
         }
       },
@@ -450,7 +450,7 @@
         "title": "Collapse All Folders",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/chevrons-down-up.svg",
+          "light": "media/icons/lucide/chevrons-down-up.light.svg",
           "dark": "media/icons/lucide/chevrons-down-up.svg"
         }
       },
@@ -459,7 +459,7 @@
         "title": "Collapse to First Level",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/list-tree.svg",
+          "light": "media/icons/lucide/list-tree.light.svg",
           "dark": "media/icons/lucide/list-tree.svg"
         }
       },
@@ -468,7 +468,7 @@
         "title": "Collapse to Second Level",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/folder-tree.svg",
+          "light": "media/icons/lucide/folder-tree.light.svg",
           "dark": "media/icons/lucide/folder-tree.svg"
         }
       },
@@ -477,7 +477,7 @@
         "title": "Collapse to First Level (Keep Always-Expand)",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/bookmark.svg",
+          "light": "media/icons/lucide/bookmark.light.svg",
           "dark": "media/icons/lucide/bookmark.svg"
         }
       },
@@ -486,7 +486,7 @@
         "title": "Collapse All Except Current Note Path",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/file-text.svg",
+          "light": "media/icons/lucide/file-text.light.svg",
           "dark": "media/icons/lucide/file-text.svg"
         }
       },
@@ -495,7 +495,7 @@
         "title": "Expand All Folders",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/unfold-vertical.svg",
+          "light": "media/icons/lucide/unfold-vertical.light.svg",
           "dark": "media/icons/lucide/unfold-vertical.svg"
         }
       },
@@ -504,7 +504,7 @@
         "title": "Always Expand on Collapse to First Level",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/bookmark.svg",
+          "light": "media/icons/lucide/bookmark.light.svg",
           "dark": "media/icons/lucide/bookmark.svg"
         }
       },
@@ -513,7 +513,7 @@
         "title": "Remove Always Expand",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/bookmark-x.svg",
+          "light": "media/icons/lucide/bookmark-x.light.svg",
           "dark": "media/icons/lucide/bookmark-x.svg"
         }
       },
@@ -522,7 +522,7 @@
         "title": "Notes Icons Browse",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/layout-grid.svg",
+          "light": "media/icons/lucide/layout-grid.light.svg",
           "dark": "media/icons/lucide/layout-grid.svg"
         }
       },
@@ -531,7 +531,7 @@
         "title": "Notes Pinned",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/pin.svg",
+          "light": "media/icons/lucide/pin.light.svg",
           "dark": "media/icons/lucide/pin.svg"
         }
       },
@@ -540,7 +540,7 @@
         "title": "Pin",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/pin.svg",
+          "light": "media/icons/lucide/pin.light.svg",
           "dark": "media/icons/lucide/pin.svg"
         }
       },
@@ -549,7 +549,7 @@
         "title": "Unpin",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/pin-off.svg",
+          "light": "media/icons/lucide/pin-off.light.svg",
           "dark": "media/icons/lucide/pin-off.svg"
         }
       },
@@ -558,7 +558,7 @@
         "title": "Pin / Unpin",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/pin.svg",
+          "light": "media/icons/lucide/pin.light.svg",
           "dark": "media/icons/lucide/pin.svg"
         }
       },
@@ -567,7 +567,7 @@
         "title": "Reveal in File Explorer",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/folder-open.svg",
+          "light": "media/icons/lucide/folder-open.light.svg",
           "dark": "media/icons/lucide/folder-open.svg"
         }
       },
@@ -576,7 +576,7 @@
         "title": "Open Media in System Player",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/external-link.svg",
+          "light": "media/icons/lucide/external-link.light.svg",
           "dark": "media/icons/lucide/external-link.svg"
         }
       },
@@ -585,7 +585,7 @@
         "title": "Copy Path",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/clipboard-copy.svg",
+          "light": "media/icons/lucide/clipboard-copy.light.svg",
           "dark": "media/icons/lucide/clipboard-copy.svg"
         }
       },
@@ -594,7 +594,7 @@
         "title": "Copy Filename",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/clipboard.svg",
+          "light": "media/icons/lucide/clipboard.light.svg",
           "dark": "media/icons/lucide/clipboard.svg"
         }
       },
@@ -603,7 +603,7 @@
         "title": "Open in Integrated Terminal",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/terminal.svg",
+          "light": "media/icons/lucide/terminal.light.svg",
           "dark": "media/icons/lucide/terminal.svg"
         }
       },
@@ -612,7 +612,7 @@
         "title": "Find in Folder...",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/folder-search.svg",
+          "light": "media/icons/lucide/folder-search.light.svg",
           "dark": "media/icons/lucide/folder-search.svg"
         }
       },
@@ -621,7 +621,7 @@
         "title": "Cut",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/scissors.svg",
+          "light": "media/icons/lucide/scissors.light.svg",
           "dark": "media/icons/lucide/scissors.svg"
         }
       },
@@ -630,7 +630,7 @@
         "title": "Copy",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/copy.svg",
+          "light": "media/icons/lucide/copy.light.svg",
           "dark": "media/icons/lucide/copy.svg"
         }
       },
@@ -640,7 +640,7 @@
         "category": "Harrix Notes HSK",
         "enablement": "harrixNotesExplorerHsk.canPaste",
         "icon": {
-          "light": "media/icons/lucide/clipboard-paste.svg",
+          "light": "media/icons/lucide/clipboard-paste.light.svg",
           "dark": "media/icons/lucide/clipboard-paste.svg"
         }
       },
@@ -648,7 +648,7 @@
         "command": "harrixNotesExplorerHsk.openNote",
         "title": "Open",
         "icon": {
-          "light": "media/icons/lucide/file-text.svg",
+          "light": "media/icons/lucide/file-text.light.svg",
           "dark": "media/icons/lucide/file-text.svg"
         }
       },
@@ -656,7 +656,7 @@
         "command": "harrixNotesExplorerHsk.openNoteInEditor",
         "title": "Open in Editor",
         "icon": {
-          "light": "media/icons/lucide/square-pen.svg",
+          "light": "media/icons/lucide/square-pen.light.svg",
           "dark": "media/icons/lucide/square-pen.svg"
         }
       },
@@ -664,7 +664,7 @@
         "command": "harrixNotesExplorerHsk.openNoteInPreview",
         "title": "Open in Preview",
         "icon": {
-          "light": "media/icons/lucide/eye.svg",
+          "light": "media/icons/lucide/eye.light.svg",
           "dark": "media/icons/lucide/eye.svg"
         }
       },
@@ -673,7 +673,7 @@
         "title": "Open in Visual Editor",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/palette.svg",
+          "light": "media/icons/lucide/palette.light.svg",
           "dark": "media/icons/lucide/palette.svg"
         }
       },
@@ -682,7 +682,7 @@
         "title": "Show Attachments",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/paperclip.svg",
+          "light": "media/icons/lucide/paperclip.light.svg",
           "dark": "media/icons/lucide/paperclip.svg"
         }
       },
@@ -691,7 +691,7 @@
         "title": "Hide Attachments",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/eye-off.svg",
+          "light": "media/icons/lucide/eye-off.light.svg",
           "dark": "media/icons/lucide/eye-off.svg"
         }
       },
@@ -700,7 +700,7 @@
         "title": "Reload Attachments",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/refresh-cw.svg",
+          "light": "media/icons/lucide/refresh-cw.light.svg",
           "dark": "media/icons/lucide/refresh-cw.svg"
         }
       },
@@ -709,7 +709,7 @@
         "title": "Hide All Attachments",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/paperclip.svg",
+          "light": "media/icons/lucide/paperclip.light.svg",
           "dark": "media/icons/lucide/paperclip.svg"
         }
       },
@@ -718,7 +718,7 @@
         "title": "Switch Preview to Source",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/code.svg",
+          "light": "media/icons/lucide/code.light.svg",
           "dark": "media/icons/lucide/code.svg"
         }
       },
@@ -727,7 +727,7 @@
         "title": "New Note…",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/file-plus.svg",
+          "light": "media/icons/lucide/file-plus.light.svg",
           "dark": "media/icons/lucide/file-plus.svg"
         }
       },
@@ -736,7 +736,7 @@
         "title": "New Marp Presentation…",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/presentation.svg",
+          "light": "media/icons/lucide/presentation.light.svg",
           "dark": "media/icons/lucide/presentation.svg"
         }
       },
@@ -745,7 +745,7 @@
         "title": "New Jupyter Notebook…",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/notebook-pen.svg",
+          "light": "media/icons/lucide/notebook-pen.light.svg",
           "dark": "media/icons/lucide/notebook-pen.svg"
         }
       },
@@ -754,7 +754,7 @@
         "title": "Present Marp Slideshow",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/play.svg",
+          "light": "media/icons/lucide/play.light.svg",
           "dark": "media/icons/lucide/play.svg"
         }
       },
@@ -763,7 +763,7 @@
         "title": "New Folder…",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/folder-plus.svg",
+          "light": "media/icons/lucide/folder-plus.light.svg",
           "dark": "media/icons/lucide/folder-plus.svg"
         }
       },
@@ -772,7 +772,7 @@
         "title": "Add Folder in Note…",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/folder-plus.svg",
+          "light": "media/icons/lucide/folder-plus.light.svg",
           "dark": "media/icons/lucide/folder-plus.svg"
         }
       },
@@ -781,7 +781,7 @@
         "title": "Add File in Note…",
         "category": "Harrix Notes HSK",
         "icon": {
-          "light": "media/icons/lucide/file-plus.svg",
+          "light": "media/icons/lucide/file-plus.light.svg",
           "dark": "media/icons/lucide/file-plus.svg"
         }
       },
@@ -789,7 +789,7 @@
         "command": "harrixNotesExplorerHsk.renameItem",
         "title": "Rename…",
         "icon": {
-          "light": "media/icons/lucide/pencil.svg",
+          "light": "media/icons/lucide/pencil.light.svg",
           "dark": "media/icons/lucide/pencil.svg"
         }
       },
@@ -797,7 +797,7 @@
         "command": "harrixNotesExplorerHsk.deleteItem",
         "title": "Delete",
         "icon": {
-          "light": "media/icons/lucide/trash-2.svg",
+          "light": "media/icons/lucide/trash-2.light.svg",
           "dark": "media/icons/lucide/trash-2.svg"
         }
       },
@@ -805,7 +805,7 @@
         "command": "harrixNotesExplorerHsk.openMergedNote",
         "title": "Show Merged Note",
         "icon": {
-          "light": "media/icons/lucide/layers.svg",
+          "light": "media/icons/lucide/layers.light.svg",
           "dark": "media/icons/lucide/layers.svg"
         }
       },
@@ -814,7 +814,7 @@
         "title": "Beautify Markdown in Folder ꟲᴸᴵ",
         "category": "Harrix Notes (HSK)",
         "icon": {
-          "light": "media/icons/lucide/wand-sparkles.svg",
+          "light": "media/icons/lucide/wand-sparkles.light.svg",
           "dark": "media/icons/lucide/wand-sparkles.svg"
         }
       },
@@ -823,7 +823,7 @@
         "title": "Regenerate .g.md in Folder ꟲᴸᴵ",
         "category": "Harrix Notes (HSK)",
         "icon": {
-          "light": "media/icons/lucide/refresh-cw.svg",
+          "light": "media/icons/lucide/refresh-cw.light.svg",
           "dark": "media/icons/lucide/refresh-cw.svg"
         }
       },
@@ -831,7 +831,7 @@
         "command": "harrixNotesExplorerHsk.beautifyRegenerateGMd",
         "title": "Beautify Markdown and Regenerate .g.md in Folder ꟲᴸᴵ",
         "icon": {
-          "light": "media/icons/lucide/sparkles.svg",
+          "light": "media/icons/lucide/sparkles.light.svg",
           "dark": "media/icons/lucide/sparkles.svg"
         }
       },
@@ -840,7 +840,7 @@
         "title": "Check Markdown in Folder ꟲᴸᴵ",
         "category": "Harrix Notes (HSK)",
         "icon": {
-          "light": "media/icons/lucide/list-checks.svg",
+          "light": "media/icons/lucide/list-checks.light.svg",
           "dark": "media/icons/lucide/list-checks.svg"
         }
       },
@@ -849,7 +849,7 @@
         "title": "Optimize Images in Folder ꟲᴸᴵ",
         "category": "Harrix Notes (HSK)",
         "icon": {
-          "light": "media/icons/lucide/image.svg",
+          "light": "media/icons/lucide/image.light.svg",
           "dark": "media/icons/lucide/image.svg"
         }
       },
@@ -858,7 +858,7 @@
         "title": "Optimize Images in Folder (No Size Limit) ꟲᴸᴵ",
         "category": "Harrix Notes (HSK)",
         "icon": {
-          "light": "media/icons/lucide/images.svg",
+          "light": "media/icons/lucide/images.light.svg",
           "dark": "media/icons/lucide/images.svg"
         }
       },
@@ -867,7 +867,7 @@
         "title": "Beautify Markdown and Optimize Images in Folder ꟲᴸᴵ",
         "category": "Harrix Notes (HSK)",
         "icon": {
-          "light": "media/icons/lucide/wand-sparkles.svg",
+          "light": "media/icons/lucide/wand-sparkles.light.svg",
           "dark": "media/icons/lucide/wand-sparkles.svg"
         }
       },
@@ -876,7 +876,7 @@
         "title": "Beautify Markdown and Optimize Images in Folder (No Size Limit) ꟲᴸᴵ",
         "category": "Harrix Notes (HSK)",
         "icon": {
-          "light": "media/icons/lucide/images.svg",
+          "light": "media/icons/lucide/images.light.svg",
           "dark": "media/icons/lucide/images.svg"
         }
       },
@@ -885,7 +885,7 @@
         "title": "Beautify Markdown and Regenerate .g.md in Folder and Optimize Images in Folder ꟲᴸᴵ",
         "category": "Harrix Notes (HSK)",
         "icon": {
-          "light": "media/icons/lucide/sparkles.svg",
+          "light": "media/icons/lucide/sparkles.light.svg",
           "dark": "media/icons/lucide/sparkles.svg"
         }
       },
@@ -894,7 +894,7 @@
         "title": "Beautify Markdown and Regenerate .g.md in Folder and Optimize Images in Folder (No Size Limit) ꟲᴸᴵ",
         "category": "Harrix Notes (HSK)",
         "icon": {
-          "light": "media/icons/lucide/images.svg",
+          "light": "media/icons/lucide/images.light.svg",
           "dark": "media/icons/lucide/images.svg"
         }
       },
@@ -903,7 +903,7 @@
         "title": "Convert to Site Article Dual Link ꟲᴸᴵ",
         "category": "Harrix Notes (HSK)",
         "icon": {
-          "light": "media/icons/lucide/link-2.svg",
+          "light": "media/icons/lucide/link-2.light.svg",
           "dark": "media/icons/lucide/link-2.svg"
         }
       },
@@ -911,7 +911,7 @@
         "command": "harrixNotesExplorerHsk.discardGitChangesInFolder",
         "title": "Discard Git Changes in Folder…",
         "icon": {
-          "light": "media/icons/lucide/undo-2.svg",
+          "light": "media/icons/lucide/undo-2.light.svg",
           "dark": "media/icons/lucide/undo-2.svg"
         }
       },
@@ -919,7 +919,7 @@
         "command": "harrixNotesExplorerHsk.discardGitChangesInNote",
         "title": "Discard Git Changes in Note…",
         "icon": {
-          "light": "media/icons/lucide/undo-2.svg",
+          "light": "media/icons/lucide/undo-2.light.svg",
           "dark": "media/icons/lucide/undo-2.svg"
         }
       },
@@ -927,7 +927,7 @@
         "command": "harrixNotesExplorerHsk.newDiaryNote",
         "title": "New Diary Note ꟲᴸᴵ",
         "icon": {
-          "light": "media/icons/lucide/book-open.svg",
+          "light": "media/icons/lucide/book-open.light.svg",
           "dark": "media/icons/lucide/book-open.svg"
         }
       },
@@ -935,7 +935,7 @@
         "command": "harrixNotesExplorerHsk.newDreamNote",
         "title": "New Dream Note ꟲᴸᴵ",
         "icon": {
-          "light": "media/icons/lucide/moon.svg",
+          "light": "media/icons/lucide/moon.light.svg",
           "dark": "media/icons/lucide/moon.svg"
         }
       },
@@ -943,7 +943,7 @@
         "command": "harrixNotesExplorerHsk.newCasesNote",
         "title": "New Cases Note ꟲᴸᴵ",
         "icon": {
-          "light": "media/icons/lucide/briefcase.svg",
+          "light": "media/icons/lucide/briefcase.light.svg",
           "dark": "media/icons/lucide/briefcase.svg"
         }
       },
@@ -951,7 +951,7 @@
         "command": "harrixNotesExplorerHsk.addFromTemplate",
         "title": "Add from Template… ꟲᴸᴵ",
         "icon": {
-          "light": "media/icons/lucide/layout-template.svg",
+          "light": "media/icons/lucide/layout-template.light.svg",
           "dark": "media/icons/lucide/layout-template.svg"
         }
       }

@@ -85,61 +85,45 @@ const COMMAND_LUCIDE = {
  * @returns {{ light: string, dark: string }}
  */
 function iconContribution(lucideName) {
-  const rel = `media/icons/lucide/${lucideName}.svg`;
-  return { light: rel, dark: rel };
+  const base = `media/icons/lucide/${lucideName}`;
+  return { light: `${base}.light.svg`, dark: `${base}.svg` };
 }
 
 /**
- * Adapt a Lucide outline SVG for VS Code / Cursor command icons.
- *
- * Toolbar and context menus may paint the SVG as a CSS mask: opaque white is
- * visible and black is treated as transparent. `currentColor` / missing 16×16
- * size often leaves empty icon slots in menus.
+ * VS Code displays command SVGs as images on toolbar and inline buttons.
+ * Regular tree context menu entries are text-only.
  *
  * @param {string} svg
- * @param {string} [ink="#ffffff"] Mask / glyph ink color.
+ * @param {string} ink
  * @returns {string}
  */
-function prepareVsCodeCommandSvg(svg, ink = '#ffffff') {
-  let out = svg.trim();
-  out = out.replace(/\sclass="[^"]*"/g, '');
-  out = out.replace(/stroke="currentColor"/gi, `stroke="${ink}"`);
-  out = out.replace(/fill="currentColor"/gi, `fill="${ink}"`);
-  out = out.replace(/stroke="#(?:000000|ffffff)"/gi, `stroke="${ink}"`);
-  out = out.replace(/fill="#(?:000000|ffffff)"/gi, `fill="${ink}"`);
-  out = out.replace(/\swidth="[^"]*"/, '');
-  out = out.replace(/\sheight="[^"]*"/, '');
-  if (!/\swidth="/.test(out)) {
-    out = out.replace(/<svg\b/, `<svg width="16" height="16"`);
-  }
-  if (!out.endsWith('\n')) {
-    out += '\n';
-  }
-  return out;
+function prepareVsCodeCommandSvg(svg, ink) {
+  const out = svg
+    .trim()
+    .replace(/^<svg\b([^>]*)>/, (_, attrs) => {
+      // Only size the root; Lucide shapes such as <rect> have their own dimensions.
+      const rest = attrs.replace(/\s(?:class|width|height)="[^"]*"/g, '');
+      return `<svg width="16" height="16"${rest}>`;
+    })
+    .replace(/\b(stroke|fill)="(?:currentColor|#[0-9a-f]{6})"/gi, `$1="${ink}"`);
+  return `${out}\n`;
 }
 
 /**
  * @param {string} lucideName
  */
 function ensureLucideSvg(lucideName) {
-  fs.mkdirSync(OUT_DIR, { recursive: true });
-  const dest = path.join(OUT_DIR, `${lucideName}.svg`);
+  const icons = iconContribution(lucideName);
   const src = path.join(HSK_LUCIDE, `${lucideName}.svg`);
-  if (fs.existsSync(src)) {
-    const svg = prepareVsCodeCommandSvg(fs.readFileSync(src, 'utf8'));
-    fs.writeFileSync(dest, svg, 'utf8');
-    return;
-  }
-  if (fs.existsSync(dest)) {
-    // Re-normalize previously copied icons (e.g. after format rules change).
-    const svg = prepareVsCodeCommandSvg(fs.readFileSync(dest, 'utf8'));
-    fs.writeFileSync(dest, svg, 'utf8');
-    return;
-  }
-  throw new Error(`Missing Lucide SVG: ${lucideName} (looked in ${src})`);
+  // The standalone extension can regenerate both variants from its bundled SVG.
+  const dark = path.join(EXT_ROOT, icons.dark);
+  const svg = fs.readFileSync(fs.existsSync(src) ? src : dark, 'utf8');
+  fs.writeFileSync(path.join(EXT_ROOT, icons.light), prepareVsCodeCommandSvg(svg, '#424242'), 'utf8');
+  fs.writeFileSync(dark, prepareVsCodeCommandSvg(svg, '#ffffff'), 'utf8');
 }
 
 function main() {
+  fs.mkdirSync(OUT_DIR, { recursive: true });
   const needed = new Set(Object.values(COMMAND_LUCIDE));
   for (const name of needed) {
     ensureLucideSvg(name);
@@ -176,7 +160,7 @@ function main() {
   }
 
   fs.writeFileSync(PACKAGE_JSON, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
-  console.log(`Synced ${needed.size} Lucide SVG(s) → ${path.relative(EXT_ROOT, OUT_DIR)}`);
+  console.log(`Synced ${needed.size} Lucide icon pairs → ${path.relative(EXT_ROOT, OUT_DIR)}`);
   console.log(`Updated icons on ${updated} command(s); ${missingMap} unmapped.`);
 }
 
