@@ -26,7 +26,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QSizePolicy,
-    QStatusBar,
     QTabBar,
     QTabWidget,
     QTextEdit,
@@ -75,8 +74,10 @@ from harrix_swiss_knife.fluent.widgets.buttons import (
     FluentSplitButton,
     FluentToolButton,
 )
+from harrix_swiss_knife.fluent.widgets.enums import TextRole
 from harrix_swiss_knife.fluent.widgets.inputs import FluentSpinBox
 from harrix_swiss_knife.fluent.widgets.menus import FluentMenu, FluentMenuBar
+from harrix_swiss_knife.fluent.widgets.text_base import FluentText
 from harrix_swiss_knife.installer.icon_assets import apply_window_icon
 from harrix_swiss_knife.paths import get_config_path_str, get_temp_config_path
 from harrix_swiss_knife.qt_flow_layout import FlowLayout
@@ -202,8 +203,8 @@ class ScreenshotPreviewWindow(QMainWindow):
         central = QWidget(self)
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_S)
-        root.setSpacing(SPACE_S)
+        root.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
+        root.setSpacing(SPACE_XS)
 
         self._tabs = QTabWidget(central)
         self._tabs.setTabsClosable(True)
@@ -278,7 +279,7 @@ class ScreenshotPreviewWindow(QMainWindow):
         body.addWidget(tools_host, 0)
 
         content = QVBoxLayout()
-        content.setSpacing(SPACE_S)
+        content.setSpacing(SPACE_XS)
 
         text_bar_host = QWidget(central)
         text_bar_row = QHBoxLayout(text_bar_host)
@@ -295,9 +296,24 @@ class ScreenshotPreviewWindow(QMainWindow):
         content.addWidget(self._tabs, stretch=1)
 
         footer = QVBoxLayout()
-        footer.setSpacing(SPACE_S)
+        footer.setSpacing(SPACE_XS)
+        footer.setContentsMargins(0, 0, 0, 0)
+
+        footer_row = QHBoxLayout()
+        footer_row.setSpacing(SPACE_S)
+        footer_row.setContentsMargins(0, 0, 0, 0)
+        self._status_label = FluentText(
+            _STATUS_HINT,
+            central,
+            role=TextRole.SECONDARY,
+            word_wrap=True,
+        )
+        self._status_label.setObjectName("screenshotFooterStatus")
+        self._status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        footer_row.addWidget(self._status_label, stretch=1, alignment=Qt.AlignmentFlag.AlignVCenter)
 
         buttons_host = QWidget(central)
+        buttons_host.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         self._buttons = FlowLayout(
             buttons_host,
             h_spacing=SPACE_XS,
@@ -340,7 +356,8 @@ class ScreenshotPreviewWindow(QMainWindow):
             self._close_current_tab,
         )
         self._buttons_host = buttons_host
-        footer.addWidget(buttons_host)
+        footer_row.addWidget(buttons_host, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        footer.addLayout(footer_row)
 
         self._crop_bar = QWidget(central)
         crop_row = QHBoxLayout(self._crop_bar)
@@ -361,11 +378,6 @@ class ScreenshotPreviewWindow(QMainWindow):
         content.addLayout(footer)
         body.addLayout(content, stretch=1)
         root.addLayout(body, stretch=1)
-
-        status = QStatusBar(self)
-        status.setSizeGripEnabled(False)
-        self.setStatusBar(status)
-        self._set_status(_STATUS_HINT)
 
         install_documented_shortcut(
             self,
@@ -540,6 +552,10 @@ class ScreenshotPreviewWindow(QMainWindow):
         """Keep the left tool rail one control wide after window resize."""
         super().resizeEvent(event)
         self._refit_tools_host()
+
+    def status_message(self) -> str:
+        """Return the current footer status hint text."""
+        return self._status_label.text()
 
     def _add_ask_menu_button(self) -> None:
         """Add a footer split button that sends the screenshot to AI for an answer."""
@@ -1272,8 +1288,8 @@ class ScreenshotPreviewWindow(QMainWindow):
         refresh_win11_caption(self)
 
     def _set_status(self, text: str) -> None:
-        """Show a one-line hint or result in the window status bar."""
-        self.statusBar().showMessage(text)
+        """Show a one-line hint or result beside the footer action buttons."""
+        self._status_label.setText(text)
 
     def _set_tab_text(self, index: int, text: str) -> None:
         self._tabs.setTabText(index, text)

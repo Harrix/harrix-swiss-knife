@@ -18,6 +18,7 @@ lang: en
   - [⚙️ Method `keyPressEvent`](#%EF%B8%8F-method-keypressevent)
   - [⚙️ Method `nativeEvent`](#%EF%B8%8F-method-nativeevent)
   - [⚙️ Method `resizeEvent`](#%EF%B8%8F-method-resizeevent)
+  - [⚙️ Method `status_message`](#%EF%B8%8F-method-status_message)
 - [🔧 Function `preview_needs_close_confirm`](#-function-preview_needs_close_confirm)
 - [🔧 Function `print_screenshot_image`](#-function-print_screenshot_image)
 - [🔧 Function `show_screenshot_preview`](#-function-show_screenshot_preview)
@@ -61,8 +62,8 @@ class ScreenshotPreviewWindow(QMainWindow):
         central = QWidget(self)
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_S)
-        root.setSpacing(SPACE_S)
+        root.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
+        root.setSpacing(SPACE_XS)
 
         self._tabs = QTabWidget(central)
         self._tabs.setTabsClosable(True)
@@ -137,7 +138,7 @@ class ScreenshotPreviewWindow(QMainWindow):
         body.addWidget(tools_host, 0)
 
         content = QVBoxLayout()
-        content.setSpacing(SPACE_S)
+        content.setSpacing(SPACE_XS)
 
         text_bar_host = QWidget(central)
         text_bar_row = QHBoxLayout(text_bar_host)
@@ -154,9 +155,24 @@ class ScreenshotPreviewWindow(QMainWindow):
         content.addWidget(self._tabs, stretch=1)
 
         footer = QVBoxLayout()
-        footer.setSpacing(SPACE_S)
+        footer.setSpacing(SPACE_XS)
+        footer.setContentsMargins(0, 0, 0, 0)
+
+        footer_row = QHBoxLayout()
+        footer_row.setSpacing(SPACE_S)
+        footer_row.setContentsMargins(0, 0, 0, 0)
+        self._status_label = FluentText(
+            _STATUS_HINT,
+            central,
+            role=TextRole.SECONDARY,
+            word_wrap=True,
+        )
+        self._status_label.setObjectName("screenshotFooterStatus")
+        self._status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        footer_row.addWidget(self._status_label, stretch=1, alignment=Qt.AlignmentFlag.AlignVCenter)
 
         buttons_host = QWidget(central)
+        buttons_host.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         self._buttons = FlowLayout(
             buttons_host,
             h_spacing=SPACE_XS,
@@ -199,7 +215,8 @@ class ScreenshotPreviewWindow(QMainWindow):
             self._close_current_tab,
         )
         self._buttons_host = buttons_host
-        footer.addWidget(buttons_host)
+        footer_row.addWidget(buttons_host, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        footer.addLayout(footer_row)
 
         self._crop_bar = QWidget(central)
         crop_row = QHBoxLayout(self._crop_bar)
@@ -220,11 +237,8 @@ class ScreenshotPreviewWindow(QMainWindow):
         content.addLayout(footer)
         body.addLayout(content, stretch=1)
         root.addLayout(body, stretch=1)
-
-        status = QStatusBar(self)
-        status.setSizeGripEnabled(False)
-        self.setStatusBar(status)
-        self._set_status(_STATUS_HINT)
+        # Keep hints in the footer row; do not reserve a full-width QStatusBar strip.
+        self.setStatusBar(None)
 
         install_documented_shortcut(
             self,
@@ -399,6 +413,10 @@ class ScreenshotPreviewWindow(QMainWindow):
         """Keep the left tool rail one control wide after window resize."""
         super().resizeEvent(event)
         self._refit_tools_host()
+
+    def status_message(self) -> str:
+        """Return the current footer status hint text."""
+        return self._status_label.text()
 
     def _add_ask_menu_button(self) -> None:
         """Add a footer split button that sends the screenshot to AI for an answer."""
@@ -1131,8 +1149,8 @@ class ScreenshotPreviewWindow(QMainWindow):
         refresh_win11_caption(self)
 
     def _set_status(self, text: str) -> None:
-        """Show a one-line hint or result in the window status bar."""
-        self.statusBar().showMessage(text)
+        """Show a one-line hint or result beside the footer action buttons."""
+        self._status_label.setText(text)
 
     def _set_tab_text(self, index: int, text: str) -> None:
         self._tabs.setTabText(index, text)
@@ -1289,8 +1307,8 @@ def __init__(self, parent: QWidget | None = None) -> None:
         central = QWidget(self)
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_S)
-        root.setSpacing(SPACE_S)
+        root.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
+        root.setSpacing(SPACE_XS)
 
         self._tabs = QTabWidget(central)
         self._tabs.setTabsClosable(True)
@@ -1365,7 +1383,7 @@ def __init__(self, parent: QWidget | None = None) -> None:
         body.addWidget(tools_host, 0)
 
         content = QVBoxLayout()
-        content.setSpacing(SPACE_S)
+        content.setSpacing(SPACE_XS)
 
         text_bar_host = QWidget(central)
         text_bar_row = QHBoxLayout(text_bar_host)
@@ -1382,9 +1400,24 @@ def __init__(self, parent: QWidget | None = None) -> None:
         content.addWidget(self._tabs, stretch=1)
 
         footer = QVBoxLayout()
-        footer.setSpacing(SPACE_S)
+        footer.setSpacing(SPACE_XS)
+        footer.setContentsMargins(0, 0, 0, 0)
+
+        footer_row = QHBoxLayout()
+        footer_row.setSpacing(SPACE_S)
+        footer_row.setContentsMargins(0, 0, 0, 0)
+        self._status_label = FluentText(
+            _STATUS_HINT,
+            central,
+            role=TextRole.SECONDARY,
+            word_wrap=True,
+        )
+        self._status_label.setObjectName("screenshotFooterStatus")
+        self._status_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        footer_row.addWidget(self._status_label, stretch=1, alignment=Qt.AlignmentFlag.AlignVCenter)
 
         buttons_host = QWidget(central)
+        buttons_host.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         self._buttons = FlowLayout(
             buttons_host,
             h_spacing=SPACE_XS,
@@ -1427,7 +1460,8 @@ def __init__(self, parent: QWidget | None = None) -> None:
             self._close_current_tab,
         )
         self._buttons_host = buttons_host
-        footer.addWidget(buttons_host)
+        footer_row.addWidget(buttons_host, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        footer.addLayout(footer_row)
 
         self._crop_bar = QWidget(central)
         crop_row = QHBoxLayout(self._crop_bar)
@@ -1448,11 +1482,8 @@ def __init__(self, parent: QWidget | None = None) -> None:
         content.addLayout(footer)
         body.addLayout(content, stretch=1)
         root.addLayout(body, stretch=1)
-
-        status = QStatusBar(self)
-        status.setSizeGripEnabled(False)
-        self.setStatusBar(status)
-        self._set_status(_STATUS_HINT)
+        # Keep hints in the footer row; do not reserve a full-width QStatusBar strip.
+        self.setStatusBar(None)
 
         install_documented_shortcut(
             self,
@@ -1697,6 +1728,24 @@ Keep the left tool rail one control wide after window resize.
 def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._refit_tools_host()
+```
+
+</details>
+
+### ⚙️ Method `status_message`
+
+```python
+def status_message(self) -> str
+```
+
+Return the current footer status hint text.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def status_message(self) -> str:
+        return self._status_label.text()
 ```
 
 </details>
