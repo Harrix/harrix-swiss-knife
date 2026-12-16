@@ -186,7 +186,7 @@ _Figure 1: Screenshot_
   - 🔬 Check VS Code extension ꟲᴸᴵ
   - ✨ Format VS Code extension ꟲᴸᴵ
   - 🔄 Sync Harrix Notes Explorer public repo ꟲᴸᴵ
-  - 🔄 ★ Sync Saved Commands between editors… ꟲᴸᴵ
+  - 🔄 Sync Saved Commands between editors… ꟲᴸᴵ
   - 📦 ★ Update/install Harrix Notes Explorer extension for VS Code… ꟲᴸᴵ
 - 🎮 Beat Saber tracker
 - 🗂️ Commands

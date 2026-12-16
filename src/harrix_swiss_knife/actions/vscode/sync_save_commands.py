@@ -49,7 +49,6 @@ class OnSyncSaveCommands(ActionBase):
     description = "Union global Save Commands lists across VS Code Insiders, Cursor, and other editors."
     cli_available = True
     cli_hint = "vscode sync-save-commands [EDITOR...]"
-    bold_title = True
     CLI_EDITOR_CHOICES: tuple[str, ...] = CLI_EDITOR_CHOICES
 
     @ActionBase.handle_exceptions("sync Saved Commands")
