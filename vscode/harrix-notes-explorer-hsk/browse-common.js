@@ -1,4 +1,4 @@
-/** Shared webview host for Notes Icons Browse and Notes Pinned. */
+/** Webview host for Notes Icons Browse and its pinned shortcuts. */
 
 const path = require('node:path');
 
@@ -65,6 +65,10 @@ function browseHtml(cspSource, cssUri, jsUri, { title, header, actions, statusTe
       </button>
     </div>
   </header>
+  <nav id="pinnedBar" class="pinned-bar" aria-label="Pinned" hidden>
+    <span class="pinned-title">Pinned</span>
+    <div id="pinnedItems" class="pinned-items"></div>
+  </nav>
   <main class="main">
     <div id="status" class="status" hidden>${statusText}</div>
     <div id="grid" class="grid" role="list"></div>

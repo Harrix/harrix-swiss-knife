@@ -187,7 +187,7 @@ function registerTreeEvents(context, provider, view, expansionMemory) {
     }),
   );
 
-  // Both browse panels already subscribe to provider.onDidChangeTreeData.
+  // Icons Browse and the pinned bar subscribe to provider.onDidChangeTreeData.
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (
@@ -208,7 +208,7 @@ function registerTreeEvents(context, provider, view, expansionMemory) {
     }),
   );
 
-  // A save or rename can produce multiple events. Rebuild the three views once.
+  // A save or rename can produce multiple events. Refresh only once.
   const watcher = vscode.workspace.createFileSystemWatcher('**/*.md');
   let refreshTimer;
   const queueRefresh = () => {

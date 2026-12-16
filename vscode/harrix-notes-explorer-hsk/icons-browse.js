@@ -26,6 +26,7 @@ const ICONS_BROWSE_FOLDER_KEY = 'harrixNotesExplorerHsk.iconsBrowse.currentFolde
 /**
  * @typedef {object} IconsBrowseDeps
  * @property {import('vscode').ExtensionContext} context
+ * @property {ReturnType<typeof import('./pinned-commands').registerPinnedCommands>} pins
  * @property {{
  *   rootEntries: Array<{ path: string, name: string }>,
  *   rootPath: string | undefined,
@@ -103,17 +104,28 @@ function activateIconsBrowse(nextDeps) {
     }),
   );
 
+  // Old keybindings and restored Pinned tabs should reach the same browser.
+  const serializer = {
+    async deserializeWebviewPanel(webviewPanel) {
+      if (panel) {
+        webviewPanel.dispose();
+        return;
+      }
+      const restored = restoreSavedFolderPath(provider);
+      const startPath = restored === undefined ? resolveStartFolderPath(undefined, provider) : restored;
+      crumbs = buildCrumbsForStart(startPath, provider);
+      webviewPanel.title = 'Notes Icons Browse';
+      wirePanel(webviewPanel);
+      postState();
+    },
+  };
   context.subscriptions.push(
-    vscode.window.registerWebviewPanelSerializer(PANEL_VIEW_TYPE, {
-      async deserializeWebviewPanel(webviewPanel, _state) {
-        const restored = restoreSavedFolderPath(provider);
-        const startPath =
-          restored === undefined ? (provider.rootEntries.length === 1 ? provider.rootEntries[0].path : null) : restored;
-        crumbs = buildCrumbsForStart(startPath, provider);
-        wirePanel(webviewPanel);
-        postState();
-      },
+    vscode.commands.registerCommand('harrixNotesExplorerHsk.openPinnedBrowse', () => {
+      if (panel) return panel.reveal(vscode.ViewColumn.Active, false);
+      return vscode.commands.executeCommand('harrixNotesExplorerHsk.openIconsBrowse');
     }),
+    vscode.window.registerWebviewPanelSerializer(PANEL_VIEW_TYPE, serializer),
+    vscode.window.registerWebviewPanelSerializer('harrixNotesExplorerHsk.pinnedBrowse', serializer),
   );
 
   context.subscriptions.push(
@@ -487,11 +499,14 @@ function postState() {
     rawEntries.map((entry) => enrichBrowseEntry(entry, browse)),
     browse,
   );
-  const imageDirs = dirPath ? [dirPath] : browseImageDirs(listed);
+  const pins = deps.pins.entries();
+  const pinnedPaths = new Set(pins.map((item) => normalizePath(item.path)));
+  const imageDirs = [...(dirPath ? [dirPath] : browseImageDirs(listed)), ...browseImageDirs(pins)];
   panel.webview.options = {
     enableScripts: true,
     localResourceRoots: webviewResourceRoots(imageDirs),
   };
+  const iconImage = (filePath) => (filePath ? panel.webview.asWebviewUri(vscode.Uri.file(filePath)).toString() : '');
   const entries = listed.map((entry) => ({
     ...entry,
     description: listing.browseCaption(entry, browse),
@@ -502,9 +517,7 @@ function postState() {
       ? panel.webview.asWebviewUri(vscode.Uri.file(entry.thumbnailImagePath)).toString()
       : '',
     thumbnailImagePath: undefined,
-    iconImage: entry.featuredIconPath
-      ? panel.webview.asWebviewUri(vscode.Uri.file(entry.featuredIconPath)).toString()
-      : '',
+    iconImage: iconImage(entry.featuredIconPath),
     featuredIconPath: undefined,
     isCut: cutPaths.has(
       normalizePath(
@@ -517,7 +530,7 @@ function postState() {
       canPaste,
       openNotesInPreview,
       isWorkspaceRoot: entry.isWorkspaceRoot === true,
-      isPinned: isPathPinned(entry.path),
+      isPinned: pinnedPaths.has(normalizePath(entry.path)),
       isAlwaysExpand: entry.kind === 'folder' && isAlwaysExpandFolder(entry.path),
       isAlwaysCollapse: entry.kind === 'folder' && isAlwaysCollapseFolder(entry.path),
     }),
@@ -525,6 +538,15 @@ function postState() {
   void panel.webview.postMessage({
     type: 'state',
     crumbs,
+    pins: pins.map((item) => ({
+      id: item.id,
+      kind: item.kind === 'note' ? 'note' : 'folder',
+      isWorkspaceRoot: item.kind === 'home',
+      path: item.path,
+      label: item.title,
+      iconEmoji: item.icon || '',
+      iconImage: iconImage(item.featuredIconPath),
+    })),
     entries,
     folderTree: browse.layout === 'tree' ? buildFolderTree(browse) : [],
     currentFolder,
@@ -719,22 +741,6 @@ function enrichBrowseEntry(entry, browse) {
 }
 
 /**
- * @param {string} fsPath
- * @returns {boolean}
- */
-function isPathPinned(fsPath) {
-  if (!fsPath) {
-    return false;
-  }
-  try {
-    const { getPinnedStore } = require('./pinned-browse');
-    return getPinnedStore()?.isPinned(fsPath) === true;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * @param {string | undefined} key
  * @param {unknown} value
  */
@@ -761,13 +767,18 @@ async function handleWebviewMessage(message) {
     return;
   }
   const msg =
-    /** @type {{ type?: string, path?: string, name?: string, index?: number, key?: string, value?: unknown }} */ (
+    /** @type {{ type?: string, id?: string, path?: string, name?: string, index?: number, key?: string, value?: unknown }} */ (
       message
     );
 
   switch (msg.type) {
     case 'ready':
       postState();
+      break;
+    case 'movePin':
+      if (typeof msg.id === 'string' && (msg.value === -1 || msg.value === 1)) {
+        await deps.pins.move(msg.id, msg.value);
+      }
       break;
     case 'openFolder': {
       if (typeof msg.path !== 'string') {
@@ -904,7 +915,7 @@ function postContextMenu(msg) {
     openNotesInPreview,
     isWorkspaceRoot,
     background,
-    isPinned: isPathPinned(targetPath),
+    isPinned: deps.pins.isPinned(targetPath),
     isAlwaysExpand: (background || kind === 'folder') && isAlwaysExpandFolder(targetPath),
     isAlwaysCollapse: (background || kind === 'folder') && isAlwaysCollapseFolder(targetPath),
   });

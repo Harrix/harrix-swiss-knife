@@ -372,16 +372,7 @@ function registerFileCommands(context, provider) {
       if (choice !== 'Delete') return;
 
       await vscode.workspace.fs.delete(vscode.Uri.file(fsPath), { recursive: isDir, useTrash: true });
-      try {
-        const pinned = require('./pinned-browse');
-        const pinnedStore = pinned.getPinnedStore?.();
-        if (pinnedStore) {
-          await pinnedStore.unpin(fsPath);
-          pinned.refreshPinnedBrowseIfOpen?.();
-        }
-      } catch {
-        // pinned module optional during teardown
-      }
+      // The workspace pin store prunes missing notes and folders on tree refresh.
       provider.refresh();
     }),
   );

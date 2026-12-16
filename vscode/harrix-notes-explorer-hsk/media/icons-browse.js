@@ -9,6 +9,8 @@
   const refreshBtn = document.getElementById('refreshBtn');
   const sortViewBtn = document.getElementById('sortViewBtn');
   const crumbsEl = document.getElementById('crumbs');
+  const pinnedBar = document.getElementById('pinnedBar');
+  const pinnedItems = document.getElementById('pinnedItems');
   const gridEl = document.getElementById('grid');
   const statusEl = document.getElementById('status');
   const menuEl = document.getElementById('ctxMenu');
@@ -18,7 +20,7 @@
   let crumbs = [];
   /** @type {Array<{ path: string, name: string, depth: number, hasChildren?: boolean, expanded?: boolean }>} */
   let folderTree = [];
-  /** @type {Array<{ kind: string, path: string, name: string, label: string, iconEmoji: string, iconImage?: string, description: string, thumbnailImage?: string, thumbnailExcerpt?: string, tableDate?: string, tableSize?: string, tableType?: string, contextValue?: string, isWorkspaceRoot?: boolean, isCut?: boolean, menu?: Array<{ type: string, command?: string, title?: string }> }>} */
+  /** @type {Array<{ id?: string, kind: string, path: string, name: string, label: string, iconEmoji: string, iconImage?: string, description: string, thumbnailImage?: string, thumbnailExcerpt?: string, tableDate?: string, tableSize?: string, tableType?: string, contextValue?: string, isWorkspaceRoot?: boolean, isCut?: boolean, menu?: Array<{ type: string, command?: string, title?: string }> }>} */
   let entries = [];
   /** @type {{ kind: string, path: string, name: string, contextValue?: string, isWorkspaceRoot?: boolean } | null} */
   let currentFolder = null;
@@ -103,7 +105,7 @@
    * @param {number} x
    * @param {number} y
    * @param {(typeof entries)[number]} entry
-   * @param {Array<{ type: string, command?: string, title?: string }>} menu
+   * @param {Array<{ type: string, command?: string, title?: string, run?: () => void }>} menu
    */
   function showContextMenuAt(x, y, entry, menu) {
     hideSortMenu();
@@ -120,7 +122,7 @@
         menuEl.appendChild(hr);
         continue;
       }
-      if (row.type !== 'item' || !row.command || !row.title) {
+      if (row.type !== 'item' || (!row.command && !row.run) || !row.title) {
         continue;
       }
       const btn = document.createElement('button');
@@ -131,6 +133,10 @@
         e.preventDefault();
         e.stopPropagation();
         hideContextMenu();
+        if (row.run) {
+          row.run();
+          return;
+        }
         vscode.postMessage({
           type: 'runCommand',
           command: row.command,
@@ -229,6 +235,9 @@
 
   function glyphHtml(entry) {
     if (entry.kind === 'folder') {
+      if (entry.isWorkspaceRoot && entry.id) {
+        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>';
+      }
       if (iconStyle === 'harrix' && iconUrls.folder) {
         return imgHtml(iconUrls.folder);
       }
@@ -428,9 +437,10 @@
 
   /**
    * @param {(typeof entries)[number]} entry
-   * @param {'row' | 'thumb' | 'cell'} itemClass
+   * @param {'row' | 'thumb' | 'cell' | 'pinned-item'} itemClass
+   * @param {(event: MouseEvent) => void} [onContextMenu]
    */
-  function createEntryButton(entry, itemClass) {
+  function createEntryButton(entry, itemClass, onContextMenu) {
     const isList = itemClass === 'row';
     const isThumbs = itemClass === 'thumb';
     const btn = document.createElement('button');
@@ -492,11 +502,47 @@
         vscode.postMessage({ type: 'openNote', path: entry.path });
       }
     });
-    btn.addEventListener('contextmenu', (event) => {
-      requestContextMenu(event, entry);
-    });
+    btn.addEventListener('contextmenu', onContextMenu ?? ((event) => requestContextMenu(event, entry)));
     return btn;
   }
+
+  // The pin bar lives outside .main so scrolling and changing layouts never hide it.
+  function renderPins(pins) {
+    pinnedBar.hidden = pins.length === 0;
+    const previousScroll = pinnedItems.scrollLeft;
+    const previousCount = pinnedItems.childElementCount;
+    const focused = document.activeElement?.dataset.pinId;
+    const buttons = pins.map((pin, index) => {
+      const btn = createEntryButton(pin, 'pinned-item', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const move = (value) => vscode.postMessage({ type: 'movePin', id: pin.id, value });
+        const rows = [{ type: 'item', title: 'Open', run: () => btn.click() }];
+        if (index > 0) rows.push({ type: 'item', title: 'Move Left', run: () => move(-1) });
+        if (index < pins.length - 1) rows.push({ type: 'item', title: 'Move Right', run: () => move(1) });
+        rows.push({ type: 'separator' }, { type: 'item', title: 'Unpin', command: 'harrixNotesExplorerHsk.unpinItem' });
+        showContextMenuAt(event.clientX, event.clientY, pin, rows);
+      });
+      btn.dataset.pinId = pin.id;
+      if (pin.kind === 'folder' && sameFsPath(pin.path, currentFolder?.path)) {
+        btn.setAttribute('aria-current', 'location');
+      }
+      return btn;
+    });
+    pinnedItems.replaceChildren(...buttons);
+    pinnedItems.scrollLeft = previousCount && pins.length > previousCount ? pinnedItems.scrollWidth : previousScroll;
+    if (focused) buttons.find((btn) => btn.dataset.pinId === focused)?.focus({ preventScroll: true });
+  }
+
+  pinnedItems.addEventListener(
+    'wheel',
+    (event) => {
+      if (event.ctrlKey || event.shiftKey || event.deltaX || pinnedItems.scrollWidth <= pinnedItems.clientWidth) return;
+      event.preventDefault();
+      pinnedItems.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+    },
+    { passive: false },
+  );
 
   function sameFsPath(left, right) {
     const a = String(left || '')
@@ -748,6 +794,7 @@
       note: typeof icons.note === 'string' ? icons.note : '',
     };
     renderChrome();
+    renderPins(Array.isArray(msg.pins) ? msg.pins : []);
     renderEntries();
   }
 

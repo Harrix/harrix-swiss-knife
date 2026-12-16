@@ -146,6 +146,58 @@ body.layout-tree .tree-expand-actions:not([hidden]) {
   user-select: none;
 }
 
+.pinned-bar:not([hidden]) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--hne-border);
+}
+
+.pinned-title {
+  color: var(--hne-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pinned-items {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+  padding: 5px 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.pinned-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 20ch;
+  padding: 4px 8px;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.pinned-item:hover {
+  background: var(--hne-hover);
+}
+
+.pinned-item[aria-current] {
+  background: var(--vscode-list-inactiveSelectionBackground);
+  color: var(--vscode-list-inactiveSelectionForeground, var(--hne-fg));
+}
+
+.pinned-item:focus-visible {
+  outline: 1px solid var(--hne-focus);
+}
+
 .main {
   flex: 1;
   overflow: auto;
@@ -726,4 +778,19 @@ body.layout-tree .main {
   margin: 4px 10px 0 calc(10px + var(--tree-zone-inset, 0px));
   padding: 8px 6px 10px;
   border: 1px solid var(--hne-border);
+}
+
+.pinned-item .glyph,
+.pinned-item .glyph img,
+.pinned-item .glyph svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  font-size: 16px;
+}
+
+.pinned-item .label {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

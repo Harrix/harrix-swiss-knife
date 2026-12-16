@@ -4,13 +4,11 @@ const { registerFileCommands } = require('./file-commands');
 const { registerGitCommands } = require('./git-commands');
 /** hsk integration — see harrix-cli.js and HARRIX_CLI.md */
 const harrixCli = require('./harrix-cli');
-const { activateIconsBrowse } = require('./icons-browse');
+const { activateIconsBrowse, refreshIconsBrowseIfOpen } = require('./icons-browse');
 const { registerPreviewCopyMarkdownPlugin, registerPreviewCopyConfigRefresh } = require('./markdown-preview');
 /** @hsk-sync:new-note — in-extension New note (no CLI) */
 const { activateNewNote } = require('./new-note');
-const { findFeaturedImagePath } = require('./note-assets');
 const { registerNoteCommands } = require('./note-commands');
-const { getNoteDisplayLabel, noteTitleCache } = require('./note-display');
 const {
   materializeDroppedFilesForNote,
   getNoteDropSettings,
@@ -18,8 +16,6 @@ const {
   toMarkdownRelativePath,
   registerMarkdownRelativeLinkDropProvider,
 } = require('./note-drop');
-/** @hsk-sync:note-meta — title/date resolution (keep synced with pyssg + Android) */
-const noteMeta = require('./note-meta');
 const { openHarrixNote } = require('./note-open');
 const {
   noteUriFromTreeArg,
@@ -30,10 +26,8 @@ const {
   uriToFsPath,
   resolveNotesFolderFsPath,
 } = require('./note-paths');
-/** Shared notes-tree / Icons Browse listing (no vscode dependency). */
-const notesListing = require('./notes-listing');
 const { NotesProvider } = require('./notes-provider');
-const { activatePinnedBrowse } = require('./pinned-browse');
+const { registerPinnedCommands } = require('./pinned-commands');
 const {
   registerOpenMediaExternallyCommand,
   startOpenMediaHttpServer,
@@ -129,28 +123,13 @@ function activateWorkbench(context) {
     }),
   );
 
-  const openNote = (uri) => openHarrixNote(uri, 'primary');
   activateIconsBrowse({
     context,
     provider,
+    pins: registerPinnedCommands(context, provider, refreshIconsBrowseIfOpen),
     getCanPaste: () => treeClipboard.canPaste,
     getCutPaths: () => (treeClipboard.operation === 'cut' ? [...treeClipboard.paths] : []),
-    openNote,
-  });
-
-  activatePinnedBrowse({
-    context,
-    provider,
-    openNote,
-    getNoteDisplayLabel,
-    getNoteIcon: (filePath) => noteTitleCache.getIconFast(filePath) || '',
-    findFeaturedImagePath: (noteDir) => findFeaturedImagePath(noteDir) || '',
-    noteStemFromPath: noteMeta.noteStemFromName,
-    isMd: notesListing.isMd,
-    isDirectoryPath,
-    isFilePath,
-    uriToFsPath,
-    noteUriFromTreeArg,
+    openNote: (uri) => openHarrixNote(uri, 'primary'),
   });
 
   activateNewNote({

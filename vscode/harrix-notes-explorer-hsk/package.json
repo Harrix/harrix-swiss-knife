@@ -260,7 +260,7 @@
           "default": 20,
           "minimum": 1,
           "maximum": 50,
-          "markdownDescription": "Maximum number of pinned folders and notes in **Notes Pinned** (Android pinned bar analogue)."
+          "markdownDescription": "Maximum number of folders and notes in the pinned bar at the top of **Notes Icons Browse**."
         },
         "harrixNotesExplorerHsk.openNotesInPreview": {
           "type": "boolean",
@@ -547,15 +547,6 @@
         "icon": {
           "light": "media/icons/lucide/layout-grid.light.svg",
           "dark": "media/icons/lucide/layout-grid.svg"
-        }
-      },
-      {
-        "command": "harrixNotesExplorerHsk.openPinnedBrowse",
-        "title": "Notes Pinned",
-        "category": "Harrix Notes HSK",
-        "icon": {
-          "light": "media/icons/lucide/pin.light.svg",
-          "dark": "media/icons/lucide/pin.svg"
         }
       },
       {
@@ -997,12 +988,6 @@
         "icon": "$(extensions)"
       },
       {
-        "command": "harrixNotesExplorerHsk.openPinnedBrowse.defaultIcon",
-        "title": "Notes Pinned",
-        "category": "Harrix Notes HSK",
-        "icon": "$(pinned)"
-      },
-      {
         "command": "harrixNotesExplorerHsk.refresh.defaultIcon",
         "title": "Refresh Harrix Notes (HSK)",
         "category": "Harrix Notes HSK",
@@ -1081,16 +1066,6 @@
           "group": "navigation@1"
         },
         {
-          "command": "harrixNotesExplorerHsk.openPinnedBrowse",
-          "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
-          "group": "navigation@2"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.openPinnedBrowse.defaultIcon",
-          "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
-          "group": "navigation@2"
-        },
-        {
           "command": "harrixNotesExplorerHsk.refresh",
           "when": "config.harrixNotesExplorerHsk.useLucideIcons && (view == harrixNotesExplorerHsk)",
           "group": "navigation@3"
@@ -1158,12 +1133,12 @@
           "group": "navigation@15"
         },
         {
-          "command": "harrixNotesExplorerHsk.openPinnedBrowse",
+          "command": "harrixNotesExplorerHsk.openIconsBrowse",
           "when": "config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown)",
           "group": "navigation@16"
         },
         {
-          "command": "harrixNotesExplorerHsk.openPinnedBrowse.defaultIcon",
+          "command": "harrixNotesExplorerHsk.openIconsBrowse.defaultIcon",
           "when": "!config.harrixNotesExplorerHsk.useLucideIcons && (resourceLangId == markdown)",
           "group": "navigation@16"
         },
@@ -1397,10 +1372,6 @@
         },
         {
           "command": "harrixNotesExplorerHsk.openIconsBrowse.defaultIcon",
-          "when": "false"
-        },
-        {
-          "command": "harrixNotesExplorerHsk.openPinnedBrowse.defaultIcon",
           "when": "false"
         },
         {

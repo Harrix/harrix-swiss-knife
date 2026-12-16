@@ -12,6 +12,8 @@ const viewId = manifest.contributes.views.explorer[0].id;
 
 test('activation registers commands before a workspace opens and follows workspace changes', async (t) => {
   const commands = new Map();
+  const serializers = new Map();
+  const saved = new Map();
   const errors = [];
   const subscribe = () => ({ dispose() {} });
   let provider;
@@ -25,9 +27,13 @@ test('activation registers commands before a workspace opens and follows workspa
     static file(fsPath) {
       return new Uri(fsPath);
     }
+    static joinPath(uri, ...parts) {
+      return Uri.file(path.join(uri.fsPath, ...parts));
+    }
   }
   const vscode = {
     Uri,
+    ViewColumn: { Active: 1 },
     EventEmitter: class {
       event = subscribe;
       fire() {}
@@ -71,7 +77,10 @@ test('activation registers commands before a workspace opens and follows workspa
           onDidCollapseElement: subscribe,
         };
       },
-      registerWebviewPanelSerializer: subscribe,
+      registerWebviewPanelSerializer(type, serializer) {
+        serializers.set(type, serializer);
+        return subscribe();
+      },
       registerCustomEditorProvider: subscribe,
       onDidChangeActiveTextEditor: subscribe,
       tabGroups: { onDidChangeTabs: subscribe },
@@ -91,8 +100,14 @@ test('activation registers commands before a workspace opens and follows workspa
   const extension = require(path.join(root, 'extension'));
   const context = {
     extension: { packageJSON: manifest },
+    extensionUri: Uri.file(root),
     subscriptions: [],
-    workspaceState: { get: (_, fallback) => fallback, update: async () => {} },
+    workspaceState: {
+      get: (key, fallback) => saved.get(key) ?? fallback,
+      update: async (key, value) => {
+        saved.set(key, value);
+      },
+    },
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hne-test-'));
   t.after(() => {
@@ -134,6 +149,61 @@ test('activation registers commands before a workspace opens and follows workspa
     render: () => '<p>Body</p>',
   });
   assert.match(md.render('---\ntitle: "Sample"\n---\nBody'), /<td>Sample<\/td>/);
+
+  await t.test('restored pins, folder navigation, reordering and unpinning share one browser', async () => {
+    let state;
+    let receive;
+    let reveals = 0;
+    const key = `${viewId}.pinnedItems.v1`;
+    const folder = path.join(dir, 'Slides');
+    saved.set(key, [{ id: 'legacy', path: mdFile, kind: 'note', title: 'Notebook' }]);
+    const panel = {
+      ...subscribe(),
+      onDidDispose: subscribe,
+      reveal() {
+        reveals++;
+      },
+      webview: {
+        cspSource: 'webview:',
+        asWebviewUri: (uri) => `webview:${uri.fsPath}`,
+        onDidReceiveMessage(fn) {
+          receive = fn;
+        },
+        postMessage(msg) {
+          state = msg;
+        },
+      },
+    };
+    await serializers.get(`${viewId}.pinnedBrowse`).deserializeWebviewPanel(panel);
+    assert.match(panel.webview.html, /id="pinnedBar".*<main class="main">/s);
+    assert.deepEqual(
+      state.pins.map((pin) => pin.id),
+      ['legacy'],
+    );
+    await commands.get(`${viewId}.openPinnedBrowse`)();
+    assert.equal(reveals, 1);
+    await commands.get(`${viewId}.pinItem`)(Uri.file(folder));
+    assert.deepEqual(
+      state.pins.map((pin) => pin.path),
+      [mdFile, folder],
+    );
+    await receive({ type: 'movePin', id: 'legacy', value: 1 });
+    assert.deepEqual(
+      saved.get(key).map((pin) => pin.path),
+      [folder, mdFile],
+    );
+    await receive({ type: 'openFolder', path: folder });
+    assert.equal(state.crumbs.at(-1).path, folder);
+    assert.deepEqual(
+      state.pins.map((pin) => pin.path),
+      [folder, mdFile],
+    );
+    await receive({ type: 'runCommand', command: `${viewId}.unpinItem`, path: mdFile, kind: 'note' });
+    await commands.get(`${viewId}.togglePinItem`)(Uri.file(folder));
+    assert.deepEqual(state.pins, []);
+    assert.equal(state.crumbs.at(-1).path, folder);
+    assert.ok(!JSON.stringify(manifest.contributes).includes('.openPinnedBrowse'));
+  });
 });
 
 test('folder marks preserve regular, merged, template and Git actions', () => {
