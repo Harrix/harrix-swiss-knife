@@ -43,7 +43,10 @@ fn svg_file_to_hbitmap(path: &Path, size: u32) -> Option<HBITMAP> {
 }
 
 fn rasterize_svg(data: &[u8], size: u32) -> Option<HBITMAP> {
-    let tree = resvg::usvg::Tree::from_data(data, &resvg::usvg::Options::default()).ok()?;
+    // Lucide / stroke SVGs use `currentColor`; resolve it so strokes are visible.
+    let mut opts = resvg::usvg::Options::default();
+    opts.style_sheet = Some("svg { color: #111111; }".into());
+    let tree = resvg::usvg::Tree::from_data(data, &opts).ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
     let svg = tree.size();
     let scale = (size as f32 / svg.width()).min(size as f32 / svg.height());
@@ -54,14 +57,28 @@ fn rasterize_svg(data: &[u8], size: u32) -> Option<HBITMAP> {
 
     // tiny-skia: premultiplied RGBA → DIB wants BGRA (swap R/B).
     let mut pixels = pixmap.take();
+    let mut any_visible = false;
     for px in pixels.chunks_exact_mut(4) {
+        if px[3] > 8 {
+            any_visible = true;
+        }
         px.swap(0, 2);
+    }
+    if !any_visible {
+        return None;
     }
     create_dib(&pixels, size, size)
 }
 
 fn emoji_to_hbitmap(emoji: &str, size: i32) -> Option<HBITMAP> {
+    // Color emoji via GDI onto a zero-alpha DIB is invisible in Win32 menus
+    // (`MIIM_BITMAP` honors alpha). Paint onto an opaque 32-bpp DIB instead.
     unsafe {
+        use windows::Win32::Foundation::COLORREF;
+        use windows::Win32::Graphics::Gdi::{
+            CreateSolidBrush, FillRect, GetStockObject, WHITE_BRUSH,
+        };
+
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -80,9 +97,6 @@ fn emoji_to_hbitmap(emoji: &str, size: i32) -> Option<HBITMAP> {
             let _ = DeleteObject(bmp.into());
             return None;
         }
-        // Transparent clear (zeroed ARGB).
-        let byte_len = (size * size * 4) as usize;
-        std::ptr::write_bytes(bits.cast::<u8>(), 0, byte_len);
 
         let screen = GetDC(Some(HWND::default()));
         let mem = CreateCompatibleDC(Some(screen));
@@ -92,6 +106,24 @@ fn emoji_to_hbitmap(emoji: &str, size: i32) -> Option<HBITMAP> {
             return None;
         }
         let old_bmp = SelectObject(mem, bmp.into());
+
+        let mut rc = RECT {
+            left: 0,
+            top: 0,
+            right: size,
+            bottom: size,
+        };
+        let brush = CreateSolidBrush(COLORREF(0x00_FF_FF_FF));
+        if !brush.is_invalid() {
+            let _ = FillRect(mem, &rc, brush);
+            let _ = DeleteObject(brush.into());
+        } else {
+            let stock = GetStockObject(WHITE_BRUSH);
+            if !stock.is_invalid() {
+                let _ = FillRect(mem, &rc, windows::Win32::Graphics::Gdi::HBRUSH(stock.0));
+            }
+        }
+
         let font = CreateFontW(
             size - 2,
             0,
@@ -110,14 +142,8 @@ fn emoji_to_hbitmap(emoji: &str, size: i32) -> Option<HBITMAP> {
         );
         let old_font = SelectObject(mem, font.into());
         let _ = SetBkMode(mem, TRANSPARENT);
-        let _ = SetTextColor(mem, windows::Win32::Foundation::COLORREF(0));
+        let _ = SetTextColor(mem, COLORREF(0));
         let mut text = wide(emoji);
-        let mut rc = RECT {
-            left: 0,
-            top: 0,
-            right: size,
-            bottom: size,
-        };
         let _ = DrawTextW(
             mem,
             &mut text,
@@ -128,6 +154,12 @@ fn emoji_to_hbitmap(emoji: &str, size: i32) -> Option<HBITMAP> {
         SelectObject(mem, old_bmp);
         let _ = DeleteObject(font.into());
         let _ = DeleteDC(mem);
+
+        // Force opaque alpha — GDI text often leaves A=0 on DIBs.
+        let px = std::slice::from_raw_parts_mut(bits.cast::<u8>(), (size * size * 4) as usize);
+        for pixel in px.chunks_exact_mut(4) {
+            pixel[3] = 255;
+        }
         Some(bmp)
     }
 }
