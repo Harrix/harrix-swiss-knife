@@ -1,0 +1,1119 @@
+//! GPUI Vector Icons browser — Python catalog backend, rustyfiles-like chrome.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use gpui_kit::component::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::{TitleBar, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+fn hexa(hex: u32, a: f32) -> Hsla {
+    let mut c = rgb(hex);
+    c.a = a;
+    c.into()
+}
+
+use crate::icons_model::{GridTile, IconFamily, IconsSnapshot, ViewMode};
+use crate::ipc::WorkerClient;
+
+const TITLEBAR_CONTROLS_W: f32 = 138.;
+const SIDEBAR_W: f32 = 220.;
+const VARIANTS_W: f32 = 280.;
+const CAPTION_ICON_PX: f32 = 16.;
+const WINDOW_TITLE: &str = "Vector Icons - Harrix Swiss Knife";
+const TILE_GAP: f32 = 8.;
+
+#[derive(Clone, Copy)]
+struct Palette {
+    window_bg: Hsla,
+    titlebar_bg: Hsla,
+    sidebar_bg: Hsla,
+    content_bg: Hsla,
+    tile_bg: Hsla,
+    tile_hover: Hsla,
+    border: Hsla,
+    text: Hsla,
+    text_secondary: Hsla,
+    accent: Hsla,
+    selection: Hsla,
+    hover: Hsla,
+}
+
+impl Palette {
+    fn from_dark(dark: bool) -> Self {
+        if dark {
+            Self {
+                window_bg: hexa(0x20_20_20, 0.40),
+                titlebar_bg: hexa(0x1C_1C_1C, 0.0),
+                sidebar_bg: hexa(0x00_00_00, 0.0),
+                content_bg: hexa(0x14_14_14, 0.45),
+                tile_bg: hexa(0xFF_FF_FF, 0.06),
+                tile_hover: hexa(0xFF_FF_FF, 0.10),
+                border: hexa(0xFF_FF_FF, 0.08),
+                text: hexa(0xFF_FF_FF, 0.94),
+                text_secondary: hexa(0xFF_FF_FF, 0.70),
+                accent: hexa(0x8F_BB_E0, 1.0),
+                selection: hexa(0x3A_78_BC, 0.35),
+                hover: hexa(0xFF_FF_FF, 0.08),
+            }
+        } else {
+            Self {
+                window_bg: hexa(0xF3_F3_F3, 0.30),
+                titlebar_bg: hexa(0xEB_EB_EB, 0.0),
+                sidebar_bg: hexa(0xFF_FF_FF, 0.0),
+                content_bg: hexa(0xFF_FF_FF, 0.50),
+                tile_bg: hexa(0xFF_FF_FF, 0.85),
+                tile_hover: hexa(0xF3_F7_FB, 1.0),
+                border: hexa(0x00_00_00, 0.07),
+                text: hexa(0x00_00_00, 0.90),
+                text_secondary: hexa(0x00_00_00, 0.62),
+                accent: hexa(0x3A_78_BC, 1.0),
+                selection: hexa(0xEA_F1_F8, 1.0),
+                hover: hexa(0x00_00_00, 0.04),
+            }
+        }
+    }
+}
+
+fn px_f32(v: Pixels) -> f32 {
+    f32::from(v)
+}
+
+fn apply_theme(dark: bool, cx: &mut App) {
+    let mode = if dark {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
+    Theme::change(mode, None, cx);
+    let mut theme = Theme::global(cx).clone();
+    theme.background = gpui_kit::transparent_black();
+    Theme::global_mut(cx).clone_from(&theme);
+}
+
+pub struct IconsView {
+    worker: Arc<Mutex<WorkerClient>>,
+    caption_icon: PathBuf,
+    search: Entity<InputState>,
+    query: String,
+    dark: bool,
+    snap: IconsSnapshot,
+    folder_filter: Option<String>,
+    category_filter: Option<String>,
+    selected: Option<String>,
+    lightbox: Option<String>,
+    lightbox_zoom: f32,
+    status: String,
+    grid_scroll: ScrollHandle,
+    folder_scroll: ScrollHandle,
+    category_scroll: ScrollHandle,
+    variants_scroll: ScrollHandle,
+    _search_sub: Subscription,
+}
+
+impl IconsView {
+    pub fn new(
+        worker: Arc<Mutex<WorkerClient>>,
+        caption_icon: PathBuf,
+        dark: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        window.on_window_should_close(cx, |_window, _cx| {
+            hsk_win::hide_gpui_windows();
+            false
+        });
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search icons…"));
+        let search_sub = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.query = input.read(cx).value().to_string();
+                cx.notify();
+            }
+        });
+        apply_theme(dark, cx);
+        let mut view = Self {
+            worker,
+            caption_icon,
+            search,
+            query: String::new(),
+            dark,
+            snap: IconsSnapshot::default(),
+            folder_filter: None,
+            category_filter: None,
+            selected: None,
+            lightbox: None,
+            lightbox_zoom: 1.0,
+            status: String::new(),
+            grid_scroll: ScrollHandle::new(),
+            folder_scroll: ScrollHandle::new(),
+            category_scroll: ScrollHandle::new(),
+            variants_scroll: ScrollHandle::new(),
+            _search_sub: search_sub,
+        };
+        view.reload_bootstrap(cx);
+        view
+    }
+
+    fn palette(&self) -> Palette {
+        Palette::from_dark(self.dark)
+    }
+
+    fn with_worker<R>(&self, f: impl FnOnce(&mut WorkerClient) -> anyhow::Result<R>) -> anyhow::Result<R> {
+        let mut guard = self
+            .worker
+            .lock()
+            .map_err(|_| anyhow::anyhow!("worker lock poisoned"))?;
+        f(&mut guard)
+    }
+
+    fn reload_bootstrap(&mut self, cx: &mut Context<Self>) {
+        match self.with_worker(|w| w.icons_bootstrap()) {
+            Ok(snap) => {
+                self.status = if snap.message.is_empty() {
+                    format!("{} icons · {}", snap.families.len(), snap.root)
+                } else {
+                    snap.message.clone()
+                };
+                self.snap = snap;
+            }
+            Err(err) => self.status = format!("Load failed: {err}"),
+        }
+        cx.notify();
+    }
+
+    fn apply_snap(&mut self, snap: IconsSnapshot, cx: &mut Context<Self>) {
+        self.status = if snap.message.is_empty() {
+            format!("{} icons · {}", snap.families.len(), snap.root)
+        } else {
+            snap.message.clone()
+        };
+        self.snap = snap;
+        cx.notify();
+    }
+
+    fn open_path(&mut self, path: &str, cx: &mut Context<Self>) {
+        match self.with_worker(|w| w.icons_open(path)) {
+            Ok(snap) => {
+                self.folder_filter = None;
+                self.category_filter = None;
+                self.selected = None;
+                self.apply_snap(snap, cx);
+            }
+            Err(err) => {
+                self.status = format!("Open failed: {err}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        match self.with_worker(|w| w.icons_refresh()) {
+            Ok(snap) => self.apply_snap(snap, cx),
+            Err(err) => {
+                self.status = format!("Refresh failed: {err}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn set_pref(&mut self, key: &str, value: serde_json::Value, cx: &mut Context<Self>) {
+        let mut params = serde_json::Map::new();
+        params.insert(key.to_string(), value);
+        match self.with_worker(|w| w.icons_set_prefs(serde_json::Value::Object(params))) {
+            Ok(snap) => self.apply_snap(snap, cx),
+            Err(err) => {
+                self.status = format!("Prefs failed: {err}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn visible_tiles(&self) -> Vec<(GridTile, IconFamily)> {
+        let q = self.query.trim().to_lowercase();
+        let mut out = Vec::new();
+        for tile in &self.snap.grid {
+            let Some(family) = self.snap.family(&tile.family_id) else {
+                continue;
+            };
+            if let Some(folder) = &self.folder_filter {
+                if folder.is_empty() {
+                    // all
+                } else if !family.folder.replace('\\', "/").starts_with(folder)
+                    && family.folder.replace('\\', "/") != *folder
+                {
+                    continue;
+                }
+            }
+            if let Some(cat) = &self.category_filter {
+                if cat == "Favorites" {
+                    if !self.snap.is_favorite(&family.id) {
+                        continue;
+                    }
+                } else if !family.categories.iter().any(|c| c == cat) {
+                    continue;
+                }
+            }
+            if !q.is_empty() {
+                let blob = format!(
+                    "{} {} {} {}",
+                    family.id,
+                    family.title,
+                    family.tags.join(" "),
+                    family.categories.join(" ")
+                )
+                .to_lowercase();
+                if !blob.contains(&q) {
+                    continue;
+                }
+            }
+            out.push((tile.clone(), family.clone()));
+        }
+        match self.snap.sort.as_str() {
+            "alpha" => out.sort_by(|a, b| {
+                a.1.title
+                    .to_lowercase()
+                    .cmp(&b.1.title.to_lowercase())
+                    .then_with(|| a.1.id.cmp(&b.1.id))
+            }),
+            "date" => out.sort_by(|a, b| b.1.date.cmp(&a.1.date).then_with(|| a.1.id.cmp(&b.1.id))),
+            _ => {}
+        }
+        if self.snap.sort_reverse {
+            out.reverse();
+        }
+        out
+    }
+
+    fn selected_family(&self) -> Option<&IconFamily> {
+        self.selected
+            .as_deref()
+            .and_then(|id| self.snap.family(id))
+    }
+
+    fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        self.dark = !self.dark;
+        if let Ok(mut w) = self.worker.lock() {
+            let theme = if self.dark { "dark" } else { "light" };
+            let _ = w.set_ui_theme(theme);
+        }
+        apply_theme(self.dark, cx);
+        cx.notify();
+    }
+
+    fn launch_classic(&mut self, cx: &mut Context<Self>) {
+        match self.with_worker(|w| w.icons_launch_python()) {
+            Ok(()) => self.status = "Opened classic Vector Icons window".into(),
+            Err(err) => self.status = format!("Classic window failed: {err}"),
+        }
+        cx.notify();
+    }
+
+    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let dark = self.dark;
+        let icon = self.caption_icon.clone();
+        TitleBar::new()
+            .bg(p.titlebar_bg)
+            .border_color(gpui_kit::transparent_black())
+            .child(
+                h_flex()
+                    .id("icons-caption")
+                    .h_full()
+                    .w(px(content_w))
+                    .min_w_0()
+                    .pr_1()
+                    .gap_2()
+                    .items_center()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .size(px(CAPTION_ICON_PX + 8.))
+                            .items_center()
+                            .justify_center()
+                            .when(icon.is_file(), |el| {
+                                el.child(
+                                    img(icon)
+                                        .size(px(CAPTION_ICON_PX))
+                                        .object_fit(ObjectFit::Contain),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .whitespace_nowrap()
+                            .child(WINDOW_TITLE),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(140.))
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(Input::new(&self.search).cleanable(true)),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Button::new("icons-theme")
+                                    .ghost()
+                                    .icon(if dark {
+                                        IconName::Sun
+                                    } else {
+                                        IconName::Moon
+                                    })
+                                    .tooltip(if dark {
+                                        "Switch to light theme"
+                                    } else {
+                                        "Switch to dark theme"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
+                            ),
+                    ),
+            )
+    }
+
+    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let size = self.snap.icon_size;
+        let modes = self.snap.view_modes.clone();
+        let current_mode = self.snap.view_mode.clone();
+        let root = self.snap.root.clone();
+        h_flex()
+            .id("icons-toolbar")
+            .flex_shrink_0()
+            .w_full()
+            .h(px(40.))
+            .px_3()
+            .gap_2()
+            .items_center()
+            .border_b_1()
+            .border_color(p.border)
+            .bg(p.titlebar_bg)
+            .child(
+                Button::new("icons-open")
+                    .ghost()
+                    .label("Open folder")
+                    .icon(IconName::FolderOpen)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        // Prefer pinned/recent first entry when dialog is not available yet.
+                        if let Some(path) = this
+                            .snap
+                            .pinned
+                            .first()
+                            .or(this.snap.recent.first())
+                            .cloned()
+                        {
+                            this.open_path(&path, cx);
+                        } else {
+                            this.launch_classic(cx);
+                        }
+                    })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(if root.is_empty() {
+                        "No folder open".into()
+                    } else {
+                        root
+                    }),
+            )
+            .child(
+                Button::new("icons-size-down")
+                    .ghost()
+                    .label("−")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let next = size.saturating_sub(8).max(64);
+                        this.set_pref("icon_size", serde_json::json!(next), cx);
+                    })),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(p.text)
+                    .child(format!("{size}px")),
+            )
+            .child(
+                Button::new("icons-size-up")
+                    .ghost()
+                    .label("+")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let next = (size + 8).min(256);
+                        this.set_pref("icon_size", serde_json::json!(next), cx);
+                    })),
+            )
+            .children(modes.into_iter().take(5).map(|mode: ViewMode| {
+                let id = mode.id.clone();
+                let active = id == current_mode;
+                let short = if mode.label.len() > 14 {
+                    mode.id.clone()
+                } else {
+                    mode.label.clone()
+                };
+                let label = if active {
+                    format!("· {short}")
+                } else {
+                    short
+                };
+                let btn_id = SharedString::from(format!("view-{id}"));
+                Button::new(btn_id)
+                    .ghost()
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_pref("view_mode", serde_json::json!(id.clone()), cx);
+                    }))
+            }))
+            .child(
+                Button::new("icons-refresh")
+                    .ghost()
+                    .icon(IconName::RotateCw)
+                    .tooltip("Refresh catalog")
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+            )
+            .child(
+                Button::new("icons-check")
+                    .ghost()
+                    .label("Check")
+                    .tooltip("Check images (Python)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let _ = this.with_worker(|w| w.run_action("OnCheckImages"));
+                        this.status = "Started Check images…".into();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("icons-beautify")
+                    .ghost()
+                    .label("Beautify")
+                    .tooltip("Beautify and optimize (Python)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let _ = this.with_worker(|w| w.run_action("OnBeautifyAndOptimizeIcons"));
+                        this.status = "Started Beautify and optimize…".into();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("icons-classic")
+                    .ghost()
+                    .label("Classic…")
+                    .tooltip("Open full Python Vector Icons window (complete feature set)")
+                    .on_click(cx.listener(|this, _, _, cx| this.launch_classic(cx))),
+            )
+    }
+
+    fn render_sidebar_list(
+        &self,
+        id: &'static str,
+        title: &str,
+        rows: Vec<(String, bool)>,
+        scroll: &ScrollHandle,
+        on_pick: impl Fn(&mut Self, String, &mut Context<Self>) + 'static + Clone,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut list = v_flex().id(SharedString::from(format!("{id}-list"))).w_full().flex_none();
+        for (label, selected) in rows {
+            let pick = label.clone();
+            let handler = on_pick.clone();
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("{id}-{label}")))
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .flex_none()
+                    .cursor_pointer()
+                    .bg(if selected { p.selection } else { gpui_kit::transparent_black() })
+                    .hover(|el| el.bg(p.hover))
+                    .text_xs()
+                    .text_color(p.text)
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| handler(this, pick.clone(), cx))),
+            );
+        }
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .border_b_1()
+            .border_color(p.border)
+            .child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_secondary)
+                    .child(title.to_string()),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("{id}-scroll")))
+                            .size_full()
+                            .flex()
+                            .flex_col()
+                            .px_1()
+                            .overflow_y_scroll()
+                            .track_scroll(scroll)
+                            .child(list),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .child(Scrollbar::vertical(scroll)),
+                    ),
+            )
+    }
+
+    fn render_tile(
+        &self,
+        tile: &GridTile,
+        family: &IconFamily,
+        tile_w: f32,
+        index: usize,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let selected = self.selected.as_deref() == Some(family.id.as_str());
+        let id = family.id.clone();
+        let path = tile.path.clone();
+        let title = family.title.clone();
+        let show_num = self.snap.show_numbers;
+        let fav = self.snap.is_favorite(&family.id);
+        let icon_size = (tile_w - 16.).clamp(48., 240.);
+        let menu_path = path.clone();
+        let menu_id = id.clone();
+        h_flex() // use v_flex via nested
+            .id(SharedString::from(format!("tile-{id}")))
+            .w(px(tile_w))
+            .flex_none()
+            .child(
+                v_flex()
+                    .w(px(tile_w))
+                    .gap_1()
+                    .p_2()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(if selected { p.accent } else { p.border })
+                    .bg(if selected { p.selection } else { p.tile_bg })
+                    .hover(|el| el.bg(p.tile_hover))
+                    .cursor_pointer()
+                    .id(SharedString::from(format!("tile-body-{id}")))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected = Some(id.clone());
+                        let _ = this.with_worker(|w| {
+                            w.icons_remember_selection(&[id.clone()])
+                        });
+                        cx.notify();
+                    }))
+                    .on_mouse_down(MouseButton::Left, {
+                        let path = path.clone();
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            if event.click_count >= 2 {
+                                this.lightbox = Some(path.clone());
+                                this.lightbox_zoom = 1.0;
+                                cx.notify();
+                            }
+                        })
+                    })
+                    .context_menu(move |menu, _window, _menu_cx| {
+                        let open_path = menu_path.clone();
+                        let fav_id = menu_id.clone();
+                        let reveal_path = menu_path.clone();
+                        let illustrator_path = menu_path.clone();
+                        menu.item(PopupMenuItem::new("Open").on_click({
+                            let open_path = open_path.clone();
+                            move |_, _, cx| {
+                                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+                                    if let Ok(mut client) = globals.worker.lock() {
+                                        let _ = client.icons_open_default(&open_path);
+                                    }
+                                }
+                            }
+                        }))
+                        .item(PopupMenuItem::new("Reveal in Explorer").on_click({
+                            let reveal_path = reveal_path.clone();
+                            move |_, _, cx| {
+                                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+                                    if let Ok(mut client) = globals.worker.lock() {
+                                        let _ = client.icons_reveal(&reveal_path);
+                                    }
+                                }
+                            }
+                        }))
+                        .item(PopupMenuItem::new("Toggle favorite").on_click({
+                            let fav_id = fav_id.clone();
+                            move |_, _, cx| {
+                                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+                                    if let Ok(mut client) = globals.worker.lock() {
+                                        let _ = client.icons_toggle_favorites(&[fav_id.clone()]);
+                                    }
+                                }
+                            }
+                        }))
+                        .item(PopupMenuItem::new("Open in Illustrator").on_click({
+                            move |_, _, cx| {
+                                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+                                    if let Ok(mut client) = globals.worker.lock() {
+                                        let _ = client.icons_open_illustrator(&illustrator_path);
+                                    }
+                                }
+                            }
+                        }))
+                    })
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(icon_size))
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                img(PathBuf::from(&path))
+                                    .size(px(icon_size))
+                                    .object_fit(ObjectFit::Contain),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.text)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(format!(
+                                "{}{}{}",
+                                if show_num {
+                                    format!("{}. ", index + 1)
+                                } else {
+                                    String::new()
+                                },
+                                if fav { "★ " } else { "" },
+                                title
+                            )),
+                    ),
+            )
+    }
+
+    fn render_grid(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let tiles = self.visible_tiles();
+        let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - VARIANTS_W - 48.).max(200.);
+        let tile = self.snap.icon_size as f32 + 28.;
+        let cols = (((pane_w + TILE_GAP) / (tile + TILE_GAP)).floor() as usize).max(1);
+
+        let mut body = div()
+            .id("icons-grid-scroll")
+            .size_full()
+            .flex()
+            .flex_col()
+            .p_3()
+            .overflow_y_scroll()
+            .track_scroll(&self.grid_scroll)
+            .bg(p.content_bg);
+
+        if tiles.is_empty() {
+            body = body.child(
+                div()
+                    .flex_none()
+                    .p_8()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(if self.snap.root.is_empty() {
+                        "Open an icons folder to begin (or Classic… for the full Python UI)."
+                            .to_string()
+                    } else {
+                        "No icons match the current filters.".into()
+                    }),
+            );
+        } else {
+            for (row_ix, chunk) in tiles.chunks(cols).enumerate() {
+                let mut row = h_flex()
+                    .gap(px(TILE_GAP))
+                    .w_full()
+                    .flex_none()
+                    .items_start();
+                for (col_ix, (tile_item, family)) in chunk.iter().enumerate() {
+                    let index = row_ix * cols + col_ix;
+                    row = row.child(self.render_tile(tile_item, family, tile, index, &p, cx));
+                }
+                body = body.child(row);
+            }
+        }
+
+        div()
+            .id("icons-grid-pane")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .child(body)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(Scrollbar::vertical(&self.grid_scroll)),
+            )
+    }
+
+    fn render_variants(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let family = self.selected_family().cloned();
+        let mut list = v_flex()
+            .id("variants-list")
+            .w_full()
+            .flex_none()
+            .gap_2()
+            .p_2();
+        if let Some(family) = family {
+            list = list.child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(family.title.clone()),
+            );
+            if !family.featured_path.is_empty() {
+                let path = family.featured_path.clone();
+                list = list.child(
+                    div()
+                        .id("variant-featured")
+                        .flex_none()
+                        .p_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(p.border)
+                        .bg(p.tile_bg)
+                        .cursor_pointer()
+                        .child(
+                            img(PathBuf::from(&path))
+                                .size(px(96.))
+                                .object_fit(ObjectFit::Contain),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.lightbox = Some(path.clone());
+                            this.lightbox_zoom = 1.0;
+                            cx.notify();
+                        })),
+                );
+            }
+            for variant in family.variants {
+                let path = variant.path.clone();
+                list = list.child(
+                    h_flex()
+                        .id(SharedString::from(format!("var-{}", variant.file)))
+                        .gap_2()
+                        .p_1()
+                        .rounded_md()
+                        .flex_none()
+                        .cursor_pointer()
+                        .hover(|el| el.bg(p.hover))
+                        .child(
+                            img(PathBuf::from(&path))
+                                .size(px(40.))
+                                .object_fit(ObjectFit::Contain),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(p.text)
+                                .child(variant.name.clone()),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.lightbox = Some(path.clone());
+                            this.lightbox_zoom = 1.0;
+                            cx.notify();
+                        })),
+                );
+            }
+        } else {
+            list = list.child(
+                div()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child("Select an icon to see variants"),
+            );
+        }
+
+        v_flex()
+            .id("icons-variants")
+            .w(px(VARIANTS_W))
+            .h_full()
+            .border_l_1()
+            .border_color(p.border)
+            .bg(p.sidebar_bg)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .id("variants-scroll")
+                            .size_full()
+                            .flex()
+                            .flex_col()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.variants_scroll)
+                            .child(list),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .child(Scrollbar::vertical(&self.variants_scroll)),
+                    ),
+            )
+    }
+
+    fn render_lightbox(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(path) = self.lightbox.clone() else {
+            return div().into_any_element();
+        };
+        let p = self.palette();
+        let zoom = self.lightbox_zoom;
+        let size = (420.0 * zoom).clamp(120.0, 1600.0);
+        div()
+            .id("icons-lightbox")
+            .absolute()
+            .inset_0()
+            .bg(hexa(0x00_00_00, 0.55))
+            .items_center()
+            .justify_center()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.lightbox = None;
+                    cx.notify();
+                }),
+            )
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                let dy = f32::from(event.delta.pixel_delta(px(24.)).y);
+                if dy < 0.0 {
+                    this.lightbox_zoom = (this.lightbox_zoom * 1.15).min(8.0);
+                } else if dy > 0.0 {
+                    this.lightbox_zoom = (this.lightbox_zoom / 1.15).max(0.25);
+                }
+                cx.notify();
+            }))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .p_4()
+                    .rounded_lg()
+                    .bg(p.content_bg)
+                    .border_1()
+                    .border_color(p.border)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        img(PathBuf::from(&path))
+                            .size(px(size))
+                            .object_fit(ObjectFit::Contain),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(path),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for IconsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let mut folder_rows = vec![("All folders".into(), self.folder_filter.is_none())];
+        for folder in &self.snap.folders {
+            folder_rows.push((
+                folder.clone(),
+                self.folder_filter.as_deref() == Some(folder.as_str()),
+            ));
+        }
+        let mut category_rows = vec![("All categories".into(), self.category_filter.is_none())];
+        if !self.snap.favorites.is_empty() {
+            category_rows.push((
+                "Favorites".into(),
+                self.category_filter.as_deref() == Some("Favorites"),
+            ));
+        }
+        for cat in &self.snap.categories {
+            category_rows.push((
+                cat.clone(),
+                self.category_filter.as_deref() == Some(cat.as_str()),
+            ));
+        }
+        let status = self.status.clone();
+        let count = self.visible_tiles().len();
+
+        div()
+            .id("icons-root")
+            .relative()
+            .size_full()
+            .bg(p.window_bg)
+            .text_color(p.text)
+            .child(
+                v_flex()
+                    .size_full()
+                    .child(self.render_titlebar(window, cx))
+                    .child(self.render_toolbar(cx))
+                    .child(
+                        h_flex()
+                            .id("icons-body")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_hidden()
+                            .child(
+                                v_flex()
+                                    .id("icons-sidebar")
+                                    .w(px(SIDEBAR_W))
+                                    .h_full()
+                                    .border_r_1()
+                                    .border_color(p.border)
+                                    .bg(p.sidebar_bg)
+                                    .child(self.render_sidebar_list(
+                                        "folders",
+                                        "Folders",
+                                        folder_rows,
+                                        &self.folder_scroll,
+                                        |this, label, cx| {
+                                            this.folder_filter = if label == "All folders" {
+                                                None
+                                            } else {
+                                                Some(label)
+                                            };
+                                            this.category_filter = None;
+                                            cx.notify();
+                                        },
+                                        &p,
+                                        cx,
+                                    ))
+                                    .child(self.render_sidebar_list(
+                                        "categories",
+                                        "Categories",
+                                        category_rows,
+                                        &self.category_scroll,
+                                        |this, label, cx| {
+                                            this.category_filter = if label == "All categories" {
+                                                None
+                                            } else {
+                                                Some(label)
+                                            };
+                                            this.folder_filter = None;
+                                            cx.notify();
+                                        },
+                                        &p,
+                                        cx,
+                                    )),
+                            )
+                            .child(self.render_grid(window, cx))
+                            .child(self.render_variants(cx)),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .px_4()
+                            .py_2()
+                            .border_t_1()
+                            .border_color(p.border)
+                            .bg(p.titlebar_bg)
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child(status),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child(format!("{count} shown")),
+                            ),
+                    ),
+            )
+            .child(self.render_lightbox(cx))
+    }
+}
+
+pub fn open_icons_window(
+    worker: Arc<Mutex<WorkerClient>>,
+    prefs_dark: bool,
+    icon_path: PathBuf,
+    cx: &mut App,
+) -> Task<anyhow::Result<AnyWindowHandle>> {
+    let want = size(px(1400.), px(900.));
+    let restored = match cx.primary_display() {
+        Some(d) => {
+            let area = d.visible_bounds();
+            let w = want.width.min(area.size.width);
+            let h = want.height.min(area.size.height);
+            let origin = point(
+                area.origin.x + (area.size.width - w) / 2.,
+                area.origin.y + (area.size.height - h) / 2.,
+            );
+            Bounds::new(origin, size(w, h))
+        }
+        None => Bounds::centered(None, want, cx),
+    };
+    let mut options = TitleBar::window_options();
+    options.window_bounds = Some(WindowBounds::Maximized(restored));
+    options.window_background = WindowBackgroundAppearance::MicaBackdrop;
+    options.window_min_size = Some(size(px(900.), px(600.)));
+    if let Some(titlebar) = options.titlebar.as_mut() {
+        titlebar.title = Some(WINDOW_TITLE.into());
+    }
+    let open = gpui_kit::open_window(options, cx, move |window, cx| {
+        window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        if icon_path.is_file() {
+            let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
+        }
+        let caption_icon = {
+            let logo = icon_path.with_file_name("logo.svg");
+            if logo.is_file() {
+                logo
+            } else {
+                icon_path.clone()
+            }
+        };
+        cx.new(|cx| IconsView::new(worker, caption_icon, prefs_dark, window, cx))
+    });
+    cx.spawn(async move |_| {
+        let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        Ok(handle)
+    })
+}

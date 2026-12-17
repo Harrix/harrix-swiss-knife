@@ -121,6 +121,8 @@ class _JsonLineSession(QObject):
             elif method == "run_action":
                 action_id = str(params.get("id") or "")
                 self._run_action(req_id, action_id)
+            elif method.startswith("icons_"):
+                self._icons_call(req_id, method, params if isinstance(params, dict) else {})
             elif method == "shutdown":
                 self._reply(req_id, ok=True, result={"bye": True})
                 QTimer.singleShot(0, self._on_shutdown)
@@ -129,6 +131,50 @@ class _JsonLineSession(QObject):
         except Exception as exc:
             logger.exception("IPC request failed")
             self._reply(req_id, ok=False, error=str(exc))
+
+    def _icons_call(self, req_id: Any, method: str, params: dict[str, Any]) -> None:
+        """Dispatch Vector Icons IPC on the Qt thread (dialogs / file ops need it)."""
+
+        def _invoke() -> None:
+            try:
+                from harrix_swiss_knife.rust_bridge import icons_api  # noqa: PLC0415
+
+                if method == "icons_bootstrap":
+                    result = icons_api.bootstrap()
+                elif method == "icons_open":
+                    result = icons_api.open_folder(str(params.get("path") or ""))
+                elif method == "icons_refresh":
+                    result = icons_api.refresh()
+                elif method == "icons_snapshot":
+                    result = icons_api.snapshot()
+                elif method == "icons_set_prefs":
+                    result = icons_api.set_ui_prefs(params)
+                elif method == "icons_toggle_favorites":
+                    ids = [str(item) for item in (params.get("ids") or [])]
+                    result = icons_api.toggle_favorites(ids)
+                elif method == "icons_delete":
+                    ids = [str(item) for item in (params.get("ids") or [])]
+                    result = icons_api.delete_families(ids)
+                elif method == "icons_reveal":
+                    result = icons_api.reveal_path(str(params.get("path") or ""))
+                elif method == "icons_open_default":
+                    result = icons_api.open_default(str(params.get("path") or ""))
+                elif method == "icons_open_illustrator":
+                    result = icons_api.open_illustrator(str(params.get("path") or ""))
+                elif method == "icons_remember_selection":
+                    ids = [str(item) for item in (params.get("ids") or [])]
+                    result = icons_api.remember_selection(ids)
+                elif method == "icons_launch_python":
+                    result = icons_api.launch_python_window()
+                else:
+                    self._reply(req_id, ok=False, error=f"unknown method: {method}")
+                    return
+                self._reply(req_id, ok=True, result=result)
+            except Exception as exc:
+                logger.exception("icons IPC %s failed", method)
+                self._reply(req_id, ok=False, error=str(exc))
+
+        QTimer.singleShot(0, _invoke)
 
     @Slot()
     def _on_ready_read(self) -> None:

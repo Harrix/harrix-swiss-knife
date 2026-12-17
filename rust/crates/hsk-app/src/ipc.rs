@@ -153,6 +153,74 @@ impl WorkerClient {
         let _ = self.call("shutdown", None)?;
         Ok(())
     }
+
+    pub fn icons_bootstrap(&mut self) -> Result<crate::icons_model::IconsSnapshot> {
+        let value = self.call("icons_bootstrap", None)?;
+        serde_json::from_value(value).context("decode icons_bootstrap")
+    }
+
+    pub fn icons_open(&mut self, path: &str) -> Result<crate::icons_model::IconsSnapshot> {
+        let params = serde_json::json!({ "path": path });
+        let value = self.call("icons_open", Some(params))?;
+        serde_json::from_value(value).context("decode icons_open")
+    }
+
+    pub fn icons_refresh(&mut self) -> Result<crate::icons_model::IconsSnapshot> {
+        let value = self.call("icons_refresh", None)?;
+        serde_json::from_value(value).context("decode icons_refresh")
+    }
+
+    pub fn icons_set_prefs(
+        &mut self,
+        params: Value,
+    ) -> Result<crate::icons_model::IconsSnapshot> {
+        let value = self.call("icons_set_prefs", Some(params))?;
+        serde_json::from_value(value).context("decode icons_set_prefs")
+    }
+
+    pub fn icons_toggle_favorites(
+        &mut self,
+        ids: &[String],
+    ) -> Result<crate::icons_model::IconsSnapshot> {
+        let params = serde_json::json!({ "ids": ids });
+        let value = self.call("icons_toggle_favorites", Some(params))?;
+        serde_json::from_value(value).context("decode icons_toggle_favorites")
+    }
+
+    pub fn icons_delete(&mut self, ids: &[String]) -> Result<crate::icons_model::IconsSnapshot> {
+        let params = serde_json::json!({ "ids": ids });
+        let value = self.call("icons_delete", Some(params))?;
+        serde_json::from_value(value).context("decode icons_delete")
+    }
+
+    pub fn icons_reveal(&mut self, path: &str) -> Result<()> {
+        let params = serde_json::json!({ "path": path });
+        let _ = self.call("icons_reveal", Some(params))?;
+        Ok(())
+    }
+
+    pub fn icons_open_default(&mut self, path: &str) -> Result<()> {
+        let params = serde_json::json!({ "path": path });
+        let _ = self.call("icons_open_default", Some(params))?;
+        Ok(())
+    }
+
+    pub fn icons_open_illustrator(&mut self, path: &str) -> Result<()> {
+        let params = serde_json::json!({ "path": path });
+        let _ = self.call("icons_open_illustrator", Some(params))?;
+        Ok(())
+    }
+
+    pub fn icons_remember_selection(&mut self, ids: &[String]) -> Result<()> {
+        let params = serde_json::json!({ "ids": ids });
+        let _ = self.call("icons_remember_selection", Some(params))?;
+        Ok(())
+    }
+
+    pub fn icons_launch_python(&mut self) -> Result<()> {
+        let _ = self.call("icons_launch_python", None)?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -2,6 +2,8 @@
 
 mod catalog;
 mod commands_window;
+mod icons_model;
+mod icons_window;
 mod ipc;
 mod worker;
 
@@ -13,6 +15,7 @@ use catalog::Catalog;
 use commands_window::open_commands_window;
 use gpui_kit::*;
 use hsk_win::{InstanceRole, Labels, TrayEvent, claim_instance, set_handler, show_tray};
+use icons_window::open_icons_window;
 use ipc::{Prefs, WorkerClient};
 use parking_lot::Mutex as ParkingMutex;
 use worker::{app_icon_path, find_project_root, spawn_worker};
@@ -23,6 +26,7 @@ pub struct AppGlobals {
     prefs: ParkingMutex<Prefs>,
     icon_path: std::path::PathBuf,
     window: ParkingMutex<Option<AnyWindowHandle>>,
+    icons_window: ParkingMutex<Option<AnyWindowHandle>>,
 }
 
 impl Global for AppGlobals {}
@@ -94,7 +98,53 @@ fn show_or_open_window(cx: &mut App) {
     .detach();
 }
 
+fn show_or_open_icons_window(cx: &mut App) {
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| g.icons_window.lock().clone());
+    if let Some(handle) = existing {
+        let _ = hsk_win::show_gpui_windows();
+        let activated = handle
+            .update(cx, |_, window, _| {
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.icons_window.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let worker = Arc::clone(&globals.worker);
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let open = open_icons_window(worker, prefs.dark(), icon_path, cx);
+    cx.spawn(async move |cx| {
+        match open.await {
+            Ok(handle) => {
+                let _ = cx.update(|cx| {
+                    if let Some(globals) = cx.try_global::<AppGlobals>() {
+                        *globals.icons_window.lock() = Some(handle);
+                    }
+                });
+            }
+            Err(err) => eprintln!("failed to open Vector Icons window: {err:#}"),
+        }
+    })
+    .detach();
+}
+
 fn run_action_id(cx: &mut App, action_id: &str) {
+    // Vector Icons: Rust GPUI window (Python MainWindow via "Classic…" in that UI).
+    if action_id == "OnIcons" {
+        show_or_open_icons_window(cx);
+        return;
+    }
     let Some(globals) = cx.try_global::<AppGlobals>() else {
         return;
     };
@@ -179,6 +229,7 @@ fn run() -> Result<()> {
                 prefs: ParkingMutex::new(prefs),
                 icon_path: icon,
                 window: ParkingMutex::new(None),
+                icons_window: ParkingMutex::new(None),
             });
 
             if open_on_startup {
