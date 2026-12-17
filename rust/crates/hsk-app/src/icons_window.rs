@@ -970,12 +970,15 @@ impl IconsView {
             }
         }
 
+        // h_flex centers on the cross axis; without h_full the pane grows with
+        // content and the inner overflow_y_scroll never gets a viewport bound.
         div()
             .id("icons-grid-pane")
             .relative()
             .flex_1()
             .min_h_0()
             .min_w_0()
+            .h_full()
             .overflow_hidden()
             .child(body)
             .child(
