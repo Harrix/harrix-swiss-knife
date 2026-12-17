@@ -1,0 +1,179 @@
+//! Rust tray shell + GPUI Commands window; Python worker runs On* actions.
+
+mod catalog;
+mod commands_window;
+mod ipc;
+mod worker;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use catalog::Catalog;
+use commands_window::{CommandsView, open_commands_window};
+use gpui_kit::*;
+use hsk_win::{InstanceRole, Labels, TrayEvent, claim_instance, set_handler, show_tray};
+use ipc::WorkerClient;
+use parking_lot::Mutex as ParkingMutex;
+use worker::{app_icon_path, find_project_root, spawn_worker};
+
+struct AppGlobals {
+    worker: Arc<Mutex<WorkerClient>>,
+    catalog: Catalog,
+    window: ParkingMutex<Option<WindowHandle<CommandsView>>>,
+}
+
+impl Global for AppGlobals {}
+
+fn mutex_name() -> String {
+    let user = std::env::var("USERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .unwrap_or_else(|_| "user".into());
+    let safe: String = user
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    format!("Local\\harrix-swiss-knife-rust-tray-{safe}")
+}
+
+fn show_or_open_window(cx: &mut App) {
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| g.window.lock().clone());
+    if let Some(handle) = existing {
+        let activated = handle
+            .update(cx, |_, window, _| {
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.window.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let catalog = globals.catalog.clone();
+    let worker = Arc::clone(&globals.worker);
+    let open = open_commands_window(catalog, worker, cx);
+    cx.spawn(async move |cx| {
+        match open.await {
+            Ok(handle) => {
+                let _ = cx.update(|cx| {
+                    if let Some(globals) = cx.try_global::<AppGlobals>() {
+                        *globals.window.lock() = Some(handle);
+                    }
+                });
+            }
+            Err(err) => {
+                eprintln!("failed to open Commands window: {err:#}");
+            }
+        }
+    })
+    .detach();
+}
+
+fn main() {
+    if let Err(err) = run() {
+        eprintln!("hsk_tray error: {err:#}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
+    let role = claim_instance(&mutex_name()).context("single instance")?;
+    let InstanceRole::Primary {
+        _mutex,
+        activate_rx,
+    } = role
+    else {
+        return Ok(());
+    };
+    std::mem::forget(_mutex);
+
+    let project_root = find_project_root()?;
+    let worker_proc = spawn_worker(&project_root)?;
+    let port = worker_proc.port;
+    let catalog = {
+        let mut client = WorkerClient::connect("127.0.0.1", port)?;
+        client.ping()?;
+        client.list_catalog().context("list_catalog")?
+    };
+    let worker_client = Arc::new(Mutex::new(WorkerClient::connect("127.0.0.1", port)?));
+
+    let icon = app_icon_path(&project_root);
+    hsk_win::tray::set_icon_file(Some(&icon));
+
+    let (tray_tx, tray_rx) = crossbeam_channel::unbounded::<TrayEvent>();
+    set_handler(move |event| {
+        let _ = tray_tx.send(event);
+    });
+    show_tray(Labels {
+        tooltip: "Harrix Swiss Knife".into(),
+        open: "Open Commands".into(),
+        quit: "Quit".into(),
+    });
+
+    let child_killer = Arc::new(ParkingMutex::new(Some(worker_proc)));
+    let child_killer_for_app = Arc::clone(&child_killer);
+
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+
+            cx.set_global(AppGlobals {
+                worker: Arc::clone(&worker_client),
+                catalog: catalog.clone(),
+                window: ParkingMutex::new(None),
+            });
+
+            show_or_open_window(cx);
+
+            let killer = child_killer_for_app;
+            cx.spawn(async move |cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(50))
+                        .await;
+                    let mut open = false;
+                    let mut quit = false;
+                    while let Ok(ev) = tray_rx.try_recv() {
+                        match ev {
+                            TrayEvent::Open => open = true,
+                            TrayEvent::Quit => quit = true,
+                        }
+                    }
+                    while activate_rx.try_recv().is_ok() {
+                        open = true;
+                    }
+                    if quit {
+                        if let Some(proc) = killer.lock().take() {
+                            proc.shutdown();
+                        }
+                        let _ = cx.update(|cx| cx.quit());
+                        break;
+                    }
+                    if open {
+                        let _ = cx.update(show_or_open_window);
+                    }
+                }
+            })
+            .detach();
+        });
+
+    if let Some(proc) = child_killer.lock().take() {
+        proc.shutdown();
+    }
+    Ok(())
+}

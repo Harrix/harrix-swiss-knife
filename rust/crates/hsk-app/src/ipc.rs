@@ -1,0 +1,116 @@
+//! JSON-lines client for the Python rust_bridge worker.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::catalog::Catalog;
+
+#[derive(Debug, Serialize)]
+struct Request<'a> {
+    id: u64,
+    method: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    params: Option<Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Response {
+    id: u64,
+    ok: bool,
+    #[serde(default)]
+    result: Value,
+    #[serde(default)]
+    error: String,
+}
+
+pub struct WorkerClient {
+    stream: TcpStream,
+    next_id: u64,
+}
+
+impl WorkerClient {
+    pub fn connect(host: &str, port: u16) -> Result<Self> {
+        let addr = format!("{host}:{port}");
+        let stream = TcpStream::connect_timeout(
+            &addr.parse().context("parse worker address")?,
+            Duration::from_secs(5),
+        )
+        .with_context(|| format!("connect to worker at {addr}"))?;
+        stream.set_read_timeout(Some(Duration::from_secs(120)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+        Ok(Self {
+            stream,
+            next_id: 1,
+        })
+    }
+
+    pub fn try_connect_loop(host: &str, port: u16, attempts: u32) -> Result<Self> {
+        let mut last = None;
+        for i in 0..attempts {
+            match Self::connect(host, port) {
+                Ok(client) => return Ok(client),
+                Err(err) => {
+                    last = Some(err);
+                    std::thread::sleep(Duration::from_millis(100 + u64::from(i) * 50));
+                }
+            }
+        }
+        Err(last.unwrap_or_else(|| anyhow::anyhow!("worker connect failed")))
+    }
+
+    fn call(&mut self, method: &str, params: Option<Value>) -> Result<Value> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let req = Request { id, method, params };
+        let mut line = serde_json::to_string(&req)?;
+        line.push('\n');
+        self.stream
+            .write_all(line.as_bytes())
+            .context("write IPC request")?;
+        self.stream.flush()?;
+
+        let mut reader = BufReader::new(self.stream.try_clone()?);
+        let mut response_line = String::new();
+        reader
+            .read_line(&mut response_line)
+            .context("read IPC response")?;
+        if response_line.trim().is_empty() {
+            bail!("empty IPC response for {method}");
+        }
+        let resp: Response = serde_json::from_str(response_line.trim())
+            .with_context(|| format!("parse IPC response: {response_line}"))?;
+        if resp.id != id {
+            bail!("IPC id mismatch: expected {id}, got {}", resp.id);
+        }
+        if !resp.ok {
+            bail!("{method} failed: {}", resp.error);
+        }
+        Ok(resp.result)
+    }
+
+    pub fn ping(&mut self) -> Result<()> {
+        let _ = self.call("ping", None)?;
+        Ok(())
+    }
+
+    pub fn list_catalog(&mut self) -> Result<Catalog> {
+        let value = self.call("list_catalog", None)?;
+        serde_json::from_value(value).context("decode catalog")
+    }
+
+    pub fn run_action(&mut self, action_id: &str) -> Result<()> {
+        let params = serde_json::json!({ "id": action_id });
+        let _ = self.call("run_action", Some(params))?;
+        Ok(())
+    }
+
+    pub fn shutdown(&mut self) -> Result<()> {
+        let _ = self.call("shutdown", None)?;
+        Ok(())
+    }
+}

@@ -52,6 +52,9 @@ android/.cxx/
 *.dex
 *.class
 
+### Rust ###
+rust/target/
+
 ### Python ###
 # python generated files
 __pycache__/
