@@ -17,8 +17,8 @@ use ipc::{Prefs, WorkerClient};
 use parking_lot::Mutex as ParkingMutex;
 use worker::{app_icon_path, find_project_root, spawn_worker};
 
-struct AppGlobals {
-    worker: Arc<Mutex<WorkerClient>>,
+pub struct AppGlobals {
+    pub worker: Arc<Mutex<WorkerClient>>,
     catalog: Catalog,
     prefs: ParkingMutex<Prefs>,
     icon_path: std::path::PathBuf,
@@ -49,6 +49,7 @@ fn show_or_open_window(cx: &mut App) {
         .try_global::<AppGlobals>()
         .and_then(|g| g.window.lock().clone());
     if let Some(handle) = existing {
+        let _ = hsk_win::show_gpui_windows();
         let activated = handle
             .update(cx, |_, window, _| {
                 window.activate_window();
@@ -69,7 +70,13 @@ fn show_or_open_window(cx: &mut App) {
     let worker = Arc::clone(&globals.worker);
     let prefs = globals.prefs.lock().clone();
     let icon_path = globals.icon_path.clone();
-    let open = open_commands_window(catalog, worker, prefs, icon_path, cx);
+    let recent = {
+        match worker.lock() {
+            Ok(mut client) => client.list_recent(8).unwrap_or_default(),
+            Err(_) => Vec::new(),
+        }
+    };
+    let open = open_commands_window(catalog, worker, prefs, recent, icon_path, cx);
     cx.spawn(async move |cx| {
         match open.await {
             Ok(handle) => {
@@ -100,6 +107,7 @@ fn run_action_id(cx: &mut App, action_id: &str) {
         Err(err) => eprintln!("worker lock poisoned: {err}"),
     }
 }
+
 
 fn main() {
     if let Err(err) = run() {

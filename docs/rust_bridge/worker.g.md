@@ -41,6 +41,7 @@ class BridgeServer(QObject):
         if not self._server.listen(address, port):
             msg = f"failed to listen on {host}:{port}: {self._server.errorString()}"
             raise RuntimeError(msg)
+        _apply_fluent_theme(get_ui_theme())
         logger.info("rust_bridge listening on %s:%s (%s actions)", host, port, len(self._actions))
 
     @Slot()
@@ -86,6 +87,7 @@ def __init__(self, *, host: str, port: int, parent: QObject | None = None) -> No
         if not self._server.listen(address, port):
             msg = f"failed to listen on {host}:{port}: {self._server.errorString()}"
             raise RuntimeError(msg)
+        _apply_fluent_theme(get_ui_theme())
         logger.info("rust_bridge listening on %s:%s (%s actions)", host, port, len(self._actions))
 ```
 

@@ -7,6 +7,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -21,6 +22,8 @@ const CARD_H: f32 = 88.;
 const CARD_GAP: f32 = 8.;
 const CARD_MIN_SCALE: f32 = 0.82;
 const TITLEBAR_CONTROLS_W: f32 = 138.;
+const CAUTION_BG_LIGHT: u32 = 0xFFF4_CE;
+const CAUTION_BG_DARK: u32 = 0x4D3B_00;
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -35,6 +38,7 @@ struct Palette {
     text_secondary: Hsla,
     hover: Hsla,
     selection: Hsla,
+    caution_bg: Hsla,
 }
 
 impl Palette {
@@ -51,6 +55,7 @@ impl Palette {
             text_secondary: hexa(0x00_00_00, 0.62),
             hover: hexa(0x00_00_00, 0.04),
             selection: hexa(0x00_00_00, 0.06),
+            caution_bg: hexa(CAUTION_BG_LIGHT, 0.85),
         }
     }
 
@@ -67,6 +72,7 @@ impl Palette {
             text_secondary: hexa(0xFF_FF_FF, 0.70),
             hover: hexa(0xFF_FF_FF, 0.08),
             selection: hexa(0xFF_FF_FF, 0.11),
+            caution_bg: hexa(CAUTION_BG_DARK, 0.90),
         }
     }
 
@@ -104,16 +110,21 @@ fn resolve_card_width(available: f32) -> f32 {
     ((available - (columns - 1.) * spacing) / columns).max(1.)
 }
 
+fn copy_text(cx: &mut App, text: impl Into<String>) {
+    cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
+}
+
 pub struct CommandsView {
     catalog: Catalog,
     search: Entity<InputState>,
     query: String,
-    selected_group: Option<String>,
+    focused_section: Option<String>,
     worker: Arc<Mutex<WorkerClient>>,
     status: String,
     dark: bool,
     newest_first: bool,
     show_on_startup: bool,
+    recent_ids: Vec<String>,
     cards_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
     _search_sub: Subscription,
@@ -124,10 +135,16 @@ impl CommandsView {
         catalog: Catalog,
         worker: Arc<Mutex<WorkerClient>>,
         prefs: Prefs,
+        recent_ids: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        window.on_window_should_close(cx, |_window, _cx| {
+            // Win11 caption Close → hide HWND, keep tray + view state.
+            hsk_win::hide_gpui_windows();
+            false
+        });
 
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search commands…"));
         let search_sub = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
@@ -149,12 +166,13 @@ impl CommandsView {
             catalog,
             search,
             query: String::new(),
-            selected_group: None,
+            focused_section: None,
             worker,
             status: String::new(),
             dark: prefs.dark(),
             newest_first: prefs.newest_first(),
             show_on_startup: prefs.show_on_startup,
+            recent_ids,
             cards_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
             _search_sub: search_sub,
@@ -165,18 +183,31 @@ impl CommandsView {
         Palette::from_dark(self.dark)
     }
 
+    fn show_recent_strip(&self) -> bool {
+        !self.newest_first && self.query.trim().is_empty() && !self.recent_ids.is_empty()
+    }
+
+    fn recent_items(&self) -> Vec<&CatalogItem> {
+        self.recent_ids
+            .iter()
+            .filter_map(|id| self.catalog.by_id(id))
+            .collect()
+    }
+
+    fn recent_column_limit(&self, window: &Window) -> usize {
+        let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - 32.).max(CARD_BASE_W);
+        let card_w = resolve_card_width(pane_w);
+        (((pane_w + CARD_GAP) / (card_w + CARD_GAP)).floor() as usize).max(1)
+    }
+
     fn visible_items(&self) -> Vec<&CatalogItem> {
-        let mut items: Vec<&CatalogItem> = self
-            .catalog
-            .filtered(&self.query)
-            .into_iter()
-            .filter(|item| match &self.selected_group {
-                Some(g) if !self.newest_first => item.display_group() == g,
-                _ => true,
-            })
-            .collect();
+        let mut items: Vec<&CatalogItem> = self.catalog.filtered(&self.query);
         if self.newest_first {
-            items.sort_by(|a, b| b.added_at.cmp(&a.added_at).then_with(|| a.title.cmp(&b.title)));
+            items.sort_by(|a, b| {
+                b.added_at
+                    .cmp(&a.added_at)
+                    .then_with(|| a.title.cmp(&b.title))
+            });
         }
         items
     }
@@ -205,10 +236,51 @@ impl CommandsView {
         ordered
     }
 
+    fn scroll_to_section(&mut self, title: &str, cx: &mut Context<Self>) {
+        self.focused_section = if title == "All" {
+            None
+        } else {
+            Some(title.to_string())
+        };
+        if title == "All" {
+            self.cards_scroll.set_offset(point(px(0.), px(0.)));
+            cx.notify();
+            return;
+        }
+        let mut ix = 0usize;
+        if self.show_recent_strip() {
+            if title == "Recent" {
+                self.cards_scroll.scroll_to_top_of_item(0);
+                cx.notify();
+                return;
+            }
+            ix = 1;
+        }
+        if self.newest_first {
+            self.cards_scroll.scroll_to_top_of_item(0);
+            cx.notify();
+            return;
+        }
+        for group in self.list_groups() {
+            if group == title {
+                self.cards_scroll.scroll_to_top_of_item(ix);
+                cx.notify();
+                return;
+            }
+            ix += 1;
+        }
+        cx.notify();
+    }
+
     fn run_action(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
         match self.worker.lock() {
             Ok(mut client) => match client.run_action(id) {
-                Ok(()) => self.status = format!("Ran {title}"),
+                Ok(result) => {
+                    self.status = format!("Ran {title}");
+                    if !result.recent.is_empty() {
+                        self.recent_ids = result.recent;
+                    }
+                }
                 Err(err) => self.status = format!("Error: {err}"),
             },
             Err(_) => self.status = "Worker lock poisoned".into(),
@@ -252,6 +324,13 @@ impl CommandsView {
             }
         }
         cx.notify();
+    }
+
+    fn refresh_recent_limit(&mut self, window: &Window) {
+        let limit = self.recent_column_limit(window);
+        if self.recent_ids.len() > limit {
+            self.recent_ids.truncate(limit);
+        }
     }
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -320,9 +399,15 @@ impl CommandsView {
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let groups = self.list_groups();
-        let selected = self.selected_group.clone();
-        let total = self.catalog.filtered(&self.query).len();
+        let focused = self.focused_section.clone();
+        let total = self.catalog.items.len();
+        let visible = self.catalog.filtered(&self.query).len();
         let show_on_startup = self.show_on_startup;
+        let count_label = if self.query.trim().is_empty() {
+            format!("{total} commands")
+        } else {
+            format!("{visible} of {total} commands")
+        };
 
         let mut list = v_flex()
             .id("sidebar-list")
@@ -336,9 +421,9 @@ impl CommandsView {
         if self.newest_first {
             list = list.child(self.section_header_row(
                 "Newest".into(),
-                total,
-                true,
-                None,
+                visible,
+                focused.as_deref() == Some("Newest") || focused.is_none(),
+                "Newest".into(),
                 &p,
                 cx,
             ));
@@ -348,12 +433,23 @@ impl CommandsView {
         } else {
             list = list.child(self.section_header_row(
                 "All".into(),
-                total,
-                selected.is_none(),
-                None,
+                visible,
+                focused.is_none(),
+                "All".into(),
                 &p,
                 cx,
             ));
+            if self.show_recent_strip() {
+                let n = self.recent_items().len();
+                list = list.child(self.section_header_row(
+                    "Recent".into(),
+                    n,
+                    focused.as_deref() == Some("Recent"),
+                    "Recent".into(),
+                    &p,
+                    cx,
+                ));
+            }
             for group in groups {
                 let items: Vec<CatalogItem> = self
                     .catalog
@@ -363,12 +459,12 @@ impl CommandsView {
                     .cloned()
                     .collect();
                 let count = items.len();
-                let is_sel = selected.as_deref() == Some(group.as_str());
+                let is_sel = focused.as_deref() == Some(group.as_str());
                 list = list.child(self.section_header_row(
                     group.clone(),
                     count,
                     is_sel,
-                    Some(group.clone()),
+                    group.clone(),
                     &p,
                     cx,
                 ));
@@ -392,7 +488,7 @@ impl CommandsView {
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text_secondary)
-                    .child(format!("{total} commands")),
+                    .child(count_label),
             )
             .child(
                 div()
@@ -432,7 +528,7 @@ impl CommandsView {
         label: String,
         count: usize,
         selected: bool,
-        group: Option<String>,
+        scroll_target: String,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -450,8 +546,7 @@ impl CommandsView {
             .when(selected, |el| el.bg(selection))
             .when(!selected, |el| el.hover(|el| el.bg(hover)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.selected_group = group.clone();
-                cx.notify();
+                this.scroll_to_section(&scroll_target, cx);
             }))
             .child(
                 div()
@@ -479,6 +574,10 @@ impl CommandsView {
         };
         let hover = p.hover;
         let text = p.text;
+        let caution = item.missing_added_at && self.newest_first;
+        let caution_bg = p.caution_bg;
+        let menu_item = item.clone();
+        let stats_id = item.id.clone();
 
         h_flex()
             .id(SharedString::from(format!("list-{}", item.id)))
@@ -489,10 +588,14 @@ impl CommandsView {
             .items_center()
             .rounded_md()
             .cursor_pointer()
+            .when(caution, |el| el.bg(caution_bg))
             .hover(|el| el.bg(hover))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run_action(&id, &title, cx);
             }))
+            .context_menu(move |menu, window, menu_cx| {
+                Self::build_item_menu(menu, &menu_item, window, menu_cx, stats_id.clone())
+            })
             .child(
                 div()
                     .w(px(18.))
@@ -513,6 +616,63 @@ impl CommandsView {
             )
     }
 
+    fn build_item_menu(
+        menu: gpui_kit::component::menu::PopupMenu,
+        item: &CatalogItem,
+        _window: &mut Window,
+        menu_cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
+        stats_id: String,
+    ) -> gpui_kit::component::menu::PopupMenu {
+        let title = item.title.clone();
+        let mut menu = menu.item(
+            PopupMenuItem::new(format!("Copy menu title: {title}"))
+                .on_click(move |_, _, cx| copy_text(cx, title.clone())),
+        );
+        if !item.identity_name.is_empty() {
+            let name = item.identity_name.clone();
+            menu = menu.item(
+                PopupMenuItem::new(format!("Copy action name: {name}"))
+                    .on_click(move |_, _, cx| copy_text(cx, name.clone())),
+            );
+        }
+        if !item.identity_class.is_empty() {
+            let class = item.identity_class.clone();
+            menu = menu.item(
+                PopupMenuItem::new(format!("Copy action class: {class}"))
+                    .on_click(move |_, _, cx| copy_text(cx, class.clone())),
+            );
+        }
+        if !item.identity_path.is_empty() {
+            let path = item.identity_path.clone();
+            menu = menu.item(
+                PopupMenuItem::new(format!("Copy action path: {path}"))
+                    .on_click(move |_, _, cx| copy_text(cx, path.clone())),
+            );
+        }
+        if !item.cli_copy.is_empty() {
+            let cmd = item.cli_copy.clone();
+            menu = menu.separator().item(
+                PopupMenuItem::new(format!("Copy CLI command: {cmd}"))
+                    .on_click(move |_, _, cx| copy_text(cx, cmd.clone())),
+            );
+        }
+        // Usage stats: notify parent via App — PopupMenu can't reach CommandsView directly.
+        // Store stats_id in a temporary and use a window action; for now call through
+        // a deferred channel by setting a global pending — simpler: use Entity weak.
+        // We attach via menu_cx to observe — skip Entity; use AppGlobals from main.
+        let _ = menu_cx;
+        let sid = stats_id;
+        menu.separator().item(
+            PopupMenuItem::new("Show in Action usage stats").on_click(move |_, _, cx| {
+                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+                    if let Ok(mut client) = globals.worker.lock() {
+                        let _ = client.show_usage_stats(&sid);
+                    }
+                }
+            }),
+        )
+    }
+
     fn render_card(
         &self,
         item: &CatalogItem,
@@ -529,10 +689,10 @@ impl CommandsView {
         };
         let mut description = item.description.trim().to_string();
         if self.newest_first {
-            let overline = if item.added_at.is_empty() {
+            let overline = if item.missing_added_at || item.added_date.is_empty() {
                 "No added date".to_string()
             } else {
-                format!("Added {}", item.added_at)
+                format!("Added {}", item.added_date)
             };
             if description.is_empty() {
                 description = overline;
@@ -541,11 +701,17 @@ impl CommandsView {
             }
         }
 
-        let tile_bg = p.tile_bg;
+        let tile_bg = if item.missing_added_at && self.newest_first {
+            p.caution_bg
+        } else {
+            p.tile_bg
+        };
         let tile_hover = p.tile_hover;
         let border = p.border;
         let text = p.text;
         let muted = p.text_secondary;
+        let menu_item = item.clone();
+        let stats_id = item.id.clone();
 
         h_flex()
             .id(SharedString::from(format!("card-{}", item.id)))
@@ -562,11 +728,13 @@ impl CommandsView {
             .border_color(border)
             .bg(tile_bg)
             .cursor_pointer()
-            // rustyfiles / Fluent: quiet fill hover, not an accent outline
             .hover(|el| el.bg(tile_hover))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run_action(&id, &title, cx);
             }))
+            .context_menu(move |menu, window, menu_cx| {
+                Self::build_item_menu(menu, &menu_item, window, menu_cx, stats_id.clone())
+            })
             .child(
                 div()
                     .text_2xl()
@@ -603,6 +771,39 @@ impl CommandsView {
             )
     }
 
+    fn render_section_grid(
+        &self,
+        section_id: &str,
+        heading: String,
+        items: &[CatalogItem],
+        card_w: f32,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut grid = h_flex()
+            .id(SharedString::from(format!("grid-{section_id}")))
+            .gap(px(CARD_GAP))
+            .flex_wrap()
+            .items_start()
+            .content_start()
+            .w_full();
+        for item in items {
+            grid = grid.child(self.render_card(item, card_w, p, cx));
+        }
+        v_flex()
+            .id(SharedString::from(format!("sec-cards-{section_id}")))
+            .gap_2()
+            .w_full()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(heading),
+            )
+            .child(grid)
+    }
+
     fn render_cards(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - 32.).max(CARD_BASE_W);
@@ -628,33 +829,32 @@ impl CommandsView {
                         .child("No matching commands"),
                 );
             } else {
-                let mut grid = h_flex()
-                    .id("grid-newest")
-                    .gap(px(CARD_GAP))
-                    .flex_wrap()
-                    .items_start()
-                    .content_start()
-                    .w_full();
-                for item in &items {
-                    grid = grid.child(self.render_card(item, card_w, &p, cx));
-                }
-                body = body.child(
-                    v_flex()
-                        .gap_2()
-                        .w_full()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child(format!("Newest ({})", items.len())),
-                        )
-                        .child(grid),
-                );
+                body = body.child(self.render_section_grid(
+                    "newest",
+                    format!("Newest ({})", items.len()),
+                    &items,
+                    card_w,
+                    &p,
+                    cx,
+                ));
             }
         } else {
+            if self.show_recent_strip() {
+                let recent: Vec<CatalogItem> =
+                    self.recent_items().into_iter().cloned().collect();
+                if !recent.is_empty() {
+                    body = body.child(self.render_section_grid(
+                        "recent",
+                        format!("Recent ({})", recent.len()),
+                        &recent,
+                        card_w,
+                        &p,
+                        cx,
+                    ));
+                }
+            }
             let groups = self.list_groups();
-            if groups.is_empty() {
+            if groups.is_empty() && !self.show_recent_strip() {
                 body = body.child(
                     div()
                         .p_8()
@@ -673,30 +873,14 @@ impl CommandsView {
                     if items.is_empty() {
                         continue;
                     }
-                    let mut grid = h_flex()
-                        .id(SharedString::from(format!("grid-{group}")))
-                        .gap(px(CARD_GAP))
-                        .flex_wrap()
-                        .items_start()
-                        .content_start()
-                        .w_full();
-                    for item in &items {
-                        grid = grid.child(self.render_card(item, card_w, &p, cx));
-                    }
-                    body = body.child(
-                        v_flex()
-                            .id(SharedString::from(format!("sec-cards-{group}")))
-                            .gap_2()
-                            .w_full()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child(format!("{group} ({})", items.len())),
-                            )
-                            .child(grid),
-                    );
+                    body = body.child(self.render_section_grid(
+                        &group,
+                        format!("{group} ({})", items.len()),
+                        &items,
+                        card_w,
+                        &p,
+                        cx,
+                    ));
                 }
             }
         }
@@ -722,9 +906,10 @@ impl CommandsView {
 
 impl Render for CommandsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.refresh_recent_limit(window);
         let p = self.palette();
         let status = if self.status.is_empty() {
-            "Click a command or card to run · Right-click the tray for the full menu".to_string()
+            "Click a command or card to run · Right-click for copy / CLI / usage".to_string()
         } else {
             self.status.clone()
         };
@@ -766,6 +951,7 @@ pub fn open_commands_window(
     catalog: Catalog,
     worker: Arc<Mutex<WorkerClient>>,
     prefs: Prefs,
+    recent_ids: Vec<String>,
     icon_path: PathBuf,
     cx: &mut App,
 ) -> Task<anyhow::Result<WindowHandle<CommandsView>>> {
@@ -797,6 +983,6 @@ pub fn open_commands_window(
         if icon_path.is_file() {
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
-        cx.new(|cx| CommandsView::new(catalog, worker, prefs, window, cx))
+        cx.new(|cx| CommandsView::new(catalog, worker, prefs, recent_ids, window, cx))
     })
 }

@@ -12,6 +12,7 @@ from PySide6.QtCore import QObject, QTimer, Slot
 from PySide6.QtNetwork import QHostAddress, QTcpServer, QTcpSocket
 from PySide6.QtWidgets import QApplication
 
+from harrix_swiss_knife.action_usage import list_recent_gui_action_names
 from harrix_swiss_knife.config_model import (
     get_main_window_sort_mode,
     get_show_main_window_on_startup,
@@ -20,6 +21,7 @@ from harrix_swiss_knife.config_model import (
     set_show_main_window_on_startup,
     set_ui_theme,
 )
+from harrix_swiss_knife.fluent.theme import FluentTheme, ThemeMode
 from harrix_swiss_knife.rust_bridge.catalog import build_action_index, build_catalog
 
 if TYPE_CHECKING:
@@ -43,6 +45,7 @@ class BridgeServer(QObject):
         if not self._server.listen(address, port):
             msg = f"failed to listen on {host}:{port}: {self._server.errorString()}"
             raise RuntimeError(msg)
+        _apply_fluent_theme(get_ui_theme())
         logger.info("rust_bridge listening on %s:%s (%s actions)", host, port, len(self._actions))
 
     @Slot()
@@ -102,11 +105,19 @@ class _JsonLineSession(QObject):
                 set_show_main_window_on_startup(enabled=bool(params.get("enabled")))
                 self._reply(req_id, ok=True, result=_prefs_payload())
             elif method == "set_ui_theme":
-                set_ui_theme(theme=str(params.get("theme") or "light"))
+                theme = str(params.get("theme") or "light")
+                set_ui_theme(theme=theme)
+                _apply_fluent_theme(theme)
                 self._reply(req_id, ok=True, result=_prefs_payload())
             elif method == "set_sort_mode":
                 set_main_window_sort_mode(mode=str(params.get("mode") or "menu"))
                 self._reply(req_id, ok=True, result=_prefs_payload())
+            elif method == "list_recent":
+                limit = int(params.get("limit") or 6)
+                self._reply(req_id, ok=True, result={"ids": _recent_ids(limit=limit)})
+            elif method == "show_usage_stats":
+                class_name = str(params.get("id") or "") or None
+                self._show_usage_stats(req_id, class_name)
             elif method == "run_action":
                 action_id = str(params.get("id") or "")
                 self._run_action(req_id, action_id)
@@ -152,13 +163,38 @@ class _JsonLineSession(QObject):
         def _invoke() -> None:
             try:
                 action_cls()()
-                self._reply(req_id, ok=True, result={"id": action_id})
+                self._reply(
+                    req_id,
+                    ok=True,
+                    result={"id": action_id, "recent": _recent_ids(limit=12)},
+                )
             except Exception as exc:
                 logger.exception("run_action %s failed", action_id)
                 self._reply(req_id, ok=False, error=str(exc))
 
         # Always hop onto the Qt event loop (socket slots are already on it, but keep explicit).
         QTimer.singleShot(0, _invoke)
+
+    def _show_usage_stats(self, req_id: Any, class_name: str | None) -> None:
+        def _invoke() -> None:
+            try:
+                from harrix_swiss_knife.actions.development.show_action_usage_stats import (  # noqa: PLC0415
+                    open_action_usage_stats,
+                )
+
+                open_action_usage_stats(select_class_name=class_name)
+                self._reply(req_id, ok=True, result={"id": class_name or ""})
+            except Exception as exc:
+                logger.exception("show_usage_stats failed")
+                self._reply(req_id, ok=False, error=str(exc))
+
+        QTimer.singleShot(0, _invoke)
+
+
+def _apply_fluent_theme(theme: str) -> None:
+    """Keep Qt FluentTheme in sync so action dialogs match the Commands window."""
+    mode = ThemeMode.DARK if theme.strip().casefold() == "dark" else ThemeMode.LIGHT
+    FluentTheme.instance().set_mode(mode, persist=False)
 
 
 def _prefs_payload() -> dict[str, Any]:
@@ -168,6 +204,11 @@ def _prefs_payload() -> dict[str, Any]:
         "ui_theme": get_ui_theme(),
         "sort_mode": get_main_window_sort_mode(),
     }
+
+
+def _recent_ids(*, limit: int) -> list[str]:
+    """Return recent GUI action class names for the Commands Recent strip."""
+    return list_recent_gui_action_names(limit=max(1, limit))
 
 
 def main(argv: list[str] | None = None) -> int:

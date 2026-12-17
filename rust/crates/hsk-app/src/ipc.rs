@@ -103,9 +103,26 @@ impl WorkerClient {
         serde_json::from_value(value).context("decode catalog")
     }
 
-    pub fn run_action(&mut self, action_id: &str) -> Result<()> {
+    pub fn run_action(&mut self, action_id: &str) -> Result<RunActionResult> {
         let params = serde_json::json!({ "id": action_id });
-        let _ = self.call("run_action", Some(params))?;
+        let value = self.call("run_action", Some(params))?;
+        Ok(serde_json::from_value(value).unwrap_or_else(|_| RunActionResult {
+            id: action_id.to_string(),
+            recent: Vec::new(),
+        }))
+    }
+
+    pub fn list_recent(&mut self, limit: usize) -> Result<Vec<String>> {
+        let params = serde_json::json!({ "limit": limit });
+        let value = self.call("list_recent", Some(params))?;
+        let parsed: RecentResult =
+            serde_json::from_value(value).context("decode list_recent")?;
+        Ok(parsed.ids)
+    }
+
+    pub fn show_usage_stats(&mut self, action_id: &str) -> Result<()> {
+        let params = serde_json::json!({ "id": action_id });
+        let _ = self.call("show_usage_stats", Some(params))?;
         Ok(())
     }
 
@@ -176,4 +193,18 @@ impl Prefs {
     pub fn newest_first(&self) -> bool {
         self.sort_mode.eq_ignore_ascii_case("newest")
     }
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct RunActionResult {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub recent: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+struct RecentResult {
+    #[serde(default)]
+    ids: Vec<String>,
 }

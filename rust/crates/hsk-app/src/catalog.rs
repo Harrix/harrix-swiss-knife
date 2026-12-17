@@ -8,6 +8,8 @@ use hsk_win::MenuItem;
 pub struct CatalogItem {
     pub id: String,
     pub title: String,
+    #[serde(default)]
+    pub title_plain: String,
     pub description: String,
     pub icon: String,
     #[serde(default)]
@@ -18,6 +20,24 @@ pub struct CatalogItem {
     pub group_icon: String,
     #[serde(default)]
     pub added_at: String,
+    #[serde(default)]
+    pub added_date: String,
+    #[serde(default)]
+    pub missing_added_at: bool,
+    #[serde(default)]
+    pub cli_available: bool,
+    #[serde(default)]
+    pub cli_copy: String,
+    #[serde(default)]
+    pub bold_title: bool,
+    #[serde(default)]
+    pub identity_name: String,
+    #[serde(default)]
+    pub identity_class: String,
+    #[serde(default)]
+    pub identity_path: String,
+    #[serde(default)]
+    pub search_haystack: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -37,23 +57,49 @@ impl CatalogItem {
     pub fn is_main(&self) -> bool {
         self.group.trim().is_empty()
     }
+
+    pub fn plain_title(&self) -> &str {
+        if self.title_plain.is_empty() {
+            self.title.as_str()
+        } else {
+            self.title_plain.as_str()
+        }
+    }
+
+    pub fn matches_query(&self, query: &str) -> bool {
+        let q = query.trim();
+        if q.is_empty() {
+            return true;
+        }
+        let q_fold = q.to_lowercase();
+        let swapped = swap_keyboard_layout(&q_fold);
+        let hay = if self.search_haystack.is_empty() {
+            self.title.to_lowercase()
+        } else {
+            self.search_haystack.clone()
+        };
+        let desc = self.description.to_lowercase();
+        let id = self.id.to_lowercase();
+        let group = self.display_group().to_lowercase();
+        hay.contains(&q_fold)
+            || hay.contains(&swapped)
+            || desc.contains(&q_fold)
+            || desc.contains(&swapped)
+            || id.contains(&q_fold)
+            || group.contains(&q_fold)
+    }
 }
 
 impl Catalog {
     pub fn filtered(&self, query: &str) -> Vec<&CatalogItem> {
-        let q = query.trim().to_lowercase();
-        if q.is_empty() {
-            return self.items.iter().collect();
-        }
         self.items
             .iter()
-            .filter(|item| {
-                item.title.to_lowercase().contains(&q)
-                    || item.description.to_lowercase().contains(&q)
-                    || item.id.to_lowercase().contains(&q)
-                    || item.display_group().to_lowercase().contains(&q)
-            })
+            .filter(|item| item.matches_query(query))
             .collect()
+    }
+
+    pub fn by_id(&self, id: &str) -> Option<&CatalogItem> {
+        self.items.iter().find(|item| item.id == id)
     }
 
     /// Unique group labels: Main first, then alphabetical (Python Commands window).
@@ -124,7 +170,6 @@ impl Catalog {
             })
             .collect();
 
-        // Root-level Main actions (Python keeps these outside submenus).
         let mut main_leaves: Vec<MenuItem> = self
             .items
             .iter()
@@ -143,8 +188,31 @@ impl Catalog {
                 children: Vec::new(),
             })
             .collect();
-        // Keep menu_structure order for Main (not alphabetical) — matches Python.
         out.extend(main_leaves.drain(..));
         out
     }
+}
+
+/// EN↔RU QWERTY layout swap (same idea as Python `swap_keyboard_layout`).
+fn swap_keyboard_layout(text: &str) -> String {
+    const EN: &[char] = &[
+        'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', 'a', 's', 'd', 'f', 'g', 'h',
+        'j', 'k', 'l', ';', '\'', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.',
+    ];
+    const RU: &[char] = &[
+        'й', 'ц', 'у', 'к', 'е', 'н', 'г', 'ш', 'щ', 'з', 'х', 'ъ', 'ф', 'ы', 'в', 'а', 'п', 'р',
+        'о', 'л', 'д', 'ж', 'э', 'я', 'ч', 'с', 'м', 'и', 'т', 'ь', 'б', 'ю',
+    ];
+    text.chars()
+        .map(|ch| {
+            let lower = ch.to_lowercase().next().unwrap_or(ch);
+            if let Some(i) = EN.iter().position(|&c| c == lower) {
+                return RU[i];
+            }
+            if let Some(i) = RU.iter().position(|&c| c == lower) {
+                return EN[i];
+            }
+            ch
+        })
+        .collect()
 }
