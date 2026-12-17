@@ -3088,9 +3088,11 @@ dependencies = [
  "crossbeam-channel",
  "gpui-kit",
  "hsk-win",
+ "image",
  "parking_lot",
  "serde",
  "serde_json",
+ "smallvec",
  "thiserror 2.0.21",
 ]
 

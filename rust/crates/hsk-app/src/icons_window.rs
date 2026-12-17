@@ -30,6 +30,7 @@ fn hexa(hex: u32, a: f32) -> Hsla {
 }
 
 use crate::icons_model::{GridTile, IconFamily, IconsSnapshot, ViewMode};
+use crate::icons_thumbs::IconThumbCache;
 use crate::ipc::WorkerClient;
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
@@ -128,6 +129,7 @@ pub struct IconsView {
     folder_scroll: ScrollHandle,
     category_scroll: ScrollHandle,
     variants_scroll: ScrollHandle,
+    thumbs: IconThumbCache,
     _search_sub: Subscription,
 }
 
@@ -169,6 +171,7 @@ impl IconsView {
             folder_scroll: ScrollHandle::new(),
             category_scroll: ScrollHandle::new(),
             variants_scroll: ScrollHandle::new(),
+            thumbs: IconThumbCache::new(),
             _search_sub: search_sub,
         };
         view.reload_bootstrap(cx);
@@ -203,6 +206,9 @@ impl IconsView {
     }
 
     fn apply_snap(&mut self, snap: IconsSnapshot, cx: &mut Context<Self>) {
+        if snap.icon_size != self.snap.icon_size || snap.root != self.snap.root {
+            self.thumbs.clear();
+        }
         self.status = if snap.message.is_empty() {
             format!("{} icons · {}", snap.families.len(), snap.root)
         } else {
@@ -210,6 +216,26 @@ impl IconsView {
         };
         self.snap = snap;
         cx.notify();
+    }
+
+    /// Cached raster for an SVG path, or a placeholder while a background job runs.
+    fn icon_image(&self, path: &str, size_px: f32, cx: &mut Context<Self>) -> AnyElement {
+        let size = size_px.round().clamp(1.0, 512.0) as u32;
+        if let Some(raster) = self.thumbs.get_or_request(path, size, cx, |_, cx| cx.notify()) {
+            return img(raster)
+                .size(px(size_px))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element();
+        }
+        div()
+            .size(px(size_px))
+            .rounded_md()
+            .bg(if self.dark {
+                hexa(0xFF_FF_FF, 0.06)
+            } else {
+                hexa(0x00_00_00, 0.06)
+            })
+            .into_any_element()
     }
 
     fn open_path(&mut self, path: &str, cx: &mut Context<Self>) {
@@ -849,11 +875,7 @@ impl IconsView {
                             .h(px(icon_size))
                             .items_center()
                             .justify_center()
-                            .child(
-                                img(PathBuf::from(&path))
-                                    .size(px(icon_size))
-                                    .object_fit(ObjectFit::Contain),
-                            ),
+                            .child(self.icon_image(&path, icon_size, cx)),
                     )
                     .child(
                         div()
@@ -993,11 +1015,7 @@ impl IconsView {
                         .border_color(p.border)
                         .bg(p.tile_bg)
                         .cursor_pointer()
-                        .child(
-                            img(PathBuf::from(&path))
-                                .size(px(96.))
-                                .object_fit(ObjectFit::Contain),
-                        )
+                        .child(self.icon_image(&path, 96., cx))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.lightbox = Some(path.clone());
                             this.lightbox_zoom = 1.0;
@@ -1016,11 +1034,7 @@ impl IconsView {
                         .flex_none()
                         .cursor_pointer()
                         .hover(|el| el.bg(p.hover))
-                        .child(
-                            img(PathBuf::from(&path))
-                                .size(px(40.))
-                                .object_fit(ObjectFit::Contain),
-                        )
+                        .child(self.icon_image(&path, 40., cx))
                         .child(
                             div()
                                 .text_xs()

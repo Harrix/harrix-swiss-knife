@@ -4,6 +4,7 @@ mod catalog;
 mod commands_window;
 mod fonts;
 mod icons_model;
+mod icons_thumbs;
 mod icons_window;
 mod ipc;
 mod worker;
