@@ -5,6 +5,7 @@ pub mod menu_icon;
 pub mod single_instance;
 pub mod svg_raster;
 pub mod tray;
+pub mod ui_font;
 pub mod window_vis;
 
 pub use app_icon::apply_to_windows as apply_window_icons;
