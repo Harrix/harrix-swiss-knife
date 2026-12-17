@@ -22,7 +22,11 @@ const CARD_BASE_W: f32 = 320.;
 const CARD_H: f32 = 88.;
 const CARD_GAP: f32 = 8.;
 const CARD_MIN_SCALE: f32 = 0.82;
+/// Space reserved for min/max/close (TitleBar draws them after children).
 const TITLEBAR_CONTROLS_W: f32 = 138.;
+const CAPTION_ICON_PX: f32 = 16.;
+const CAPTION_SEARCH_MIN_W: f32 = 160.;
+const WINDOW_TITLE: &str = "Commands - Harrix Swiss Knife";
 const CAUTION_BG_LIGHT: u32 = 0xFFF4_CE;
 const CAUTION_BG_DARK: u32 = 0x4D3B_00;
 
@@ -151,6 +155,8 @@ pub struct CommandsView {
     newest_first: bool,
     show_on_startup: bool,
     recent_ids: Vec<String>,
+    /// App icon for the caption row (`app.ico` / `logo.svg`).
+    caption_icon: PathBuf,
     cards_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
     _search_sub: Subscription,
@@ -162,6 +168,7 @@ impl CommandsView {
         worker: Arc<Mutex<WorkerClient>>,
         prefs: Prefs,
         recent_ids: Vec<String>,
+        caption_icon: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -201,6 +208,7 @@ impl CommandsView {
             newest_first: prefs.newest_first(),
             show_on_startup: prefs.show_on_startup,
             recent_ids,
+            caption_icon,
             cards_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
             _search_sub: search_sub,
@@ -376,33 +384,62 @@ impl CommandsView {
         let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
         let newest = self.newest_first;
         let dark = self.dark;
-        // Single caption row like Python `_build_caption_tools` (search + sort + theme).
+        let icon = self.caption_icon.clone();
+        // Python caption: icon · title · search(flex) · Newest · theme | min max close
         TitleBar::new()
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
             .child(
                 h_flex()
-                    .id("caption-tools")
+                    .id("caption-row")
                     .h_full()
                     .w(px(content_w))
                     .min_w_0()
-                    .px_3()
+                    .pr_1()
                     .gap_2()
                     .items_center()
                     .overflow_hidden()
-                    .occlude()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         div()
+                            .id("caption-icon")
+                            .flex_shrink_0()
+                            .size(px(CAPTION_ICON_PX + 8.))
+                            .items_center()
+                            .justify_center()
+                            .when(icon.is_file(), |el| {
+                                el.child(
+                                    img(icon)
+                                        .size(px(CAPTION_ICON_PX))
+                                        .object_fit(ObjectFit::Contain),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .id("caption-title")
+                            .flex_shrink_0()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(WINDOW_TITLE),
+                    )
+                    .child(
+                        div()
+                            .id("caption-search")
                             .flex_1()
-                            .min_w(px(160.))
-                            .max_w(px(480.))
+                            .min_w(px(CAPTION_SEARCH_MIN_W))
+                            .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(Input::new(&self.search).cleanable(true)),
                     )
                     .child(
                         div()
+                            .id("caption-newest")
                             .flex_shrink_0()
+                            .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(
                                 Checkbox::new("newest-first")
@@ -415,7 +452,9 @@ impl CommandsView {
                     )
                     .child(
                         div()
+                            .id("caption-theme")
                             .flex_shrink_0()
+                            .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(
                                 Button::new("theme-toggle")
@@ -1061,7 +1100,7 @@ pub fn open_commands_window(
     options.window_background = WindowBackgroundAppearance::MicaBackdrop;
     options.window_min_size = Some(size(px(800.), px(520.)));
     if let Some(titlebar) = options.titlebar.as_mut() {
-        titlebar.title = Some("Commands — Harrix Swiss Knife".into());
+        titlebar.title = Some(WINDOW_TITLE.into());
     }
 
     let open = gpui_kit::open_window(options, cx, move |window, cx| {
@@ -1069,7 +1108,18 @@ pub fn open_commands_window(
         if icon_path.is_file() {
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
-        cx.new(|cx| CommandsView::new(catalog, worker, prefs, recent_ids, window, cx))
+        // Prefer SVG for the drawn caption; fall back to app.ico (GPUI loads both).
+        let caption_icon = {
+            let logo = icon_path.with_file_name("logo.svg");
+            if logo.is_file() {
+                logo
+            } else {
+                icon_path.clone()
+            }
+        };
+        cx.new(|cx| {
+            CommandsView::new(catalog, worker, prefs, recent_ids, caption_icon, window, cx)
+        })
     });
     cx.spawn(async move |_| {
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
