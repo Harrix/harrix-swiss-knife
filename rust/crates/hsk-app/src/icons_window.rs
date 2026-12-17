@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::IconName;
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
@@ -37,6 +38,9 @@ const VARIANTS_W: f32 = 280.;
 const CAPTION_ICON_PX: f32 = 16.;
 const WINDOW_TITLE: &str = "Vector Icons - Harrix Swiss Knife";
 const TILE_GAP: f32 = 8.;
+/// Extra vertical space under each icon tile for title + padding (for row virtualization).
+const TILE_ROW_EXTRA: f32 = 52.;
+const GRID_VIRTUAL_OVERSCAN: usize = 2;
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -414,9 +418,14 @@ impl IconsView {
                         div()
                             .flex_1()
                             .min_w(px(140.))
+                            .max_h(px(24.))
                             .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(Input::new(&self.search).cleanable(true)),
+                            .child(
+                                Input::new(&self.search)
+                                    .small()
+                                    .cleanable(true),
+                            ),
                     )
                     .child(
                         div()
@@ -682,7 +691,7 @@ impl IconsView {
                     .cursor_pointer()
                     .bg(if selected { p.selection } else { gpui_kit::transparent_black() })
                     .hover(|el| el.bg(p.hover))
-                    .text_xs()
+                    .text_sm()
                     .text_color(p.text)
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| handler(this, pick.clone(), cx))),
@@ -697,7 +706,7 @@ impl IconsView {
                 div()
                     .px_2()
                     .py_1()
-                    .text_xs()
+                    .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text_secondary)
                     .child(title.to_string()),
@@ -746,6 +755,7 @@ impl IconsView {
         let icon_size = (tile_w - 16.).clamp(48., 240.);
         let menu_path = path.clone();
         let menu_id = id.clone();
+        let view = cx.weak_entity();
         h_flex() // use v_flex via nested
             .id(SharedString::from(format!("tile-{id}")))
             .w(px(tile_w))
@@ -784,6 +794,7 @@ impl IconsView {
                         let fav_id = menu_id.clone();
                         let reveal_path = menu_path.clone();
                         let illustrator_path = menu_path.clone();
+                        let view = view.clone();
                         menu.item(PopupMenuItem::new("Open").on_click({
                             let open_path = open_path.clone();
                             move |_, _, cx| {
@@ -806,12 +817,19 @@ impl IconsView {
                         }))
                         .item(PopupMenuItem::new("Toggle favorite").on_click({
                             let fav_id = fav_id.clone();
+                            let view = view.clone();
                             move |_, _, cx| {
-                                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                                    if let Ok(mut client) = globals.worker.lock() {
-                                        let _ = client.icons_toggle_favorites(&[fav_id.clone()]);
+                                let _ = view.update(cx, |this, cx| {
+                                    match this.with_worker(|w| {
+                                        w.icons_toggle_favorites(&[fav_id.clone()])
+                                    }) {
+                                        Ok(snap) => this.apply_snap(snap, cx),
+                                        Err(err) => {
+                                            this.status = format!("Favorite failed: {err}");
+                                            cx.notify();
+                                        }
                                     }
-                                }
+                                });
                             }
                         }))
                         .item(PopupMenuItem::new("Open in Illustrator").on_click({
@@ -865,6 +883,7 @@ impl IconsView {
         let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - VARIANTS_W - 48.).max(200.);
         let tile = self.snap.icon_size as f32 + 28.;
         let cols = (((pane_w + TILE_GAP) / (tile + TILE_GAP)).floor() as usize).max(1);
+        let row_h = tile + TILE_ROW_EXTRA;
 
         let mut body = div()
             .id("icons-grid-scroll")
@@ -874,6 +893,7 @@ impl IconsView {
             .p_3()
             .overflow_y_scroll()
             .track_scroll(&self.grid_scroll)
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .bg(p.content_bg);
 
         if tiles.is_empty() {
@@ -891,17 +911,39 @@ impl IconsView {
                     }),
             );
         } else {
-            for (row_ix, chunk) in tiles.chunks(cols).enumerate() {
+            let total_rows = tiles.len().div_ceil(cols);
+            let scroll_y = (-px_f32(self.grid_scroll.offset().y)).max(0.);
+            let mut view_h = px_f32(self.grid_scroll.bounds().size.height);
+            if view_h < 1. {
+                view_h = (px_f32(window.viewport_size().height) - 140.).max(240.);
+            }
+            let first = ((scroll_y / row_h).floor() as usize).saturating_sub(GRID_VIRTUAL_OVERSCAN);
+            let visible =
+                ((view_h / row_h).ceil() as usize + GRID_VIRTUAL_OVERSCAN * 2 + 1).max(1);
+            let last = (first + visible).min(total_rows);
+            let top_pad = first as f32 * row_h;
+            let bottom_pad = total_rows.saturating_sub(last) as f32 * row_h;
+
+            if top_pad > 0. {
+                body = body.child(div().w_full().h(px(top_pad)).flex_none());
+            }
+            for row_ix in first..last {
+                let start = row_ix * cols;
+                let end = (start + cols).min(tiles.len());
                 let mut row = h_flex()
                     .gap(px(TILE_GAP))
                     .w_full()
+                    .h(px(row_h))
                     .flex_none()
                     .items_start();
-                for (col_ix, (tile_item, family)) in chunk.iter().enumerate() {
-                    let index = row_ix * cols + col_ix;
+                for (col_ix, (tile_item, family)) in tiles[start..end].iter().enumerate() {
+                    let index = start + col_ix;
                     row = row.child(self.render_tile(tile_item, family, tile, index, &p, cx));
                 }
                 body = body.child(row);
+            }
+            if bottom_pad > 0. {
+                body = body.child(div().w_full().h(px(bottom_pad)).flex_none());
             }
         }
 
@@ -1038,14 +1080,26 @@ impl IconsView {
         };
         let p = self.palette();
         let zoom = self.lightbox_zoom;
-        let size = (420.0 * zoom).clamp(120.0, 1600.0);
+        let size = (360.0 * zoom).clamp(96.0, 1400.0);
+        let card_bg = if self.dark {
+            hexa(0x2A_2A_2A, 0.96)
+        } else {
+            hexa(0xFF_FF_FF, 0.98)
+        };
+        let name = PathBuf::from(&path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(path.as_str())
+            .to_string();
         div()
             .id("icons-lightbox")
             .absolute()
             .inset_0()
-            .bg(hexa(0x00_00_00, 0.55))
+            .size_full()
+            .flex()
             .items_center()
             .justify_center()
+            .bg(hexa(0x00_00_00, 0.72))
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
@@ -1065,23 +1119,49 @@ impl IconsView {
             }))
             .child(
                 v_flex()
-                    .gap_2()
-                    .p_4()
-                    .rounded_lg()
-                    .bg(p.content_bg)
+                    .id("icons-lightbox-card")
+                    .gap_3()
+                    .p_5()
+                    .mx_6()
+                    .max_w(px(920.))
+                    .max_h_full()
+                    .rounded_xl()
+                    .bg(card_bg)
                     .border_1()
                     .border_color(p.border)
+                    .shadow_lg()
+                    .items_center()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
-                        img(PathBuf::from(&path))
-                            .size(px(size))
-                            .object_fit(ObjectFit::Contain),
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(size.min(720.)))
+                            .rounded_lg()
+                            .bg(if self.dark {
+                                hexa(0xFF_FF_FF, 0.06)
+                            } else {
+                                hexa(0xF3_F7_FB, 1.0)
+                            })
+                            .child(
+                                img(PathBuf::from(&path))
+                                    .size(px(size.min(680.)))
+                                    .object_fit(ObjectFit::Contain),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.text)
+                            .child(name),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(p.text_secondary)
-                            .child(path),
+                            .child("Scroll to zoom · click outside to close"),
                     ),
             )
             .into_any_element()

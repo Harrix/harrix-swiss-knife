@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::IconName;
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -431,9 +432,14 @@ impl CommandsView {
                             .id("caption-search")
                             .flex_1()
                             .min_w(px(CAPTION_SEARCH_MIN_W))
+                            .max_h(px(24.))
                             .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(Input::new(&self.search).cleanable(true)),
+                            .child(
+                                Input::new(&self.search)
+                                    .small()
+                                    .cleanable(true),
+                            ),
                     )
                     .child(
                         div()
