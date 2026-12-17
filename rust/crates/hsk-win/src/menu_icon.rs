@@ -3,15 +3,32 @@
 use std::ffi::c_void;
 use std::path::Path;
 
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F,
+};
+use windows::Win32::Graphics::Direct2D::{
+    D2D1CreateFactory, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+    D2D1_FEATURE_LEVEL_DEFAULT, D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT,
+    D2D1_RENDER_TARGET_USAGE_NONE, ID2D1Factory, ID2D1RenderTarget,
+};
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
+};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleDC,
-    CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CENTER,
-    DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FW_NORMAL, GetDC, HBITMAP,
-    OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HBITMAP,
+};
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICBitmap, IWICImagingFactory,
+    WICBitmapCacheOnLoad, WICBitmapLockRead, WICRect,
+};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON, SM_CYSMICON};
-use windows::core::PCWSTR;
+use windows::core::w;
 
 /// Logical menu icon size (clamped SM metrics; matches Python ~20px tray icons).
 pub fn menu_icon_px() -> i32 {
@@ -70,98 +87,135 @@ fn rasterize_svg(data: &[u8], size: u32) -> Option<HBITMAP> {
     create_dib(&pixels, size, size)
 }
 
-fn emoji_to_hbitmap(emoji: &str, size: i32) -> Option<HBITMAP> {
-    // Color emoji via GDI onto a zero-alpha DIB is invisible in Win32 menus
-    // (`MIIM_BITMAP` honors alpha). Paint onto an opaque 32-bpp DIB instead.
+fn ensure_com() {
+    // Tray thread may already be initialized; S_FALSE is fine.
     unsafe {
-        use windows::Win32::Foundation::COLORREF;
-        use windows::Win32::Graphics::Gdi::{
-            CreateSolidBrush, FillRect, GetStockObject, WHITE_BRUSH,
-        };
-
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: size,
-                biHeight: -size,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let bmp = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-        if bits.is_null() {
-            let _ = DeleteObject(bmp.into());
-            return None;
-        }
-
-        let screen = GetDC(Some(HWND::default()));
-        let mem = CreateCompatibleDC(Some(screen));
-        let _ = ReleaseDC(Some(HWND::default()), screen);
-        if mem.is_invalid() {
-            let _ = DeleteObject(bmp.into());
-            return None;
-        }
-        let old_bmp = SelectObject(mem, bmp.into());
-
-        let mut rc = RECT {
-            left: 0,
-            top: 0,
-            right: size,
-            bottom: size,
-        };
-        let brush = CreateSolidBrush(COLORREF(0x00_FF_FF_FF));
-        if !brush.is_invalid() {
-            let _ = FillRect(mem, &rc, brush);
-            let _ = DeleteObject(brush.into());
-        } else {
-            let stock = GetStockObject(WHITE_BRUSH);
-            if !stock.is_invalid() {
-                let _ = FillRect(mem, &rc, windows::Win32::Graphics::Gdi::HBRUSH(stock.0));
-            }
-        }
-
-        let font = CreateFontW(
-            size - 2,
-            0,
-            0,
-            0,
-            FW_NORMAL.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            DEFAULT_PITCH.0 as u32,
-            PCWSTR(wide("Segoe UI Emoji").as_ptr()),
-        );
-        let old_font = SelectObject(mem, font.into());
-        let _ = SetBkMode(mem, TRANSPARENT);
-        let _ = SetTextColor(mem, COLORREF(0));
-        let mut text = wide(emoji);
-        let _ = DrawTextW(
-            mem,
-            &mut text,
-            &mut rc,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-        );
-        SelectObject(mem, old_font);
-        SelectObject(mem, old_bmp);
-        let _ = DeleteObject(font.into());
-        let _ = DeleteDC(mem);
-
-        // Force opaque alpha — GDI text often leaves A=0 on DIBs.
-        let px = std::slice::from_raw_parts_mut(bits.cast::<u8>(), (size * size * 4) as usize);
-        for pixel in px.chunks_exact_mut(4) {
-            pixel[3] = 255;
-        }
-        Some(bmp)
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
+}
+
+/// Color emoji via Direct2D + DirectWrite (`ENABLE_COLOR_FONT`).
+///
+/// Plain GDI `DrawTextW` only paints the monochrome fallback of Segoe UI Emoji;
+/// Qt uses DirectWrite under the hood, which is why Python tray icons look colored.
+fn emoji_to_hbitmap(emoji: &str, size: i32) -> Option<HBITMAP> {
+    ensure_com();
+    let size_u = size as u32;
+    let pixels = unsafe { render_color_emoji_bgra(emoji, size_u) }?;
+    create_dib(&pixels, size_u, size_u)
+}
+
+unsafe fn render_color_emoji_bgra(emoji: &str, size: u32) -> Option<Vec<u8>> {
+    let wic: IWICImagingFactory =
+        CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+    let wic_bitmap: IWICBitmap = wic
+        .CreateBitmap(
+            size,
+            size,
+            &GUID_WICPixelFormat32bppPBGRA,
+            WICBitmapCacheOnLoad,
+        )
+        .ok()?;
+
+    let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
+    let props = D2D1_RENDER_TARGET_PROPERTIES {
+        r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        },
+        dpiX: 96.0,
+        dpiY: 96.0,
+        usage: D2D1_RENDER_TARGET_USAGE_NONE,
+        minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+    };
+    let rt: ID2D1RenderTarget = d2d
+        .CreateWicBitmapRenderTarget(&wic_bitmap, &props)
+        .ok()?;
+
+    let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
+    // Match Python `paint_centered_emoji` ~0.90 fill of the shorter side.
+    let font_size = (size as f32) * 0.90;
+    let format: IDWriteTextFormat = dwrite
+        .CreateTextFormat(
+            w!("Segoe UI Emoji"),
+            None,
+            DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            font_size,
+            w!("en-us"),
+        )
+        .ok()?;
+    let _ = format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    let _ = format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+
+    rt.BeginDraw();
+    let clear = D2D1_COLOR_F {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.0,
+    };
+    rt.Clear(Some(&clear));
+    let brush_color = D2D1_COLOR_F {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 1.0,
+    };
+    let brush = rt.CreateSolidColorBrush(&brush_color, None).ok()?;
+    let layout = D2D_RECT_F {
+        left: 0.0,
+        top: 0.0,
+        right: size as f32,
+        bottom: size as f32,
+    };
+    let text: Vec<u16> = emoji.encode_utf16().collect();
+    // Color fonts need this flag; without it Segoe UI Emoji is monochrome.
+    rt.DrawText(
+        &text,
+        &format,
+        &layout,
+        &brush,
+        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+        DWRITE_MEASURING_MODE_NATURAL,
+    );
+    rt.EndDraw(None, None).ok()?;
+
+    let rect = WICRect {
+        X: 0,
+        Y: 0,
+        Width: size as i32,
+        Height: size as i32,
+    };
+    let lock = wic_bitmap
+        .Lock(&rect, WICBitmapLockRead.0 as u32)
+        .ok()?;
+    let mut buf_size = 0u32;
+    let mut ptr: *mut u8 = std::ptr::null_mut();
+    lock.GetDataPointer(&mut buf_size, &mut ptr).ok()?;
+    if ptr.is_null() || buf_size == 0 {
+        return None;
+    }
+    let expected = size * size * 4;
+    let src = std::slice::from_raw_parts(ptr, buf_size as usize);
+    let mut out = vec![0u8; expected as usize];
+    let copy_len = out.len().min(src.len());
+    out[..copy_len].copy_from_slice(&src[..copy_len]);
+
+    // Premultiplied BGRA from WIC is what Win32 menu bitmaps expect.
+    // Ensure fully transparent pixels stay A=0; visible glyphs keep D2D alpha.
+    let mut any_visible = false;
+    for px in out.chunks_exact_mut(4) {
+        if px[3] > 8 {
+            any_visible = true;
+        }
+    }
+    if !any_visible {
+        return None;
+    }
+    Some(out)
 }
 
 fn create_dib(pixels: &[u8], width: u32, height: u32) -> Option<HBITMAP> {
@@ -187,10 +241,6 @@ fn create_dib(pixels: &[u8], width: u32, height: u32) -> Option<HBITMAP> {
         std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), pixels.len());
         Some(bmp)
     }
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// Destroy bitmaps created for a menu after `TrackPopupMenu` returns.
