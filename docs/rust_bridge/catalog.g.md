@@ -76,6 +76,8 @@ def build_catalog() -> dict[str, Any]:
             resolved = action_svg_path(icon_svg)
             if resolved is not None:
                 svg_path = str(Path(resolved))
+        # Prefer colored SVG for Win32 tray bitmaps; emoji is the fallback glyph.
+        tray_icon_path, tray_icon_emoji = _tray_icon_pair(svg_path=svg_path, emoji=icon)
         identity = action_identity_parts(action_cls)
         cli_hint = str(getattr(action_cls, "cli_hint", "") or "")
         cli_copy = build_cli_copy_command(cli_hint) if cli_available else ""
@@ -89,8 +91,11 @@ def build_catalog() -> dict[str, Any]:
                 "description": description,
                 "icon": icon,
                 "icon_svg": svg_path,
+                "tray_icon_path": tray_icon_path,
+                "tray_icon_emoji": tray_icon_emoji,
                 "group": group,
-                "group_icon": group_icons.get(group, ""),
+                "group_icon": group_icons.get(group, {}).get("emoji", ""),
+                "group_icon_path": group_icons.get(group, {}).get("path", ""),
                 "added_at": stamp,
                 "added_date": added_date,
                 "missing_added_at": not bool(stamp),

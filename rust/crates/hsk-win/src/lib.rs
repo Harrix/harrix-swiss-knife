@@ -1,6 +1,7 @@
 //! Windows shell helpers for the Harrix Swiss Knife Rust tray experiment.
 
 pub mod app_icon;
+pub mod menu_icon;
 pub mod single_instance;
 pub mod tray;
 pub mod window_vis;

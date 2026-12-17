@@ -15,9 +15,15 @@ pub struct CatalogItem {
     #[serde(default)]
     pub icon_svg: String,
     #[serde(default)]
+    pub tray_icon_path: String,
+    #[serde(default)]
+    pub tray_icon_emoji: String,
+    #[serde(default)]
     pub group: String,
     #[serde(default)]
     pub group_icon: String,
+    #[serde(default)]
+    pub group_icon_path: String,
     #[serde(default)]
     pub added_at: String,
     #[serde(default)]
@@ -123,48 +129,47 @@ impl Catalog {
 
     /// Tray menu like Python: alphabetical submenus, then root Main actions as leaves.
     pub fn to_tray_menu(&self) -> Vec<MenuItem> {
-        let mut submenu_titles: Vec<(String, String)> = Vec::new();
+        let mut submenu_titles: Vec<(String, String, String)> = Vec::new();
         for item in &self.items {
             if item.is_main() {
                 continue;
             }
             let title = item.display_group().to_string();
-            if !submenu_titles.iter().any(|(t, _)| t == &title) {
-                submenu_titles.push((title, item.group_icon.clone()));
+            if !submenu_titles.iter().any(|(t, _, _)| t == &title) {
+                submenu_titles.push((
+                    title,
+                    item.group_icon_path.clone(),
+                    item.group_icon.clone(),
+                ));
             }
         }
         submenu_titles.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
 
         let mut out: Vec<MenuItem> = submenu_titles
             .into_iter()
-            .map(|(group, group_icon)| {
+            .map(|(group, icon_path, icon_emoji)| {
                 let mut children: Vec<MenuItem> = self
                     .items
                     .iter()
                     .filter(|item| item.display_group() == group)
                     .map(|item| MenuItem {
                         id: item.id.clone(),
-                        title: format!(
-                            "{} {}",
-                            if item.icon.is_empty() {
-                                "•"
-                            } else {
-                                item.icon.as_str()
-                            },
-                            item.title
-                        ),
+                        title: item.title.clone(),
+                        icon_path: item.tray_icon_path.clone(),
+                        icon_emoji: if item.tray_icon_emoji.is_empty() {
+                            item.icon.clone()
+                        } else {
+                            item.tray_icon_emoji.clone()
+                        },
                         children: Vec::new(),
                     })
                     .collect();
                 children.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
-                let label = if group_icon.is_empty() {
-                    group
-                } else {
-                    format!("{group_icon} {group}")
-                };
                 MenuItem {
                     id: String::new(),
-                    title: label,
+                    title: group,
+                    icon_path,
+                    icon_emoji,
                     children,
                 }
             })
@@ -176,15 +181,13 @@ impl Catalog {
             .filter(|item| item.is_main())
             .map(|item| MenuItem {
                 id: item.id.clone(),
-                title: format!(
-                    "{} {}",
-                    if item.icon.is_empty() {
-                        "•"
-                    } else {
-                        item.icon.as_str()
-                    },
-                    item.title
-                ),
+                title: item.title.clone(),
+                icon_path: item.tray_icon_path.clone(),
+                icon_emoji: if item.tray_icon_emoji.is_empty() {
+                    item.icon.clone()
+                } else {
+                    item.tray_icon_emoji.clone()
+                },
                 children: Vec::new(),
             })
             .collect();

@@ -149,11 +149,18 @@ fn run() -> Result<()> {
     set_handler(move |event| {
         let _ = tray_tx.send(event);
     });
+    let quit_icon = project_root
+        .join("src/harrix_swiss_knife/assets/actions/symbol__not.svg");
     show_tray(Labels {
         tooltip: "Harrix Swiss Knife".into(),
         // Left-click opens Commands; tray menu matches Python (no synthetic Open item).
         open: String::new(),
         quit: "Exit".into(),
+        quit_icon_path: if quit_icon.is_file() {
+            quit_icon.to_string_lossy().into_owned()
+        } else {
+            String::new()
+        },
         items: catalog.to_tray_menu(),
     });
 

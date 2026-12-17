@@ -57,6 +57,8 @@ def build_catalog() -> dict[str, Any]:
             resolved = action_svg_path(icon_svg)
             if resolved is not None:
                 svg_path = str(Path(resolved))
+        # Prefer colored SVG for Win32 tray bitmaps; emoji is the fallback glyph.
+        tray_icon_path, tray_icon_emoji = _tray_icon_pair(svg_path=svg_path, emoji=icon)
         identity = action_identity_parts(action_cls)
         cli_hint = str(getattr(action_cls, "cli_hint", "") or "")
         cli_copy = build_cli_copy_command(cli_hint) if cli_available else ""
@@ -70,8 +72,11 @@ def build_catalog() -> dict[str, Any]:
                 "description": description,
                 "icon": icon,
                 "icon_svg": svg_path,
+                "tray_icon_path": tray_icon_path,
+                "tray_icon_emoji": tray_icon_emoji,
                 "group": group,
-                "group_icon": group_icons.get(group, ""),
+                "group_icon": group_icons.get(group, {}).get("emoji", ""),
+                "group_icon_path": group_icons.get(group, {}).get("path", ""),
                 "added_at": stamp,
                 "added_date": added_date,
                 "missing_added_at": not bool(stamp),
@@ -87,11 +92,42 @@ def build_catalog() -> dict[str, Any]:
     return {"items": items}
 
 
-def _group_icons() -> dict[str, str]:
-    """Map submenu title → emoji/icon from `get_menu_structure()`."""
-    icons: dict[str, str] = {}
+def _assets_dir() -> Path:
+    return Path(__file__).resolve().parents[1] / "assets"
+
+
+def _group_icons() -> dict[str, dict[str, str]]:
+    """Map submenu title → `{path, emoji}` for tray bitmaps."""
+    icons: dict[str, dict[str, str]] = {}
     for element in get_menu_structure():
         if isinstance(element, tuple) and len(element) == _MENU_SUBMENU_TUPLE_LEN:
             title, icon, _items = element
-            icons[str(title)] = str(icon or "")
+            spec = str(icon or "").strip()
+            path = _resolve_asset_svg(spec)
+            if path is not None:
+                icons[str(title)] = {"path": str(path), "emoji": ""}
+            else:
+                icons[str(title)] = {"path": "", "emoji": spec}
     return icons
+
+
+def _resolve_asset_svg(spec: str) -> Path | None:
+    """Resolve `py.svg` / Lucide-style names under `assets/` or `assets/actions/`."""
+    raw = (spec or "").strip()
+    if not raw:
+        return None
+    from_actions = action_svg_path(raw)
+    if from_actions is not None:
+        return from_actions
+    name = raw if raw.casefold().endswith(".svg") else f"{raw}.svg"
+    if Path(name).name != name or ".." in name:
+        return None
+    candidate = _assets_dir() / name
+    return candidate if candidate.is_file() else None
+
+
+def _tray_icon_pair(*, svg_path: str, emoji: str) -> tuple[str, str]:
+    """Return `(abs_svg_path, emoji)` for Win32 tray bitmaps."""
+    if svg_path:
+        return svg_path, ""
+    return "", (emoji or "").strip()

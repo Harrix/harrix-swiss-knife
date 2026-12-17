@@ -9,4 +9,5 @@ publish.workspace = true
 anyhow.workspace = true
 crossbeam-channel.workspace = true
 parking_lot.workspace = true
+resvg.workspace = true
 windows.workspace = true
