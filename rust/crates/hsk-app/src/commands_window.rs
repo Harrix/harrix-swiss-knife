@@ -541,16 +541,16 @@ impl CommandsView {
                         div()
                             .id("sidebar-scroll")
                             .size_full()
+                            .flex()
+                            .flex_col()
                             .overflow_y_scroll()
                             .track_scroll(&self.sidebar_scroll)
-                            .child(list),
+                            .child(list.flex_none()),
                     )
                     .child(
                         div()
                             .absolute()
-                            .top_0()
-                            .right_0()
-                            .bottom_0()
+                            .inset_0()
                             .child(Scrollbar::vertical(&self.sidebar_scroll)),
                     ),
             )
@@ -856,12 +856,12 @@ impl CommandsView {
             .id(SharedString::from(format!("grid-{section_id}")))
             .gap(px(CARD_GAP))
             .w_full()
-            .flex_shrink_0();
+            .flex_none();
         for chunk in items.chunks(cols) {
             let mut row = h_flex()
                 .gap(px(CARD_GAP))
                 .w_full()
-                .flex_shrink_0()
+                .flex_none()
                 .items_start();
             for item in chunk {
                 row = row.child(self.render_card(item, card_w, p, cx));
@@ -870,12 +870,13 @@ impl CommandsView {
         }
         v_flex()
             .id(SharedString::from(format!("sec-cards-{section_id}")))
-            .flex_shrink_0()
+            .flex_none()
             .gap_2()
             .w_full()
             .mb(px(CARD_GAP * 2.))
             .child(
                 div()
+                    .flex_none()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
@@ -890,27 +891,31 @@ impl CommandsView {
         let card_w = resolve_card_width(pane_w);
         let cols = (((pane_w + CARD_GAP) / (card_w + CARD_GAP)).floor() as usize).max(1);
 
-        // Non-flex scrollport with size_full: flex columns shrink section children and
-        // kill overflow; explicit card rows (not flex_wrap) give real content height.
+        // Match gpui-component Scrollable: flex column scrollport + flex_none
+        // children so content keeps its height and actually overflows.
         let mut body = div()
             .id("cards-scroll")
             .size_full()
+            .flex()
+            .flex_col()
             .p_4()
             .overflow_y_scroll()
             .track_scroll(&self.cards_scroll)
             .bg(p.content_bg);
 
+        let empty = || {
+            div()
+                .flex_none()
+                .p_8()
+                .text_sm()
+                .text_color(p.text_secondary)
+                .child("No matching commands")
+        };
+
         if self.newest_first {
             let items: Vec<CatalogItem> = self.visible_items().into_iter().cloned().collect();
             if items.is_empty() {
-                body = body.child(
-                    div()
-                        .flex_shrink_0()
-                        .p_8()
-                        .text_sm()
-                        .text_color(p.text_secondary)
-                        .child("No matching commands"),
-                );
+                body = body.child(empty());
             } else {
                 body = body.child(self.render_section_grid(
                     "newest",
@@ -940,14 +945,7 @@ impl CommandsView {
             }
             let groups = self.list_groups();
             if groups.is_empty() && !self.show_recent_strip() {
-                body = body.child(
-                    div()
-                        .flex_shrink_0()
-                        .p_8()
-                        .text_sm()
-                        .text_color(p.text_secondary)
-                        .child("No matching commands"),
-                );
+                body = body.child(empty());
             } else {
                 for group in groups {
                     let items: Vec<CatalogItem> = self
@@ -972,20 +970,21 @@ impl CommandsView {
             }
         }
 
+        // overflow_hidden on the flex item: without it the pane refuses to shrink
+        // below content height and the inner scrollport never gets a bound.
         div()
             .id("cards-pane")
             .relative()
             .flex_1()
             .min_h_0()
             .min_w_0()
+            .h_full()
             .overflow_hidden()
             .child(body)
             .child(
                 div()
                     .absolute()
-                    .top_0()
-                    .right_0()
-                    .bottom_0()
+                    .inset_0()
                     .child(Scrollbar::vertical(&self.cards_scroll)),
             )
     }
