@@ -13,13 +13,15 @@ use catalog::Catalog;
 use commands_window::{CommandsView, open_commands_window};
 use gpui_kit::*;
 use hsk_win::{InstanceRole, Labels, TrayEvent, claim_instance, set_handler, show_tray};
-use ipc::WorkerClient;
+use ipc::{Prefs, WorkerClient};
 use parking_lot::Mutex as ParkingMutex;
 use worker::{app_icon_path, find_project_root, spawn_worker};
 
 struct AppGlobals {
     worker: Arc<Mutex<WorkerClient>>,
     catalog: Catalog,
+    prefs: ParkingMutex<Prefs>,
+    icon_path: std::path::PathBuf,
     window: ParkingMutex<Option<WindowHandle<CommandsView>>>,
 }
 
@@ -65,7 +67,9 @@ fn show_or_open_window(cx: &mut App) {
     };
     let catalog = globals.catalog.clone();
     let worker = Arc::clone(&globals.worker);
-    let open = open_commands_window(catalog, worker, cx);
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let open = open_commands_window(catalog, worker, prefs, icon_path, cx);
     cx.spawn(async move |cx| {
         match open.await {
             Ok(handle) => {
@@ -118,15 +122,20 @@ fn run() -> Result<()> {
     let project_root = find_project_root()?;
     let worker_proc = spawn_worker(&project_root)?;
     let port = worker_proc.port;
-    let catalog = {
+    let (catalog, prefs) = {
         let mut client = WorkerClient::connect("127.0.0.1", port)?;
         client.ping()?;
-        client.list_catalog().context("list_catalog")?
+        let catalog = client.list_catalog().context("list_catalog")?;
+        let prefs = client.get_prefs().unwrap_or_default();
+        (catalog, prefs)
     };
     let worker_client = Arc::new(Mutex::new(WorkerClient::connect("127.0.0.1", port)?));
 
     let icon = app_icon_path(&project_root);
     hsk_win::tray::set_icon_file(Some(&icon));
+    if icon.is_file() {
+        let _ = hsk_win::apply_window_icons(Some(icon.as_path()));
+    }
 
     let (tray_tx, tray_rx) = crossbeam_channel::unbounded::<TrayEvent>();
     set_handler(move |event| {
@@ -142,6 +151,7 @@ fn run() -> Result<()> {
 
     let child_killer = Arc::new(ParkingMutex::new(Some(worker_proc)));
     let child_killer_for_app = Arc::clone(&child_killer);
+    let open_on_startup = prefs.show_on_startup;
 
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
@@ -151,10 +161,14 @@ fn run() -> Result<()> {
             cx.set_global(AppGlobals {
                 worker: Arc::clone(&worker_client),
                 catalog: catalog.clone(),
+                prefs: ParkingMutex::new(prefs),
+                icon_path: icon,
                 window: ParkingMutex::new(None),
             });
 
-            show_or_open_window(cx);
+            if open_on_startup {
+                show_or_open_window(cx);
+            }
 
             let killer = child_killer_for_app;
             cx.spawn(async move |cx| {

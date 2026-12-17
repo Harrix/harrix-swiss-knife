@@ -109,8 +109,71 @@ impl WorkerClient {
         Ok(())
     }
 
+    pub fn get_prefs(&mut self) -> Result<Prefs> {
+        let value = self.call("get_prefs", None)?;
+        serde_json::from_value(value).context("decode prefs")
+    }
+
+    pub fn set_show_on_startup(&mut self, enabled: bool) -> Result<Prefs> {
+        let params = serde_json::json!({ "enabled": enabled });
+        let value = self.call("set_show_on_startup", Some(params))?;
+        serde_json::from_value(value).context("decode prefs")
+    }
+
+    pub fn set_ui_theme(&mut self, theme: &str) -> Result<Prefs> {
+        let params = serde_json::json!({ "theme": theme });
+        let value = self.call("set_ui_theme", Some(params))?;
+        serde_json::from_value(value).context("decode prefs")
+    }
+
+    pub fn set_sort_mode(&mut self, mode: &str) -> Result<Prefs> {
+        let params = serde_json::json!({ "mode": mode });
+        let value = self.call("set_sort_mode", Some(params))?;
+        serde_json::from_value(value).context("decode prefs")
+    }
+
     pub fn shutdown(&mut self) -> Result<()> {
         let _ = self.call("shutdown", None)?;
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Prefs {
+    #[serde(default = "default_show_on_startup")]
+    pub show_on_startup: bool,
+    #[serde(default = "default_theme")]
+    pub ui_theme: String,
+    #[serde(default = "default_sort_mode")]
+    pub sort_mode: String,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            show_on_startup: true,
+            ui_theme: "light".into(),
+            sort_mode: "menu".into(),
+        }
+    }
+}
+
+fn default_show_on_startup() -> bool {
+    true
+}
+fn default_theme() -> String {
+    "light".into()
+}
+fn default_sort_mode() -> String {
+    "menu".into()
+}
+
+impl Prefs {
+    pub fn dark(&self) -> bool {
+        self.ui_theme.eq_ignore_ascii_case("dark")
+    }
+
+    pub fn newest_first(&self) -> bool {
+        self.sort_mode.eq_ignore_ascii_case("newest")
     }
 }

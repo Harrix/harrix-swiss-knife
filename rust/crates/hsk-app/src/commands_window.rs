@@ -1,62 +1,108 @@
-//! GPUI Commands window: Python HSK structure + rustyfiles Win11 Mica palette.
+//! GPUI Commands window: Python HSK structure + rustyfiles Win11 Mica chrome.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use gpui_kit::component::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::{TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::catalog::{Catalog, CatalogItem};
-use crate::ipc::WorkerClient;
-
-// Palette aligned with rustyfiles `Palette::light()` over Mica.
-fn selection_bg() -> Hsla {
-    hsla(0., 0., 0., 0.06)
-}
-fn brand() -> Hsla {
-    // HSK brand / Fluent accent fallback (#3a78bc ≈ rustyfiles default accent family)
-    hsla(210. / 360., 0.52, 0.48, 1.)
-}
-fn text_primary() -> Hsla {
-    hsla(0., 0., 0., 0.90)
-}
-fn text_muted() -> Hsla {
-    hsla(0., 0., 0., 0.62)
-}
-fn hairline() -> Hsla {
-    hsla(0., 0., 0., 0.07)
-}
-fn window_wash() -> Hsla {
-    // rustyfiles window_bg: #F3F3F3 @ 30%
-    hsla(0., 0., 0.95, 0.30)
-}
-fn sidebar_bg() -> Hsla {
-    // rustyfiles light: sidebar_bg white @ 0% (Mica shows through)
-    hsla(0., 0., 1., 0.0)
-}
-fn chrome_bg() -> Hsla {
-    hsla(0., 0., 0.92, 0.0)
-}
-fn content_bg() -> Hsla {
-    // rustyfiles content_bg: white @ 50%
-    hsla(0., 0., 1., 0.50)
-}
-fn card_bg() -> Hsla {
-    // rustyfiles tile_bg: white @ 70%
-    hsla(0., 0., 1., 0.70)
-}
-fn card_border() -> Hsla {
-    hsla(0., 0., 0., 0.07)
-}
-fn hover_bg() -> Hsla {
-    hsla(0., 0., 0., 0.04)
-}
+use crate::ipc::{Prefs, WorkerClient};
 
 const SIDEBAR_W: f32 = 280.;
-const CARD_W: f32 = 320.;
+const CARD_BASE_W: f32 = 320.;
 const CARD_H: f32 = 88.;
-const CARD_GAP: f32 = 12.;
+const CARD_GAP: f32 = 8.;
+const CARD_MIN_SCALE: f32 = 0.82;
+const TITLEBAR_CONTROLS_W: f32 = 138.;
+
+#[derive(Clone, Copy)]
+struct Palette {
+    window_bg: Hsla,
+    titlebar_bg: Hsla,
+    sidebar_bg: Hsla,
+    content_bg: Hsla,
+    tile_bg: Hsla,
+    tile_hover: Hsla,
+    border: Hsla,
+    text: Hsla,
+    text_secondary: Hsla,
+    hover: Hsla,
+    selection: Hsla,
+}
+
+impl Palette {
+    fn light() -> Self {
+        Self {
+            window_bg: hexa(0xF3_F3_F3, 0.30),
+            titlebar_bg: hexa(0xEB_EB_EB, 0.0),
+            sidebar_bg: hexa(0xFF_FF_FF, 0.0),
+            content_bg: hexa(0xFF_FF_FF, 0.50),
+            tile_bg: hexa(0xFF_FF_FF, 0.70),
+            tile_hover: hexa(0xF9_F9_F9, 0.50),
+            border: hexa(0x00_00_00, 0.07),
+            text: hexa(0x00_00_00, 0.90),
+            text_secondary: hexa(0x00_00_00, 0.62),
+            hover: hexa(0x00_00_00, 0.04),
+            selection: hexa(0x00_00_00, 0.06),
+        }
+    }
+
+    fn dark() -> Self {
+        Self {
+            window_bg: hexa(0x20_20_20, 0.40),
+            titlebar_bg: hexa(0x1C_1C_1C, 0.0),
+            sidebar_bg: hexa(0x00_00_00, 0.0),
+            content_bg: hexa(0x14_14_14, 0.45),
+            tile_bg: hexa(0xFF_FF_FF, 0.0512),
+            tile_hover: hexa(0xFF_FF_FF, 0.0837),
+            border: hexa(0xFF_FF_FF, 0.08),
+            text: hexa(0xFF_FF_FF, 0.94),
+            text_secondary: hexa(0xFF_FF_FF, 0.70),
+            hover: hexa(0xFF_FF_FF, 0.08),
+            selection: hexa(0xFF_FF_FF, 0.11),
+        }
+    }
+
+    fn from_dark(dark: bool) -> Self {
+        if dark {
+            Self::dark()
+        } else {
+            Self::light()
+        }
+    }
+}
+
+fn hexa(hex: u32, a: f32) -> Hsla {
+    let mut c = rgb(hex);
+    c.a = a;
+    c.into()
+}
+
+fn px_f32(value: Pixels) -> f32 {
+    f32::from(value)
+}
+
+fn resolve_card_width(available: f32) -> f32 {
+    if available <= 0. || CARD_BASE_W <= 0. {
+        return CARD_BASE_W;
+    }
+    let spacing = CARD_GAP;
+    let base = CARD_BASE_W;
+    let mut columns = ((available + spacing) / (base + spacing)).floor().max(1.);
+    let extra = columns + 1.;
+    let width_for_extra = (available - (extra - 1.) * spacing) / extra;
+    if width_for_extra / base >= CARD_MIN_SCALE {
+        columns = extra;
+    }
+    ((available - (columns - 1.) * spacing) / columns).max(1.)
+}
 
 pub struct CommandsView {
     catalog: Catalog,
@@ -65,6 +111,11 @@ pub struct CommandsView {
     selected_group: Option<String>,
     worker: Arc<Mutex<WorkerClient>>,
     status: String,
+    dark: bool,
+    newest_first: bool,
+    show_on_startup: bool,
+    cards_scroll: ScrollHandle,
+    sidebar_scroll: ScrollHandle,
     _search_sub: Subscription,
 }
 
@@ -72,6 +123,7 @@ impl CommandsView {
     pub fn new(
         catalog: Catalog,
         worker: Arc<Mutex<WorkerClient>>,
+        prefs: Prefs,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -100,23 +152,39 @@ impl CommandsView {
             selected_group: None,
             worker,
             status: String::new(),
+            dark: prefs.dark(),
+            newest_first: prefs.newest_first(),
+            show_on_startup: prefs.show_on_startup,
+            cards_scroll: ScrollHandle::new(),
+            sidebar_scroll: ScrollHandle::new(),
             _search_sub: search_sub,
         }
     }
 
+    fn palette(&self) -> Palette {
+        Palette::from_dark(self.dark)
+    }
+
     fn visible_items(&self) -> Vec<&CatalogItem> {
-        self.catalog
+        let mut items: Vec<&CatalogItem> = self
+            .catalog
             .filtered(&self.query)
             .into_iter()
             .filter(|item| match &self.selected_group {
-                Some(g) => item.display_group() == g,
-                None => true,
+                Some(g) if !self.newest_first => item.display_group() == g,
+                _ => true,
             })
-            .collect()
+            .collect();
+        if self.newest_first {
+            items.sort_by(|a, b| b.added_at.cmp(&a.added_at).then_with(|| a.title.cmp(&b.title)));
+        }
+        items
     }
 
     fn list_groups(&self) -> Vec<String> {
-        // Reuse catalog ordering, then filter to groups present after search.
+        if self.newest_first {
+            return Vec::new();
+        }
         let present: Vec<String> = {
             let mut g = Vec::new();
             for item in self.catalog.filtered(&self.query) {
@@ -148,45 +216,165 @@ impl CommandsView {
         cx.notify();
     }
 
+    fn persist_theme(&mut self, cx: &mut Context<Self>) {
+        let theme = if self.dark { "dark" } else { "light" };
+        if let Ok(mut client) = self.worker.lock() {
+            match client.set_ui_theme(theme) {
+                Ok(prefs) => self.dark = prefs.dark(),
+                Err(err) => self.status = format!("Could not save theme: {err}"),
+            }
+        }
+        cx.notify();
+    }
+
+    fn persist_sort(&mut self, newest: bool, cx: &mut Context<Self>) {
+        let mode = if newest { "newest" } else { "menu" };
+        if let Ok(mut client) = self.worker.lock() {
+            match client.set_sort_mode(mode) {
+                Ok(prefs) => self.newest_first = prefs.newest_first(),
+                Err(err) => {
+                    self.status = format!("Could not save sort: {err}");
+                    return;
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn persist_startup(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if let Ok(mut client) = self.worker.lock() {
+            match client.set_show_on_startup(enabled) {
+                Ok(prefs) => self.show_on_startup = prefs.show_on_startup,
+                Err(err) => {
+                    self.status = format!("Could not save startup: {err}");
+                    return;
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let newest = self.newest_first;
+        let dark = self.dark;
+
+        TitleBar::new()
+            .bg(p.titlebar_bg)
+            .border_color(gpui_kit::transparent_black())
+            .child(
+                h_flex()
+                    .id("caption-tools")
+                    .h_full()
+                    .w(px(content_w))
+                    .min_w_0()
+                    .px_3()
+                    .gap_2()
+                    .items_center()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .flex_shrink_0()
+                            .child("Commands"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(160.))
+                            .max_w(px(480.))
+                            .child(Input::new(&self.search).cleanable(true)),
+                    )
+                    .child(
+                        Checkbox::new("newest-first")
+                            .label("Newest first")
+                            .checked(newest)
+                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                this.persist_sort(*checked, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("theme-toggle")
+                            .ghost()
+                            .icon(if dark {
+                                IconName::Sun
+                            } else {
+                                IconName::Moon
+                            })
+                            .tooltip(if dark {
+                                "Switch to light theme"
+                            } else {
+                                "Switch to dark theme"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.dark = !this.dark;
+                                this.persist_theme(cx);
+                            })),
+                    ),
+            )
+    }
+
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
         let groups = self.list_groups();
         let selected = self.selected_group.clone();
         let total = self.catalog.filtered(&self.query).len();
+        let show_on_startup = self.show_on_startup;
 
         let mut list = v_flex()
             .id("sidebar-list")
             .gap_0p5()
             .p_2()
             .flex_1()
-            .overflow_y_scroll();
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.sidebar_scroll);
 
-        list = list.child(self.section_header_row(
-            "All".into(),
-            total,
-            selected.is_none(),
-            None,
-            cx,
-        ));
-
-        for group in groups {
-            let items: Vec<CatalogItem> = self
-                .catalog
-                .filtered(&self.query)
-                .into_iter()
-                .filter(|i| i.display_group() == group)
-                .cloned()
-                .collect();
-            let count = items.len();
-            let is_sel = selected.as_deref() == Some(group.as_str());
+        if self.newest_first {
             list = list.child(self.section_header_row(
-                group.clone(),
-                count,
-                is_sel,
-                Some(group.clone()),
+                "Newest".into(),
+                total,
+                true,
+                None,
+                &p,
                 cx,
             ));
-            for item in items {
-                list = list.child(self.command_list_row(&item, cx));
+            for item in self.visible_items() {
+                list = list.child(self.command_list_row(item, &p, cx));
+            }
+        } else {
+            list = list.child(self.section_header_row(
+                "All".into(),
+                total,
+                selected.is_none(),
+                None,
+                &p,
+                cx,
+            ));
+            for group in groups {
+                let items: Vec<CatalogItem> = self
+                    .catalog
+                    .filtered(&self.query)
+                    .into_iter()
+                    .filter(|i| i.display_group() == group)
+                    .cloned()
+                    .collect();
+                let count = items.len();
+                let is_sel = selected.as_deref() == Some(group.as_str());
+                list = list.child(self.section_header_row(
+                    group.clone(),
+                    count,
+                    is_sel,
+                    Some(group.clone()),
+                    &p,
+                    cx,
+                ));
+                for item in items {
+                    list = list.child(self.command_list_row(&item, &p, cx));
+                }
             }
         }
 
@@ -194,19 +382,49 @@ impl CommandsView {
             .id("sidebar")
             .w(px(SIDEBAR_W))
             .h_full()
-            .bg(sidebar_bg())
+            .bg(p.sidebar_bg)
             .border_r_1()
-            .border_color(hairline())
+            .border_color(p.border)
             .child(
                 div()
                     .px_3()
                     .py_2()
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(text_muted())
+                    .text_color(p.text_secondary)
                     .child(format!("{total} commands")),
             )
-            .child(list)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list)
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .right_0()
+                            .bottom_0()
+                            .child(Scrollbar::vertical(&self.sidebar_scroll)),
+                    ),
+            )
+            .child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(p.border)
+                    .child(
+                        Checkbox::new("show-on-startup")
+                            .label("Show at program startup")
+                            .checked(show_on_startup)
+                            .tooltip("Open this window when Harrix Swiss Knife starts")
+                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                this.persist_startup(*checked, cx);
+                            })),
+                    ),
+            )
     }
 
     fn section_header_row(
@@ -215,8 +433,12 @@ impl CommandsView {
         count: usize,
         selected: bool,
         group: Option<String>,
+        p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let hover = p.hover;
+        let selection = p.selection;
+        let text = p.text;
         h_flex()
             .id(SharedString::from(format!("sec-{label}")))
             .px_2()
@@ -225,8 +447,8 @@ impl CommandsView {
             .items_center()
             .rounded_md()
             .cursor_pointer()
-            .when(selected, |el| el.bg(selection_bg()))
-            .when(!selected, |el| el.hover(|el| el.bg(hover_bg())))
+            .when(selected, |el| el.bg(selection))
+            .when(!selected, |el| el.hover(|el| el.bg(hover)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.selected_group = group.clone();
                 cx.notify();
@@ -237,12 +459,17 @@ impl CommandsView {
                     .min_w_0()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(text_primary())
+                    .text_color(text)
                     .child(format!("{label} ({count})")),
             )
     }
 
-    fn command_list_row(&self, item: &CatalogItem, cx: &mut Context<Self>) -> impl IntoElement {
+    fn command_list_row(
+        &self,
+        item: &CatalogItem,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let id = item.id.clone();
         let title = item.title.clone();
         let icon = if item.icon.is_empty() {
@@ -250,6 +477,8 @@ impl CommandsView {
         } else {
             item.icon.clone()
         };
+        let hover = p.hover;
+        let text = p.text;
 
         h_flex()
             .id(SharedString::from(format!("list-{}", item.id)))
@@ -260,7 +489,7 @@ impl CommandsView {
             .items_center()
             .rounded_md()
             .cursor_pointer()
-            .hover(|el| el.bg(hover_bg()))
+            .hover(|el| el.bg(hover))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run_action(&id, &title, cx);
             }))
@@ -279,12 +508,18 @@ impl CommandsView {
                     .text_ellipsis()
                     .whitespace_nowrap()
                     .text_sm()
-                    .text_color(text_primary())
+                    .text_color(text)
                     .child(item.title.clone()),
             )
     }
 
-    fn render_card(&self, item: &CatalogItem, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_card(
+        &self,
+        item: &CatalogItem,
+        card_w: f32,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let id = item.id.clone();
         let title = item.title.clone();
         let icon = if item.icon.is_empty() {
@@ -292,11 +527,29 @@ impl CommandsView {
         } else {
             item.icon.clone()
         };
-        let description = item.description.trim().to_string();
+        let mut description = item.description.trim().to_string();
+        if self.newest_first {
+            let overline = if item.added_at.is_empty() {
+                "No added date".to_string()
+            } else {
+                format!("Added {}", item.added_at)
+            };
+            if description.is_empty() {
+                description = overline;
+            } else {
+                description = format!("{overline} · {description}");
+            }
+        }
+
+        let tile_bg = p.tile_bg;
+        let tile_hover = p.tile_hover;
+        let border = p.border;
+        let text = p.text;
+        let muted = p.text_secondary;
 
         h_flex()
             .id(SharedString::from(format!("card-{}", item.id)))
-            .w(px(CARD_W))
+            .w(px(card_w))
             .h(px(CARD_H))
             .flex_shrink_0()
             .flex_grow_0()
@@ -306,10 +559,11 @@ impl CommandsView {
             .items_center()
             .rounded_lg()
             .border_1()
-            .border_color(card_border())
-            .bg(card_bg())
+            .border_color(border)
+            .bg(tile_bg)
             .cursor_pointer()
-            .hover(|el| el.bg(selection_bg()).border_color(brand()))
+            // rustyfiles / Fluent: quiet fill hover, not an accent outline
+            .hover(|el| el.bg(tile_hover))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run_action(&id, &title, cx);
             }))
@@ -330,7 +584,7 @@ impl CommandsView {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(text_primary())
+                            .text_color(text)
                             .overflow_hidden()
                             .text_ellipsis()
                             .whitespace_nowrap()
@@ -340,9 +594,8 @@ impl CommandsView {
                         el.child(
                             div()
                                 .text_xs()
-                                .text_color(text_muted())
+                                .text_color(muted)
                                 .overflow_hidden()
-                                // Two lines like FluentCommandCard (Python).
                                 .line_clamp(2)
                                 .child(description),
                         )
@@ -350,76 +603,126 @@ impl CommandsView {
             )
     }
 
-    fn render_cards(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let groups = self.list_groups();
+    fn render_cards(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - 32.).max(CARD_BASE_W);
+        let card_w = resolve_card_width(pane_w);
 
         let mut body = v_flex()
             .id("cards-scroll")
-            .flex_1()
-            .min_h_0()
+            .size_full()
             .gap_5()
             .p_4()
             .overflow_y_scroll()
-            .bg(content_bg());
+            .track_scroll(&self.cards_scroll)
+            .bg(p.content_bg);
 
-        if groups.is_empty() {
-            return body.child(
-                div()
-                    .p_8()
-                    .text_sm()
-                    .text_color(text_muted())
-                    .child("No matching commands"),
-            );
-        }
-
-        for group in groups {
-            let items: Vec<CatalogItem> = self
-                .visible_items()
-                .into_iter()
-                .filter(|i| i.display_group() == group)
-                .cloned()
-                .collect();
+        if self.newest_first {
+            let items: Vec<CatalogItem> = self.visible_items().into_iter().cloned().collect();
             if items.is_empty() {
-                continue;
+                body = body.child(
+                    div()
+                        .p_8()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child("No matching commands"),
+                );
+            } else {
+                let mut grid = h_flex()
+                    .id("grid-newest")
+                    .gap(px(CARD_GAP))
+                    .flex_wrap()
+                    .items_start()
+                    .content_start()
+                    .w_full();
+                for item in &items {
+                    grid = grid.child(self.render_card(item, card_w, &p, cx));
+                }
+                body = body.child(
+                    v_flex()
+                        .gap_2()
+                        .w_full()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(format!("Newest ({})", items.len())),
+                        )
+                        .child(grid),
+                );
             }
-
-            let mut grid = h_flex()
-                .id(SharedString::from(format!("grid-{group}")))
-                .gap(px(CARD_GAP))
-                .flex_wrap()
-                .items_start()
-                .content_start()
-                .w_full();
-            for item in &items {
-                grid = grid.child(self.render_card(item, cx));
-            }
-
-            body = body.child(
-                v_flex()
-                    .id(SharedString::from(format!("sec-cards-{group}")))
-                    .gap_2()
-                    .w_full()
-                    .child(
-                        h_flex()
-                            .items_center()
+        } else {
+            let groups = self.list_groups();
+            if groups.is_empty() {
+                body = body.child(
+                    div()
+                        .p_8()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child("No matching commands"),
+                );
+            } else {
+                for group in groups {
+                    let items: Vec<CatalogItem> = self
+                        .visible_items()
+                        .into_iter()
+                        .filter(|i| i.display_group() == group)
+                        .cloned()
+                        .collect();
+                    if items.is_empty() {
+                        continue;
+                    }
+                    let mut grid = h_flex()
+                        .id(SharedString::from(format!("grid-{group}")))
+                        .gap(px(CARD_GAP))
+                        .flex_wrap()
+                        .items_start()
+                        .content_start()
+                        .w_full();
+                    for item in &items {
+                        grid = grid.child(self.render_card(item, card_w, &p, cx));
+                    }
+                    body = body.child(
+                        v_flex()
+                            .id(SharedString::from(format!("sec-cards-{group}")))
                             .gap_2()
+                            .w_full()
                             .child(
                                 div()
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(text_primary())
+                                    .text_color(p.text)
                                     .child(format!("{group} ({})", items.len())),
-                            ),
-                    )
-                    .child(grid),
-            );
+                            )
+                            .child(grid),
+                    );
+                }
+            }
         }
-        body
+
+        div()
+            .id("cards-pane")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
+            .child(body)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .bottom_0()
+                    .child(Scrollbar::vertical(&self.cards_scroll)),
+            )
     }
 }
 
 impl Render for CommandsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
         let status = if self.status.is_empty() {
             "Click a command or card to run · Right-click the tray for the full menu".to_string()
         } else {
@@ -429,31 +732,9 @@ impl Render for CommandsView {
         v_flex()
             .id("commands-root")
             .size_full()
-            .bg(window_wash())
-            .text_color(text_primary())
-            .child(
-                h_flex()
-                    .id("commands-header")
-                    .px_4()
-                    .py_3()
-                    .gap_3()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(hairline())
-                    .bg(chrome_bg())
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Commands"),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .max_w(px(480.))
-                            .child(Input::new(&self.search).cleanable(true)),
-                    ),
-            )
+            .bg(p.window_bg)
+            .text_color(p.text)
+            .child(self.render_titlebar(window, cx))
             .child(
                 h_flex()
                     .id("commands-body")
@@ -461,7 +742,7 @@ impl Render for CommandsView {
                     .min_h_0()
                     .overflow_hidden()
                     .child(self.render_sidebar(cx))
-                    .child(self.render_cards(cx)),
+                    .child(self.render_cards(window, cx)),
             )
             .child(
                 h_flex()
@@ -469,12 +750,12 @@ impl Render for CommandsView {
                     .px_4()
                     .py_2()
                     .border_t_1()
-                    .border_color(hairline())
-                    .bg(chrome_bg())
+                    .border_color(p.border)
+                    .bg(p.titlebar_bg)
                     .child(
                         div()
                             .text_xs()
-                            .text_color(text_muted())
+                            .text_color(p.text_secondary)
                             .child(status),
                     ),
             )
@@ -484,6 +765,8 @@ impl Render for CommandsView {
 pub fn open_commands_window(
     catalog: Catalog,
     worker: Arc<Mutex<WorkerClient>>,
+    prefs: Prefs,
+    icon_path: PathBuf,
     cx: &mut App,
 ) -> Task<anyhow::Result<WindowHandle<CommandsView>>> {
     let want = size(px(1280.), px(800.));
@@ -501,23 +784,19 @@ pub fn open_commands_window(
         None => Bounds::centered(None, want, cx),
     };
 
-    cx.open_window(
-        WindowOptions {
-            // Start maximized (restore size kept for un-maximize); native caption buttons.
-            window_bounds: Some(WindowBounds::Maximized(restored)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Commands — Harrix Swiss Knife".into()),
-                appears_transparent: false,
-                ..Default::default()
-            }),
-            window_decorations: Some(WindowDecorations::Server),
-            window_background: WindowBackgroundAppearance::MicaBackdrop,
-            window_min_size: Some(size(px(800.), px(520.))),
-            ..Default::default()
-        },
-        move |window, cx| {
-            window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
-            cx.new(|cx| CommandsView::new(catalog, worker, window, cx))
-        },
-    )
+    let mut options = TitleBar::window_options();
+    options.window_bounds = Some(WindowBounds::Maximized(restored));
+    options.window_background = WindowBackgroundAppearance::MicaBackdrop;
+    options.window_min_size = Some(size(px(800.), px(520.)));
+    if let Some(titlebar) = options.titlebar.as_mut() {
+        titlebar.title = Some("Commands — Harrix Swiss Knife".into());
+    }
+
+    cx.open_window(options, move |window, cx| {
+        window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        if icon_path.is_file() {
+            let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
+        }
+        cx.new(|cx| CommandsView::new(catalog, worker, prefs, window, cx))
+    })
 }

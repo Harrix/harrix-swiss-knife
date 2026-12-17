@@ -12,6 +12,14 @@ from PySide6.QtCore import QObject, QTimer, Slot
 from PySide6.QtNetwork import QHostAddress, QTcpServer, QTcpSocket
 from PySide6.QtWidgets import QApplication
 
+from harrix_swiss_knife.config_model import (
+    get_main_window_sort_mode,
+    get_show_main_window_on_startup,
+    get_ui_theme,
+    set_main_window_sort_mode,
+    set_show_main_window_on_startup,
+    set_ui_theme,
+)
 from harrix_swiss_knife.rust_bridge.catalog import build_action_index, build_catalog
 
 if TYPE_CHECKING:
@@ -88,6 +96,17 @@ class _JsonLineSession(QObject):
                 self._reply(req_id, ok=True, result={"pong": True})
             elif method == "list_catalog":
                 self._reply(req_id, ok=True, result=build_catalog())
+            elif method == "get_prefs":
+                self._reply(req_id, ok=True, result=_prefs_payload())
+            elif method == "set_show_on_startup":
+                set_show_main_window_on_startup(enabled=bool(params.get("enabled")))
+                self._reply(req_id, ok=True, result=_prefs_payload())
+            elif method == "set_ui_theme":
+                set_ui_theme(theme=str(params.get("theme") or "light"))
+                self._reply(req_id, ok=True, result=_prefs_payload())
+            elif method == "set_sort_mode":
+                set_main_window_sort_mode(mode=str(params.get("mode") or "menu"))
+                self._reply(req_id, ok=True, result=_prefs_payload())
             elif method == "run_action":
                 action_id = str(params.get("id") or "")
                 self._run_action(req_id, action_id)
@@ -140,6 +159,15 @@ class _JsonLineSession(QObject):
 
         # Always hop onto the Qt event loop (socket slots are already on it, but keep explicit).
         QTimer.singleShot(0, _invoke)
+
+
+def _prefs_payload() -> dict[str, Any]:
+    """Return Commands-window prefs shared with the Rust shell."""
+    return {
+        "show_on_startup": get_show_main_window_on_startup(),
+        "ui_theme": get_ui_theme(),
+        "sort_mode": get_main_window_sort_mode(),
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
