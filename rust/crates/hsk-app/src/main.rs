@@ -134,8 +134,9 @@ fn run() -> Result<()> {
     });
     show_tray(Labels {
         tooltip: "Harrix Swiss Knife".into(),
-        open: "Open Commands".into(),
-        quit: "Quit".into(),
+        // Left-click opens Commands; tray menu matches Python (no synthetic Open item).
+        open: String::new(),
+        quit: "Exit".into(),
         items: catalog.to_tray_menu(),
     });
 

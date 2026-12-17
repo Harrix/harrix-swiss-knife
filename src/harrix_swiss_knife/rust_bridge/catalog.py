@@ -14,6 +14,8 @@ from harrix_swiss_knife.qt_action_icon import action_svg_path
 if TYPE_CHECKING:
     from harrix_swiss_knife.actions.common.base import ActionBase
 
+_MENU_SUBMENU_TUPLE_LEN = 3
+
 
 def build_action_index() -> dict[str, type[ActionBase]]:
     """Map `On*` class name → class from the tray menu structure."""
@@ -25,10 +27,11 @@ def build_action_index() -> dict[str, type[ActionBase]]:
 def build_catalog() -> dict[str, Any]:
     """Return `{ "items": [ ... ] }` for `list_catalog` IPC."""
     added = load_action_added_at()
+    group_icons = _group_icons()
     items: list[dict[str, Any]] = []
     for action_cls, group in iter_menu_actions_with_category(get_menu_structure()):
         if action_cls.__name__ == "OnExit":
-            # Rust tray owns Quit.
+            # Rust tray owns Exit.
             continue
         title = strip_md_inline_code_markers(str(getattr(action_cls, "title", "") or action_cls.__name__))
         description = ""
@@ -50,7 +53,18 @@ def build_catalog() -> dict[str, Any]:
                 "icon": icon,
                 "icon_svg": svg_path,
                 "group": group,
+                "group_icon": group_icons.get(group, ""),
                 "added_at": added.get(action_cls.__name__, ""),
             }
         )
     return {"items": items}
+
+
+def _group_icons() -> dict[str, str]:
+    """Map submenu title → emoji/icon from `get_menu_structure()`."""
+    icons: dict[str, str] = {}
+    for element in get_menu_structure():
+        if isinstance(element, tuple) and len(element) == _MENU_SUBMENU_TUPLE_LEN:
+            title, icon, _items = element
+            icons[str(title)] = str(icon or "")
+    return icons

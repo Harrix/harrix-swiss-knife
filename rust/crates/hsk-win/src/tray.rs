@@ -66,7 +66,6 @@ static ICON_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 const WM_CMD: u32 = WM_APP + 21;
 const WM_TRAY: u32 = WM_APP + 22;
 const ICON_ID: u32 = 1;
-const ID_OPEN: usize = 1;
 const ID_QUIT: usize = 2;
 const ID_ACTION_BASE: usize = 100;
 const GESTURE_SLACK_MS: u64 = 250;
@@ -359,18 +358,28 @@ fn show_menu(hwnd: HWND) {
         let Ok(menu) = CreatePopupMenu() else {
             return;
         };
-        let open = wide(&labels.open);
-        let quit = wide(&labels.quit);
-        let _ = AppendMenuW(menu, MF_STRING, ID_OPEN, PCWSTR(open.as_ptr()));
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-
+        // Match Python tray: no synthetic "Open Commands" — left-click opens the window;
+        // catalog is submenus + root Main actions, then Exit.
         let mut next_id = ID_ACTION_BASE;
         let mut id_map = HashMap::new();
-        append_catalog(menu, &labels.items, &mut next_id, &mut id_map);
+
+        // Split submenus vs root leaves so a separator can sit between them (Python style).
+        let (submenus, roots): (Vec<&MenuItem>, Vec<&MenuItem>) = labels
+            .items
+            .iter()
+            .partition(|item| !item.children.is_empty());
+        let submenus: Vec<MenuItem> = submenus.into_iter().cloned().collect();
+        let roots: Vec<MenuItem> = roots.into_iter().cloned().collect();
+        append_catalog(menu, &submenus, &mut next_id, &mut id_map);
+        if !submenus.is_empty() && !roots.is_empty() {
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        }
+        append_catalog(menu, &roots, &mut next_id, &mut id_map);
 
         if !labels.items.is_empty() {
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         }
+        let quit = wide(&labels.quit);
         let _ = AppendMenuW(menu, MF_STRING, ID_QUIT, PCWSTR(quit.as_ptr()));
 
         let mut pt = POINT::default();
@@ -388,11 +397,15 @@ fn show_menu(hwnd: HWND) {
         let _ = DestroyMenu(menu);
         let id = cmd.0 as usize;
         match id {
-            ID_OPEN => emit(TrayEvent::Open),
             ID_QUIT => emit(TrayEvent::Quit),
             _ => {
                 if let Some(action) = id_map.get(&id) {
-                    emit(TrayEvent::RunAction(action.clone()));
+                    // OnCommands → show GPUI window instead of Python MainWindow.
+                    if action == "OnCommands" {
+                        emit(TrayEvent::Open);
+                    } else {
+                        emit(TrayEvent::RunAction(action.clone()));
+                    }
                 }
             }
         }

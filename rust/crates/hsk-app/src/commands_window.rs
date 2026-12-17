@@ -1,4 +1,4 @@
-//! GPUI Commands window: Python HSK structure + rustyfiles-style Win11 Mica chrome.
+//! GPUI Commands window: Python HSK structure + rustyfiles Win11 Mica palette.
 
 use std::sync::{Arc, Mutex};
 
@@ -10,41 +10,47 @@ use gpui_kit::*;
 use crate::catalog::{Catalog, CatalogItem};
 use crate::ipc::WorkerClient;
 
-/// Soft brand selection (HSK ui_chrome).
+// Palette aligned with rustyfiles `Palette::light()` over Mica.
 fn selection_bg() -> Hsla {
-    hsla(210. / 360., 0.40, 0.93, 0.88)
+    hsla(0., 0., 0., 0.06)
 }
 fn brand() -> Hsla {
+    // HSK brand / Fluent accent fallback (#3a78bc ≈ rustyfiles default accent family)
     hsla(210. / 360., 0.52, 0.48, 1.)
 }
 fn text_primary() -> Hsla {
-    hsla(0., 0., 0.12, 1.)
+    hsla(0., 0., 0., 0.90)
 }
 fn text_muted() -> Hsla {
-    hsla(220. / 360., 0.08, 0.38, 1.)
+    hsla(0., 0., 0., 0.62)
 }
 fn hairline() -> Hsla {
-    hsla(210. / 360., 0.08, 0.72, 0.55)
+    hsla(0., 0., 0., 0.07)
 }
-/// Light veil over Win11 Mica so wallpaper tint shows (rustyfiles-style washes).
 fn window_wash() -> Hsla {
-    hsla(210. / 360., 0.10, 0.96, 0.18)
+    // rustyfiles window_bg: #F3F3F3 @ 30%
+    hsla(0., 0., 0.95, 0.30)
 }
-/// Distinct greyer left pane over Mica (must read clearly greyer than the cards pane).
 fn sidebar_bg() -> Hsla {
-    hsla(210. / 360., 0.04, 0.62, 0.72)
+    // rustyfiles light: sidebar_bg white @ 0% (Mica shows through)
+    hsla(0., 0., 1., 0.0)
 }
 fn chrome_bg() -> Hsla {
-    hsla(210. / 360., 0.05, 0.78, 0.45)
+    hsla(0., 0., 0.92, 0.0)
+}
+fn content_bg() -> Hsla {
+    // rustyfiles content_bg: white @ 50%
+    hsla(0., 0., 1., 0.50)
 }
 fn card_bg() -> Hsla {
-    hsla(0., 0., 1., 0.78)
+    // rustyfiles tile_bg: white @ 70%
+    hsla(0., 0., 1., 0.70)
 }
 fn card_border() -> Hsla {
-    hsla(210. / 360., 0.08, 0.70, 0.65)
+    hsla(0., 0., 0., 0.07)
 }
 fn hover_bg() -> Hsla {
-    hsla(210. / 360., 0.20, 0.92, 0.55)
+    hsla(0., 0., 0., 0.04)
 }
 
 const SIDEBAR_W: f32 = 280.;
@@ -56,7 +62,6 @@ pub struct CommandsView {
     catalog: Catalog,
     search: Entity<InputState>,
     query: String,
-    /// Highlighted section in the list / cards (`None` = show all sections).
     selected_group: Option<String>,
     worker: Arc<Mutex<WorkerClient>>,
     status: String,
@@ -111,14 +116,25 @@ impl CommandsView {
     }
 
     fn list_groups(&self) -> Vec<String> {
-        let mut groups = Vec::new();
-        for item in self.catalog.filtered(&self.query) {
-            let g = item.display_group().to_string();
-            if !groups.iter().any(|x| x == &g) {
-                groups.push(g);
+        // Reuse catalog ordering, then filter to groups present after search.
+        let present: Vec<String> = {
+            let mut g = Vec::new();
+            for item in self.catalog.filtered(&self.query) {
+                let name = item.display_group().to_string();
+                if !g.iter().any(|x| x == &name) {
+                    g.push(name);
+                }
+            }
+            g
+        };
+        let mut ordered = self.catalog.groups_for_ui();
+        ordered.retain(|g| present.iter().any(|p| p == g));
+        for p in present {
+            if !ordered.iter().any(|g| g == &p) {
+                ordered.push(p);
             }
         }
-        groups
+        ordered
     }
 
     fn run_action(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
@@ -144,7 +160,6 @@ impl CommandsView {
             .flex_1()
             .overflow_y_scroll();
 
-        // "All" header — clears section filter.
         list = list.child(self.section_header_row(
             "All".into(),
             total,
@@ -170,7 +185,6 @@ impl CommandsView {
                 Some(group.clone()),
                 cx,
             ));
-            // Always expanded: indented commands under the section (Python list pane).
             for item in items {
                 list = list.child(self.command_list_row(&item, cx));
             }
@@ -211,9 +225,7 @@ impl CommandsView {
             .items_center()
             .rounded_md()
             .cursor_pointer()
-            .when(selected, |el| {
-                el.bg(selection_bg()).border_l_2().border_color(brand())
-            })
+            .when(selected, |el| el.bg(selection_bg()))
             .when(!selected, |el| el.hover(|el| el.bg(hover_bg())))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.selected_group = group.clone();
@@ -224,7 +236,7 @@ impl CommandsView {
                     .flex_1()
                     .min_w_0()
                     .text_sm()
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(text_primary())
                     .child(format!("{label} ({count})")),
             )
@@ -280,7 +292,7 @@ impl CommandsView {
         } else {
             item.icon.clone()
         };
-        let description = truncate_desc(&item.description, 96);
+        let description = item.description.trim().to_string();
 
         h_flex()
             .id(SharedString::from(format!("card-{}", item.id)))
@@ -296,7 +308,6 @@ impl CommandsView {
             .border_1()
             .border_color(card_border())
             .bg(card_bg())
-            .shadow_sm()
             .cursor_pointer()
             .hover(|el| el.bg(selection_bg()).border_color(brand()))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -305,7 +316,7 @@ impl CommandsView {
             .child(
                 div()
                     .text_2xl()
-                    .w(px(36.))
+                    .w(px(40.))
                     .flex_shrink_0()
                     .child(icon),
             )
@@ -331,8 +342,8 @@ impl CommandsView {
                                 .text_xs()
                                 .text_color(text_muted())
                                 .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
+                                // Two lines like FluentCommandCard (Python).
+                                .line_clamp(2)
                                 .child(description),
                         )
                     }),
@@ -340,16 +351,7 @@ impl CommandsView {
     }
 
     fn render_cards(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let groups = {
-            let mut g = Vec::new();
-            for item in &self.visible_items() {
-                let name = item.display_group().to_string();
-                if !g.iter().any(|x| x == &name) {
-                    g.push(name);
-                }
-            }
-            g
-        };
+        let groups = self.list_groups();
 
         let mut body = v_flex()
             .id("cards-scroll")
@@ -358,7 +360,7 @@ impl CommandsView {
             .gap_5()
             .p_4()
             .overflow_y_scroll()
-            .bg(window_wash());
+            .bg(content_bg());
 
         if groups.is_empty() {
             return body.child(
@@ -405,14 +407,8 @@ impl CommandsView {
                                 div()
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(brand())
-                                    .child(group.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(text_muted())
-                                    .child(format!("({})", items.len())),
+                                    .text_color(text_primary())
+                                    .child(format!("{group} ({})", items.len())),
                             ),
                     )
                     .child(grid),
@@ -420,16 +416,6 @@ impl CommandsView {
         }
         body
     }
-}
-
-fn truncate_desc(text: &str, max_chars: usize) -> String {
-    let trimmed = text.trim();
-    if trimmed.chars().count() <= max_chars {
-        return trimmed.to_string();
-    }
-    let mut out: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
-    out.push('…');
-    out
 }
 
 impl Render for CommandsView {
@@ -440,10 +426,10 @@ impl Render for CommandsView {
             self.status.clone()
         };
 
-        // No opaque root fill — Win11 Mica must show through between chrome/cards.
         v_flex()
             .id("commands-root")
             .size_full()
+            .bg(window_wash())
             .text_color(text_primary())
             .child(
                 h_flex()
@@ -500,21 +486,36 @@ pub fn open_commands_window(
     worker: Arc<Mutex<WorkerClient>>,
     cx: &mut App,
 ) -> Task<anyhow::Result<WindowHandle<CommandsView>>> {
-    let bounds = Bounds::centered(None, size(px(1120.), px(740.)), cx);
+    let want = size(px(1280.), px(800.));
+    let restored = match cx.primary_display() {
+        Some(d) => {
+            let area = d.visible_bounds();
+            let w = want.width.min(area.size.width);
+            let h = want.height.min(area.size.height);
+            let origin = point(
+                area.origin.x + (area.size.width - w) / 2.,
+                area.origin.y + (area.size.height - h) / 2.,
+            );
+            Bounds::new(origin, size(w, h))
+        }
+        None => Bounds::centered(None, want, cx),
+    };
+
     cx.open_window(
         WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            // Start maximized (restore size kept for un-maximize); native caption buttons.
+            window_bounds: Some(WindowBounds::Maximized(restored)),
             titlebar: Some(TitlebarOptions {
                 title: Some("Commands — Harrix Swiss Knife".into()),
-                appears_transparent: true,
+                appears_transparent: false,
                 ..Default::default()
             }),
+            window_decorations: Some(WindowDecorations::Server),
             window_background: WindowBackgroundAppearance::MicaBackdrop,
             window_min_size: Some(size(px(800.), px(520.))),
             ..Default::default()
         },
         move |window, cx| {
-            // Apply Mica before the first frame paints opaque defaults.
             window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
             cx.new(|cx| CommandsView::new(catalog, worker, window, cx))
         },
