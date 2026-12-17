@@ -37,6 +37,8 @@ struct Palette {
     border: Hsla,
     text: Hsla,
     text_secondary: Hsla,
+    /// Card overline (section · Added …) — Fluent accent caption.
+    accent_text: Hsla,
     hover: Hsla,
     selection: Hsla,
     caution_bg: Hsla,
@@ -54,6 +56,7 @@ impl Palette {
             border: hexa(0x00_00_00, 0.07),
             text: hexa(0x00_00_00, 0.90),
             text_secondary: hexa(0x00_00_00, 0.62),
+            accent_text: hexa(0x3A_78_BC, 1.0),
             hover: hexa(0x00_00_00, 0.04),
             selection: hexa(0x00_00_00, 0.06),
             caution_bg: hexa(CAUTION_BG_LIGHT, 0.85),
@@ -71,6 +74,7 @@ impl Palette {
             border: hexa(0xFF_FF_FF, 0.08),
             text: hexa(0xFF_FF_FF, 0.94),
             text_secondary: hexa(0xFF_FF_FF, 0.70),
+            accent_text: hexa(0x8F_BB_E0, 1.0),
             hover: hexa(0xFF_FF_FF, 0.08),
             selection: hexa(0xFF_FF_FF, 0.11),
             caution_bg: hexa(CAUTION_BG_DARK, 0.90),
@@ -367,80 +371,71 @@ impl CommandsView {
         }
     }
 
-    fn render_titlebar(&self, window: &Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
-        // Title only — interactive tools live in the client toolbar so Windows
-        // HTCAPTION / TitleBar Drag cannot swallow clicks.
+        let newest = self.newest_first;
+        let dark = self.dark;
+        // Single caption row like Python `_build_caption_tools` (search + sort + theme).
         TitleBar::new()
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
             .child(
                 h_flex()
-                    .id("caption-title")
+                    .id("caption-tools")
                     .h_full()
                     .w(px(content_w))
                     .min_w_0()
                     .px_3()
+                    .gap_2()
                     .items_center()
+                    .overflow_hidden()
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
+                            .flex_1()
+                            .min_w(px(160.))
+                            .max_w(px(480.))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(Input::new(&self.search).cleanable(true)),
+                    )
+                    .child(
+                        div()
                             .flex_shrink_0()
-                            .child("Commands"),
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Checkbox::new("newest-first")
+                                    .label("Newest first")
+                                    .checked(newest)
+                                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                        this.persist_sort(*checked, cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Button::new("theme-toggle")
+                                    .ghost()
+                                    .icon(if dark {
+                                        IconName::Sun
+                                    } else {
+                                        IconName::Moon
+                                    })
+                                    .tooltip(if dark {
+                                        "Switch to light theme"
+                                    } else {
+                                        "Switch to dark theme"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.dark = !this.dark;
+                                        this.persist_theme(cx);
+                                    })),
+                            ),
                     ),
-            )
-    }
-
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = self.palette();
-        let newest = self.newest_first;
-        let dark = self.dark;
-        h_flex()
-            .id("commands-toolbar")
-            .flex_shrink_0()
-            .w_full()
-            .h(px(40.))
-            .px_3()
-            .gap_2()
-            .items_center()
-            .border_b_1()
-            .border_color(p.border)
-            .bg(p.titlebar_bg)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(160.))
-                    .max_w(px(480.))
-                    .child(Input::new(&self.search).cleanable(true)),
-            )
-            .child(
-                Checkbox::new("newest-first")
-                    .label("Newest first")
-                    .checked(newest)
-                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                        this.persist_sort(*checked, cx);
-                    })),
-            )
-            .child(
-                Button::new("theme-toggle")
-                    .ghost()
-                    .icon(if dark {
-                        IconName::Sun
-                    } else {
-                        IconName::Moon
-                    })
-                    .tooltip(if dark {
-                        "Switch to light theme"
-                    } else {
-                        "Switch to dark theme"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.dark = !this.dark;
-                        this.persist_theme(cx);
-                    })),
             )
     }
 
@@ -743,19 +738,25 @@ impl CommandsView {
         } else {
             item.icon.clone()
         };
-        let mut description = item.description.trim().to_string();
-        if self.newest_first {
-            let overline = if item.missing_added_at || item.added_date.is_empty() {
-                "No added date".to_string()
-            } else {
-                format!("Added {}", item.added_date)
-            };
-            if description.is_empty() {
-                description = overline;
-            } else {
-                description = format!("{overline} · {description}");
+        // Match Python FluentCommandCard: overline above title (section · Added …).
+        let show_meta = self.newest_first || !self.query.trim().is_empty();
+        let mut overline_parts: Vec<String> = Vec::new();
+        if show_meta {
+            let section = item.display_group();
+            if !section.is_empty() {
+                overline_parts.push(section.to_string());
             }
         }
+        if self.newest_first {
+            if item.missing_added_at || item.added_date.is_empty() {
+                overline_parts.push("No added date".into());
+            } else {
+                overline_parts.push(format!("Added {}", item.added_date));
+            }
+        }
+        let overline = overline_parts.join(" · ");
+        let description = item.description.trim().to_string();
+        let desc_lines = if overline.is_empty() { 2 } else { 1 };
 
         let tile_bg = if item.missing_added_at && self.newest_first {
             p.caution_bg
@@ -766,6 +767,7 @@ impl CommandsView {
         let border = p.border;
         let text = p.text;
         let muted = p.text_secondary;
+        let accent = p.accent_text;
         let menu_item = item.clone();
         let stats_id = item.id.clone();
 
@@ -800,10 +802,21 @@ impl CommandsView {
             )
             .child(
                 v_flex()
-                    .gap_0p5()
+                    .gap_0()
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
+                    .when(!overline.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(accent)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(overline),
+                        )
+                    })
                     .child(
                         div()
                             .text_sm()
@@ -820,7 +833,7 @@ impl CommandsView {
                                 .text_xs()
                                 .text_color(muted)
                                 .overflow_hidden()
-                                .line_clamp(2)
+                                .line_clamp(desc_lines)
                                 .child(description),
                         )
                     }),
@@ -994,7 +1007,6 @@ impl Render for CommandsView {
             .bg(p.window_bg)
             .text_color(p.text)
             .child(self.render_titlebar(window, cx))
-            .child(self.render_toolbar(cx))
             .child(
                 h_flex()
                     .id("commands-body")
