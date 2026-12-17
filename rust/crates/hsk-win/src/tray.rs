@@ -12,7 +12,6 @@ use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
     NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
-use windows::Win32::Graphics::Gdi::HBITMAP;
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetCursorPos, GetMessageW, GetSystemMetrics, HICON, HMENU, IMAGE_ICON, LR_DEFAULTCOLOR,
@@ -271,7 +270,7 @@ fn run_commands(hwnd: HWND) {
         match cmd {
             Cmd::Show(l) => {
                 let tip = l.tooltip.clone();
-                STATE.with(|s| s.borrow_mut().0.replace(l));
+                STATE.with(|s| s.borrow_mut().0.replace(l.clone()));
                 if !ensure_icon(hwnd, &tip) {
                     let mut nid = base(hwnd);
                     nid.uFlags = NIF_TIP | NIF_SHOWTIP;
@@ -280,9 +279,12 @@ fn run_commands(hwnd: HWND) {
                         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
                     }
                 }
+                // After the icon is up: fill the bitmap cache (Python builds QIcons once).
+                warm_menu_icons(&l);
             }
             Cmd::Hide => {
                 STATE.with(|s| s.borrow_mut().0 = None);
+                menu_icon::clear_cache();
                 remove_icon(hwnd);
             }
             Cmd::IconPath(path) => {
@@ -328,7 +330,24 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-unsafe fn attach_icon(menu: HMENU, position: u32, item: &MenuItem, bitmaps: &mut Vec<HBITMAP>) {
+fn warm_menu_icons(labels: &Labels) {
+    fn walk(items: &[MenuItem]) {
+        for item in items {
+            menu_icon::warm(&item.icon_path, &item.icon_emoji);
+            if !item.children.is_empty() {
+                walk(&item.children);
+            }
+        }
+    }
+    walk(&labels.items);
+    if !labels.quit_icon_path.is_empty() {
+        menu_icon::warm(&labels.quit_icon_path, "");
+    } else {
+        menu_icon::warm("", "×");
+    }
+}
+
+unsafe fn attach_icon(menu: HMENU, position: u32, item: &MenuItem) {
     if let Some(bmp) = menu_icon::bitmap_for(&item.icon_path, &item.icon_emoji) {
         let info = MENUITEMINFOW {
             cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
@@ -337,7 +356,6 @@ unsafe fn attach_icon(menu: HMENU, position: u32, item: &MenuItem, bitmaps: &mut
             ..Default::default()
         };
         let _ = SetMenuItemInfoW(menu, position, true, &info);
-        bitmaps.push(bmp);
     }
 }
 
@@ -346,7 +364,6 @@ unsafe fn append_catalog(
     items: &[MenuItem],
     next_id: &mut usize,
     id_map: &mut HashMap<usize, String>,
-    bitmaps: &mut Vec<HBITMAP>,
     position: &mut u32,
 ) {
     for item in items {
@@ -355,7 +372,7 @@ unsafe fn append_catalog(
                 continue;
             };
             let mut sub_pos = 0u32;
-            append_catalog(sub, &item.children, next_id, id_map, bitmaps, &mut sub_pos);
+            append_catalog(sub, &item.children, next_id, id_map, &mut sub_pos);
             let title = wide(&item.title);
             let _ = AppendMenuW(
                 menu,
@@ -363,7 +380,7 @@ unsafe fn append_catalog(
                 sub.0 as usize,
                 PCWSTR(title.as_ptr()),
             );
-            attach_icon(menu, *position, item, bitmaps);
+            attach_icon(menu, *position, item);
             *position += 1;
         } else if item.id.is_empty() {
             continue;
@@ -373,7 +390,7 @@ unsafe fn append_catalog(
             id_map.insert(id, item.id.clone());
             let title = wide(&item.title);
             let _ = AppendMenuW(menu, MF_STRING, id, PCWSTR(title.as_ptr()));
-            attach_icon(menu, *position, item, bitmaps);
+            attach_icon(menu, *position, item);
             *position += 1;
         }
     }
@@ -392,7 +409,6 @@ fn show_menu(hwnd: HWND) {
         // catalog is submenus + root Main actions, then Exit.
         let mut next_id = ID_ACTION_BASE;
         let mut id_map = HashMap::new();
-        let mut bitmaps: Vec<HBITMAP> = Vec::new();
         let mut position = 0u32;
 
         // Split submenus vs root leaves so a separator can sit between them (Python style).
@@ -402,26 +418,12 @@ fn show_menu(hwnd: HWND) {
             .partition(|item| !item.children.is_empty());
         let submenus: Vec<MenuItem> = submenus.into_iter().cloned().collect();
         let roots: Vec<MenuItem> = roots.into_iter().cloned().collect();
-        append_catalog(
-            menu,
-            &submenus,
-            &mut next_id,
-            &mut id_map,
-            &mut bitmaps,
-            &mut position,
-        );
+        append_catalog(menu, &submenus, &mut next_id, &mut id_map, &mut position);
         if !submenus.is_empty() && !roots.is_empty() {
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
             position += 1;
         }
-        append_catalog(
-            menu,
-            &roots,
-            &mut next_id,
-            &mut id_map,
-            &mut bitmaps,
-            &mut position,
-        );
+        append_catalog(menu, &roots, &mut next_id, &mut id_map, &mut position);
 
         if !labels.items.is_empty() {
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
@@ -441,7 +443,7 @@ fn show_menu(hwnd: HWND) {
             },
             children: Vec::new(),
         };
-        attach_icon(menu, position, &exit_item, &mut bitmaps);
+        attach_icon(menu, position, &exit_item);
 
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
@@ -456,7 +458,6 @@ fn show_menu(hwnd: HWND) {
             None,
         );
         let _ = DestroyMenu(menu);
-        menu_icon::destroy_bitmaps(&bitmaps);
         let id = cmd.0 as usize;
         match id {
             ID_QUIT => emit(TrayEvent::Quit),

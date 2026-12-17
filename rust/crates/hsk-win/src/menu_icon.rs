@@ -1,5 +1,10 @@
 //! Rasterize tray menu icons (SVG / emoji) to `HBITMAP` for Win32 menus.
+//!
+//! Bitmaps are cached for the tray thread lifetime so opening the menu does not
+//! re-run resvg / DirectWrite for every row (that was multi-second on cold open).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::Path;
 
@@ -30,6 +35,19 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON, SM_CYSMICON};
 use windows::core::w;
 
+type CacheKey = (String, String, i32);
+
+thread_local! {
+    static ICON_CACHE: RefCell<HashMap<CacheKey, HBITMAP>> = RefCell::new(HashMap::new());
+    static EMOJI_FX: RefCell<Option<EmojiFactories>> = const { RefCell::new(None) };
+}
+
+struct EmojiFactories {
+    wic: IWICImagingFactory,
+    d2d: ID2D1Factory,
+    dwrite: IDWriteFactory,
+}
+
 /// Logical menu icon size (clamped SM metrics; matches Python ~20px tray icons).
 pub fn menu_icon_px() -> i32 {
     unsafe {
@@ -40,14 +58,36 @@ pub fn menu_icon_px() -> i32 {
 }
 
 /// Build an `HBITMAP` for a tray row: prefer SVG path, else emoji glyph.
+///
+/// Results are cached on the tray thread; callers must not `DeleteObject` them.
 pub fn bitmap_for(icon_path: &str, icon_emoji: &str) -> Option<HBITMAP> {
     let size = menu_icon_px();
-    if !icon_path.is_empty() {
-        if let Some(bmp) = svg_file_to_hbitmap(Path::new(icon_path), size as u32) {
+    let path = icon_path.trim();
+    let emoji = icon_emoji.trim();
+    let key = (path.to_string(), emoji.to_string(), size);
+    ICON_CACHE.with(|cache| {
+        if let Some(bmp) = cache.borrow().get(&key).copied() {
+            if !bmp.is_invalid() {
+                return Some(bmp);
+            }
+        }
+        let bmp = rasterize_uncached(path, emoji, size)?;
+        cache.borrow_mut().insert(key, bmp);
+        Some(bmp)
+    })
+}
+
+/// Pre-rasterize icons for a menu tree so the first right-click is instant.
+pub fn warm(path: &str, emoji: &str) {
+    let _ = bitmap_for(path, emoji);
+}
+
+fn rasterize_uncached(path: &str, emoji: &str, size: i32) -> Option<HBITMAP> {
+    if !path.is_empty() {
+        if let Some(bmp) = svg_file_to_hbitmap(Path::new(path), size as u32) {
             return Some(bmp);
         }
     }
-    let emoji = icon_emoji.trim();
     if !emoji.is_empty() && !emoji.eq_ignore_ascii_case("•") {
         return emoji_to_hbitmap(emoji, size);
     }
@@ -94,21 +134,41 @@ fn ensure_com() {
     }
 }
 
+fn emoji_factories() -> Option<EmojiFactories> {
+    ensure_com();
+    unsafe {
+        let wic: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
+        let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
+        Some(EmojiFactories { wic, d2d, dwrite })
+    }
+}
+
 /// Color emoji via Direct2D + DirectWrite (`ENABLE_COLOR_FONT`).
 ///
 /// Plain GDI `DrawTextW` only paints the monochrome fallback of Segoe UI Emoji;
 /// Qt uses DirectWrite under the hood, which is why Python tray icons look colored.
 fn emoji_to_hbitmap(emoji: &str, size: i32) -> Option<HBITMAP> {
-    ensure_com();
     let size_u = size as u32;
-    let pixels = unsafe { render_color_emoji_bgra(emoji, size_u) }?;
+    let pixels = EMOJI_FX.with(|slot| {
+        if slot.borrow().is_none() {
+            *slot.borrow_mut() = emoji_factories();
+        }
+        let fx = slot.borrow();
+        let fx = fx.as_ref()?;
+        unsafe { render_color_emoji_bgra(fx, emoji, size_u) }
+    })?;
     create_dib(&pixels, size_u, size_u)
 }
 
-unsafe fn render_color_emoji_bgra(emoji: &str, size: u32) -> Option<Vec<u8>> {
-    let wic: IWICImagingFactory =
-        CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
-    let wic_bitmap: IWICBitmap = wic
+unsafe fn render_color_emoji_bgra(
+    fx: &EmojiFactories,
+    emoji: &str,
+    size: u32,
+) -> Option<Vec<u8>> {
+    let wic_bitmap: IWICBitmap = fx
+        .wic
         .CreateBitmap(
             size,
             size,
@@ -117,7 +177,6 @@ unsafe fn render_color_emoji_bgra(emoji: &str, size: u32) -> Option<Vec<u8>> {
         )
         .ok()?;
 
-    let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
     let props = D2D1_RENDER_TARGET_PROPERTIES {
         r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
         pixelFormat: D2D1_PIXEL_FORMAT {
@@ -129,14 +188,15 @@ unsafe fn render_color_emoji_bgra(emoji: &str, size: u32) -> Option<Vec<u8>> {
         usage: D2D1_RENDER_TARGET_USAGE_NONE,
         minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
     };
-    let rt: ID2D1RenderTarget = d2d
+    let rt: ID2D1RenderTarget = fx
+        .d2d
         .CreateWicBitmapRenderTarget(&wic_bitmap, &props)
         .ok()?;
 
-    let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
     // Match Python `paint_centered_emoji` ~0.90 fill of the shorter side.
     let font_size = (size as f32) * 0.90;
-    let format: IDWriteTextFormat = dwrite
+    let format: IDWriteTextFormat = fx
+        .dwrite
         .CreateTextFormat(
             w!("Segoe UI Emoji"),
             None,
@@ -204,12 +264,11 @@ unsafe fn render_color_emoji_bgra(emoji: &str, size: u32) -> Option<Vec<u8>> {
     let copy_len = out.len().min(src.len());
     out[..copy_len].copy_from_slice(&src[..copy_len]);
 
-    // Premultiplied BGRA from WIC is what Win32 menu bitmaps expect.
-    // Ensure fully transparent pixels stay A=0; visible glyphs keep D2D alpha.
     let mut any_visible = false;
-    for px in out.chunks_exact_mut(4) {
+    for px in out.chunks_exact(4) {
         if px[3] > 8 {
             any_visible = true;
+            break;
         }
     }
     if !any_visible {
@@ -243,13 +302,17 @@ fn create_dib(pixels: &[u8], width: u32, height: u32) -> Option<HBITMAP> {
     }
 }
 
-/// Destroy bitmaps created for a menu after `TrackPopupMenu` returns.
-pub fn destroy_bitmaps(bitmaps: &[HBITMAP]) {
-    for bmp in bitmaps {
-        if !bmp.is_invalid() {
-            unsafe {
-                let _ = DeleteObject((*bmp).into());
+/// Drop cached menu bitmaps (call when the tray is hidden / shutting down).
+pub fn clear_cache() {
+    ICON_CACHE.with(|cache| {
+        let mut map = cache.borrow_mut();
+        for bmp in map.values() {
+            if !bmp.is_invalid() {
+                unsafe {
+                    let _ = DeleteObject((*bmp).into());
+                }
             }
         }
-    }
+        map.clear();
+    });
 }
