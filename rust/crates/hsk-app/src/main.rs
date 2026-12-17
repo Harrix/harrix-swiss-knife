@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use catalog::Catalog;
-use commands_window::{CommandsView, open_commands_window};
+use commands_window::open_commands_window;
 use gpui_kit::*;
 use hsk_win::{InstanceRole, Labels, TrayEvent, claim_instance, set_handler, show_tray};
 use ipc::{Prefs, WorkerClient};
@@ -22,7 +22,7 @@ pub struct AppGlobals {
     catalog: Catalog,
     prefs: ParkingMutex<Prefs>,
     icon_path: std::path::PathBuf,
-    window: ParkingMutex<Option<WindowHandle<CommandsView>>>,
+    window: ParkingMutex<Option<AnyWindowHandle>>,
 }
 
 impl Global for AppGlobals {}

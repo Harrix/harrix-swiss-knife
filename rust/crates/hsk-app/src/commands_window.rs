@@ -9,6 +9,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -114,6 +115,27 @@ fn copy_text(cx: &mut App, text: impl Into<String>) {
     cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
 }
 
+/// Keep kit widgets (Input/Button/Checkbox) on the same light/dark mode as our Palette.
+fn apply_commands_theme(dark: bool, cx: &mut App) {
+    Theme::change(
+        if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        None,
+        cx,
+    );
+    // Root paints theme background under the window; keep it clear for Mica.
+    Theme::update(cx, |t| t.background = transparent_black());
+}
+
+fn sync_app_prefs(prefs: Prefs, cx: &mut App) {
+    if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+        *globals.prefs.lock() = prefs;
+    }
+}
+
 pub struct CommandsView {
     catalog: Catalog,
     search: Entity<InputState>,
@@ -162,6 +184,8 @@ impl CommandsView {
             }
         });
         search.update(cx, |s, cx| s.focus(window, cx));
+        let dark = prefs.dark();
+        apply_commands_theme(dark, cx);
         Self {
             catalog,
             search,
@@ -169,7 +193,7 @@ impl CommandsView {
             focused_section: None,
             worker,
             status: String::new(),
-            dark: prefs.dark(),
+            dark,
             newest_first: prefs.newest_first(),
             show_on_startup: prefs.show_on_startup,
             recent_ids,
@@ -292,10 +316,14 @@ impl CommandsView {
         let theme = if self.dark { "dark" } else { "light" };
         if let Ok(mut client) = self.worker.lock() {
             match client.set_ui_theme(theme) {
-                Ok(prefs) => self.dark = prefs.dark(),
+                Ok(prefs) => {
+                    self.dark = prefs.dark();
+                    sync_app_prefs(prefs, cx);
+                }
                 Err(err) => self.status = format!("Could not save theme: {err}"),
             }
         }
+        apply_commands_theme(self.dark, cx);
         cx.notify();
     }
 
@@ -303,7 +331,10 @@ impl CommandsView {
         let mode = if newest { "newest" } else { "menu" };
         if let Ok(mut client) = self.worker.lock() {
             match client.set_sort_mode(mode) {
-                Ok(prefs) => self.newest_first = prefs.newest_first(),
+                Ok(prefs) => {
+                    self.newest_first = prefs.newest_first();
+                    sync_app_prefs(prefs, cx);
+                }
                 Err(err) => {
                     self.status = format!("Could not save sort: {err}");
                     return;
@@ -316,7 +347,10 @@ impl CommandsView {
     fn persist_startup(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if let Ok(mut client) = self.worker.lock() {
             match client.set_show_on_startup(enabled) {
-                Ok(prefs) => self.show_on_startup = prefs.show_on_startup,
+                Ok(prefs) => {
+                    self.show_on_startup = prefs.show_on_startup;
+                    sync_app_prefs(prefs, cx);
+                }
                 Err(err) => {
                     self.status = format!("Could not save startup: {err}");
                     return;
@@ -333,25 +367,22 @@ impl CommandsView {
         }
     }
 
-    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_titlebar(&self, window: &Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
-        let newest = self.newest_first;
-        let dark = self.dark;
-
+        // Title only — interactive tools live in the client toolbar so Windows
+        // HTCAPTION / TitleBar Drag cannot swallow clicks.
         TitleBar::new()
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
             .child(
                 h_flex()
-                    .id("caption-tools")
+                    .id("caption-title")
                     .h_full()
                     .w(px(content_w))
                     .min_w_0()
                     .px_3()
-                    .gap_2()
                     .items_center()
-                    .overflow_hidden()
                     .child(
                         div()
                             .text_sm()
@@ -359,40 +390,57 @@ impl CommandsView {
                             .text_color(p.text)
                             .flex_shrink_0()
                             .child("Commands"),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(160.))
-                            .max_w(px(480.))
-                            .child(Input::new(&self.search).cleanable(true)),
-                    )
-                    .child(
-                        Checkbox::new("newest-first")
-                            .label("Newest first")
-                            .checked(newest)
-                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                                this.persist_sort(*checked, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("theme-toggle")
-                            .ghost()
-                            .icon(if dark {
-                                IconName::Sun
-                            } else {
-                                IconName::Moon
-                            })
-                            .tooltip(if dark {
-                                "Switch to light theme"
-                            } else {
-                                "Switch to dark theme"
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.dark = !this.dark;
-                                this.persist_theme(cx);
-                            })),
                     ),
+            )
+    }
+
+    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let newest = self.newest_first;
+        let dark = self.dark;
+        h_flex()
+            .id("commands-toolbar")
+            .flex_shrink_0()
+            .w_full()
+            .h(px(40.))
+            .px_3()
+            .gap_2()
+            .items_center()
+            .border_b_1()
+            .border_color(p.border)
+            .bg(p.titlebar_bg)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(160.))
+                    .max_w(px(480.))
+                    .child(Input::new(&self.search).cleanable(true)),
+            )
+            .child(
+                Checkbox::new("newest-first")
+                    .label("Newest first")
+                    .checked(newest)
+                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                        this.persist_sort(*checked, cx);
+                    })),
+            )
+            .child(
+                Button::new("theme-toggle")
+                    .ghost()
+                    .icon(if dark {
+                        IconName::Sun
+                    } else {
+                        IconName::Moon
+                    })
+                    .tooltip(if dark {
+                        "Switch to light theme"
+                    } else {
+                        "Switch to dark theme"
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.dark = !this.dark;
+                        this.persist_theme(cx);
+                    })),
             )
     }
 
@@ -411,12 +459,10 @@ impl CommandsView {
 
         let mut list = v_flex()
             .id("sidebar-list")
+            .w_full()
+            .flex_shrink_0()
             .gap_0p5()
-            .p_2()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.sidebar_scroll);
+            .p_2();
 
         if self.newest_first {
             list = list.child(self.section_header_row(
@@ -495,7 +541,15 @@ impl CommandsView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(list)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .id("sidebar-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.sidebar_scroll)
+                            .child(list),
+                    )
                     .child(
                         div()
                             .absolute()
@@ -537,6 +591,7 @@ impl CommandsView {
         let text = p.text;
         h_flex()
             .id(SharedString::from(format!("sec-{label}")))
+            .flex_shrink_0()
             .px_2()
             .py_1p5()
             .gap_2()
@@ -581,6 +636,7 @@ impl CommandsView {
 
         h_flex()
             .id(SharedString::from(format!("list-{}", item.id)))
+            .flex_shrink_0()
             .pl_5()
             .pr_2()
             .py_1()
@@ -777,23 +833,34 @@ impl CommandsView {
         heading: String,
         items: &[CatalogItem],
         card_w: f32,
+        cols: usize,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let mut grid = h_flex()
+        // Explicit rows (not flex_wrap): wrap height is unreliable in GPUI scrollports.
+        let cols = cols.max(1);
+        let mut rows = v_flex()
             .id(SharedString::from(format!("grid-{section_id}")))
             .gap(px(CARD_GAP))
-            .flex_wrap()
-            .items_start()
-            .content_start()
-            .w_full();
-        for item in items {
-            grid = grid.child(self.render_card(item, card_w, p, cx));
+            .w_full()
+            .flex_shrink_0();
+        for chunk in items.chunks(cols) {
+            let mut row = h_flex()
+                .gap(px(CARD_GAP))
+                .w_full()
+                .flex_shrink_0()
+                .items_start();
+            for item in chunk {
+                row = row.child(self.render_card(item, card_w, p, cx));
+            }
+            rows = rows.child(row);
         }
         v_flex()
             .id(SharedString::from(format!("sec-cards-{section_id}")))
+            .flex_shrink_0()
             .gap_2()
             .w_full()
+            .mb(px(CARD_GAP * 2.))
             .child(
                 div()
                     .text_sm()
@@ -801,18 +868,20 @@ impl CommandsView {
                     .text_color(p.text)
                     .child(heading),
             )
-            .child(grid)
+            .child(rows)
     }
 
     fn render_cards(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - 32.).max(CARD_BASE_W);
         let card_w = resolve_card_width(pane_w);
+        let cols = (((pane_w + CARD_GAP) / (card_w + CARD_GAP)).floor() as usize).max(1);
 
-        let mut body = v_flex()
+        // Non-flex scrollport with size_full: flex columns shrink section children and
+        // kill overflow; explicit card rows (not flex_wrap) give real content height.
+        let mut body = div()
             .id("cards-scroll")
             .size_full()
-            .gap_5()
             .p_4()
             .overflow_y_scroll()
             .track_scroll(&self.cards_scroll)
@@ -823,6 +892,7 @@ impl CommandsView {
             if items.is_empty() {
                 body = body.child(
                     div()
+                        .flex_shrink_0()
                         .p_8()
                         .text_sm()
                         .text_color(p.text_secondary)
@@ -834,6 +904,7 @@ impl CommandsView {
                     format!("Newest ({})", items.len()),
                     &items,
                     card_w,
+                    cols,
                     &p,
                     cx,
                 ));
@@ -848,6 +919,7 @@ impl CommandsView {
                         format!("Recent ({})", recent.len()),
                         &recent,
                         card_w,
+                        cols,
                         &p,
                         cx,
                     ));
@@ -857,6 +929,7 @@ impl CommandsView {
             if groups.is_empty() && !self.show_recent_strip() {
                 body = body.child(
                     div()
+                        .flex_shrink_0()
                         .p_8()
                         .text_sm()
                         .text_color(p.text_secondary)
@@ -878,6 +951,7 @@ impl CommandsView {
                         format!("{group} ({})", items.len()),
                         &items,
                         card_w,
+                        cols,
                         &p,
                         cx,
                     ));
@@ -920,6 +994,7 @@ impl Render for CommandsView {
             .bg(p.window_bg)
             .text_color(p.text)
             .child(self.render_titlebar(window, cx))
+            .child(self.render_toolbar(cx))
             .child(
                 h_flex()
                     .id("commands-body")
@@ -954,7 +1029,7 @@ pub fn open_commands_window(
     recent_ids: Vec<String>,
     icon_path: PathBuf,
     cx: &mut App,
-) -> Task<anyhow::Result<WindowHandle<CommandsView>>> {
+) -> Task<anyhow::Result<AnyWindowHandle>> {
     let want = size(px(1280.), px(800.));
     let restored = match cx.primary_display() {
         Some(d) => {
@@ -978,11 +1053,15 @@ pub fn open_commands_window(
         titlebar.title = Some("Commands — Harrix Swiss Knife".into());
     }
 
-    cx.open_window(options, move |window, cx| {
+    let open = gpui_kit::open_window(options, cx, move |window, cx| {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
         if icon_path.is_file() {
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
         cx.new(|cx| CommandsView::new(catalog, worker, prefs, recent_ids, window, cx))
+    });
+    cx.spawn(async move |_| {
+        let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        Ok(handle)
     })
 }
