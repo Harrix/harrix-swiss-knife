@@ -1,7 +1,9 @@
-//! GPUI Commands window: search + grouped action list.
+//! GPUI Commands window: sidebar + search + card grid (HSK layout, rustyfiles-style blocks).
 
 use std::sync::{Arc, Mutex};
 
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -17,50 +19,98 @@ fn brand() -> Rgba {
 fn surface() -> Rgba {
     rgb(0xffffff)
 }
+fn panel() -> Rgba {
+    rgb(0xfafbfc)
+}
 fn muted() -> Rgba {
     rgb(0x5c6370)
 }
 fn hairline() -> Rgba {
     rgb(0xf0f0f0)
 }
+fn separator() -> Rgba {
+    rgb(0xe0e0e0)
+}
 fn text_color() -> Rgba {
     rgb(0x1a1a1a)
 }
+fn hover_bg() -> Rgba {
+    rgb(0xf3f7fb)
+}
+
+const SIDEBAR_W: f32 = 260.;
+const CARD_W: f32 = 320.;
 
 pub struct CommandsView {
     catalog: Catalog,
+    search: Entity<InputState>,
     query: String,
-    selected: usize,
+    /// `None` = all groups; `Some(name)` filters the card pane.
+    selected_group: Option<String>,
     worker: Arc<Mutex<WorkerClient>>,
     status: String,
+    _search_sub: Subscription,
 }
 
 impl CommandsView {
-    pub fn new(catalog: Catalog, worker: Arc<Mutex<WorkerClient>>) -> Self {
+    pub fn new(
+        catalog: Catalog,
+        worker: Arc<Mutex<WorkerClient>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search commands…"));
+        let search_sub = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
+                this.query = input.read(cx).value().to_string();
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    if let Some(first) = this.visible_items().into_iter().next() {
+                        let id = first.id.clone();
+                        let title = first.title.clone();
+                        this.run_action(&id, &title, cx);
+                    }
+                } else {
+                    cx.notify();
+                }
+            }
+        });
+        search.update(cx, |s, cx| s.focus(window, cx));
         Self {
             catalog,
+            search,
             query: String::new(),
-            selected: 0,
+            selected_group: None,
             worker,
             status: String::new(),
+            _search_sub: search_sub,
         }
     }
 
     fn visible_items(&self) -> Vec<&CatalogItem> {
-        self.catalog.filtered(&self.query)
+        self.catalog
+            .filtered(&self.query)
+            .into_iter()
+            .filter(|item| match &self.selected_group {
+                Some(g) => item.display_group() == g,
+                None => true,
+            })
+            .collect()
     }
 
-    fn run_selected(&mut self, cx: &mut Context<Self>) {
-        let items = self.visible_items();
-        let Some(item) = items.get(self.selected) else {
-            self.status = "No action selected".into();
-            cx.notify();
-            return;
-        };
-        let id = item.id.clone();
-        let title = item.title.clone();
+    fn visible_groups(&self) -> Vec<String> {
+        let mut groups = Vec::new();
+        for item in self.catalog.filtered(&self.query) {
+            let g = item.display_group().to_string();
+            if !groups.iter().any(|x| x == &g) {
+                groups.push(g);
+            }
+        }
+        groups
+    }
+
+    fn run_action(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
         match self.worker.lock() {
-            Ok(mut client) => match client.run_action(&id) {
+            Ok(mut client) => match client.run_action(id) {
                 Ok(()) => self.status = format!("Ran {title}"),
                 Err(err) => self.status = format!("Error: {err}"),
             },
@@ -69,187 +119,237 @@ impl CommandsView {
         cx.notify();
     }
 
-    fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let len = self.visible_items().len();
-        if len == 0 {
-            self.selected = 0;
-            cx.notify();
-            return;
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let groups = self.visible_groups();
+        let selected = self.selected_group.clone();
+        let total = self.catalog.filtered(&self.query).len();
+
+        let mut list = v_flex().id("sidebar-list").gap_1().p_2().flex_1().overflow_y_scroll();
+
+        list = list.child(self.sidebar_row(
+            "All".into(),
+            total,
+            selected.is_none(),
+            None,
+            cx,
+        ));
+
+        for group in groups {
+            let count = self
+                .catalog
+                .filtered(&self.query)
+                .into_iter()
+                .filter(|i| i.display_group() == group)
+                .count();
+            let is_sel = selected.as_deref() == Some(group.as_str());
+            list = list.child(self.sidebar_row(group.clone(), count, is_sel, Some(group), cx));
         }
-        let cur = self.selected as isize;
-        self.selected = (cur + delta).rem_euclid(len as isize) as usize;
-        cx.notify();
+
+        v_flex()
+            .id("sidebar")
+            .w(px(SIDEBAR_W))
+            .h_full()
+            .bg(panel())
+            .border_r_1()
+            .border_color(hairline())
+            .child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .text_color(muted())
+                    .child("Categories"),
+            )
+            .child(list)
+    }
+
+    fn sidebar_row(
+        &self,
+        label: String,
+        count: usize,
+        selected: bool,
+        group: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        h_flex()
+            .id(SharedString::from(format!("side-{label}")))
+            .px_3()
+            .py_2()
+            .gap_2()
+            .items_center()
+            .rounded_md()
+            .cursor_pointer()
+            .when(selected, |el| el.bg(selection_bg()).border_1().border_color(brand()))
+            .when(!selected, |el| el.hover(|el| el.bg(hover_bg())))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.selected_group = group.clone();
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(text_color())
+                    .font_weight(if selected {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .child(label),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted())
+                    .child(format!("({count})")),
+            )
+    }
+
+    fn render_card(&self, item: &CatalogItem, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = item.id.clone();
+        let title = item.title.clone();
+        let icon = if item.icon.is_empty() {
+            "⚙️".to_string()
+        } else {
+            item.icon.clone()
+        };
+        let description = item.description.clone();
+
+        h_flex()
+            .id(SharedString::from(format!("card-{}", item.id)))
+            .w(px(CARD_W))
+            .gap_3()
+            .p_3()
+            .items_start()
+            .rounded_lg()
+            .border_1()
+            .border_color(separator())
+            .bg(surface())
+            .cursor_pointer()
+            .hover(|el| el.bg(selection_bg()).border_color(brand()))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.run_action(&id, &title, cx);
+            }))
+            .child(
+                div()
+                    .text_2xl()
+                    .w(px(40.))
+                    .flex_shrink_0()
+                    .child(icon),
+            )
+            .child(
+                v_flex()
+                    .gap_1()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(text_color())
+                            .child(item.title.clone()),
+                    )
+                    .when(!description.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted())
+                                .child(description),
+                        )
+                    }),
+            )
+    }
+
+    fn render_cards(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let groups = self.visible_groups();
+        let mut body = v_flex()
+            .id("cards-scroll")
+            .flex_1()
+            .gap_4()
+            .p_4()
+            .overflow_y_scroll();
+
+        if groups.is_empty() {
+            body = body.child(
+                div()
+                    .p_8()
+                    .text_sm()
+                    .text_color(muted())
+                    .child("No matching commands"),
+            );
+            return body;
+        }
+
+        for group in groups {
+            let items: Vec<CatalogItem> = self
+                .visible_items()
+                .into_iter()
+                .filter(|i| i.display_group() == group)
+                .cloned()
+                .collect();
+            if items.is_empty() {
+                continue;
+            }
+
+            let mut grid = h_flex()
+                .id(SharedString::from(format!("grid-{group}")))
+                .gap_3()
+                .flex_wrap()
+                .w_full();
+            for item in &items {
+                grid = grid.child(self.render_card(item, cx));
+            }
+
+            body = body.child(
+                v_flex()
+                    .id(SharedString::from(format!("sec-{group}")))
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(brand())
+                                    .child(group.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted())
+                                    .child(format!("({})", items.len())),
+                            ),
+                    )
+                    .child(grid),
+            );
+        }
+        body
     }
 }
 
 impl Render for CommandsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let item_count = self.visible_items().len();
-        if self.selected >= item_count && item_count > 0 {
-            self.selected = item_count - 1;
-        }
-        let selected = self.selected;
-        let items: Vec<CatalogItem> = self.visible_items().into_iter().cloned().collect();
-
-        let mut list = div()
-            .id("commands-list")
-            .flex()
-            .flex_col()
-            .gap_1()
-            .flex_1()
-            .overflow_y_scroll()
-            .p_2();
-
-        let mut last_group = String::from("\0");
-        for (index, item) in items.iter().enumerate() {
-            let group = if item.group.is_empty() {
-                "Commands"
-            } else {
-                item.group.as_str()
-            };
-            if group != last_group {
-                list = list.child(
-                    div()
-                        .pt_2()
-                        .pb_1()
-                        .px_2()
-                        .text_xs()
-                        .text_color(muted())
-                        .child(group.to_string()),
-                );
-                last_group = group.to_string();
-            }
-
-            let is_selected = index == selected;
-            let id = item.id.clone();
-            let title = item.title.clone();
-            let worker = Arc::clone(&self.worker);
-            list = list.child(
-                div()
-                    .id(SharedString::from(format!("cmd-{index}")))
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .when(is_selected, |el| {
-                        el.bg(selection_bg()).border_1().border_color(brand())
-                    })
-                    .when(!is_selected, |el| el.hover(|el| el.bg(rgb(0xf3f7fb))))
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        this.selected = index;
-                        match worker.lock() {
-                            Ok(mut client) => {
-                                if let Err(err) = client.run_action(&id) {
-                                    this.status = format!("Error: {err}");
-                                } else {
-                                    this.status = format!("Ran {title}");
-                                }
-                            }
-                            Err(_) => this.status = "Worker lock poisoned".into(),
-                        }
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(text_color())
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(format!(
-                                        "{} {}",
-                                        if item.icon.is_empty() {
-                                            "•"
-                                        } else {
-                                            item.icon.as_str()
-                                        },
-                                        item.title
-                                    )),
-                            )
-                            .when(!item.description.is_empty(), |el| {
-                                el.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted())
-                                        .child(item.description.clone()),
-                                )
-                            }),
-                    ),
-            );
-        }
-
-        if items.is_empty() {
-            list = list.child(
-                div()
-                    .p_4()
-                    .text_sm()
-                    .text_color(muted())
-                    .child("No matching commands"),
-            );
-        }
-
-        let query_label = if self.query.is_empty() {
-            "Type to search…".to_string()
-        } else {
-            format!("🔍 {}", self.query)
-        };
-        let status_label = if self.status.is_empty() {
-            "Enter to run · Esc clears search · Tray keeps the app alive".to_string()
+        let status = if self.status.is_empty() {
+            "Click a card to run · Right-click the tray for the full menu".to_string()
         } else {
             self.status.clone()
         };
 
-        div()
+        v_flex()
             .id("commands-root")
             .size_full()
-            .flex()
-            .flex_col()
             .bg(surface())
             .text_color(text_color())
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                let key = event.keystroke.key.as_str();
-                if key == "backspace" {
-                    this.query.pop();
-                    this.selected = 0;
-                    cx.notify();
-                    return;
-                }
-                if key == "escape" {
-                    this.query.clear();
-                    this.selected = 0;
-                    cx.notify();
-                    return;
-                }
-                if key == "enter" {
-                    this.run_selected(cx);
-                    return;
-                }
-                if key == "up" {
-                    this.move_selection(-1, cx);
-                    return;
-                }
-                if key == "down" {
-                    this.move_selection(1, cx);
-                    return;
-                }
-                if let Some(ch) = event.keystroke.key_char.as_deref() {
-                    if !ch.is_empty()
-                        && !event.keystroke.modifiers.control
-                        && !event.keystroke.modifiers.alt
-                    {
-                        this.query.push_str(ch);
-                        this.selected = 0;
-                        cx.notify();
-                    }
-                }
-            }))
             .child(
-                div()
+                h_flex()
+                    .id("commands-header")
                     .px_4()
                     .py_3()
+                    .gap_3()
+                    .items_center()
                     .border_b_1()
                     .border_color(hairline())
                     .child(
@@ -260,30 +360,31 @@ impl Render for CommandsView {
                     )
                     .child(
                         div()
-                            .mt_2()
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(rgb(0xdbdbdb))
-                            .bg(rgb(0xfafafa))
-                            .child(if self.query.is_empty() {
-                                div().text_color(muted()).child(query_label)
-                            } else {
-                                div().child(query_label)
-                            }),
+                            .flex_1()
+                            .max_w(px(420.))
+                            .child(Input::new(&self.search).cleanable(true)),
                     ),
             )
-            .child(list)
             .child(
-                div()
+                h_flex()
+                    .id("commands-body")
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.render_sidebar(cx))
+                    .child(self.render_cards(cx)),
+            )
+            .child(
+                h_flex()
                     .px_4()
                     .py_2()
                     .border_t_1()
                     .border_color(hairline())
-                    .text_xs()
-                    .text_color(muted())
-                    .child(status_label),
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted())
+                            .child(status),
+                    ),
             )
     }
 }
@@ -293,17 +394,19 @@ pub fn open_commands_window(
     worker: Arc<Mutex<WorkerClient>>,
     cx: &mut App,
 ) -> Task<anyhow::Result<WindowHandle<CommandsView>>> {
-    let bounds = Bounds::centered(None, size(px(720.), px(560.)), cx);
+    let bounds = Bounds::centered(None, size(px(1080.), px(720.)), cx);
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("Harrix Swiss Knife — Commands".into()),
+                title: Some("Commands — Harrix Swiss Knife".into()),
                 ..Default::default()
             }),
-            window_min_size: Some(size(px(480.), px(360.))),
+            window_min_size: Some(size(px(720.), px(480.))),
             ..Default::default()
         },
-        move |_, cx| cx.new(|_| CommandsView::new(catalog, worker)),
+        move |window, cx| {
+            cx.new(|cx| CommandsView::new(catalog, worker, window, cx))
+        },
     )
 }

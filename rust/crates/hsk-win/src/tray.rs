@@ -1,7 +1,7 @@
 //! System tray icon (Win32 `Shell_NotifyIcon`), inspired by rustyfiles `rf-win/tray.rs`.
 
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -14,27 +14,38 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE,
-    LoadImageW, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW,
-    SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK,
-    WM_LBUTTONUP, WM_QUIT, WM_RBUTTONUP, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, HMENU, IMAGE_ICON, LR_DEFAULTCOLOR,
+    LR_LOADFROMFILE, LoadImageW, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW,
+    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_BOTTOMALIGN,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU,
+    WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_QUIT, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
 /// Events posted from the tray thread to the app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayEvent {
     Open,
     Quit,
+    RunAction(String),
+}
+
+/// Nested tray menu entry (mirrors Python tray groups / actions).
+#[derive(Clone, Debug, Default)]
+pub struct MenuItem {
+    pub id: String,
+    pub title: String,
+    pub children: Vec<MenuItem>,
 }
 
 /// Menu / tooltip labels.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Labels {
     pub tooltip: String,
     pub open: String,
     pub quit: String,
+    /// Nested catalog shown under the tray context menu.
+    pub items: Vec<MenuItem>,
 }
 
 enum Cmd {
@@ -57,6 +68,7 @@ const WM_TRAY: u32 = WM_APP + 22;
 const ICON_ID: u32 = 1;
 const ID_OPEN: usize = 1;
 const ID_QUIT: usize = 2;
+const ID_ACTION_BASE: usize = 100;
 const GESTURE_SLACK_MS: u64 = 250;
 
 thread_local! {
@@ -303,18 +315,64 @@ fn emit(event: TrayEvent) {
     }
 }
 
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+unsafe fn append_catalog(
+    menu: HMENU,
+    items: &[MenuItem],
+    next_id: &mut usize,
+    id_map: &mut HashMap<usize, String>,
+) {
+    for item in items {
+        if !item.children.is_empty() {
+            let Ok(sub) = CreatePopupMenu() else {
+                continue;
+            };
+            append_catalog(sub, &item.children, next_id, id_map);
+            let title = wide(&item.title);
+            let _ = AppendMenuW(
+                menu,
+                MF_POPUP | MF_STRING,
+                sub.0 as usize,
+                PCWSTR(title.as_ptr()),
+            );
+        } else if item.id.is_empty() {
+            continue;
+        } else {
+            let id = *next_id;
+            *next_id += 1;
+            id_map.insert(id, item.id.clone());
+            let title = wide(&item.title);
+            let _ = AppendMenuW(menu, MF_STRING, id, PCWSTR(title.as_ptr()));
+        }
+    }
+}
+
 fn show_menu(hwnd: HWND) {
     let labels = STATE.with(|s| s.borrow().0.clone());
     let Some(labels) = labels else {
         return;
     };
     unsafe {
-        let menu = CreatePopupMenu().unwrap_or_default();
-        let open: Vec<u16> = labels.open.encode_utf16().chain(std::iter::once(0)).collect();
-        let quit: Vec<u16> = labels.quit.encode_utf16().chain(std::iter::once(0)).collect();
+        let Ok(menu) = CreatePopupMenu() else {
+            return;
+        };
+        let open = wide(&labels.open);
+        let quit = wide(&labels.quit);
         let _ = AppendMenuW(menu, MF_STRING, ID_OPEN, PCWSTR(open.as_ptr()));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+
+        let mut next_id = ID_ACTION_BASE;
+        let mut id_map = HashMap::new();
+        append_catalog(menu, &labels.items, &mut next_id, &mut id_map);
+
+        if !labels.items.is_empty() {
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        }
         let _ = AppendMenuW(menu, MF_STRING, ID_QUIT, PCWSTR(quit.as_ptr()));
+
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
         let _ = SetForegroundWindow(hwnd);
@@ -328,10 +386,15 @@ fn show_menu(hwnd: HWND) {
             None,
         );
         let _ = DestroyMenu(menu);
-        match cmd.0 as usize {
+        let id = cmd.0 as usize;
+        match id {
             ID_OPEN => emit(TrayEvent::Open),
             ID_QUIT => emit(TrayEvent::Quit),
-            _ => {}
+            _ => {
+                if let Some(action) = id_map.get(&id) {
+                    emit(TrayEvent::RunAction(action.clone()));
+                }
+            }
         }
     }
 }
@@ -343,14 +406,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             LRESULT(0)
         }
         WM_TRAY => {
-            let event = lparam.0 as u32;
-            match event {
-                WM_LBUTTONUP | WM_LBUTTONDBLCLK | NIN_SELECT => {
-                    if first_of_gesture() {
+            // NOTIFYICON_VERSION_4: the event is in LOWORD(lParam).
+            match (lparam.0 as u32) & 0xFFFF {
+                x if x == WM_LBUTTONUP || x == NIN_SELECT || x == WM_LBUTTONDBLCLK => {
+                    if STATE.with(|s| s.borrow().0.is_some()) && first_of_gesture() {
                         emit(TrayEvent::Open);
                     }
                 }
-                WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(hwnd),
+                x if x == WM_CONTEXTMENU => show_menu(hwnd),
                 _ => {}
             }
             LRESULT(0)
@@ -360,11 +423,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             LRESULT(0)
         }
         _ => {
-            // Re-add icon after Explorer restart.
             static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
-            let taskbar = *TASKBAR_CREATED.get_or_init(|| unsafe {
-                RegisterWindowMessageW(w!("TaskbarCreated"))
-            });
+            let taskbar = *TASKBAR_CREATED
+                .get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) });
             if msg == taskbar {
                 STATE.with(|s| {
                     if let Some(labels) = s.borrow().0.clone() {

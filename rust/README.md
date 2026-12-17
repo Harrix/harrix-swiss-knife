@@ -32,8 +32,9 @@ This starts `hsk_tray`, which spawns:
 
 ## Behaviour
 
-- Left-click tray / **Open Commands** → show the GPUI Commands window
-- Type to filter, Enter or click to run an action (IPC → Python `On*`)
+- Left-click tray → show the GPUI Commands window (sidebar + search + cards)
+- Right-click tray → native menu with nested groups / actions (same catalog as Python)
+- Search / click a card (or a tray menu item) to run an action (IPC → Python `On*`)
 - **Quit** stops the Rust process and asks the Python worker to shut down
 - Second `hsk_tray` launch activates the existing instance
 - Classic `python src/harrix_swiss_knife/main.py` tray remains available as the non-experiment path

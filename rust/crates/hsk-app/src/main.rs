@@ -83,6 +83,20 @@ fn show_or_open_window(cx: &mut App) {
     .detach();
 }
 
+fn run_action_id(cx: &mut App, action_id: &str) {
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    match globals.worker.lock() {
+        Ok(mut client) => {
+            if let Err(err) = client.run_action(action_id) {
+                eprintln!("run_action {action_id} failed: {err:#}");
+            }
+        }
+        Err(err) => eprintln!("worker lock poisoned: {err}"),
+    }
+}
+
 fn main() {
     if let Err(err) = run() {
         eprintln!("hsk_tray error: {err:#}");
@@ -122,6 +136,7 @@ fn run() -> Result<()> {
         tooltip: "Harrix Swiss Knife".into(),
         open: "Open Commands".into(),
         quit: "Quit".into(),
+        items: catalog.to_tray_menu(),
     });
 
     let child_killer = Arc::new(ParkingMutex::new(Some(worker_proc)));
@@ -148,10 +163,12 @@ fn run() -> Result<()> {
                         .await;
                     let mut open = false;
                     let mut quit = false;
+                    let mut run_ids = Vec::new();
                     while let Ok(ev) = tray_rx.try_recv() {
                         match ev {
                             TrayEvent::Open => open = true,
                             TrayEvent::Quit => quit = true,
+                            TrayEvent::RunAction(id) => run_ids.push(id),
                         }
                     }
                     while activate_rx.try_recv().is_ok() {
@@ -163,6 +180,9 @@ fn run() -> Result<()> {
                         }
                         let _ = cx.update(|cx| cx.quit());
                         break;
+                    }
+                    for id in run_ids {
+                        let _ = cx.update(|cx| run_action_id(cx, &id));
                     }
                     if open {
                         let _ = cx.update(show_or_open_window);
