@@ -137,6 +137,7 @@ fn apply_commands_theme(dark: bool, cx: &mut App) {
     );
     // Root paints theme background under the window; keep it clear for Mica.
     Theme::update(cx, |t| t.background = transparent_black());
+    crate::fonts::apply_ui_font(cx);
 }
 
 fn sync_app_prefs(prefs: Prefs, cx: &mut App) {

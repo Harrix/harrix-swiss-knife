@@ -108,6 +108,7 @@ fn apply_theme(dark: bool, cx: &mut App) {
     let mut theme = Theme::global(cx).clone();
     theme.background = gpui_kit::transparent_black();
     Theme::global_mut(cx).clone_from(&theme);
+    crate::fonts::apply_ui_font(cx);
 }
 
 pub struct IconsView {

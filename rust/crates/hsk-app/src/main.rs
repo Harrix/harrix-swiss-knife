@@ -2,6 +2,7 @@
 
 mod catalog;
 mod commands_window;
+mod fonts;
 mod icons_model;
 mod icons_window;
 mod ipc;
@@ -222,6 +223,7 @@ fn run() -> Result<()> {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            fonts::install_app_fonts(cx);
 
             cx.set_global(AppGlobals {
                 worker: Arc::clone(&worker_client),
