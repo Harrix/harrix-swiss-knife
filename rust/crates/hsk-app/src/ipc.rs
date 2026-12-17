@@ -221,6 +221,26 @@ impl WorkerClient {
         let _ = self.call("icons_launch_python", None)?;
         Ok(())
     }
+
+    pub fn icons_pick_folder(&mut self) -> Result<crate::icons_model::IconsSnapshot> {
+        let value = self.call("icons_pick_folder", None)?;
+        serde_json::from_value(value).context("decode icons_pick_folder")
+    }
+
+    pub fn icons_pin_current(&mut self) -> Result<crate::icons_model::IconsSnapshot> {
+        let value = self.call("icons_pin_current", None)?;
+        serde_json::from_value(value).context("decode icons_pin_current")
+    }
+
+    pub fn icons_unpin_current(&mut self) -> Result<crate::icons_model::IconsSnapshot> {
+        let value = self.call("icons_unpin_current", None)?;
+        serde_json::from_value(value).context("decode icons_unpin_current")
+    }
+
+    pub fn icons_manage_pinned(&mut self) -> Result<crate::icons_model::IconsSnapshot> {
+        let value = self.call("icons_manage_pinned", None)?;
+        serde_json::from_value(value).context("decode icons_manage_pinned")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

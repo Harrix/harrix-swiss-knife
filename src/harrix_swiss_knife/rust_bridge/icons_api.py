@@ -27,6 +27,7 @@ from harrix_swiss_knife.apps.icons.settings import (
     load_recent_folders,
     load_show_numbers,
     load_variant_view_mode,
+    pin_folder,
     remember_recent_folder,
     remove_favorites,
     save_grid_sort_mode,
@@ -36,6 +37,7 @@ from harrix_swiss_knife.apps.icons.settings import (
     save_last_icon,
     save_show_numbers,
     save_variant_view_mode,
+    unpin_folder,
 )
 from harrix_swiss_knife.apps.icons.source_resolve import find_icon_source_file
 from harrix_swiss_knife.apps.icons.variant_view import (
@@ -78,6 +80,19 @@ def launch_python_window() -> dict[str, Any]:
 
     OnIcons()()
     return {"ok": True}
+
+
+def manage_pinned_folders() -> dict[str, Any]:
+    """Open the Manage pinned folders dialog and return an updated snapshot."""
+    from harrix_swiss_knife.apps.icons.pinned_folders_dialog import (  # noqa: PLC0415
+        ManagePinnedFoldersDialog,
+    )
+
+    dialog = ManagePinnedFoldersDialog()
+    dialog.exec()
+    if _catalog is not None:
+        return _snapshot(_catalog)
+    return bootstrap()
 
 
 def open_default(path: str) -> dict[str, Any]:
@@ -153,6 +168,30 @@ def open_illustrator(path: str) -> dict[str, Any]:
     return {"ok": True, "path": str(target)}
 
 
+def pick_and_open_folder() -> dict[str, Any]:
+    """Show a folder picker and open the chosen icons library."""
+    from PySide6.QtWidgets import QFileDialog  # noqa: PLC0415
+
+    start = ""
+    if _catalog is not None:
+        start = str(_catalog.repo_root)
+    elif (last := load_last_folder()) is not None:
+        start = str(last)
+    chosen = QFileDialog.getExistingDirectory(None, "Open icons folder", start)
+    if not chosen:
+        if _catalog is not None:
+            return _snapshot(_catalog)
+        return bootstrap()
+    return open_folder(chosen)
+
+
+def pin_current_folder() -> dict[str, Any]:
+    """Pin the currently open library and return an updated snapshot."""
+    catalog = _require_catalog()
+    pin_folder(catalog.repo_root)
+    return _snapshot(catalog)
+
+
 def refresh() -> dict[str, Any]:
     """Reload the current library from disk."""
     catalog = _require_catalog()
@@ -221,6 +260,13 @@ def toggle_favorites(family_ids: list[str]) -> dict[str, Any]:
     return _snapshot(catalog)
 
 
+def unpin_current_folder() -> dict[str, Any]:
+    """Unpin the currently open library and return an updated snapshot."""
+    catalog = _require_catalog()
+    unpin_folder(catalog.repo_root)
+    return _snapshot(catalog)
+
+
 def _empty_snapshot(*, message: str) -> dict[str, Any]:
     return {
         "root": "",
@@ -236,6 +282,7 @@ def _empty_snapshot(*, message: str) -> dict[str, Any]:
         "favorites": [],
         "pinned": [str(p) for p in load_pinned_folders()],
         "recent": [str(p) for p in load_recent_folders()],
+        "root_pinned": False,
         "view_modes": [{"id": mid, "label": label} for mid, label in VARIANT_VIEW_MODES],
         "families": [],
         "grid": [],
@@ -301,8 +348,10 @@ def _snapshot(catalog: IconCatalog) -> dict[str, Any]:
     families_payload = [_family_payload(icon, root) for icon in catalog.icons]
     grid_entries = build_grid_entries(catalog.icons, repo_root=root, mode=view_mode)
     modes = available_variant_view_modes(catalog.icons)
+    pinned = load_pinned_folders()
+    root_key = str(root)
     return {
-        "root": str(root),
+        "root": root_key,
         "kind": catalog.kind,
         "message": "",
         "icon_size": load_icon_size(root),
@@ -314,8 +363,9 @@ def _snapshot(catalog: IconCatalog) -> dict[str, Any]:
         "folders": catalog.folder_prefixes(),
         "favorites": favorites,
         "favorites_label": FAVORITES_CATEGORY,
-        "pinned": [str(p) for p in load_pinned_folders()],
+        "pinned": [str(p) for p in pinned],
         "recent": [str(p) for p in load_recent_folders()],
+        "root_pinned": any(str(p.resolve()) == root_key for p in pinned),
         "view_modes": [
             {"id": mid, "label": label} for mid, label in VARIANT_VIEW_MODES if mid in modes or mid == "featured"
         ],

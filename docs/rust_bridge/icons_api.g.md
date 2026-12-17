@@ -14,15 +14,19 @@ lang: en
 - [🔧 Function `bootstrap`](#-function-bootstrap)
 - [🔧 Function `delete_families`](#-function-delete_families)
 - [🔧 Function `launch_python_window`](#-function-launch_python_window)
+- [🔧 Function `manage_pinned_folders`](#-function-manage_pinned_folders)
 - [🔧 Function `open_default`](#-function-open_default)
 - [🔧 Function `open_folder`](#-function-open_folder)
 - [🔧 Function `open_illustrator`](#-function-open_illustrator)
+- [🔧 Function `pick_and_open_folder`](#-function-pick_and_open_folder)
+- [🔧 Function `pin_current_folder`](#-function-pin_current_folder)
 - [🔧 Function `refresh`](#-function-refresh)
 - [🔧 Function `remember_selection`](#-function-remember_selection)
 - [🔧 Function `reveal_path`](#-function-reveal_path)
 - [🔧 Function `set_ui_prefs`](#-function-set_ui_prefs)
 - [🔧 Function `snapshot`](#-function-snapshot)
 - [🔧 Function `toggle_favorites`](#-function-toggle_favorites)
+- [🔧 Function `unpin_current_folder`](#-function-unpin_current_folder)
 
 </details>
 
@@ -91,6 +95,32 @@ def launch_python_window() -> dict[str, Any]:
 
     OnIcons()()
     return {"ok": True}
+```
+
+</details>
+
+## 🔧 Function `manage_pinned_folders`
+
+```python
+def manage_pinned_folders() -> dict[str, Any]
+```
+
+Open the Manage pinned folders dialog and return an updated snapshot.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def manage_pinned_folders() -> dict[str, Any]:
+    from harrix_swiss_knife.apps.icons.pinned_folders_dialog import (  # noqa: PLC0415
+        ManagePinnedFoldersDialog,
+    )
+
+    dialog = ManagePinnedFoldersDialog()
+    dialog.exec()
+    if _catalog is not None:
+        return _snapshot(_catalog)
+    return bootstrap()
 ```
 
 </details>
@@ -203,6 +233,56 @@ def open_illustrator(path: str) -> dict[str, Any]:
     target = source if source is not None and source.is_file() else svg
     subprocess.Popen([str(app_path), str(target)])
     return {"ok": True, "path": str(target)}
+```
+
+</details>
+
+## 🔧 Function `pick_and_open_folder`
+
+```python
+def pick_and_open_folder() -> dict[str, Any]
+```
+
+Show a folder picker and open the chosen icons library.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def pick_and_open_folder() -> dict[str, Any]:
+    from PySide6.QtWidgets import QFileDialog  # noqa: PLC0415
+
+    start = ""
+    if _catalog is not None:
+        start = str(_catalog.repo_root)
+    elif (last := load_last_folder()) is not None:
+        start = str(last)
+    chosen = QFileDialog.getExistingDirectory(None, "Open icons folder", start)
+    if not chosen:
+        if _catalog is not None:
+            return _snapshot(_catalog)
+        return bootstrap()
+    return open_folder(chosen)
+```
+
+</details>
+
+## 🔧 Function `pin_current_folder`
+
+```python
+def pin_current_folder() -> dict[str, Any]
+```
+
+Pin the currently open library and return an updated snapshot.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def pin_current_folder() -> dict[str, Any]:
+    catalog = _require_catalog()
+    pin_folder(catalog.repo_root)
+    return _snapshot(catalog)
 ```
 
 </details>
@@ -348,6 +428,26 @@ def toggle_favorites(family_ids: list[str]) -> dict[str, Any]:
         add_favorites(catalog.repo_root, add_ids)
     if remove_ids:
         remove_favorites(catalog.repo_root, remove_ids)
+    return _snapshot(catalog)
+```
+
+</details>
+
+## 🔧 Function `unpin_current_folder`
+
+```python
+def unpin_current_folder() -> dict[str, Any]
+```
+
+Unpin the currently open library and return an updated snapshot.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def unpin_current_folder() -> dict[str, Any]:
+    catalog = _require_catalog()
+    unpin_folder(catalog.repo_root)
     return _snapshot(catalog)
 ```
 

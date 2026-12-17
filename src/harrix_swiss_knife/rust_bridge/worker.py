@@ -166,6 +166,14 @@ class _JsonLineSession(QObject):
                     result = icons_api.remember_selection(ids)
                 elif method == "icons_launch_python":
                     result = icons_api.launch_python_window()
+                elif method == "icons_pick_folder":
+                    result = icons_api.pick_and_open_folder()
+                elif method == "icons_pin_current":
+                    result = icons_api.pin_current_folder()
+                elif method == "icons_unpin_current":
+                    result = icons_api.unpin_current_folder()
+                elif method == "icons_manage_pinned":
+                    result = icons_api.manage_pinned_folders()
                 else:
                     self._reply(req_id, ok=False, error=f"unknown method: {method}")
                     return

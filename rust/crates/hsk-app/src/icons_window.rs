@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
@@ -12,6 +12,15 @@ use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+
+fn library_menu_label(path: &str) -> String {
+    PathBuf::from(path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| path.to_string())
+}
 
 fn hexa(hex: u32, a: f32) -> Hsla {
     let mut c = rgb(hex);
@@ -315,6 +324,51 @@ impl IconsView {
         cx.notify();
     }
 
+    fn pick_folder(&mut self, cx: &mut Context<Self>) {
+        match self.with_worker(|w| w.icons_pick_folder()) {
+            Ok(snap) => {
+                self.folder_filter = None;
+                self.category_filter = None;
+                self.selected = None;
+                self.apply_snap(snap, cx);
+            }
+            Err(err) => {
+                self.status = format!("Open folder failed: {err}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn pin_current(&mut self, cx: &mut Context<Self>) {
+        match self.with_worker(|w| w.icons_pin_current()) {
+            Ok(snap) => self.apply_snap(snap, cx),
+            Err(err) => {
+                self.status = format!("Pin failed: {err}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn unpin_current(&mut self, cx: &mut Context<Self>) {
+        match self.with_worker(|w| w.icons_unpin_current()) {
+            Ok(snap) => self.apply_snap(snap, cx),
+            Err(err) => {
+                self.status = format!("Unpin failed: {err}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn manage_pinned(&mut self, cx: &mut Context<Self>) {
+        match self.with_worker(|w| w.icons_manage_pinned()) {
+            Ok(snap) => self.apply_snap(snap, cx),
+            Err(err) => {
+                self.status = format!("Manage pinned failed: {err}");
+                cx.notify();
+            }
+        }
+    }
+
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
@@ -394,6 +448,11 @@ impl IconsView {
         let modes = self.snap.view_modes.clone();
         let current_mode = self.snap.view_mode.clone();
         let root = self.snap.root.clone();
+        let root_pinned = self.snap.root_pinned;
+        let has_root = !root.is_empty();
+        let pinned = self.snap.pinned.clone();
+        let recent = self.snap.recent.clone();
+        let view = cx.weak_entity();
         h_flex()
             .id("icons-toolbar")
             .flex_shrink_0()
@@ -406,25 +465,100 @@ impl IconsView {
             .border_color(p.border)
             .bg(p.titlebar_bg)
             .child(
-                Button::new("icons-open")
+                DropdownButton::new("icons-open-dd")
                     .ghost()
-                    .label("Open folder")
-                    .icon(IconName::FolderOpen)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        // Prefer pinned/recent first entry when dialog is not available yet.
-                        if let Some(path) = this
-                            .snap
-                            .pinned
-                            .first()
-                            .or(this.snap.recent.first())
-                            .cloned()
-                        {
-                            this.open_path(&path, cx);
-                        } else {
-                            this.launch_classic(cx);
+                    .button(
+                        Button::new("icons-open")
+                            .ghost()
+                            .label("Open folder")
+                            .icon(IconName::FolderOpen)
+                            .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
+                    )
+                    .dropdown_menu({
+                        let pinned = pinned.clone();
+                        let recent = recent.clone();
+                        let root = root.clone();
+                        let view = view.clone();
+                        move |mut menu, _, _| {
+                            if !pinned.is_empty() {
+                                menu = menu.label("Pinned");
+                                for path in &pinned {
+                                    let open = path.clone();
+                                    let view = view.clone();
+                                    let checked = !root.is_empty() && path == &root;
+                                    menu = menu.item(
+                                        PopupMenuItem::new(library_menu_label(path))
+                                            .icon(IconName::Star)
+                                            .checked(checked)
+                                            .on_click(move |_, _, cx| {
+                                                let _ = view.update(cx, |this, cx| {
+                                                    this.open_path(&open, cx);
+                                                });
+                                            }),
+                                    );
+                                }
+                            }
+                            let pinned_set: std::collections::HashSet<&str> =
+                                pinned.iter().map(String::as_str).collect();
+                            let recent_only: Vec<String> = recent
+                                .iter()
+                                .filter(|p| !pinned_set.contains(p.as_str()))
+                                .cloned()
+                                .collect();
+                            if !recent_only.is_empty() {
+                                if !pinned.is_empty() {
+                                    menu = menu.separator();
+                                }
+                                menu = menu.label("Recent");
+                                for path in &recent_only {
+                                    let open = path.clone();
+                                    let view = view.clone();
+                                    let checked = !root.is_empty() && path == &root;
+                                    menu = menu.item(
+                                        PopupMenuItem::new(library_menu_label(path))
+                                            .icon(IconName::Folder)
+                                            .checked(checked)
+                                            .on_click(move |_, _, cx| {
+                                                let _ = view.update(cx, |this, cx| {
+                                                    this.open_path(&open, cx);
+                                                });
+                                            }),
+                                    );
+                                }
+                            }
+                            if pinned.is_empty() && recent_only.is_empty() {
+                                menu = menu.item(
+                                    PopupMenuItem::new("No pinned or recent folders").disabled(true),
+                                );
+                            }
+                            menu.separator().item({
+                                let view = view.clone();
+                                PopupMenuItem::new("Manage pinned…")
+                                    .icon(IconName::Settings)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = view.update(cx, |this, cx| {
+                                            this.manage_pinned(cx);
+                                        });
+                                    })
+                            })
                         }
-                    })),
+                    }),
             )
+            .when(has_root, |row| {
+                row.child(if root_pinned {
+                    Button::new("icons-unpin")
+                        .ghost()
+                        .icon(IconName::StarFill)
+                        .tooltip("Unpin current folder")
+                        .on_click(cx.listener(|this, _, _, cx| this.unpin_current(cx)))
+                } else {
+                    Button::new("icons-pin")
+                        .ghost()
+                        .icon(IconName::Star)
+                        .tooltip("Pin current folder")
+                        .on_click(cx.listener(|this, _, _, cx| this.pin_current(cx)))
+                })
+            })
             .child(
                 div()
                     .flex_1()

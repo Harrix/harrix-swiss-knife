@@ -31,6 +31,8 @@ pub struct IconsSnapshot {
     #[serde(default)]
     pub recent: Vec<String>,
     #[serde(default)]
+    pub root_pinned: bool,
+    #[serde(default)]
     pub view_modes: Vec<ViewMode>,
     #[serde(default)]
     pub families: Vec<IconFamily>,
