@@ -1,5 +1,8 @@
 //! Action catalog types shared with the Python worker JSON protocol.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use serde::{Deserialize, Serialize};
 
 use hsk_win::MenuItem;
@@ -94,6 +97,24 @@ impl CatalogItem {
             || id.contains(&q_fold)
             || group.contains(&q_fold)
     }
+
+    fn tray_icon_emoji(&self) -> String {
+        if self.tray_icon_emoji.is_empty() {
+            self.icon.clone()
+        } else {
+            self.tray_icon_emoji.clone()
+        }
+    }
+
+    fn to_leaf_menu_item(&self) -> MenuItem {
+        MenuItem {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            icon_path: self.tray_icon_path.clone(),
+            icon_emoji: self.tray_icon_emoji(),
+            children: Vec::new(),
+        }
+    }
 }
 
 impl Catalog {
@@ -110,59 +131,47 @@ impl Catalog {
 
     /// Unique group labels: Main first, then alphabetical (Python Commands window).
     pub fn groups_for_ui(&self) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut main = Vec::new();
         let mut rest = Vec::new();
         for item in &self.items {
-            let g = item.display_group().to_string();
+            let group = item.display_group().to_string();
             if item.is_main() {
-                if !out.iter().any(|x| x == &g) {
-                    out.push(g);
+                if !main.iter().any(|existing| existing == &group) {
+                    main.push(group);
                 }
-            } else if !rest.iter().any(|x| x == &g) && !out.iter().any(|x| x == &g) {
-                rest.push(g);
+            } else if !rest.iter().any(|existing| existing == &group)
+                && !main.iter().any(|existing| existing == &group)
+            {
+                rest.push(group);
             }
         }
-        rest.sort_by_key(|a| a.to_lowercase());
-        out.extend(rest);
-        out
+        rest.sort_by_key(|label| label.to_lowercase());
+        main.extend(rest);
+        main
     }
 
     /// Tray menu like Python: alphabetical submenus, then root Main actions as leaves.
     pub fn to_tray_menu(&self) -> Vec<MenuItem> {
-        let mut submenu_titles: Vec<(String, String, String)> = Vec::new();
+        let mut submenu_meta: Vec<(String, String, String)> = Vec::new();
         for item in &self.items {
             if item.is_main() {
                 continue;
             }
             let title = item.display_group().to_string();
-            if !submenu_titles.iter().any(|(t, _, _)| t == &title) {
-                submenu_titles.push((
-                    title,
-                    item.group_icon_path.clone(),
-                    item.group_icon.clone(),
-                ));
+            if !submenu_meta.iter().any(|(existing, _, _)| existing == &title) {
+                submenu_meta.push((title, item.group_icon_path.clone(), item.group_icon.clone()));
             }
         }
-        submenu_titles.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+        submenu_meta.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
 
-        let mut out: Vec<MenuItem> = submenu_titles
+        let mut out: Vec<MenuItem> = submenu_meta
             .into_iter()
             .map(|(group, icon_path, icon_emoji)| {
                 let mut children: Vec<MenuItem> = self
                     .items
                     .iter()
                     .filter(|item| item.display_group() == group)
-                    .map(|item| MenuItem {
-                        id: item.id.clone(),
-                        title: item.title.clone(),
-                        icon_path: item.tray_icon_path.clone(),
-                        icon_emoji: if item.tray_icon_emoji.is_empty() {
-                            item.icon.clone()
-                        } else {
-                            item.tray_icon_emoji.clone()
-                        },
-                        children: Vec::new(),
-                    })
+                    .map(CatalogItem::to_leaf_menu_item)
                     .collect();
                 children.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
                 MenuItem {
@@ -175,47 +184,161 @@ impl Catalog {
             })
             .collect();
 
-        let mut main_leaves: Vec<MenuItem> = self
-            .items
-            .iter()
-            .filter(|item| item.is_main())
-            .map(|item| MenuItem {
-                id: item.id.clone(),
-                title: item.title.clone(),
-                icon_path: item.tray_icon_path.clone(),
-                icon_emoji: if item.tray_icon_emoji.is_empty() {
-                    item.icon.clone()
-                } else {
-                    item.tray_icon_emoji.clone()
-                },
-                children: Vec::new(),
-            })
-            .collect();
-        out.extend(main_leaves.drain(..));
+        out.extend(
+            self.items
+                .iter()
+                .filter(|item| item.is_main())
+                .map(CatalogItem::to_leaf_menu_item),
+        );
         out
     }
 }
 
+/// Physical QWERTY ↔ Russian JCUKEN pairs (lowercase; search folds before swap).
+const LAYOUT_PAIRS: &[(char, char)] = &[
+    ('q', 'й'),
+    ('w', 'ц'),
+    ('e', 'у'),
+    ('r', 'к'),
+    ('t', 'е'),
+    ('y', 'н'),
+    ('u', 'г'),
+    ('i', 'ш'),
+    ('o', 'щ'),
+    ('p', 'з'),
+    ('[', 'х'),
+    (']', 'ъ'),
+    ('a', 'ф'),
+    ('s', 'ы'),
+    ('d', 'в'),
+    ('f', 'а'),
+    ('g', 'п'),
+    ('h', 'р'),
+    ('j', 'о'),
+    ('k', 'л'),
+    ('l', 'д'),
+    (';', 'ж'),
+    ('\'', 'э'),
+    ('z', 'я'),
+    ('x', 'ч'),
+    ('c', 'с'),
+    ('v', 'м'),
+    ('b', 'и'),
+    ('n', 'т'),
+    ('m', 'ь'),
+    (',', 'б'),
+    ('.', 'ю'),
+];
+
+fn layout_swap_map() -> &'static HashMap<char, char> {
+    static MAP: OnceLock<HashMap<char, char>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let mut map = HashMap::with_capacity(LAYOUT_PAIRS.len() * 2);
+        for &(en, ru) in LAYOUT_PAIRS {
+            map.insert(en, ru);
+            map.insert(ru, en);
+        }
+        map
+    })
+}
+
 /// EN↔RU QWERTY layout swap (same idea as Python `swap_keyboard_layout`).
 fn swap_keyboard_layout(text: &str) -> String {
-    const EN: &[char] = &[
-        'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', 'a', 's', 'd', 'f', 'g', 'h',
-        'j', 'k', 'l', ';', '\'', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.',
-    ];
-    const RU: &[char] = &[
-        'й', 'ц', 'у', 'к', 'е', 'н', 'г', 'ш', 'щ', 'з', 'х', 'ъ', 'ф', 'ы', 'в', 'а', 'п', 'р',
-        'о', 'л', 'д', 'ж', 'э', 'я', 'ч', 'с', 'м', 'и', 'т', 'ь', 'б', 'ю',
-    ];
+    let map = layout_swap_map();
     text.chars()
         .map(|ch| {
             let lower = ch.to_lowercase().next().unwrap_or(ch);
-            if let Some(i) = EN.iter().position(|&c| c == lower) {
-                return RU[i];
-            }
-            if let Some(i) = RU.iter().position(|&c| c == lower) {
-                return EN[i];
-            }
-            ch
+            map.get(&lower).copied().unwrap_or(ch)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: &str, title: &str, group: &str) -> CatalogItem {
+        CatalogItem {
+            id: id.into(),
+            title: title.into(),
+            title_plain: String::new(),
+            description: String::new(),
+            icon: "⭐".into(),
+            icon_svg: String::new(),
+            tray_icon_path: String::new(),
+            tray_icon_emoji: String::new(),
+            group: group.into(),
+            group_icon: String::new(),
+            group_icon_path: String::new(),
+            added_at: String::new(),
+            added_date: String::new(),
+            missing_added_at: false,
+            cli_available: false,
+            cli_copy: String::new(),
+            bold_title: false,
+            identity_name: String::new(),
+            identity_class: String::new(),
+            identity_path: String::new(),
+            search_haystack: String::new(),
+        }
+    }
+
+    #[test]
+    fn swap_keyboard_layout_qwerty_to_russian() {
+        assert_eq!(swap_keyboard_layout("qwerty"), "йцукен");
+        assert_eq!(swap_keyboard_layout("йцукен"), "qwerty");
+    }
+
+    #[test]
+    fn swap_keyboard_layout_preserves_unknown_chars() {
+        assert_eq!(swap_keyboard_layout("abc 123"), "фис 123");
+    }
+
+    #[test]
+    fn matches_query_wrong_layout() {
+        let finance = item("finance", "Finance", "");
+        assert!(finance.matches_query("аштфтсу"));
+        let greeting = item("hi", "Привет", "Chat");
+        assert!(greeting.matches_query("ghbdtn"));
+    }
+
+    #[test]
+    fn groups_for_ui_main_first_then_alpha() {
+        let catalog = Catalog {
+            items: vec![
+                item("b", "B", "Zoo"),
+                item("a", "A", ""),
+                item("c", "C", "Apps"),
+                item("d", "D", ""),
+            ],
+        };
+        assert_eq!(catalog.groups_for_ui(), vec!["Main", "Apps", "Zoo"]);
+    }
+
+    #[test]
+    fn to_tray_menu_submenus_then_main_leaves() {
+        let catalog = Catalog {
+            items: vec![
+                item("main-2", "Zulu", ""),
+                item("g-1", "Beta", "Tools"),
+                item("main-1", "Alpha", ""),
+                item("g-2", "Alpha", "Tools"),
+            ],
+        };
+        let menu = catalog.to_tray_menu();
+        assert_eq!(menu.len(), 3);
+        assert_eq!(menu[0].title, "Tools");
+        assert_eq!(
+            menu[0]
+                .children
+                .iter()
+                .map(|c| c.title.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Alpha", "Beta"]
+        );
+        assert_eq!(menu[1].id, "main-2");
+        assert_eq!(menu[1].title, "Zulu");
+        assert_eq!(menu[2].id, "main-1");
+        assert_eq!(menu[2].title, "Alpha");
+    }
 }
