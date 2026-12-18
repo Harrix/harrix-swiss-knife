@@ -20,4 +20,6 @@ pub use window_placement::{
     compute_app_window_placement, compute_default_app_window_placement, AppWindowPlacement,
     WorkArea, STANDARD_ASPECT_RATIO, STANDARD_WIDTH,
 };
-pub use window_vis::{hide_gpui_windows, show_gpui_windows};
+pub use window_vis::{
+    hide_gpui_window, hide_gpui_windows, show_gpui_window, show_gpui_windows,
+};

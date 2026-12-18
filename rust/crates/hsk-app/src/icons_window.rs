@@ -37,7 +37,7 @@ const TITLEBAR_CONTROLS_W: f32 = 138.;
 const SIDEBAR_W: f32 = 220.;
 const VARIANTS_W: f32 = 280.;
 const CAPTION_ICON_PX: f32 = 16.;
-const WINDOW_TITLE: &str = "Vector Icons - Harrix Swiss Knife";
+pub const WINDOW_TITLE: &str = "Vector Icons - Harrix Swiss Knife";
 const TILE_GAP: f32 = 8.;
 /// Extra vertical space under each icon tile for title + padding (for row virtualization).
 const TILE_ROW_EXTRA: f32 = 52.;
@@ -143,7 +143,8 @@ impl IconsView {
     ) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
         window.on_window_should_close(cx, |_window, _cx| {
-            hsk_win::hide_gpui_windows();
+            // Hide this window only — do not affect Commands or other apps.
+            hsk_win::hide_gpui_window(WINDOW_TITLE);
             false
         });
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search icons…"));

@@ -27,7 +27,7 @@ const CARD_MIN_SCALE: f32 = 0.82;
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 const CAPTION_ICON_PX: f32 = 16.;
 const CAPTION_SEARCH_MIN_W: f32 = 160.;
-const WINDOW_TITLE: &str = "Commands - Harrix Swiss Knife";
+pub const WINDOW_TITLE: &str = "Commands - Harrix Swiss Knife";
 const CAUTION_BG_LIGHT: u32 = 0xFFF4_CE;
 const CAUTION_BG_DARK: u32 = 0x4D3B_00;
 
@@ -176,8 +176,8 @@ impl CommandsView {
     ) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
         window.on_window_should_close(cx, |_window, _cx| {
-            // Win11 caption Close → hide HWND, keep tray + view state.
-            hsk_win::hide_gpui_windows();
+            // Win11 caption Close → hide this HWND only, keep tray + view state.
+            hsk_win::hide_gpui_window(WINDOW_TITLE);
             false
         });
 

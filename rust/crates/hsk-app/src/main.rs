@@ -56,7 +56,7 @@ fn show_or_open_window(cx: &mut App) {
         .try_global::<AppGlobals>()
         .and_then(|g| g.window.lock().clone());
     if let Some(handle) = existing {
-        let _ = hsk_win::show_gpui_windows();
+        let _ = hsk_win::show_gpui_window(commands_window::WINDOW_TITLE);
         let activated = handle
             .update(cx, |_, window, _| {
                 window.activate_window();
@@ -106,7 +106,7 @@ fn show_or_open_icons_window(cx: &mut App) {
         .try_global::<AppGlobals>()
         .and_then(|g| g.icons_window.lock().clone());
     if let Some(handle) = existing {
-        let _ = hsk_win::show_gpui_windows();
+        let _ = hsk_win::show_gpui_window(icons_window::WINDOW_TITLE);
         let activated = handle
             .update(cx, |_, window, _| {
                 window.activate_window();
