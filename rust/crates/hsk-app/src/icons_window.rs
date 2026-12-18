@@ -108,6 +108,7 @@ fn apply_theme(dark: bool, cx: &mut App) {
     let mut theme = Theme::global(cx).clone();
     theme.background = gpui_kit::transparent_black();
     Theme::global_mut(cx).clone_from(&theme);
+    crate::field_chrome::apply_to_theme(cx);
     crate::fonts::apply_ui_font(cx);
 }
 
@@ -459,11 +460,12 @@ impl IconsView {
                             .max_h(px(24.))
                             .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Input::new(&self.search)
-                                    .small()
-                                    .cleanable(true),
-                            ),
+                            .child(crate::field_chrome::wrap(
+                                &self.search,
+                                window,
+                                cx,
+                                Input::new(&self.search).small().cleanable(true),
+                            )),
                     )
                     .child(
                         div()

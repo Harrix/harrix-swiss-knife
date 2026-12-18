@@ -3,6 +3,7 @@
 mod caption_chrome;
 mod catalog;
 mod commands_window;
+mod field_chrome;
 mod fonts;
 mod icons_model;
 mod icons_thumbs;
@@ -18,7 +19,7 @@ use anyhow::{Context, Result};
 use catalog::Catalog;
 use commands_window::open_commands_window;
 use gpui_kit::*;
-use hsk_win::{InstanceRole, Labels, TrayEvent, claim_instance, set_handler, show_tray};
+use hsk_win::{claim_instance, set_handler, show_tray, InstanceRole, Labels, TrayEvent};
 use icons_window::open_icons_window;
 use ipc::{Prefs, WorkerClient};
 use parking_lot::Mutex as ParkingMutex;
@@ -85,18 +86,16 @@ fn show_or_open_window(cx: &mut App) {
         }
     };
     let open = open_commands_window(catalog, worker, prefs, recent, icon_path, cx);
-    cx.spawn(async move |cx| {
-        match open.await {
-            Ok(handle) => {
-                let _ = cx.update(|cx| {
-                    if let Some(globals) = cx.try_global::<AppGlobals>() {
-                        *globals.window.lock() = Some(handle);
-                    }
-                });
-            }
-            Err(err) => {
-                eprintln!("failed to open Commands window: {err:#}");
-            }
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.window.lock() = Some(handle);
+                }
+            });
+        }
+        Err(err) => {
+            eprintln!("failed to open Commands window: {err:#}");
         }
     })
     .detach();
@@ -128,17 +127,15 @@ fn show_or_open_icons_window(cx: &mut App) {
     let prefs = globals.prefs.lock().clone();
     let icon_path = globals.icon_path.clone();
     let open = open_icons_window(worker, prefs.dark(), icon_path, cx);
-    cx.spawn(async move |cx| {
-        match open.await {
-            Ok(handle) => {
-                let _ = cx.update(|cx| {
-                    if let Some(globals) = cx.try_global::<AppGlobals>() {
-                        *globals.icons_window.lock() = Some(handle);
-                    }
-                });
-            }
-            Err(err) => eprintln!("failed to open Vector Icons window: {err:#}"),
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.icons_window.lock() = Some(handle);
+                }
+            });
         }
+        Err(err) => eprintln!("failed to open Vector Icons window: {err:#}"),
     })
     .detach();
 }
@@ -171,7 +168,6 @@ fn run_action_id(cx: &mut App, action_id: &str) {
     })
     .detach();
 }
-
 
 fn main() {
     if let Err(err) = run() {
@@ -213,8 +209,7 @@ fn run() -> Result<()> {
     set_handler(move |event| {
         let _ = tray_tx.send(event);
     });
-    let quit_icon = project_root
-        .join("src/harrix_swiss_knife/assets/actions/symbol__not.svg");
+    let quit_icon = project_root.join("src/harrix_swiss_knife/assets/actions/symbol__not.svg");
     show_tray(Labels {
         tooltip: "Harrix Swiss Knife".into(),
         // Left-click opens Commands; tray menu matches Python (no synthetic Open item).
@@ -252,37 +247,35 @@ fn run() -> Result<()> {
             }
 
             let killer = child_killer_for_app;
-            cx.spawn(async move |cx| {
-                loop {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(50))
-                        .await;
-                    let mut open = false;
-                    let mut quit = false;
-                    let mut run_ids = Vec::new();
-                    while let Ok(ev) = tray_rx.try_recv() {
-                        match ev {
-                            TrayEvent::Open => open = true,
-                            TrayEvent::Quit => quit = true,
-                            TrayEvent::RunAction(id) => run_ids.push(id),
-                        }
+            cx.spawn(async move |cx| loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+                let mut open = false;
+                let mut quit = false;
+                let mut run_ids = Vec::new();
+                while let Ok(ev) = tray_rx.try_recv() {
+                    match ev {
+                        TrayEvent::Open => open = true,
+                        TrayEvent::Quit => quit = true,
+                        TrayEvent::RunAction(id) => run_ids.push(id),
                     }
-                    while activate_rx.try_recv().is_ok() {
-                        open = true;
+                }
+                while activate_rx.try_recv().is_ok() {
+                    open = true;
+                }
+                if quit {
+                    if let Some(proc) = killer.lock().take() {
+                        proc.shutdown();
                     }
-                    if quit {
-                        if let Some(proc) = killer.lock().take() {
-                            proc.shutdown();
-                        }
-                        let _ = cx.update(|cx| cx.quit());
-                        break;
-                    }
-                    for id in run_ids {
-                        let _ = cx.update(|cx| run_action_id(cx, &id));
-                    }
-                    if open {
-                        let _ = cx.update(show_or_open_window);
-                    }
+                    let _ = cx.update(|cx| cx.quit());
+                    break;
+                }
+                for id in run_ids {
+                    let _ = cx.update(|cx| run_action_id(cx, &id));
+                }
+                if open {
+                    let _ = cx.update(show_or_open_window);
                 }
             })
             .detach();

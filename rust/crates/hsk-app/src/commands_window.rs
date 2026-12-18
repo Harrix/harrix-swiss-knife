@@ -142,6 +142,7 @@ fn apply_commands_theme(dark: bool, cx: &mut App) {
     );
     // Root paints theme background under the window; keep it clear for Mica.
     Theme::update(cx, |t| t.background = transparent_black());
+    crate::field_chrome::apply_to_theme(cx);
     crate::fonts::apply_ui_font(cx);
 }
 
@@ -469,7 +470,12 @@ impl CommandsView {
                             .max_h(px(24.))
                             .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(Input::new(&self.search).small().cleanable(true)),
+                            .child(crate::field_chrome::wrap(
+                                &self.search,
+                                window,
+                                cx,
+                                Input::new(&self.search).small().cleanable(true),
+                            )),
                     )
                     .child(
                         div()
