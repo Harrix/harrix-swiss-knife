@@ -154,6 +154,9 @@ impl IconsView {
                 cx.notify();
             }
         });
+        window.defer(cx, |_, _| {
+            hsk_win::install_caption_system_menu(WINDOW_TITLE);
+        });
         apply_theme(dark, cx);
         let mut view = Self {
             worker,

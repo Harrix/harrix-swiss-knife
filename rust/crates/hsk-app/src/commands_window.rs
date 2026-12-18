@@ -205,6 +205,9 @@ impl CommandsView {
             }
         });
         search.update(cx, |s, cx| s.focus(window, cx));
+        window.defer(cx, |_, _| {
+            hsk_win::install_caption_system_menu(WINDOW_TITLE);
+        });
         let dark = prefs.dark();
         apply_commands_theme(dark, cx);
         Self {

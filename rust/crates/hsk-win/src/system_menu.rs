@@ -1,83 +1,147 @@
 //! Native window system menu (Restore / Move / Size / Minimize / Maximize / Close).
 //!
-//! Matches Python `win11_caption._popup_system_menu` for caption-icon clicks.
+//! The caption icon sits in GPUI's drag region (`HTCAPTION`), so a click never
+//! becomes a reliable client mouse-down. Subclass the HWND and let
+//! `DefWindowProc` open the real system menu (`SC_KEYMENU`, same as Alt+Space).
 
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    GetDC, GetDeviceCaps, ReleaseDC, ScreenToClient, LOGPIXELSX,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnableMenuItem, GetCursorPos, GetForegroundWindow, GetSystemMenu, IsZoomed, PostMessageW,
-    SetForegroundWindow, TrackPopupMenu, HMENU, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, SC_CLOSE,
-    SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    WM_NULL, WM_SYSCOMMAND,
+    CallWindowProcW, DefWindowProcW, GetWindowLongPtrW, PostMessageW, SetWindowLongPtrW,
+    GWLP_WNDPROC, HTCAPTION, WNDPROC, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN,
+    WM_SYSCOMMAND,
 };
 
 use crate::window_vis::gpui_hwnd_for_title;
 
-fn set_menu_item(menu: HMENU, command: u32, enabled: bool) {
-    let flags = MF_BYCOMMAND | if enabled { MF_ENABLED } else { MF_GRAYED };
+/// `WM_SYSCOMMAND` / Alt+Space — `DefWindowProc` opens the system menu.
+const SC_KEYMENU: usize = 0xF100;
+const VK_SPACE: isize = 0x20;
+/// Logical hit box: title-bar padding (12) + icon (32) + a little slack.
+const ICON_HIT_X: f32 = 48.;
+const ICON_HIT_Y: f32 = 36.;
+
+static PREV_PROC: Mutex<Option<HashMap<isize, isize>>> = Mutex::new(None);
+
+fn dpi_scale() -> f32 {
     unsafe {
-        let _ = EnableMenuItem(menu, command, flags);
+        let hdc = GetDC(None);
+        if hdc.is_invalid() {
+            return 1.0;
+        }
+        let dpi = GetDeviceCaps(Some(hdc), LOGPIXELSX);
+        let _ = ReleaseDC(None, hdc);
+        if dpi > 0 {
+            (dpi as f32 / 96.0).max(1.0)
+        } else {
+            1.0
+        }
     }
 }
 
-/// Pop the Win32 system menu under the cursor for the foreground window.
+fn screen_point(lparam: LPARAM) -> POINT {
+    POINT {
+        x: (lparam.0 as u32 & 0xFFFF) as i16 as i32,
+        y: ((lparam.0 as u32 >> 16) & 0xFFFF) as i16 as i32,
+    }
+}
+
+fn click_on_caption_icon(hwnd: HWND, lparam: LPARAM) -> bool {
+    let mut pt = screen_point(lparam);
+    unsafe {
+        let _ = ScreenToClient(hwnd, &mut pt);
+    }
+    let scale = dpi_scale();
+    pt.x >= 0
+        && pt.y >= 0
+        && (pt.x as f32) < ICON_HIT_X * scale
+        && (pt.y as f32) < ICON_HIT_Y * scale
+}
+
+fn post_system_menu(hwnd: HWND) {
+    unsafe {
+        let _ = PostMessageW(
+            Some(hwnd),
+            WM_SYSCOMMAND,
+            WPARAM(SC_KEYMENU),
+            LPARAM(VK_SPACE),
+        );
+    }
+}
+
+unsafe extern "system" fn caption_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let prev = PREV_PROC
+        .lock()
+        .ok()
+        .and_then(|map| map.as_ref().and_then(|map| map.get(&(hwnd.0 as isize)).copied()));
+    let caption_click = matches!(
+        msg,
+        x if x == WM_NCLBUTTONDOWN || x == WM_NCRBUTTONDOWN || x == WM_NCLBUTTONDBLCLK
+    ) && wparam.0 as u32 == HTCAPTION
+        && click_on_caption_icon(hwnd, lparam);
+    if caption_click {
+        post_system_menu(hwnd);
+        return LRESULT(0);
+    }
+    if let Some(prev) = prev {
+        let proc: WNDPROC = unsafe { std::mem::transmute(prev) };
+        unsafe { CallWindowProcW(proc, hwnd, msg, wparam, lparam) }
+    } else {
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+}
+
+/// Subclass the GPUI window `title` so a caption-icon click opens the system menu.
+pub fn install_caption_system_menu(title: &str) {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return;
+    };
+    let key = hwnd.0 as isize;
+    let mut guard = match PREV_PROC.lock() {
+        Ok(guard) => guard,
+        Err(_) => return,
+    };
+    let map = guard.get_or_insert_with(HashMap::new);
+    if map.contains_key(&key) {
+        return;
+    }
+    unsafe {
+        let prev = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+        let ours = caption_wndproc as *const () as usize as isize;
+        if prev == 0 || prev == ours {
+            return;
+        }
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours);
+        map.insert(key, prev);
+    }
+}
+
+/// Ask `DefWindowProc` to open the system menu for the foreground window.
 pub fn popup_system_menu() {
     unsafe {
-        let hwnd = GetForegroundWindow();
+        let hwnd = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
         if hwnd.0.is_null() {
             return;
         }
-        popup_system_menu_for(hwnd);
+        post_system_menu(hwnd);
     }
 }
 
-/// Pop the Win32 system menu for the GPUI window whose title equals `title`.
-///
-/// Prefer this over [`popup_system_menu`]: caption clicks must target the
-/// Commands / Icons HWND, not whatever `GetForegroundWindow` happens to return.
+/// Open the system menu for the GPUI window whose title equals `title`.
 pub fn popup_system_menu_for_title(title: &str) {
-    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+    if let Some(hwnd) = gpui_hwnd_for_title(title) {
+        post_system_menu(hwnd);
+    } else {
         popup_system_menu();
-        return;
-    };
-    popup_system_menu_for(hwnd);
-}
-
-/// Pop the Win32 system menu under the cursor for `hwnd`.
-pub fn popup_system_menu_for(hwnd: HWND) {
-    unsafe {
-        let menu = GetSystemMenu(hwnd, false);
-        if menu.is_invalid() {
-            return;
-        }
-        let zoomed = IsZoomed(hwnd).as_bool();
-        set_menu_item(menu, SC_RESTORE, zoomed);
-        set_menu_item(menu, SC_MOVE, !zoomed);
-        set_menu_item(menu, SC_SIZE, !zoomed);
-        set_menu_item(menu, SC_MINIMIZE, true);
-        set_menu_item(menu, SC_MAXIMIZE, !zoomed);
-        set_menu_item(menu, SC_CLOSE, true);
-
-        let mut point = POINT::default();
-        let _ = GetCursorPos(&mut point);
-        let _ = SetForegroundWindow(hwnd);
-        let command = TrackPopupMenu(
-            menu,
-            TPM_RIGHTBUTTON | TPM_RETURNCMD,
-            point.x,
-            point.y,
-            Some(0),
-            hwnd,
-            None,
-        );
-        // Dismiss workaround used by classic Win32 caption menus.
-        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
-        if command.0 != 0 {
-            let _ = PostMessageW(
-                Some(hwnd),
-                WM_SYSCOMMAND,
-                WPARAM(command.0 as usize),
-                LPARAM(0),
-            );
-        }
     }
 }
