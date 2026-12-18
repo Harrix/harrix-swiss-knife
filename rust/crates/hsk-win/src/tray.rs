@@ -8,22 +8,26 @@ use std::sync::OnceLock;
 use parking_lot::Mutex;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
     NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, HMENU, IMAGE_ICON, LR_DEFAULTCOLOR,
-    LR_LOADFROMFILE, LoadImageW, MENUITEMINFOW, MF_POPUP, MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MSG,
-    PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
-    SetForegroundWindow, SetMenuItemInfoW, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK,
-    WM_LBUTTONUP, WM_QUIT, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    GetCursorPos, GetMenuItemCount, GetMessageW, GetSystemMetrics, HICON, HMENU, IMAGE_ICON,
+    InsertMenuItemW, LR_DEFAULTCOLOR, LR_LOADFROMFILE, LoadImageW, MENUITEMINFOW, MF_SEPARATOR,
+    MFT_OWNERDRAW, MIIM_DATA, MIIM_FTYPE, MIIM_ID, MIIM_SUBMENU, MSG, PostMessageW, RegisterClassW,
+    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_BOTTOMALIGN,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU,
+    WM_DESTROY, WM_DRAWITEM, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MEASUREITEM, WM_QUIT, WNDCLASSW,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
+use crate::menu_draw::{self, OdItem};
 use crate::menu_icon;
+use crate::ui_font;
 
 /// Events posted from the tray thread to the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -279,7 +283,9 @@ fn run_commands(hwnd: HWND) {
                         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
                     }
                 }
-                // After the icon is up: fill the bitmap cache (Python builds QIcons once).
+                // After the icon is up: Roboto + icon bitmaps (Python builds QIcons once).
+                ui_font::ensure_ui_font_loaded();
+                let _ = ui_font::menu_font();
                 warm_menu_icons(&l);
             }
             Cmd::Hide => {
@@ -326,10 +332,6 @@ fn emit(event: TrayEvent) {
     }
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
 fn warm_menu_icons(labels: &Labels) {
     fn walk(items: &[MenuItem]) {
         for item in items {
@@ -347,16 +349,38 @@ fn warm_menu_icons(labels: &Labels) {
     }
 }
 
-unsafe fn attach_icon(menu: HMENU, position: u32, item: &MenuItem) {
-    if let Some(bmp) = menu_icon::bitmap_for(&item.icon_path, &item.icon_emoji) {
-        let info = MENUITEMINFOW {
-            cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
-            fMask: MIIM_BITMAP,
-            hbmpItem: bmp,
-            ..Default::default()
-        };
-        let _ = SetMenuItemInfoW(menu, position, true, &info);
+unsafe fn append_od_item(
+    menu: HMENU,
+    item: &MenuItem,
+    command_id: u32,
+    submenu: Option<HMENU>,
+    owned: &mut Vec<*mut OdItem>,
+) {
+    let od = Box::new(OdItem {
+        title: item.title.clone(),
+        bitmap: menu_icon::bitmap_for(&item.icon_path, &item.icon_emoji),
+        has_submenu: submenu.is_some(),
+    });
+    let ptr = Box::into_raw(od);
+    owned.push(ptr);
+
+    let mut mask = MIIM_FTYPE | MIIM_DATA;
+    if submenu.is_some() {
+        mask |= MIIM_SUBMENU;
+    } else {
+        mask |= MIIM_ID;
     }
+    let info = MENUITEMINFOW {
+        cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+        fMask: mask,
+        fType: MFT_OWNERDRAW,
+        wID: command_id,
+        hSubMenu: submenu.unwrap_or_default(),
+        dwItemData: ptr as usize,
+        ..Default::default()
+    };
+    let pos = GetMenuItemCount(Some(menu)).max(0) as u32;
+    let _ = InsertMenuItemW(menu, pos, true, &info);
 }
 
 unsafe fn append_catalog(
@@ -364,34 +388,22 @@ unsafe fn append_catalog(
     items: &[MenuItem],
     next_id: &mut usize,
     id_map: &mut HashMap<usize, String>,
-    position: &mut u32,
+    owned: &mut Vec<*mut OdItem>,
 ) {
     for item in items {
         if !item.children.is_empty() {
             let Ok(sub) = CreatePopupMenu() else {
                 continue;
             };
-            let mut sub_pos = 0u32;
-            append_catalog(sub, &item.children, next_id, id_map, &mut sub_pos);
-            let title = wide(&item.title);
-            let _ = AppendMenuW(
-                menu,
-                MF_POPUP | MF_STRING,
-                sub.0 as usize,
-                PCWSTR(title.as_ptr()),
-            );
-            attach_icon(menu, *position, item);
-            *position += 1;
+            append_catalog(sub, &item.children, next_id, id_map, owned);
+            append_od_item(menu, item, 0, Some(sub), owned);
         } else if item.id.is_empty() {
             continue;
         } else {
             let id = *next_id;
             *next_id += 1;
             id_map.insert(id, item.id.clone());
-            let title = wide(&item.title);
-            let _ = AppendMenuW(menu, MF_STRING, id, PCWSTR(title.as_ptr()));
-            attach_icon(menu, *position, item);
-            *position += 1;
+            append_od_item(menu, item, id as u32, None, owned);
         }
     }
 }
@@ -402,6 +414,7 @@ fn show_menu(hwnd: HWND) {
         return;
     };
     unsafe {
+        ui_font::ensure_ui_font_loaded();
         let Ok(menu) = CreatePopupMenu() else {
             return;
         };
@@ -409,7 +422,7 @@ fn show_menu(hwnd: HWND) {
         // catalog is submenus + root Main actions, then Exit.
         let mut next_id = ID_ACTION_BASE;
         let mut id_map = HashMap::new();
-        let mut position = 0u32;
+        let mut owned: Vec<*mut OdItem> = Vec::new();
 
         // Split submenus vs root leaves so a separator can sit between them (Python style).
         let (submenus, roots): (Vec<&MenuItem>, Vec<&MenuItem>) = labels
@@ -418,19 +431,15 @@ fn show_menu(hwnd: HWND) {
             .partition(|item| !item.children.is_empty());
         let submenus: Vec<MenuItem> = submenus.into_iter().cloned().collect();
         let roots: Vec<MenuItem> = roots.into_iter().cloned().collect();
-        append_catalog(menu, &submenus, &mut next_id, &mut id_map, &mut position);
+        append_catalog(menu, &submenus, &mut next_id, &mut id_map, &mut owned);
         if !submenus.is_empty() && !roots.is_empty() {
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            position += 1;
         }
-        append_catalog(menu, &roots, &mut next_id, &mut id_map, &mut position);
+        append_catalog(menu, &roots, &mut next_id, &mut id_map, &mut owned);
 
         if !labels.items.is_empty() {
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            position += 1;
         }
-        let quit = wide(&labels.quit);
-        let _ = AppendMenuW(menu, MF_STRING, ID_QUIT, PCWSTR(quit.as_ptr()));
         // Exit uses the same red "not" glyph as Python `OnExit`.
         let exit_item = MenuItem {
             id: String::new(),
@@ -443,7 +452,7 @@ fn show_menu(hwnd: HWND) {
             },
             children: Vec::new(),
         };
-        attach_icon(menu, position, &exit_item);
+        append_od_item(menu, &exit_item, ID_QUIT as u32, None, &mut owned);
 
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
@@ -458,6 +467,9 @@ fn show_menu(hwnd: HWND) {
             None,
         );
         let _ = DestroyMenu(menu);
+        for ptr in owned {
+            drop(Box::from_raw(ptr));
+        }
         let id = cmd.0 as usize;
         match id {
             ID_QUIT => emit(TrayEvent::Quit),
@@ -480,6 +492,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_CMD => {
             run_commands(hwnd);
             LRESULT(0)
+        }
+        WM_MEASUREITEM => {
+            if lparam.0 != 0 {
+                menu_draw::measure_item(&mut *(lparam.0 as *mut MEASUREITEMSTRUCT));
+            }
+            LRESULT(1)
+        }
+        WM_DRAWITEM => {
+            if lparam.0 != 0 {
+                menu_draw::draw_item(hwnd, &*(lparam.0 as *const DRAWITEMSTRUCT));
+            }
+            LRESULT(1)
         }
         WM_TRAY => {
             // NOTIFYICON_VERSION_4: the event is in LOWORD(lParam).
