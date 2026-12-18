@@ -67,8 +67,8 @@ impl Palette {
             text: hexa(0x00_00_00, 0.90),
             text_secondary: hexa(0x00_00_00, 0.62),
             accent_text: hexa(0x3A_78_BC, 1.0),
-            hover: hexa(0x00_00_00, 0.04),
-            selection: hexa(0x00_00_00, 0.06),
+            hover: hexa(0xF3_F7_FB, 1.0),
+            selection: hexa(0xEA_F1_F8, 1.0),
             caution_bg: hexa(CAUTION_BG_LIGHT, 0.85),
         }
     }
@@ -86,7 +86,7 @@ impl Palette {
             text_secondary: hexa(0xFF_FF_FF, 0.70),
             accent_text: hexa(0x8F_BB_E0, 1.0),
             hover: hexa(0xFF_FF_FF, 0.08),
-            selection: hexa(0xFF_FF_FF, 0.11),
+            selection: hexa(0x3A_78_BC, 0.35),
             caution_bg: hexa(CAUTION_BG_DARK, 0.90),
         }
     }

@@ -1,14 +1,22 @@
-//! Fluent text-field chrome: soft perimeter + brand accent underline on focus.
+//! Fluent field and control chrome.
 //!
-//! Matches Python `line_edit_qss` (`border-bottom: 2px solid accent` when focused).
-//! GPUI `Input` draws a full focus ring; we disable that and paint the underline.
+//! Text fields match Python `line_edit_qss` (accent underline on focus).
+//! Checked controls match Fluent `palette.accent`: the kit default primary is
+//! near-black (`neutral-900`), which paints checkboxes, radios, switches, and
+//! primary buttons black.
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::theme::Theme;
 use gpui_kit::*;
 
-/// Brand accent (`SELECTION_BORDER` / Fluent `palette.accent`).
+/// Brand accent (`SELECTION_BORDER` / Fluent light `palette.accent`).
 const ACCENT: u32 = 0x3A_78_BC;
+/// Brand ink (`BRAND_INK` / primary hover).
+const ACCENT_HOVER: u32 = 0x2A_56_87;
+/// Fluent dark `palette.accent` — lighter so a checked box stays visible.
+const ACCENT_DARK: u32 = 0x6B_A3_D9;
+/// Fluent dark `accent_text`, used as the hover/active step.
+const ACCENT_DARK_HOVER: u32 = 0x8F_BB_E0;
 /// Idle bottom stroke (stronger than side borders in Fluent).
 const IDLE_BOTTOM: u32 = 0x8A_8A_8A;
 const IDLE_BOTTOM_DARK: u32 = 0xA0_A0_A0;
@@ -19,11 +27,27 @@ fn hexa(hex: u32, a: f32) -> Hsla {
     c.into()
 }
 
-/// Tune kit theme so inputs do not use a full-perimeter focus ring.
+/// Tune the kit theme: accent underline on inputs, brand blue on checked controls.
 pub fn apply_to_theme(cx: &mut App) {
     Theme::update(cx, |theme| {
         theme.focus_ring = false;
         theme.ring = hexa(ACCENT, 1.0);
+        let (fill, hover) = if theme.is_dark() {
+            (ACCENT_DARK, ACCENT_DARK_HOVER)
+        } else {
+            (ACCENT, ACCENT_HOVER)
+        };
+        let fill = hexa(fill, 1.0);
+        let hover = hexa(hover, 1.0);
+        let on_fill = hexa(0xFF_FF_FF, 1.0);
+        theme.primary = fill;
+        theme.primary_hover = hover;
+        theme.primary_active = hover;
+        theme.primary_foreground = on_fill;
+        theme.button_primary = fill;
+        theme.button_primary_hover = hover;
+        theme.button_primary_active = hover;
+        theme.button_primary_foreground = on_fill;
     });
 }
 
