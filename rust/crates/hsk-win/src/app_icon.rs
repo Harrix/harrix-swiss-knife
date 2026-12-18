@@ -1,8 +1,7 @@
 //! Apply the app icon to GPUI windows (taskbar / Alt-Tab / class icons).
 //!
-//! Prefer `logo.svg` with the same padding as Python `write_padded_ico`
-//! (`pad_ratio` 0.14). Edge-to-edge marks look oversized and get clipped in the
-//! Win11 taskbar button; padded bitmaps match the Python shell icon.
+//! Prefer `logo.svg` rasterized large, with straight (not premultiplied) alpha.
+//! A 16×32 premul bitmap is what the taskbar stretches into a gray, blurry mark.
 
 use std::ffi::c_void;
 use std::path::Path;
@@ -23,13 +22,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::svg_raster::svg_bytes_to_rgba_scaled;
 
-/// Python `icon_assets._PAD_RATIO` — transparent margin on each side.
-const PAD_RATIO: f32 = 0.14;
-/// Content scale = 1 − 2 × pad (mark fits inside the shell icon slot).
-const SHELL_CONTENT_SCALE: f32 = 1.0 - 2.0 * PAD_RATIO;
-/// Logical sizes Windows expects for `ICON_SMALL` / `ICON_BIG` (before DPI).
-const LOGICAL_SMALL: i32 = 16;
-const LOGICAL_BIG: i32 = 32;
+/// Logo artwork already has margin in the viewBox; extra pad made the mark tiny.
+const SHELL_CONTENT_SCALE: f32 = 1.0;
+/// Physical sizes handed to `WM_SETICON`. Larger than the taskbar slot so Windows
+/// scales down (sharp) instead of stretching a 16×16 frame.
+const ICON_SMALL_PX: i32 = 64;
+const ICON_BIG_PX: i32 = 256;
 
 fn wide(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
@@ -55,9 +53,9 @@ fn system_dpi() -> f32 {
     }
 }
 
-fn icon_px(logical: i32) -> i32 {
-    let scale = system_dpi() / 96.0;
-    ((logical as f32) * scale).round().max(logical as f32) as i32
+fn icon_px(base: i32) -> i32 {
+    let scale = (system_dpi() / 96.0).max(1.0);
+    ((base as f32) * scale).round() as i32
 }
 
 fn logo_svg_beside(ico: &Path) -> Option<std::path::PathBuf> {
@@ -65,7 +63,7 @@ fn logo_svg_beside(ico: &Path) -> Option<std::path::PathBuf> {
     svg.is_file().then_some(svg)
 }
 
-/// Padded SVG → `HICON` (Python shell / installer padding).
+/// SVG → `HICON` at `size`×`size` device pixels.
 fn hicon_from_logo_svg(svg: &Path, size: i32) -> Option<HICON> {
     let size = size.max(16) as u32;
     let data = std::fs::read(svg).ok()?;
@@ -78,10 +76,12 @@ fn hicon_from_rgba(rgba: &[u8], width: u32, height: u32) -> Option<HICON> {
     if rgba.len() < expected || width == 0 || height == 0 {
         return None;
     }
-    // tiny-skia premultiplied RGBA → DIB BGRA (swap R/B, keep premul alpha).
+    // tiny-skia is premultiplied RGBA. Win32 icons want straight BGRA; premul
+    // edges composite as a gray halo on the light taskbar.
     let mut bgra = Vec::with_capacity(expected);
     for px in rgba[..expected].chunks_exact(4) {
-        bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+        let (r, g, b, a) = unpremultiply(px[0], px[1], px[2], px[3]);
+        bgra.extend_from_slice(&[b, g, r, a]);
     }
     let color = create_color_dib(&bgra, width, height)?;
     let mask = create_empty_mask(width, height)?;
@@ -98,6 +98,17 @@ fn hicon_from_rgba(rgba: &[u8], width: u32, height: u32) -> Option<HICON> {
         let _ = DeleteObject(mask.into());
     }
     icon
+}
+
+fn unpremultiply(r: u8, g: u8, b: u8, a: u8) -> (u8, u8, u8, u8) {
+    if a == 0 {
+        return (0, 0, 0, 0);
+    }
+    if a == 255 {
+        return (r, g, b, a);
+    }
+    let lift = |c: u8| ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
+    (lift(r), lift(g), lift(b), a)
 }
 
 fn create_color_dib(bgra: &[u8], width: u32, height: u32) -> Option<HBITMAP> {
@@ -186,8 +197,7 @@ fn load_icon(path: Option<&Path>, size: i32) -> Option<HICON> {
 
 /// Set the process window-class icon and every open `Zed::Window` (GPUI) to `ico_path`.
 ///
-/// Shell icons use DPI × 16/32 with Python's 14% pad so the mark stays inside the
-/// taskbar button (edge-to-edge SVG was clipped and looked oversized).
+/// Shell icons are a 256px (and 64px) straight-alpha raster of `logo.svg`.
 pub fn apply_to_windows(ico_path: Option<&Path>) -> usize {
     unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
         let out = unsafe { &mut *(l.0 as *mut Vec<isize>) };
@@ -205,8 +215,8 @@ pub fn apply_to_windows(ico_path: Option<&Path>) -> usize {
         BOOL(1)
     }
 
-    let big_px = icon_px(LOGICAL_BIG);
-    let small_px = icon_px(LOGICAL_SMALL);
+    let big_px = icon_px(ICON_BIG_PX);
+    let small_px = icon_px(ICON_SMALL_PX);
     let (Some(big), Some(small)) = (load_icon(ico_path, big_px), load_icon(ico_path, small_px))
     else {
         return 0;
