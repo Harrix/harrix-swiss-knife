@@ -190,6 +190,34 @@ impl IconsView {
         f(&mut guard)
     }
 
+    /// Run a Python `On*` action without freezing the GPUI UI thread.
+    fn run_python_action(&mut self, action_id: &str, label: &str, cx: &mut Context<Self>) {
+        self.status = format!("Running {label}…");
+        cx.notify();
+        let worker = Arc::clone(&self.worker);
+        let id = action_id.to_string();
+        let label = label.to_string();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    match worker.lock() {
+                        Ok(mut client) => client.run_action(&id).map_err(|err| err.to_string()),
+                        Err(_) => Err("Worker lock poisoned".into()),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.status = match outcome {
+                    Ok(_) => format!("Ran {label}"),
+                    Err(err) => format!("Error: {err}"),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn reload_bootstrap(&mut self, cx: &mut Context<Self>) {
         match self.with_worker(|w| w.icons_bootstrap()) {
             Ok(snap) => {
@@ -647,9 +675,7 @@ impl IconsView {
                     .label("Check")
                     .tooltip("Check images (Python)")
                     .on_click(cx.listener(|this, _, _, cx| {
-                        let _ = this.with_worker(|w| w.run_action("OnCheckImages"));
-                        this.status = "Started Check images…".into();
-                        cx.notify();
+                        this.run_python_action("OnCheckImages", "Check images", cx);
                     })),
             )
             .child(
@@ -658,9 +684,11 @@ impl IconsView {
                     .label("Beautify")
                     .tooltip("Beautify and optimize (Python)")
                     .on_click(cx.listener(|this, _, _, cx| {
-                        let _ = this.with_worker(|w| w.run_action("OnBeautifyAndOptimizeIcons"));
-                        this.status = "Started Beautify and optimize…".into();
-                        cx.notify();
+                        this.run_python_action(
+                            "OnBeautifyAndOptimizeIcons",
+                            "Beautify and optimize",
+                            cx,
+                        );
                     })),
             )
             .child(

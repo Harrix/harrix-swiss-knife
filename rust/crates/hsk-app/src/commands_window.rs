@@ -310,19 +310,37 @@ impl CommandsView {
     }
 
     fn run_action(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
-        match self.worker.lock() {
-            Ok(mut client) => match client.run_action(id) {
-                Ok(result) => {
-                    self.status = format!("Ran {title}");
-                    if !result.recent.is_empty() {
-                        self.recent_ids = result.recent;
-                    }
-                }
-                Err(err) => self.status = format!("Error: {err}"),
-            },
-            Err(_) => self.status = "Worker lock poisoned".into(),
-        }
+        // Python actions (dialogs, long I/O) must not block the GPUI UI thread —
+        // otherwise Windows paints "(Not Responding)" until the IPC reply.
+        self.status = format!("Running {title}…");
         cx.notify();
+        let worker = Arc::clone(&self.worker);
+        let id = id.to_string();
+        let title = title.to_string();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    match worker.lock() {
+                        Ok(mut client) => client.run_action(&id).map_err(|err| err.to_string()),
+                        Err(_) => Err("Worker lock poisoned".into()),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match outcome {
+                    Ok(result) => {
+                        this.status = format!("Ran {title}");
+                        if !result.recent.is_empty() {
+                            this.recent_ids = result.recent;
+                        }
+                    }
+                    Err(err) => this.status = format!("Error: {err}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn persist_theme(&mut self, cx: &mut Context<Self>) {

@@ -152,14 +152,24 @@ fn run_action_id(cx: &mut App, action_id: &str) {
     let Some(globals) = cx.try_global::<AppGlobals>() else {
         return;
     };
-    match globals.worker.lock() {
-        Ok(mut client) => {
-            if let Err(err) = client.run_action(action_id) {
-                eprintln!("run_action {action_id} failed: {err:#}");
-            }
+    // Keep the GPUI / tray message loop free while Python runs (dialogs, long jobs).
+    let worker = Arc::clone(&globals.worker);
+    let id = action_id.to_string();
+    cx.spawn(async move |cx| {
+        let result = cx
+            .background_executor()
+            .spawn(async move {
+                match worker.lock() {
+                    Ok(mut client) => client.run_action(&id),
+                    Err(err) => Err(anyhow::anyhow!("worker lock poisoned: {err}")),
+                }
+            })
+            .await;
+        if let Err(err) = result {
+            eprintln!("run_action failed: {err:#}");
         }
-        Err(err) => eprintln!("worker lock poisoned: {err}"),
-    }
+    })
+    .detach();
 }
 
 
