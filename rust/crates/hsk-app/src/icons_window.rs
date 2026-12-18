@@ -483,6 +483,7 @@ impl IconsView {
                                     } else {
                                         "Switch to dark theme"
                                     })
+                                    .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
                             ),
                     ),

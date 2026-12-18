@@ -481,6 +481,7 @@ impl CommandsView {
                                 Checkbox::new("newest-first")
                                     .label("Newest first")
                                     .checked(newest)
+                                    .cursor_pointer()
                                     .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                         this.persist_sort(*checked, cx);
                                     })),
@@ -501,6 +502,7 @@ impl CommandsView {
                                     } else {
                                         "Switch to dark theme"
                                     })
+                                    .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.dark = !this.dark;
                                         this.persist_theme(cx);
@@ -636,6 +638,7 @@ impl CommandsView {
                             .label("Show at program startup")
                             .checked(show_on_startup)
                             .tooltip("Open this window when Harrix Swiss Knife starts")
+                            .cursor_pointer()
                             .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                 this.persist_startup(*checked, cx);
                             })),
