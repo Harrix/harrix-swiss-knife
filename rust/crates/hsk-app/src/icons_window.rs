@@ -3,14 +3,14 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use gpui_kit::component::IconName;
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{TitleBar, h_flex, v_flex};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -41,6 +41,17 @@ const TILE_GAP: f32 = 8.;
 /// Extra vertical space under each icon tile for title + padding (for row virtualization).
 const TILE_ROW_EXTRA: f32 = 52.;
 const GRID_VIRTUAL_OVERSCAN: usize = 2;
+const LIGHTBOX_ZOOM_MIN: f32 = 0.25;
+const LIGHTBOX_ZOOM_MAX: f32 = 8.0;
+const LIGHTBOX_RASTER: u32 = 1024;
+
+#[derive(Clone, Copy)]
+struct LightboxDrag {
+    start_x: f32,
+    start_y: f32,
+    origin_x: f32,
+    origin_y: f32,
+}
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -123,7 +134,13 @@ pub struct IconsView {
     category_filter: Option<String>,
     selected: Option<String>,
     lightbox: Option<String>,
+    lightbox_paths: Vec<String>,
     lightbox_zoom: f32,
+    lightbox_pan_x: f32,
+    lightbox_pan_y: f32,
+    lightbox_light: bool,
+    lightbox_drag: Option<LightboxDrag>,
+    lightbox_focus: FocusHandle,
     status: String,
     grid_scroll: ScrollHandle,
     folder_scroll: ScrollHandle,
@@ -158,6 +175,7 @@ impl IconsView {
             hsk_win::install_caption_system_menu(WINDOW_TITLE);
         });
         apply_theme(dark, cx);
+        let lightbox_focus = cx.focus_handle();
         let mut view = Self {
             worker,
             caption_icon,
@@ -169,7 +187,13 @@ impl IconsView {
             category_filter: None,
             selected: None,
             lightbox: None,
+            lightbox_paths: Vec::new(),
             lightbox_zoom: 1.0,
+            lightbox_pan_x: 0.,
+            lightbox_pan_y: 0.,
+            lightbox_light: true,
+            lightbox_drag: None,
+            lightbox_focus,
             status: String::new(),
             grid_scroll: ScrollHandle::new(),
             folder_scroll: ScrollHandle::new(),
@@ -186,7 +210,10 @@ impl IconsView {
         Palette::from_dark(self.dark)
     }
 
-    fn with_worker<R>(&self, f: impl FnOnce(&mut WorkerClient) -> anyhow::Result<R>) -> anyhow::Result<R> {
+    fn with_worker<R>(
+        &self,
+        f: impl FnOnce(&mut WorkerClient) -> anyhow::Result<R>,
+    ) -> anyhow::Result<R> {
         let mut guard = self
             .worker
             .lock()
@@ -253,7 +280,10 @@ impl IconsView {
     /// Cached raster for an SVG path, or a placeholder while a background job runs.
     fn icon_image(&self, path: &str, size_px: f32, cx: &mut Context<Self>) -> AnyElement {
         let size = size_px.round().clamp(1.0, 512.0) as u32;
-        if let Some(raster) = self.thumbs.get_or_request(path, size, cx, |_, cx| cx.notify()) {
+        if let Some(raster) = self
+            .thumbs
+            .get_or_request(path, size, cx, |_, cx| cx.notify())
+        {
             return img(raster)
                 .size(px(size_px))
                 .object_fit(ObjectFit::Contain)
@@ -364,9 +394,7 @@ impl IconsView {
     }
 
     fn selected_family(&self) -> Option<&IconFamily> {
-        self.selected
-            .as_deref()
-            .and_then(|id| self.snap.family(id))
+        self.selected.as_deref().and_then(|id| self.snap.family(id))
     }
 
     fn toggle_theme(&mut self, cx: &mut Context<Self>) {
@@ -478,11 +506,7 @@ impl IconsView {
                             .child(
                                 Button::new("icons-theme")
                                     .ghost()
-                                    .icon(if dark {
-                                        IconName::Sun
-                                    } else {
-                                        IconName::Moon
-                                    })
+                                    .icon(if dark { IconName::Sun } else { IconName::Moon })
                                     .tooltip(if dark {
                                         "Switch to light theme"
                                     } else {
@@ -581,7 +605,8 @@ impl IconsView {
                             }
                             if pinned.is_empty() && recent_only.is_empty() {
                                 menu = menu.item(
-                                    PopupMenuItem::new("No pinned or recent folders").disabled(true),
+                                    PopupMenuItem::new("No pinned or recent folders")
+                                        .disabled(true),
                                 );
                             }
                             menu.separator().item({
@@ -659,11 +684,7 @@ impl IconsView {
                 } else {
                     mode.label.clone()
                 };
-                let label = if active {
-                    format!("· {short}")
-                } else {
-                    short
-                };
+                let label = if active { format!("· {short}") } else { short };
                 let btn_id = SharedString::from(format!("view-{id}"));
                 Button::new(btn_id)
                     .ghost()
@@ -720,7 +741,10 @@ impl IconsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let mut list = v_flex().id(SharedString::from(format!("{id}-list"))).w_full().flex_none();
+        let mut list = v_flex()
+            .id(SharedString::from(format!("{id}-list")))
+            .w_full()
+            .flex_none();
         for (label, selected) in rows {
             let pick = label.clone();
             let handler = on_pick.clone();
@@ -733,7 +757,11 @@ impl IconsView {
                     .rounded_md()
                     .flex_none()
                     .cursor_pointer()
-                    .bg(if selected { p.selection } else { gpui_kit::transparent_black() })
+                    .bg(if selected {
+                        p.selection
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
                     .hover(|el| el.bg(p.hover))
                     .text_sm()
                     .text_color(p.text)
@@ -818,18 +846,20 @@ impl IconsView {
                     .id(SharedString::from(format!("tile-body-{id}")))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = Some(id.clone());
-                        let _ = this.with_worker(|w| {
-                            w.icons_remember_selection(&[id.clone()])
-                        });
+                        let _ = this.with_worker(|w| w.icons_remember_selection(&[id.clone()]));
                         cx.notify();
                     }))
                     .on_mouse_down(MouseButton::Left, {
                         let path = path.clone();
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             if event.click_count >= 2 {
-                                this.lightbox = Some(path.clone());
-                                this.lightbox_zoom = 1.0;
-                                cx.notify();
+                                let paths = this
+                                    .visible_tiles()
+                                    .into_iter()
+                                    .map(|(tile, _)| tile.path)
+                                    .filter(|item| !item.is_empty())
+                                    .collect();
+                                this.open_lightbox(path.clone(), paths, window, cx);
                             }
                         })
                     })
@@ -876,15 +906,18 @@ impl IconsView {
                                 });
                             }
                         }))
-                        .item(PopupMenuItem::new("Open in Illustrator").on_click({
-                            move |_, _, cx| {
-                                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                                    if let Ok(mut client) = globals.worker.lock() {
-                                        let _ = client.icons_open_illustrator(&illustrator_path);
+                        .item(
+                            PopupMenuItem::new("Open in Illustrator").on_click({
+                                move |_, _, cx| {
+                                    if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+                                        if let Ok(mut client) = globals.worker.lock() {
+                                            let _ =
+                                                client.icons_open_illustrator(&illustrator_path);
+                                        }
                                     }
                                 }
-                            }
-                        }))
+                            }),
+                        )
                     })
                     .child(
                         div()
@@ -920,7 +953,8 @@ impl IconsView {
     fn render_grid(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let tiles = self.visible_tiles();
-        let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - VARIANTS_W - 48.).max(200.);
+        let pane_w =
+            (px_f32(window.viewport_size().width) - SIDEBAR_W - VARIANTS_W - 48.).max(200.);
         let tile = self.snap.icon_size as f32 + 28.;
         let cols = (((pane_w + TILE_GAP) / (tile + TILE_GAP)).floor() as usize).max(1);
         let row_h = tile + TILE_ROW_EXTRA;
@@ -958,8 +992,7 @@ impl IconsView {
                 view_h = (px_f32(window.viewport_size().height) - 140.).max(240.);
             }
             let first = ((scroll_y / row_h).floor() as usize).saturating_sub(GRID_VIRTUAL_OVERSCAN);
-            let visible =
-                ((view_h / row_h).ceil() as usize + GRID_VIRTUAL_OVERSCAN * 2 + 1).max(1);
+            let visible = ((view_h / row_h).ceil() as usize + GRID_VIRTUAL_OVERSCAN * 2 + 1).max(1);
             let last = (first + visible).min(total_rows);
             let top_pad = first as f32 * row_h;
             let bottom_pad = total_rows.saturating_sub(last) as f32 * row_h;
@@ -1036,10 +1069,12 @@ impl IconsView {
                         .bg(p.tile_bg)
                         .cursor_pointer()
                         .child(self.icon_image(&path, 96., cx))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.lightbox = Some(path.clone());
-                            this.lightbox_zoom = 1.0;
-                            cx.notify();
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let paths = this
+                                .selected_family()
+                                .map(family_preview_paths)
+                                .unwrap_or_default();
+                            this.open_lightbox(path.clone(), paths, window, cx);
                         })),
                 );
             }
@@ -1061,10 +1096,12 @@ impl IconsView {
                                 .text_color(p.text)
                                 .child(variant.name.clone()),
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.lightbox = Some(path.clone());
-                            this.lightbox_zoom = 1.0;
-                            cx.notify();
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let paths = this
+                                .selected_family()
+                                .map(family_preview_paths)
+                                .unwrap_or_default();
+                            this.open_lightbox(path.clone(), paths, window, cx);
                         })),
                 );
             }
@@ -1109,98 +1146,354 @@ impl IconsView {
             )
     }
 
-    fn render_lightbox(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn open_lightbox(
+        &mut self,
+        path: String,
+        mut paths: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if path.is_empty() {
+            return;
+        }
+        if paths.iter().all(|item| item != &path) {
+            paths.insert(0, path.clone());
+        }
+        self.lightbox_paths = paths;
+        self.lightbox = Some(path);
+        self.lightbox_zoom = 1.0;
+        self.lightbox_pan_x = 0.;
+        self.lightbox_pan_y = 0.;
+        self.lightbox_drag = None;
+        cx.notify();
+        // Focus after the overlay is in the tree, so arrows and Escape reach it.
+        cx.on_next_frame(window, |this, window, cx| {
+            if this.lightbox.is_some() {
+                this.lightbox_focus.focus(window, cx);
+            }
+        });
+    }
+
+    fn step_lightbox(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let Some(current) = self.lightbox.clone() else {
+            return;
+        };
+        let len = self.lightbox_paths.len();
+        if len < 2 {
+            return;
+        }
+        let index = self
+            .lightbox_paths
+            .iter()
+            .position(|item| item == &current)
+            .unwrap_or(0) as i32;
+        let next = (index + delta).rem_euclid(len as i32) as usize;
+        self.lightbox = Some(self.lightbox_paths[next].clone());
+        self.lightbox_zoom = 1.0;
+        self.lightbox_pan_x = 0.;
+        self.lightbox_pan_y = 0.;
+        self.lightbox_drag = None;
+        cx.notify();
+    }
+
+    fn close_lightbox(&mut self, cx: &mut Context<Self>) {
+        self.lightbox = None;
+        self.lightbox_drag = None;
+        cx.notify();
+    }
+
+    fn lightbox_icon_button(
+        &self,
+        id: &'static str,
+        icon: IconName,
+        on_press: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .id(id)
+            .size(px(44.))
+            .rounded(px(9.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg(hexa(0x28_28_28, 0.49))
+            .hover(|style| style.bg(hexa(0x28_28_28, 0.75)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.lightbox_focus.focus(window, cx);
+                on_press(this, cx);
+            }))
+            .child(
+                Icon::new(icon)
+                    .with_size(px(22.))
+                    .text_color(hexa(0xFF_FF_FF, 1.0)),
+            )
+    }
+
+    fn lightbox_preview(&self, path: &str, display: f32, cx: &mut Context<Self>) -> AnyElement {
+        let white_variant = PathBuf::from(path)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| stem.to_ascii_lowercase().contains("_white"));
+        let shown = if white_variant {
+            display * 0.8
+        } else {
+            display
+        };
+        let tile = if let Some(raster) =
+            self.thumbs
+                .get_or_request(path, LIGHTBOX_RASTER, cx, |_, cx| cx.notify())
+        {
+            img(raster)
+                .size(px(shown))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element()
+        } else {
+            div().size(px(shown)).into_any_element()
+        };
+        if white_variant {
+            div()
+                .size(px(display))
+                .rounded(px((display * 0.12).max(4.)))
+                .bg(hexa(0xB4_B4_B4, 1.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(tile)
+                .into_any_element()
+        } else {
+            tile
+        }
+    }
+
+    /// Full-window viewer. Python chrome (backdrop, arrows, index, close) with scroll zoom and drag pan.
+    fn render_lightbox(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(path) = self.lightbox.clone() else {
             return div().into_any_element();
         };
-        let p = self.palette();
-        let zoom = self.lightbox_zoom;
-        let size = (360.0 * zoom).clamp(96.0, 1400.0);
-        let card_bg = if self.dark {
-            hexa(0x2A_2A_2A, 0.96)
-        } else {
-            hexa(0xFF_FF_FF, 0.98)
-        };
+        let viewport = window.viewport_size();
+        let vw = viewport.width.as_f32();
+        let vh = viewport.height.as_f32();
+        let base = (vw.min(vh) - 160.).max(160.);
+        let side =
+            (base * self.lightbox_zoom).clamp(base * LIGHTBOX_ZOOM_MIN, base * LIGHTBOX_ZOOM_MAX);
         let name = PathBuf::from(&path)
             .file_name()
-            .and_then(|s| s.to_str())
+            .and_then(|stem| stem.to_str())
             .unwrap_or(path.as_str())
             .to_string();
+        let total = self.lightbox_paths.len();
+        let caption = self
+            .lightbox_paths
+            .iter()
+            .position(|item| item == &path)
+            .map(|index| format!("{name}  ·  {} / {total}", index + 1))
+            .unwrap_or(name);
+        let show_nav = total > 1;
+        let backdrop = if self.lightbox_light {
+            hexa(0xFF_FF_FF, 1.0)
+        } else {
+            hexa(0x00_00_00, 1.0)
+        };
+        let backdrop_icon = if self.lightbox_light {
+            IconName::Moon
+        } else {
+            IconName::Sun
+        };
+        let image_cursor = if self.lightbox_drag.is_some() {
+            CursorStyle::ClosedHand
+        } else if self.lightbox_zoom > 1.01 {
+            CursorStyle::OpenHand
+        } else {
+            CursorStyle::Arrow
+        };
+        let prev = show_nav.then(|| {
+            self.lightbox_icon_button(
+                "icons-lightbox-prev",
+                IconName::ChevronLeft,
+                |this, cx| this.step_lightbox(-1, cx),
+                cx,
+            )
+            .into_any_element()
+        });
+        let next = show_nav.then(|| {
+            self.lightbox_icon_button(
+                "icons-lightbox-next",
+                IconName::ChevronRight,
+                |this, cx| this.step_lightbox(1, cx),
+                cx,
+            )
+            .into_any_element()
+        });
+
         div()
             .id("icons-lightbox")
             .absolute()
             .inset_0()
             .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(hexa(0x00_00_00, 0.72))
+            .overflow_hidden()
+            .bg(backdrop)
             .occlude()
+            .track_focus(&self.lightbox_focus)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.lightbox = None;
-                    cx.notify();
-                }),
+                cx.listener(|this, _, _, cx| this.close_lightbox(cx)),
             )
-            .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
-                let dy = f32::from(event.delta.pixel_delta(px(24.)).y);
-                if dy < 0.0 {
-                    this.lightbox_zoom = (this.lightbox_zoom * 1.15).min(8.0);
-                } else if dy > 0.0 {
-                    this.lightbox_zoom = (this.lightbox_zoom / 1.15).max(0.25);
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                let Some(drag) = this.lightbox_drag else {
+                    return;
+                };
+                let dx = event.position.x.as_f32() - drag.start_x;
+                let dy = event.position.y.as_f32() - drag.start_y;
+                if dx.abs() + dy.abs() < 3. {
+                    return;
                 }
+                this.lightbox_pan_x = drag.origin_x + dx;
+                this.lightbox_pan_y = drag.origin_y + dy;
                 cx.notify();
             }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.lightbox_drag.take().is_some() {
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                let dy = f32::from(event.delta.pixel_delta(px(24.)).y);
+                if dy < 0.0 {
+                    this.lightbox_zoom = (this.lightbox_zoom * 1.15).min(LIGHTBOX_ZOOM_MAX);
+                } else if dy > 0.0 {
+                    this.lightbox_zoom = (this.lightbox_zoom / 1.15).max(LIGHTBOX_ZOOM_MIN);
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.modifiers.modified() {
+                    return;
+                }
+                match event.keystroke.key.as_str() {
+                    "escape" => {
+                        this.close_lightbox(cx);
+                        cx.stop_propagation();
+                    }
+                    "left" => {
+                        this.step_lightbox(-1, cx);
+                        cx.stop_propagation();
+                    }
+                    "right" => {
+                        this.step_lightbox(1, cx);
+                        cx.stop_propagation();
+                    }
+                    _ => {}
+                }
+            }))
             .child(
-                v_flex()
-                    .id("icons-lightbox-card")
-                    .gap_3()
-                    .p_5()
-                    .mx_6()
-                    .max_w(px(920.))
-                    .max_h_full()
-                    .rounded_xl()
-                    .bg(card_bg)
-                    .border_1()
-                    .border_color(p.border)
-                    .shadow_lg()
-                    .items_center()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(size.min(720.)))
-                            .rounded_lg()
-                            .bg(if self.dark {
-                                hexa(0xFF_FF_FF, 0.06)
-                            } else {
-                                hexa(0xF3_F7_FB, 1.0)
-                            })
-                            .child(
-                                img(PathBuf::from(&path))
-                                    .size(px(size.min(680.)))
-                                    .object_fit(ObjectFit::Contain),
-                            ),
+                div()
+                    .id("icons-lightbox-image")
+                    .absolute()
+                    .left(px((vw - side) / 2. + self.lightbox_pan_x))
+                    .top(px((vh - side) / 2. + self.lightbox_pan_y))
+                    .size(px(side))
+                    .cursor(image_cursor)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.lightbox_focus.focus(window, cx);
+                            if event.click_count >= 2 {
+                                this.close_lightbox(cx);
+                                return;
+                            }
+                            this.lightbox_drag = Some(LightboxDrag {
+                                start_x: event.position.x.as_f32(),
+                                start_y: event.position.y.as_f32(),
+                                origin_x: this.lightbox_pan_x,
+                                origin_y: this.lightbox_pan_y,
+                            });
+                        }),
                     )
+                    .child(self.lightbox_preview(&path, side, cx)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(56.))
+                    .left(px(20.))
+                    .child(self.lightbox_icon_button(
+                        "icons-lightbox-backdrop",
+                        backdrop_icon,
+                        |this, cx| {
+                            this.lightbox_light = !this.lightbox_light;
+                            cx.notify();
+                        },
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(56.))
+                    .right(px(20.))
+                    .child(self.lightbox_icon_button(
+                        "icons-lightbox-close",
+                        IconName::Close,
+                        |this, cx| this.close_lightbox(cx),
+                        cx,
+                    )),
+            )
+            .children(prev.map(|button| {
+                div()
+                    .absolute()
+                    .left(px(20.))
+                    .top(px((vh - 44.) / 2.))
+                    .child(button)
+            }))
+            .children(next.map(|button| {
+                div()
+                    .absolute()
+                    .right(px(20.))
+                    .top(px((vh - 44.) / 2.))
+                    .child(button)
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .bottom(px(20.))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
                     .child(
                         div()
+                            .px(px(12.))
+                            .py(px(6.))
+                            .rounded(px(7.))
+                            .bg(hexa(0x14_14_14, 0.71))
                             .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.text)
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(p.text_secondary)
-                            .child("Scroll to zoom · click outside to close"),
+                            .text_color(hexa(0xFF_FF_FF, 1.0))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(caption),
                     ),
             )
             .into_any_element()
     }
+}
+
+fn family_preview_paths(family: &IconFamily) -> Vec<String> {
+    let mut paths = Vec::new();
+    if !family.featured_path.is_empty() {
+        paths.push(family.featured_path.clone());
+    }
+    for variant in &family.variants {
+        if !variant.path.is_empty() && !paths.iter().any(|item| item == &variant.path) {
+            paths.push(variant.path.clone());
+        }
+    }
+    paths
 }
 
 impl Render for IconsView {
@@ -1301,12 +1594,7 @@ impl Render for IconsView {
                             .border_color(p.border)
                             .bg(p.titlebar_bg)
                             .justify_between()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(p.text_secondary)
-                                    .child(status),
-                            )
+                            .child(div().text_xs().text_color(p.text_secondary).child(status))
                             .child(
                                 div()
                                     .text_xs()
@@ -1315,7 +1603,7 @@ impl Render for IconsView {
                             ),
                     ),
             )
-            .child(self.render_lightbox(cx))
+            .child(self.render_lightbox(window, cx))
     }
 }
 
