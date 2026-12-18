@@ -3,17 +3,23 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use gpui_kit::component::IconName;
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{TitleBar, h_flex, v_flex};
+use gpui_kit::component::IconName;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+
+struct IdentityPopup {
+    menu: Entity<PopupMenu>,
+    position: Point<Pixels>,
+    _subscription: Subscription,
+}
 
 use crate::catalog::{Catalog, CatalogItem};
 use crate::ipc::{Prefs, WorkerClient};
@@ -160,6 +166,8 @@ pub struct CommandsView {
     caption_icon: PathBuf,
     cards_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
+    /// Middle-click identity / CLI / usage menu (not right-click).
+    identity_popup: Option<IdentityPopup>,
     _search_sub: Subscription,
 }
 
@@ -212,8 +220,37 @@ impl CommandsView {
             caption_icon,
             cards_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
+            identity_popup: None,
             _search_sub: search_sub,
         }
+    }
+
+    fn open_identity_menu(
+        &mut self,
+        item: &CatalogItem,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stats_id = item.id.clone();
+        let menu_item = item.clone();
+        let menu = PopupMenu::build(window, cx, move |menu, window, menu_cx| {
+            Self::build_item_menu(menu, &menu_item, window, menu_cx, stats_id)
+        });
+        if menu.read(cx).is_empty() {
+            return;
+        }
+        let subscription = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+            this.identity_popup = None;
+            cx.notify();
+        });
+        menu.focus_handle(cx).focus(window, cx);
+        self.identity_popup = Some(IdentityPopup {
+            menu,
+            position,
+            _subscription: subscription,
+        });
+        cx.notify();
     }
 
     fn palette(&self) -> Palette {
@@ -428,11 +465,7 @@ impl CommandsView {
                             .max_h(px(24.))
                             .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Input::new(&self.search)
-                                    .small()
-                                    .cleanable(true),
-                            ),
+                            .child(Input::new(&self.search).small().cleanable(true)),
                     )
                     .child(
                         div()
@@ -458,11 +491,7 @@ impl CommandsView {
                             .child(
                                 Button::new("theme-toggle")
                                     .ghost()
-                                    .icon(if dark {
-                                        IconName::Sun
-                                    } else {
-                                        IconName::Moon
-                                    })
+                                    .icon(if dark { IconName::Sun } else { IconName::Moon })
                                     .tooltip(if dark {
                                         "Switch to light theme"
                                     } else {
@@ -665,7 +694,6 @@ impl CommandsView {
         let caution = item.missing_added_at && self.newest_first;
         let caution_bg = p.caution_bg;
         let menu_item = item.clone();
-        let stats_id = item.id.clone();
 
         h_flex()
             .id(SharedString::from(format!("list-{}", item.id)))
@@ -682,16 +710,14 @@ impl CommandsView {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run_action(&id, &title, cx);
             }))
-            .context_menu(move |menu, window, menu_cx| {
-                Self::build_item_menu(menu, &menu_item, window, menu_cx, stats_id.clone())
-            })
-            .child(
-                div()
-                    .w(px(18.))
-                    .flex_shrink_0()
-                    .text_sm()
-                    .child(icon),
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_identity_menu(&menu_item, event.position, window, cx);
+                }),
             )
+            .child(div().w(px(18.)).flex_shrink_0().text_sm().child(icon))
             .child(
                 div()
                     .flex_1()
@@ -706,21 +732,23 @@ impl CommandsView {
     }
 
     fn build_item_menu(
-        menu: gpui_kit::component::menu::PopupMenu,
+        menu: PopupMenu,
         item: &CatalogItem,
         _window: &mut Window,
-        menu_cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
+        menu_cx: &mut Context<PopupMenu>,
         stats_id: String,
-    ) -> gpui_kit::component::menu::PopupMenu {
+    ) -> PopupMenu {
         let title = item.title.clone();
         let mut menu = menu.item(
             PopupMenuItem::new(format!("Copy menu title: {title}"))
+                .icon(IconName::Copy)
                 .on_click(move |_, _, cx| copy_text(cx, title.clone())),
         );
         if !item.identity_name.is_empty() {
             let name = item.identity_name.clone();
             menu = menu.item(
                 PopupMenuItem::new(format!("Copy action name: {name}"))
+                    .icon(IconName::Copy)
                     .on_click(move |_, _, cx| copy_text(cx, name.clone())),
             );
         }
@@ -728,6 +756,7 @@ impl CommandsView {
             let class = item.identity_class.clone();
             menu = menu.item(
                 PopupMenuItem::new(format!("Copy action class: {class}"))
+                    .icon(IconName::Copy)
                     .on_click(move |_, _, cx| copy_text(cx, class.clone())),
             );
         }
@@ -735,6 +764,7 @@ impl CommandsView {
             let path = item.identity_path.clone();
             menu = menu.item(
                 PopupMenuItem::new(format!("Copy action path: {path}"))
+                    .icon(IconName::Copy)
                     .on_click(move |_, _, cx| copy_text(cx, path.clone())),
             );
         }
@@ -742,23 +772,23 @@ impl CommandsView {
             let cmd = item.cli_copy.clone();
             menu = menu.separator().item(
                 PopupMenuItem::new(format!("Copy CLI command: {cmd}"))
+                    .icon(IconName::SquareTerminal)
                     .on_click(move |_, _, cx| copy_text(cx, cmd.clone())),
             );
         }
-        // Usage stats: notify parent via App — PopupMenu can't reach CommandsView directly.
-        // Store stats_id in a temporary and use a window action; for now call through
-        // a deferred channel by setting a global pending — simpler: use Entity weak.
-        // We attach via menu_cx to observe — skip Entity; use AppGlobals from main.
+        // Usage stats via AppGlobals — PopupMenu can't reach CommandsView directly.
         let _ = menu_cx;
         let sid = stats_id;
         menu.separator().item(
-            PopupMenuItem::new("Show in Action usage stats").on_click(move |_, _, cx| {
-                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                    if let Ok(mut client) = globals.worker.lock() {
-                        let _ = client.show_usage_stats(&sid);
+            PopupMenuItem::new("Show in Action usage stats")
+                .icon(IconName::ChartPie)
+                .on_click(move |_, _, cx| {
+                    if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+                        if let Ok(mut client) = globals.worker.lock() {
+                            let _ = client.show_usage_stats(&sid);
+                        }
                     }
-                }
-            }),
+                }),
         )
     }
 
@@ -807,7 +837,6 @@ impl CommandsView {
         let muted = p.text_secondary;
         let accent = p.accent_text;
         let menu_item = item.clone();
-        let stats_id = item.id.clone();
 
         h_flex()
             .id(SharedString::from(format!("card-{}", item.id)))
@@ -828,16 +857,14 @@ impl CommandsView {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run_action(&id, &title, cx);
             }))
-            .context_menu(move |menu, window, menu_cx| {
-                Self::build_item_menu(menu, &menu_item, window, menu_cx, stats_id.clone())
-            })
-            .child(
-                div()
-                    .text_2xl()
-                    .w(px(40.))
-                    .flex_shrink_0()
-                    .child(icon),
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_identity_menu(&menu_item, event.position, window, cx);
+                }),
             )
+            .child(div().text_2xl().w(px(40.)).flex_shrink_0().child(icon))
             .child(
                 v_flex()
                     .gap_0()
@@ -967,8 +994,7 @@ impl CommandsView {
             }
         } else {
             if self.show_recent_strip() {
-                let recent: Vec<CatalogItem> =
-                    self.recent_items().into_iter().cloned().collect();
+                let recent: Vec<CatalogItem> = self.recent_items().into_iter().cloned().collect();
                 if !recent.is_empty() {
                     body = body.child(self.render_section_grid(
                         "recent",
@@ -1033,10 +1059,14 @@ impl Render for CommandsView {
         self.refresh_recent_limit(window);
         let p = self.palette();
         let status = if self.status.is_empty() {
-            "Click a command or card to run · Right-click for copy / CLI / usage".to_string()
+            "Click a command or card to run · Middle-click for copy / CLI / usage".to_string()
         } else {
             self.status.clone()
         };
+        let identity = self
+            .identity_popup
+            .as_ref()
+            .map(|popup| (popup.menu.clone(), popup.position));
 
         v_flex()
             .id("commands-root")
@@ -1061,13 +1091,19 @@ impl Render for CommandsView {
                     .border_t_1()
                     .border_color(p.border)
                     .bg(p.titlebar_bg)
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(p.text_secondary)
-                            .child(status),
-                    ),
+                    .child(div().text_xs().text_color(p.text_secondary).child(status)),
             )
+            .when_some(identity, |el, (menu, position)| {
+                el.child(
+                    deferred(
+                        anchored()
+                            .position(position)
+                            .snap_to_window_with_margin(px(8.))
+                            .child(menu),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                )
+            })
     }
 }
 
@@ -1093,9 +1129,7 @@ pub fn open_commands_window(
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
         let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
-        cx.new(|cx| {
-            CommandsView::new(catalog, worker, prefs, recent_ids, caption_icon, window, cx)
-        })
+        cx.new(|cx| CommandsView::new(catalog, worker, prefs, recent_ids, caption_icon, window, cx))
     });
     cx.spawn(async move |_| {
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
