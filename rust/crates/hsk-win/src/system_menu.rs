@@ -1,32 +1,35 @@
 //! Native window system menu (Restore / Move / Size / Minimize / Maximize / Close).
 //!
-//! The caption icon sits in GPUI's drag region (`HTCAPTION`), so a click never
-//! becomes a reliable client mouse-down. Subclass the HWND and let
-//! `DefWindowProc` open the real system menu (`SC_KEYMENU`, same as Alt+Space).
+//! The caption icon is inside GPUI's client area. `TrackPopupMenu` on that click
+//! returns immediately (`ERROR_INVALID_MENU_HANDLE`), so the menu never stays up.
+//! Subclass the HWND, swallow the icon press, and on release ask `DefWindowProc`
+//! for Alt+Space (`SC_KEYMENU`). That is the real system menu.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    GetDC, GetDeviceCaps, ReleaseDC, ScreenToClient, LOGPIXELSX,
-};
+use windows::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, ScreenToClient, LOGPIXELSX};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, GetWindowLongPtrW, PostMessageW, SetWindowLongPtrW,
-    GWLP_WNDPROC, HTCAPTION, WNDPROC, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN,
-    WM_SYSCOMMAND,
+    CallWindowProcW, DefWindowProcW, GetForegroundWindow, GetWindowLongPtrW, PostMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, GWLP_WNDPROC, HTCAPTION, SC_KEYMENU, WM_APP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND, WNDPROC,
 };
 
 use crate::window_vis::gpui_hwnd_for_title;
 
-/// `WM_SYSCOMMAND` / Alt+Space — `DefWindowProc` opens the system menu.
-const SC_KEYMENU: usize = 0xF100;
-const VK_SPACE: isize = 0x20;
-/// Logical hit box: title-bar padding (12) + icon (32) + a little slack.
-const ICON_HIT_X: f32 = 48.;
-const ICON_HIT_Y: f32 = 36.;
+/// Logical hit box covering the caption icon (title-bar padding + 32px icon).
+const ICON_HIT_X: f32 = 64.;
+const ICON_HIT_Y: f32 = 40.;
 
 static PREV_PROC: Mutex<Option<HashMap<isize, isize>>> = Mutex::new(None);
+static ICON_ARMED: AtomicBool = AtomicBool::new(false);
+
+/// Posted after the caption-icon click finishes, so the menu is not opened
+/// from inside the mouse message that would dismiss it.
+const WM_HSK_SYSMENU: u32 = WM_APP + 0x4853;
 
 fn dpi_scale() -> f32 {
     unsafe {
@@ -44,18 +47,7 @@ fn dpi_scale() -> f32 {
     }
 }
 
-fn screen_point(lparam: LPARAM) -> POINT {
-    POINT {
-        x: (lparam.0 as u32 & 0xFFFF) as i16 as i32,
-        y: ((lparam.0 as u32 >> 16) & 0xFFFF) as i16 as i32,
-    }
-}
-
-fn click_on_caption_icon(hwnd: HWND, lparam: LPARAM) -> bool {
-    let mut pt = screen_point(lparam);
-    unsafe {
-        let _ = ScreenToClient(hwnd, &mut pt);
-    }
+fn in_icon_client(pt: POINT) -> bool {
     let scale = dpi_scale();
     pt.x >= 0
         && pt.y >= 0
@@ -63,15 +55,66 @@ fn click_on_caption_icon(hwnd: HWND, lparam: LPARAM) -> bool {
         && (pt.y as f32) < ICON_HIT_Y * scale
 }
 
-fn post_system_menu(hwnd: HWND) {
+fn nc_client_point(hwnd: HWND, lparam: LPARAM) -> POINT {
+    let mut pt = POINT {
+        x: (lparam.0 as u32 & 0xFFFF) as i16 as i32,
+        y: ((lparam.0 as u32 >> 16) & 0xFFFF) as i16 as i32,
+    };
     unsafe {
-        let _ = PostMessageW(
-            Some(hwnd),
+        let _ = ScreenToClient(hwnd, &mut pt);
+    }
+    pt
+}
+
+fn client_point(lparam: LPARAM) -> POINT {
+    POINT {
+        x: (lparam.0 as u32 & 0xFFFF) as i16 as i32,
+        y: ((lparam.0 as u32 >> 16) & 0xFFFF) as i16 as i32,
+    }
+}
+
+fn show_system_menu(hwnd: HWND) {
+    unsafe {
+        let _ = SetForegroundWindow(hwnd);
+        let _ = DefWindowProcW(
+            hwnd,
             WM_SYSCOMMAND,
-            WPARAM(SC_KEYMENU),
-            LPARAM(VK_SPACE),
+            WPARAM(SC_KEYMENU as usize),
+            LPARAM(b' ' as isize),
         );
     }
+}
+
+fn icon_hit(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
+    let nc = matches!(
+        msg,
+        WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN | WM_NCLBUTTONUP | WM_NCRBUTTONUP | WM_NCLBUTTONDBLCLK
+    );
+    if nc {
+        if wparam.0 as u32 != HTCAPTION {
+            return false;
+        }
+        return in_icon_client(nc_client_point(hwnd, lparam));
+    }
+    let client = matches!(
+        msg,
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP
+    );
+    client && in_icon_client(client_point(lparam))
+}
+
+fn is_button_down(msg: u32) -> bool {
+    matches!(
+        msg,
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN | WM_NCLBUTTONDBLCLK
+    )
+}
+
+fn is_button_up(msg: u32) -> bool {
+    matches!(
+        msg,
+        WM_LBUTTONUP | WM_RBUTTONUP | WM_NCLBUTTONUP | WM_NCRBUTTONUP
+    )
 }
 
 unsafe extern "system" fn caption_wndproc(
@@ -80,17 +123,29 @@ unsafe extern "system" fn caption_wndproc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    let prev = PREV_PROC
-        .lock()
-        .ok()
-        .and_then(|map| map.as_ref().and_then(|map| map.get(&(hwnd.0 as isize)).copied()));
-    let caption_click = matches!(
-        msg,
-        x if x == WM_NCLBUTTONDOWN || x == WM_NCRBUTTONDOWN || x == WM_NCLBUTTONDBLCLK
-    ) && wparam.0 as u32 == HTCAPTION
-        && click_on_caption_icon(hwnd, lparam);
-    if caption_click {
-        post_system_menu(hwnd);
+    if msg == WM_HSK_SYSMENU {
+        show_system_menu(hwnd);
+        return LRESULT(0);
+    }
+    let prev = PREV_PROC.lock().ok().and_then(|map| {
+        map.as_ref()
+            .and_then(|map| map.get(&(hwnd.0 as isize)).copied())
+    });
+    // Open on button-up, after the click that would dismiss a menu is gone.
+    // Swallow the matching button-down so GPUI does not drag the caption.
+    if is_button_down(msg) && icon_hit(hwnd, msg, wparam, lparam) {
+        ICON_ARMED.store(true, Ordering::Relaxed);
+        return LRESULT(0);
+    }
+    if is_button_down(msg) {
+        ICON_ARMED.store(false, Ordering::Relaxed);
+    }
+    if is_button_up(msg) && ICON_ARMED.swap(false, Ordering::Relaxed) {
+        if icon_hit(hwnd, msg, wparam, lparam) {
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), WM_HSK_SYSMENU, WPARAM(0), LPARAM(0));
+            }
+        }
         return LRESULT(0);
     }
     if let Some(prev) = prev {
@@ -121,26 +176,26 @@ pub fn install_caption_system_menu(title: &str) {
         if prev == 0 || prev == ours {
             return;
         }
-        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours);
+        let _ = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours);
         map.insert(key, prev);
     }
 }
 
-/// Ask `DefWindowProc` to open the system menu for the foreground window.
+/// Open the system menu for the foreground window.
 pub fn popup_system_menu() {
     unsafe {
-        let hwnd = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
+        let hwnd = GetForegroundWindow();
         if hwnd.0.is_null() {
             return;
         }
-        post_system_menu(hwnd);
+        show_system_menu(hwnd);
     }
 }
 
 /// Open the system menu for the GPUI window whose title equals `title`.
 pub fn popup_system_menu_for_title(title: &str) {
     if let Some(hwnd) = gpui_hwnd_for_title(title) {
-        post_system_menu(hwnd);
+        show_system_menu(hwnd);
     } else {
         popup_system_menu();
     }
