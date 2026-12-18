@@ -1,10 +1,12 @@
 //! Rust tray shell + GPUI Commands window; Python worker runs On* actions.
 
+mod about_window;
 mod caption_chrome;
 mod catalog;
 mod commands_window;
 mod field_chrome;
 mod fonts;
+mod gallery_window;
 mod icons_model;
 mod icons_thumbs;
 mod icons_window;
@@ -15,11 +17,13 @@ mod worker;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use about_window::open_about_window;
 use anyhow::{Context, Result};
 use catalog::Catalog;
 use commands_window::open_commands_window;
+use gallery_window::open_gallery_window;
 use gpui_kit::*;
-use hsk_win::{claim_instance, set_handler, show_tray, InstanceRole, Labels, TrayEvent};
+use hsk_win::{InstanceRole, Labels, TrayEvent, claim_instance, set_handler, show_tray};
 use icons_window::open_icons_window;
 use ipc::{Prefs, WorkerClient};
 use parking_lot::Mutex as ParkingMutex;
@@ -30,8 +34,11 @@ pub struct AppGlobals {
     catalog: Catalog,
     prefs: ParkingMutex<Prefs>,
     icon_path: std::path::PathBuf,
+    project_root: std::path::PathBuf,
     window: ParkingMutex<Option<AnyWindowHandle>>,
     icons_window: ParkingMutex<Option<AnyWindowHandle>>,
+    about_window: ParkingMutex<Option<AnyWindowHandle>>,
+    gallery_window: ParkingMutex<Option<AnyWindowHandle>>,
 }
 
 impl Global for AppGlobals {}
@@ -140,10 +147,96 @@ fn show_or_open_icons_window(cx: &mut App) {
     .detach();
 }
 
-fn run_action_id(cx: &mut App, action_id: &str) {
-    // Vector Icons: Rust GPUI window (Python MainWindow via "Classic…" in that UI).
+fn show_or_open_about_window(cx: &mut App) {
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| g.about_window.lock().clone());
+    if let Some(handle) = existing {
+        let _ = hsk_win::show_gpui_window(about_window::WINDOW_TITLE);
+        let activated = handle
+            .update(cx, |_, window, _| {
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.about_window.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let project_root = globals.project_root.clone();
+    let open = open_about_window(prefs.dark(), icon_path, project_root, cx);
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.about_window.lock() = Some(handle);
+                }
+            });
+        }
+        Err(err) => eprintln!("failed to open About window: {err:#}"),
+    })
+    .detach();
+}
+
+fn show_or_open_gallery_window(cx: &mut App) {
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| g.gallery_window.lock().clone());
+    if let Some(handle) = existing {
+        let _ = hsk_win::show_gpui_window(gallery_window::WINDOW_TITLE);
+        let activated = handle
+            .update(cx, |_, window, _| {
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.gallery_window.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let project_root = globals.project_root.clone();
+    let open = open_gallery_window(prefs.dark(), icon_path, project_root, cx);
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.gallery_window.lock() = Some(handle);
+                }
+            });
+        }
+        Err(err) => eprintln!("failed to open Fluent gallery: {err:#}"),
+    })
+    .detach();
+}
+
+pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
+    // Native GPUI windows for apps already ported off the Python UI.
     if action_id == "OnIcons" {
         show_or_open_icons_window(cx);
+        return;
+    }
+    if action_id == "OnAboutDialog" {
+        show_or_open_about_window(cx);
+        return;
+    }
+    if action_id == "OnFluentGallery" {
+        show_or_open_gallery_window(cx);
         return;
     }
     let Some(globals) = cx.try_global::<AppGlobals>() else {
@@ -238,8 +331,11 @@ fn run() -> Result<()> {
                 catalog: catalog.clone(),
                 prefs: ParkingMutex::new(prefs),
                 icon_path: icon,
+                project_root: project_root.clone(),
                 window: ParkingMutex::new(None),
                 icons_window: ParkingMutex::new(None),
+                about_window: ParkingMutex::new(None),
+                gallery_window: ParkingMutex::new(None),
             });
 
             if open_on_startup {
@@ -247,35 +343,37 @@ fn run() -> Result<()> {
             }
 
             let killer = child_killer_for_app;
-            cx.spawn(async move |cx| loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(50))
-                    .await;
-                let mut open = false;
-                let mut quit = false;
-                let mut run_ids = Vec::new();
-                while let Ok(ev) = tray_rx.try_recv() {
-                    match ev {
-                        TrayEvent::Open => open = true,
-                        TrayEvent::Quit => quit = true,
-                        TrayEvent::RunAction(id) => run_ids.push(id),
+            cx.spawn(async move |cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(50))
+                        .await;
+                    let mut open = false;
+                    let mut quit = false;
+                    let mut run_ids = Vec::new();
+                    while let Ok(ev) = tray_rx.try_recv() {
+                        match ev {
+                            TrayEvent::Open => open = true,
+                            TrayEvent::Quit => quit = true,
+                            TrayEvent::RunAction(id) => run_ids.push(id),
+                        }
                     }
-                }
-                while activate_rx.try_recv().is_ok() {
-                    open = true;
-                }
-                if quit {
-                    if let Some(proc) = killer.lock().take() {
-                        proc.shutdown();
+                    while activate_rx.try_recv().is_ok() {
+                        open = true;
                     }
-                    let _ = cx.update(|cx| cx.quit());
-                    break;
-                }
-                for id in run_ids {
-                    let _ = cx.update(|cx| run_action_id(cx, &id));
-                }
-                if open {
-                    let _ = cx.update(show_or_open_window);
+                    if quit {
+                        if let Some(proc) = killer.lock().take() {
+                            proc.shutdown();
+                        }
+                        let _ = cx.update(|cx| cx.quit());
+                        break;
+                    }
+                    for id in run_ids {
+                        let _ = cx.update(|cx| run_action_id(cx, &id));
+                    }
+                    if open {
+                        let _ = cx.update(show_or_open_window);
+                    }
                 }
             })
             .detach();
