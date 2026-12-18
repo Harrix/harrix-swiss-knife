@@ -1,16 +1,27 @@
-//! Apply `app.ico` to GPUI windows (taskbar / caption), like rustyfiles `rf_win::app_icon`.
+//! Apply the app icon to GPUI windows (taskbar / Alt-Tab / class icons).
+//!
+//! Matches Python `make_window_icon`: sharp SVG (or ICO) at the system icon
+//! metrics so HiDPI taskbars are not fed a stretched 32×32 bitmap.
 
+use std::ffi::c_void;
 use std::path::Path;
 
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::core::{BOOL, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, TRUE, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS, HBITMAP,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GCLP_HICON, GCLP_HICONSM, GetClassNameW, GetWindowThreadProcessId, HICON,
-    ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, LoadImageW,
-    SMTO_ABORTIFHUNG, SendMessageTimeoutW, SetClassLongPtrW, WM_SETICON,
+    CreateIconIndirect, EnumWindows, GetClassNameW, GetSystemMetrics, GetWindowThreadProcessId,
+    LoadImageW, SendMessageTimeoutW, SetClassLongPtrW, GCLP_HICON, GCLP_HICONSM, HICON, ICONINFO,
+    ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, SMTO_ABORTIFHUNG,
+    SM_CXICON, SM_CXSMICON, WM_SETICON,
 };
-use windows::core::{BOOL, PCWSTR};
+
+use crate::svg_raster::svg_bytes_to_rgba_scaled;
 
 fn wide(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
@@ -20,7 +31,99 @@ fn wide(path: &Path) -> Vec<u16> {
         .collect()
 }
 
-fn load_icon(path: Option<&Path>, size: i32) -> Option<HICON> {
+fn system_icon_px(big: bool) -> i32 {
+    unsafe {
+        let metric = if big { SM_CXICON } else { SM_CXSMICON };
+        GetSystemMetrics(metric).max(16)
+    }
+}
+
+fn logo_svg_beside(ico: &Path) -> Option<std::path::PathBuf> {
+    let svg = ico.with_file_name("logo.svg");
+    svg.is_file().then_some(svg)
+}
+
+/// Edge-to-edge SVG → `HICON` (Python `make_window_icon` fill).
+fn hicon_from_logo_svg(svg: &Path, size: i32) -> Option<HICON> {
+    let size = size.max(16) as u32;
+    let data = std::fs::read(svg).ok()?;
+    let (_, _, rgba) = svg_bytes_to_rgba_scaled(&data, size, 1.0)?;
+    hicon_from_rgba(&rgba, size, size)
+}
+
+fn hicon_from_rgba(rgba: &[u8], width: u32, height: u32) -> Option<HICON> {
+    let expected = (width * height * 4) as usize;
+    if rgba.len() < expected || width == 0 || height == 0 {
+        return None;
+    }
+    // tiny-skia RGBA → DIB BGRA (premultiplied alpha is fine for icons).
+    let mut bgra = Vec::with_capacity(expected);
+    for px in rgba[..expected].chunks_exact(4) {
+        bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+    }
+    let color = create_color_dib(&bgra, width, height)?;
+    let mask = create_empty_mask(width, height)?;
+    let info = ICONINFO {
+        fIcon: TRUE,
+        xHotspot: 0,
+        yHotspot: 0,
+        hbmMask: mask,
+        hbmColor: color,
+    };
+    let icon = unsafe { CreateIconIndirect(&info).ok() };
+    unsafe {
+        let _ = DeleteObject(color.into());
+        let _ = DeleteObject(mask.into());
+    }
+    icon
+}
+
+fn create_color_dib(bgra: &[u8], width: u32, height: u32) -> Option<HBITMAP> {
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width as i32,
+            biHeight: -(height as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    unsafe {
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let bmp = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        if bits.is_null() {
+            let _ = DeleteObject(bmp.into());
+            return None;
+        }
+        std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits.cast::<u8>(), bgra.len());
+        Some(bmp)
+    }
+}
+
+fn create_empty_mask(width: u32, height: u32) -> Option<HBITMAP> {
+    // 1bpp; stride rounded up to 32-bit. All zeros → color alpha drives opacity.
+    let stride = ((width as usize + 31) / 32) * 4;
+    let bits = vec![0u8; stride * height as usize];
+    unsafe {
+        let bmp = CreateBitmap(
+            width as i32,
+            height as i32,
+            1,
+            1,
+            Some(bits.as_ptr().cast()),
+        );
+        if bmp.is_invalid() {
+            None
+        } else {
+            Some(bmp)
+        }
+    }
+}
+
+fn load_icon_file(path: Option<&Path>, size: i32) -> Option<HICON> {
     unsafe {
         if let Some(path) = path {
             let w = wide(path);
@@ -49,7 +152,21 @@ fn load_icon(path: Option<&Path>, size: i32) -> Option<HICON> {
     }
 }
 
+fn load_icon(path: Option<&Path>, size: i32) -> Option<HICON> {
+    if let Some(ico) = path {
+        if let Some(svg) = logo_svg_beside(ico) {
+            if let Some(icon) = hicon_from_logo_svg(&svg, size) {
+                return Some(icon);
+            }
+        }
+    }
+    load_icon_file(path, size)
+}
+
 /// Set the process window-class icon and every open `Zed::Window` (GPUI) to `ico_path`.
+///
+/// When `logo.svg` sits next to the ICO, it is rasterized at the current
+/// `SM_CXICON` / `SM_CXSMICON` sizes (DPI-aware) instead of stretching a 32×32 frame.
 pub fn apply_to_windows(ico_path: Option<&Path>) -> usize {
     unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
         let out = unsafe { &mut *(l.0 as *mut Vec<isize>) };
@@ -67,7 +184,10 @@ pub fn apply_to_windows(ico_path: Option<&Path>) -> usize {
         BOOL(1)
     }
 
-    let (Some(big), Some(small)) = (load_icon(ico_path, 32), load_icon(ico_path, 16)) else {
+    let big_px = system_icon_px(true);
+    let small_px = system_icon_px(false);
+    let (Some(big), Some(small)) = (load_icon(ico_path, big_px), load_icon(ico_path, small_px))
+    else {
         return 0;
     };
     let mut windows: Vec<isize> = Vec::new();
