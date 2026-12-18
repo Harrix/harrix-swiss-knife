@@ -446,7 +446,11 @@ impl IconsView {
                     .gap_2()
                     .items_center()
                     .overflow_hidden()
-                    .child(crate::caption_chrome::caption_icon_button(icon, p.text))
+                    .child(crate::caption_chrome::caption_icon_button(
+                        icon,
+                        p.text,
+                        WINDOW_TITLE,
+                    ))
                     .child(crate::caption_chrome::caption_title(WINDOW_TITLE, p.text))
                     .child(
                         div()

@@ -3,13 +3,13 @@
 //! Each app window must be toggled by title — never all at once — so Commands
 //! and Vector Icons stay independent.
 
+use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, SW_HIDE, SW_SHOW,
-    ShowWindow,
+    EnumWindows, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, ShowWindow, SW_HIDE,
+    SW_SHOW,
 };
-use windows::core::BOOL;
 
 struct FindByTitle {
     needle: Vec<u16>,
@@ -73,13 +73,17 @@ fn each_gpui_hwnd(mut f: impl FnMut(HWND)) -> usize {
     windows.len()
 }
 
-fn gpui_hwnd_for_title(title: &str) -> Option<HWND> {
+/// HWND of this process's GPUI (`Zed::Window`) window whose title equals `title`.
+pub fn gpui_hwnd_for_title(title: &str) -> Option<HWND> {
     let mut state = FindByTitle {
         needle: title.encode_utf16().collect(),
         found: None,
     };
     unsafe {
-        let _ = EnumWindows(Some(find_titled_gpui), LPARAM(&mut state as *mut _ as isize));
+        let _ = EnumWindows(
+            Some(find_titled_gpui),
+            LPARAM(&mut state as *mut _ as isize),
+        );
     }
     state.found.map(|h| HWND(h as *mut _))
 }

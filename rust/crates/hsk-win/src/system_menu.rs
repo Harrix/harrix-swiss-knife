@@ -10,6 +10,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_NULL, WM_SYSCOMMAND,
 };
 
+use crate::window_vis::gpui_hwnd_for_title;
+
 fn set_menu_item(menu: HMENU, command: u32, enabled: bool) {
     let flags = MF_BYCOMMAND | if enabled { MF_ENABLED } else { MF_GRAYED };
     unsafe {
@@ -17,7 +19,7 @@ fn set_menu_item(menu: HMENU, command: u32, enabled: bool) {
     }
 }
 
-/// Pop the Win32 system menu under the cursor for the foreground GPUI window.
+/// Pop the Win32 system menu under the cursor for the foreground window.
 pub fn popup_system_menu() {
     unsafe {
         let hwnd = GetForegroundWindow();
@@ -26,6 +28,18 @@ pub fn popup_system_menu() {
         }
         popup_system_menu_for(hwnd);
     }
+}
+
+/// Pop the Win32 system menu for the GPUI window whose title equals `title`.
+///
+/// Prefer this over [`popup_system_menu`]: caption clicks must target the
+/// Commands / Icons HWND, not whatever `GetForegroundWindow` happens to return.
+pub fn popup_system_menu_for_title(title: &str) {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        popup_system_menu();
+        return;
+    };
+    popup_system_menu_for(hwnd);
 }
 
 /// Pop the Win32 system menu under the cursor for `hwnd`.

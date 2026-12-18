@@ -24,7 +24,13 @@ pub fn caption_icon_path(app_ico: &PathBuf) -> PathBuf {
 }
 
 /// Caption app icon: opens the system menu; centered in a 32×32 hit target.
-pub fn caption_icon_button(icon: PathBuf, text_color: Hsla) -> impl IntoElement {
+///
+/// `window_title` must match the HWND title (same string as `TitleBar` / `hide_gpui_window`).
+pub fn caption_icon_button(
+    icon: PathBuf,
+    text_color: Hsla,
+    window_title: &'static str,
+) -> impl IntoElement {
     let has_icon = icon.is_file();
     div()
         .id("caption-icon")
@@ -35,13 +41,24 @@ pub fn caption_icon_button(icon: PathBuf, text_color: Hsla) -> impl IntoElement 
         .justify_center()
         .occlude()
         .cursor_default()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            // Keep TitleBar from starting a window move; open the menu after
+            // GPUI finishes this event (TrackPopupMenu blocks and must not
+            // re-enter the current dispatch — same pattern as gpui native menus).
             cx.stop_propagation();
-            hsk_win::popup_system_menu();
+            window.prevent_default();
+            let title = window_title;
+            window.defer(cx, move |_, _| {
+                hsk_win::popup_system_menu_for_title(title);
+            });
         })
-        .on_mouse_down(MouseButton::Right, |_, _, cx| {
+        .on_mouse_down(MouseButton::Right, move |_, window, cx| {
             cx.stop_propagation();
-            hsk_win::popup_system_menu();
+            window.prevent_default();
+            let title = window_title;
+            window.defer(cx, move |_, _| {
+                hsk_win::popup_system_menu_for_title(title);
+            });
         })
         .when(has_icon, |el| {
             el.child(
