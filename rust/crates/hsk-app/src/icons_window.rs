@@ -420,10 +420,21 @@ impl IconsView {
                     .overflow_hidden()
                     .child(
                         div()
+                            .id("caption-icon")
                             .flex_shrink_0()
                             .size(px(CAPTION_ICON_PX + 8.))
                             .items_center()
                             .justify_center()
+                            .occlude()
+                            .cursor_default()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                                hsk_win::popup_system_menu();
+                            })
+                            .on_mouse_down(MouseButton::Right, |_, _, cx| {
+                                cx.stop_propagation();
+                                hsk_win::popup_system_menu();
+                            })
                             .when(icon.is_file(), |el| {
                                 el.child(
                                     img(icon)
