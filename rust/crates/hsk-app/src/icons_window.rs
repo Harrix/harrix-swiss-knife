@@ -36,7 +36,6 @@ use crate::ipc::WorkerClient;
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 const SIDEBAR_W: f32 = 220.;
 const VARIANTS_W: f32 = 280.;
-const CAPTION_ICON_PX: f32 = 16.;
 pub const WINDOW_TITLE: &str = "Vector Icons - Harrix Swiss Knife";
 const TILE_GAP: f32 = 8.;
 /// Extra vertical space under each icon tile for title + padding (for row virtualization).
@@ -419,40 +418,8 @@ impl IconsView {
                     .gap_2()
                     .items_center()
                     .overflow_hidden()
-                    .child(
-                        div()
-                            .id("caption-icon")
-                            .flex_shrink_0()
-                            .size(px(CAPTION_ICON_PX + 8.))
-                            .items_center()
-                            .justify_center()
-                            .occlude()
-                            .cursor_default()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                                hsk_win::popup_system_menu();
-                            })
-                            .on_mouse_down(MouseButton::Right, |_, _, cx| {
-                                cx.stop_propagation();
-                                hsk_win::popup_system_menu();
-                            })
-                            .when(icon.is_file(), |el| {
-                                el.child(
-                                    img(icon)
-                                        .size(px(CAPTION_ICON_PX))
-                                        .object_fit(ObjectFit::Contain),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
-                            .whitespace_nowrap()
-                            .child(WINDOW_TITLE),
-                    )
+                    .child(crate::caption_chrome::caption_icon_button(icon, p.text))
+                    .child(crate::caption_chrome::caption_title(WINDOW_TITLE, p.text))
                     .child(
                         div()
                             .flex_1()
@@ -1332,14 +1299,7 @@ pub fn open_icons_window(
         if icon_path.is_file() {
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
-        let caption_icon = {
-            let logo = icon_path.with_file_name("logo.svg");
-            if logo.is_file() {
-                logo
-            } else {
-                icon_path.clone()
-            }
-        };
+        let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
         cx.new(|cx| IconsView::new(worker, caption_icon, prefs_dark, window, cx))
     });
     cx.spawn(async move |_| {

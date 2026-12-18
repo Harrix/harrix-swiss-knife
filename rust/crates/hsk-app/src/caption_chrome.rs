@@ -1,0 +1,81 @@
+//! Shared Win11-style caption icon + title (Commands, Vector Icons, future apps).
+//!
+//! Matches Python `win11_caption`: 32×32 hit target, 16×16 icon, bold title,
+//! vertically centered as a pair.
+
+use std::path::PathBuf;
+
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+/// Caption row height / icon button size (Python `CAPTION_BUTTON_HEIGHT`).
+pub const CAPTION_HIT_PX: f32 = 32.;
+/// Drawn app icon size (Python `CAPTION_ICON_SIZE`).
+pub const CAPTION_ICON_PX: f32 = 16.;
+
+/// Prefer `logo.svg` next to `app.ico` so the caption stays sharp (ICO at 16px looks jaggy).
+pub fn caption_icon_path(app_ico: &PathBuf) -> PathBuf {
+    let logo = app_ico.with_file_name("logo.svg");
+    if logo.is_file() {
+        logo
+    } else {
+        app_ico.clone()
+    }
+}
+
+/// Caption app icon: opens the system menu; centered in a 32×32 hit target.
+pub fn caption_icon_button(icon: PathBuf, text_color: Hsla) -> impl IntoElement {
+    let has_icon = icon.is_file();
+    div()
+        .id("caption-icon")
+        .flex()
+        .flex_shrink_0()
+        .size(px(CAPTION_HIT_PX))
+        .items_center()
+        .justify_center()
+        .occlude()
+        .cursor_default()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+            cx.stop_propagation();
+            hsk_win::popup_system_menu();
+        })
+        .on_mouse_down(MouseButton::Right, |_, _, cx| {
+            cx.stop_propagation();
+            hsk_win::popup_system_menu();
+        })
+        .when(has_icon, |el| {
+            el.child(
+                // SVG / high-res path; contain keeps aspect without cropping.
+                img(icon)
+                    .size(px(CAPTION_ICON_PX))
+                    .object_fit(ObjectFit::Contain)
+                    .overflow_hidden()
+                    .rounded(px(2.)),
+            )
+        })
+        .when(!has_icon, move |el| {
+            el.child(
+                div()
+                    .size(px(CAPTION_ICON_PX))
+                    .rounded(px(2.))
+                    .bg(text_color.opacity(0.2)),
+            )
+        })
+}
+
+/// Bold window title next to the caption icon (Python caption title is bold).
+pub fn caption_title(title: &'static str, text_color: Hsla) -> impl IntoElement {
+    div()
+        .id("caption-title")
+        .flex_shrink_0()
+        .h(px(CAPTION_HIT_PX))
+        .flex()
+        .items_center()
+        .text_sm()
+        .font_weight(FontWeight::BOLD)
+        .text_color(text_color)
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_ellipsis()
+        .child(title)
+}

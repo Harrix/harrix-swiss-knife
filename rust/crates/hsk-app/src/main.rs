@@ -1,5 +1,6 @@
 //! Rust tray shell + GPUI Commands window; Python worker runs On* actions.
 
+mod caption_chrome;
 mod catalog;
 mod commands_window;
 mod fonts;

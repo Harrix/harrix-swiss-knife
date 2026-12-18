@@ -25,7 +25,6 @@ const CARD_GAP: f32 = 8.;
 const CARD_MIN_SCALE: f32 = 0.82;
 /// Space reserved for min/max/close (TitleBar draws them after children).
 const TITLEBAR_CONTROLS_W: f32 = 138.;
-const CAPTION_ICON_PX: f32 = 16.;
 const CAPTION_SEARCH_MIN_W: f32 = 160.;
 pub const WINDOW_TITLE: &str = "Commands - Harrix Swiss Knife";
 const CAUTION_BG_LIGHT: u32 = 0xFFF4_CE;
@@ -401,43 +400,8 @@ impl CommandsView {
                     .gap_2()
                     .items_center()
                     .overflow_hidden()
-                    .child(
-                        div()
-                            .id("caption-icon")
-                            .flex_shrink_0()
-                            .size(px(CAPTION_ICON_PX + 8.))
-                            .items_center()
-                            .justify_center()
-                            .occlude()
-                            .cursor_default()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                                hsk_win::popup_system_menu();
-                            })
-                            .on_mouse_down(MouseButton::Right, |_, _, cx| {
-                                cx.stop_propagation();
-                                hsk_win::popup_system_menu();
-                            })
-                            .when(icon.is_file(), |el| {
-                                el.child(
-                                    img(icon)
-                                        .size(px(CAPTION_ICON_PX))
-                                        .object_fit(ObjectFit::Contain),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .id("caption-title")
-                            .flex_shrink_0()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(WINDOW_TITLE),
-                    )
+                    .child(crate::caption_chrome::caption_icon_button(icon, p.text))
+                    .child(crate::caption_chrome::caption_title(WINDOW_TITLE, p.text))
                     .child(
                         div()
                             .id("caption-search")
@@ -1110,15 +1074,7 @@ pub fn open_commands_window(
         if icon_path.is_file() {
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
-        // Prefer SVG for the drawn caption; fall back to app.ico (GPUI loads both).
-        let caption_icon = {
-            let logo = icon_path.with_file_name("logo.svg");
-            if logo.is_file() {
-                logo
-            } else {
-                icon_path.clone()
-            }
-        };
+        let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
         cx.new(|cx| {
             CommandsView::new(catalog, worker, prefs, recent_ids, caption_icon, window, cx)
         })
