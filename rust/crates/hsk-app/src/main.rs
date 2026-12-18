@@ -7,6 +7,7 @@ mod icons_model;
 mod icons_thumbs;
 mod icons_window;
 mod ipc;
+mod window_placement;
 mod worker;
 
 use std::sync::{Arc, Mutex};

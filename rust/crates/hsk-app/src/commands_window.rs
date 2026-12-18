@@ -1097,23 +1097,8 @@ pub fn open_commands_window(
     icon_path: PathBuf,
     cx: &mut App,
 ) -> Task<anyhow::Result<AnyWindowHandle>> {
-    let want = size(px(1280.), px(800.));
-    let restored = match cx.primary_display() {
-        Some(d) => {
-            let area = d.visible_bounds();
-            let w = want.width.min(area.size.width);
-            let h = want.height.min(area.size.height);
-            let origin = point(
-                area.origin.x + (area.size.width - w) / 2.,
-                area.origin.y + (area.size.height - h) / 2.,
-            );
-            Bounds::new(origin, size(w, h))
-        }
-        None => Bounds::centered(None, want, cx),
-    };
-
     let mut options = TitleBar::window_options();
-    options.window_bounds = Some(WindowBounds::Maximized(restored));
+    options.window_bounds = Some(crate::window_placement::app_window_bounds(cx));
     options.window_background = WindowBackgroundAppearance::MicaBackdrop;
     options.window_min_size = Some(size(px(800.), px(520.)));
     if let Some(titlebar) = options.titlebar.as_mut() {
