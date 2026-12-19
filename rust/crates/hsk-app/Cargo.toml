@@ -32,4 +32,5 @@ windows = { workspace = true, features = [
     "Foundation",
     "Win32_Media",
     "Win32_Media_Multimedia",
+    "Win32_UI_Input_KeyboardAndMouse",
 ] }

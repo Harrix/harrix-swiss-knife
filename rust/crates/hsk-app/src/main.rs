@@ -28,6 +28,7 @@ mod native_catalog;
 mod native_prefs;
 mod ocr;
 mod quick_launcher;
+mod quick_paste;
 mod screenshot;
 mod soft_calendar;
 mod speech;
@@ -65,6 +66,8 @@ pub struct AppGlobals {
     finance_window: ParkingMutex<Option<AnyWindowHandle>>,
     git_commit_window: ParkingMutex<Option<AnyWindowHandle>>,
     beat_saber_window: ParkingMutex<Option<AnyWindowHandle>>,
+    quick_paste_window: ParkingMutex<Option<AnyWindowHandle>>,
+    quick_paste_view: ParkingMutex<Option<Entity<quick_paste::QuickPasteView>>>,
     launcher_window: ParkingMutex<Option<AnyWindowHandle>>,
 }
 
@@ -419,6 +422,55 @@ pub(crate) fn show_or_open_beat_saber_window(cx: &mut App) {
     .detach();
 }
 
+pub(crate) fn toggle_quick_paste(cx: &mut App) {
+    if hsk_win::gpui_window_visible(quick_paste::WINDOW_TITLE) {
+        let _ = hsk_win::hide_gpui_window(quick_paste::WINDOW_TITLE);
+        return;
+    }
+    let existing = cx.try_global::<AppGlobals>().and_then(|g| {
+        Some((
+            g.quick_paste_window.lock().clone()?,
+            g.quick_paste_view.lock().clone()?,
+        ))
+    });
+    if let Some((handle, view)) = existing {
+        let _ = hsk_win::show_gpui_window(quick_paste::WINDOW_TITLE);
+        let activated = handle
+            .update(cx, |_, window, cx| {
+                let _ = view.update(cx, |this, cx| this.present(window, cx));
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.quick_paste_window.lock() = None;
+            *globals.quick_paste_view.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let project_root = globals.project_root.clone();
+    let open = quick_paste::open_quick_paste_window(prefs.dark(), icon_path, project_root, cx);
+    cx.spawn(async move |cx| match open.await {
+        Ok((handle, view)) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.quick_paste_window.lock() = Some(handle);
+                    *globals.quick_paste_view.lock() = Some(view);
+                }
+            });
+        }
+        Err(err) => eprintln!("failed to open Quick paste: {err:#}"),
+    })
+    .detach();
+}
+
 fn show_or_open_finance_window(cx: &mut App) {
     let existing = cx
         .try_global::<AppGlobals>()
@@ -573,6 +625,10 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
         show_or_open_beat_saber_window(cx);
         return;
     }
+    if action_id == "OnSnippets" {
+        toggle_quick_paste(cx);
+        return;
+    }
     if action_id == "OnQuickLauncher" {
         toggle_quick_launcher(cx);
         return;
@@ -701,6 +757,8 @@ fn run() -> Result<()> {
                 finance_window: ParkingMutex::new(None),
                 git_commit_window: ParkingMutex::new(None),
                 beat_saber_window: ParkingMutex::new(None),
+                quick_paste_window: ParkingMutex::new(None),
+                quick_paste_view: ParkingMutex::new(None),
                 launcher_window: ParkingMutex::new(None),
             });
 

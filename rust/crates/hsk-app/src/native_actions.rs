@@ -28,7 +28,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             true
         }
         "OnSnippets" => {
-            crate::tracker_apps::open_snippets(cx, root, dark);
+            crate::toggle_quick_paste(cx);
             true
         }
         "OnGitCommit" => {
