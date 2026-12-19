@@ -12,6 +12,7 @@ mod fitness;
 mod fonts;
 mod food;
 mod gallery_window;
+mod git_commit;
 mod clipboard_image;
 mod icons_catalog;
 mod icons_jobs;
@@ -61,6 +62,7 @@ pub struct AppGlobals {
     food_window: ParkingMutex<Option<AnyWindowHandle>>,
     fitness_window: ParkingMutex<Option<AnyWindowHandle>>,
     finance_window: ParkingMutex<Option<AnyWindowHandle>>,
+    git_commit_window: ParkingMutex<Option<AnyWindowHandle>>,
     launcher_window: ParkingMutex<Option<AnyWindowHandle>>,
 }
 
@@ -337,6 +339,45 @@ fn show_or_open_fitness_window(cx: &mut App) {
     .detach();
 }
 
+pub(crate) fn show_or_open_git_commit_window(cx: &mut App) {
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| g.git_commit_window.lock().clone());
+    if let Some(handle) = existing {
+        let _ = hsk_win::show_gpui_window(git_commit::WINDOW_TITLE);
+        let activated = handle
+            .update(cx, |_, window, _| {
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.git_commit_window.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let project_root = globals.project_root.clone();
+    let open = git_commit::open_git_commit_window(prefs.dark(), icon_path, project_root, cx);
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.git_commit_window.lock() = Some(handle);
+                }
+            });
+        }
+        Err(err) => eprintln!("failed to open Git commit: {err:#}"),
+    })
+    .detach();
+}
+
 fn show_or_open_finance_window(cx: &mut App) {
     let existing = cx
         .try_global::<AppGlobals>()
@@ -483,6 +524,10 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
         show_or_open_finance_window(cx);
         return;
     }
+    if action_id == "OnGitCommit" {
+        show_or_open_git_commit_window(cx);
+        return;
+    }
     if action_id == "OnQuickLauncher" {
         toggle_quick_launcher(cx);
         return;
@@ -609,6 +654,7 @@ fn run() -> Result<()> {
                 food_window: ParkingMutex::new(None),
                 fitness_window: ParkingMutex::new(None),
                 finance_window: ParkingMutex::new(None),
+                git_commit_window: ParkingMutex::new(None),
                 launcher_window: ParkingMutex::new(None),
             });
 

@@ -32,7 +32,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             true
         }
         "OnGitCommit" => {
-            crate::tracker_apps::open_git_commit(cx, root, dark);
+            crate::show_or_open_git_commit_window(cx);
             true
         }
         "OnRunMaintenanceChecklist" => {
