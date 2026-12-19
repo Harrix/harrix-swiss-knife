@@ -8,6 +8,7 @@ use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::avatar::Avatar;
+use gpui_kit::component::breadcrumb::{Breadcrumb, BreadcrumbItem};
 use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::clipboard::Clipboard;
@@ -19,6 +20,7 @@ use gpui_kit::component::input::{
 use gpui_kit::component::link::Link;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::pagination::Pagination;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::{Progress, ProgressCircle};
 use gpui_kit::component::radio::Radio;
@@ -29,6 +31,7 @@ use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::separator::Separator;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::stepper::{Stepper, StepperItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -434,6 +437,12 @@ pub struct GalleryView {
     card_expander_content_on: bool,
     card_reminder_dismissed: bool,
     card_popular_hover: bool,
+    nav_pivot: usize,
+    nav_page: usize,
+    nav_item: usize,
+    nav_doc_tab: usize,
+    nav_ribbon: usize,
+    nav_crumb: usize,
     sidebar_scroll: ScrollHandle,
     page_scroll: ScrollHandle,
     status: String,
@@ -627,6 +636,12 @@ impl GalleryView {
             card_expander_content_on: false,
             card_reminder_dismissed: false,
             card_popular_hover: false,
+            nav_pivot: 0,
+            nav_page: 1,
+            nav_item: 0,
+            nav_doc_tab: 0,
+            nav_ribbon: 0,
+            nav_crumb: 3,
             sidebar_scroll: ScrollHandle::new(),
             page_scroll: ScrollHandle::new(),
             status: "GPUI gallery · Classic… opens the Python Fluent showcase".into(),
@@ -2425,6 +2440,302 @@ impl GalleryView {
             .into_any_element()
     }
 
+    fn nav_side_item(
+        id: &'static str,
+        icon: LucideIcon,
+        label: &'static str,
+        selected: bool,
+        p: &Palette,
+    ) -> AnyElement {
+        h_flex()
+            .id(id)
+            .w_full()
+            .h(px(36.))
+            .px_2()
+            .gap_2()
+            .items_center()
+            .rounded_md()
+            .cursor_pointer()
+            .bg(if selected { p.selection } else { p.tile_bg })
+            .when(!selected, |el| el.hover(|el| el.bg(p.hover)))
+            .child(Icon::new(icon).with_size(px(16.)).text_color(p.text))
+            .child(div().text_sm().child(label))
+            .into_any_element()
+    }
+
+    fn ribbon_button(icon: LucideIcon, label: &'static str, p: &Palette) -> AnyElement {
+        v_flex()
+            .w(px(56.))
+            .h(px(64.))
+            .items_center()
+            .justify_center()
+            .gap_1()
+            .rounded_md()
+            .hover(|el| el.bg(p.hover))
+            .child(Icon::new(icon).with_size(px(20.)).text_color(p.text))
+            .child(div().text_xs().child(label))
+            .into_any_element()
+    }
+
+    fn render_navigation_page(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let crumbs = ["Home", "Documents", "Notes"];
+        let crumb_count = self.nav_crumb.clamp(1, crumbs.len());
+        let mut breadcrumb = Breadcrumb::new().id("n-crumb");
+        for (index, label) in crumbs.iter().take(crumb_count).enumerate() {
+            let last = index + 1 == crumb_count;
+            breadcrumb = breadcrumb.child(if last {
+                BreadcrumbItem::new(*label)
+            } else {
+                BreadcrumbItem::new(*label).on_click(cx.listener(move |this, _, _, cx| {
+                    this.nav_crumb = index + 1;
+                    cx.notify();
+                }))
+            });
+        }
+
+        let nav_bar = v_flex()
+            .w(px(240.))
+            .h(px(140.))
+            .p_1()
+            .gap_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(
+                div()
+                    .px_2()
+                    .pt_1()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child("Section"),
+            )
+            .child(
+                div()
+                    .id("n-home")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.nav_item = 0;
+                        cx.notify();
+                    }))
+                    .child(Self::nav_side_item(
+                        "n-home-row",
+                        LucideIcon::House,
+                        "Home",
+                        self.nav_item == 0,
+                        p,
+                    )),
+            )
+            .child(
+                div()
+                    .id("n-docs")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.nav_item = 1;
+                        cx.notify();
+                    }))
+                    .child(Self::nav_side_item(
+                        "n-docs-row",
+                        LucideIcon::FileText,
+                        "Documents",
+                        self.nav_item == 1,
+                        p,
+                    )),
+            );
+
+        let tab_widget = v_flex()
+            .w_full()
+            .min_h(px(140.))
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(
+                TabBar::new("n-doc-tabs")
+                    .underline()
+                    .selected_index(self.nav_doc_tab)
+                    .children([Tab::new().label("First"), Tab::new().label("Second")])
+                    .on_click(cx.listener(|this, index: &usize, _, cx| {
+                        this.nav_doc_tab = *index;
+                        cx.notify();
+                    })),
+            )
+            .child(div().p_3().text_sm().child(if self.nav_doc_tab == 0 {
+                "First page"
+            } else {
+                "Second page"
+            }));
+
+        let command_bar = h_flex()
+            .w_full()
+            .px_2()
+            .py_1()
+            .gap_1()
+            .items_center()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(
+                Button::new("n-new")
+                    .ghost()
+                    .icon(LucideIcon::Plus)
+                    .label("New"),
+            )
+            .child(
+                Button::new("n-edit")
+                    .ghost()
+                    .icon(LucideIcon::Pencil)
+                    .label("Edit"),
+            )
+            .child(
+                Button::new("n-share")
+                    .ghost()
+                    .icon(LucideIcon::Share2)
+                    .label("Share"),
+            )
+            .child(
+                Button::new("n-del")
+                    .ghost()
+                    .icon(LucideIcon::Trash)
+                    .label("Delete"),
+            )
+            .child(div().flex_1())
+            .child(
+                Button::new("n-more")
+                    .ghost()
+                    .icon(LucideIcon::Ellipsis)
+                    .dropdown_menu(|menu, _, _| menu.item(PopupMenuItem::new("More commands"))),
+            );
+
+        let menu_and_tool = v_flex()
+            .w_full()
+            .gap_2()
+            .child(
+                h_flex().child(Button::new("n-file").ghost().label("File").dropdown_menu(
+                    |menu, _, _| menu.item(PopupMenuItem::new("Open").icon(LucideIcon::FolderOpen)),
+                )),
+            )
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(
+                        Button::new("n-bold")
+                            .ghost()
+                            .icon(LucideIcon::Bold)
+                            .label("Bold"),
+                    )
+                    .child(
+                        Button::new("n-italic")
+                            .ghost()
+                            .icon(LucideIcon::Italic)
+                            .label("Italic"),
+                    ),
+            );
+
+        let ribbon_body = if self.nav_ribbon == 0 {
+            h_flex()
+                .gap_2()
+                .child(Self::ribbon_button(LucideIcon::Clipboard, "Paste", p))
+                .child(Self::ribbon_button(LucideIcon::Copy, "Copy", p))
+                .into_any_element()
+        } else {
+            div()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child("Insert")
+                .into_any_element()
+        };
+
+        let ribbon = v_flex()
+            .w_full()
+            .gap_1()
+            .child(
+                TabBar::new("n-ribbon")
+                    .underline()
+                    .selected_index(self.nav_ribbon)
+                    .children([Tab::new().label("Home"), Tab::new().label("Insert")])
+                    .on_click(cx.listener(|this, index: &usize, _, cx| {
+                        this.nav_ribbon = *index;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .h(px(96.))
+                    .px_2()
+                    .py_1()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.tile_bg)
+                    .child(ribbon_body)
+                    .child(div().text_xs().text_color(p.text_secondary).child(
+                        if self.nav_ribbon == 0 {
+                            "Clipboard"
+                        } else {
+                            ""
+                        },
+                    )),
+            );
+
+        let splitter = h_flex()
+            .w_full()
+            .h(px(80.))
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(div().flex_1().h_full().p_3().text_sm().child("Left pane"))
+            .child(div().w(px(1.)).h_full().bg(p.border))
+            .child(div().flex_1().h_full().p_3().text_sm().child("Right pane"));
+
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(Self::section_title("Breadcrumb", p))
+            .child(breadcrumb)
+            .child(Self::section_title("Tabs", p))
+            .child(
+                TabBar::new("n-pivot")
+                    .underline()
+                    .selected_index(self.nav_pivot)
+                    .children([
+                        Tab::new().label("All"),
+                        Tab::new().label("Unread"),
+                        Tab::new().label("Flagged"),
+                    ])
+                    .on_click(cx.listener(|this, index: &usize, _, cx| {
+                        this.nav_pivot = *index;
+                        cx.notify();
+                    })),
+            )
+            .child(Self::section_title("Pagination", p))
+            .child(
+                Pagination::new("n-pages")
+                    .current_page(self.nav_page)
+                    .total_pages(12)
+                    .on_click(cx.listener(|this, page: &usize, _, cx| {
+                        this.nav_page = *page;
+                        cx.notify();
+                    })),
+            )
+            .child(Self::section_title("Navigation bar", p))
+            .child(nav_bar)
+            .child(Self::section_title("Tab widget", p))
+            .child(tab_widget)
+            .child(Self::section_title("Command bar", p))
+            .child(command_bar)
+            .child(Self::section_title("Menu bar and tool bar", p))
+            .child(menu_and_tool)
+            .child(Self::section_title("Ribbon", p))
+            .child(ribbon)
+            .child(Self::section_title("Splitter", p))
+            .child(splitter)
+            .child(Self::section_title("Status bar", p))
+            .child(StatusBar::new())
+            .into_any_element()
+    }
+
     fn render_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette();
         let title = self.page.title();
@@ -2538,23 +2849,7 @@ impl GalleryView {
                 body = body.child(self.render_cards_page(&p, cx));
             }
             Page::Navigation => {
-                body = body
-                    .child(Self::section_title("Breadcrumb", &p))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(p.text_secondary)
-                            .child("Home  /  Documents  /  Notes"),
-                    )
-                    .child(Self::section_title("Tabs", &p))
-                    .child(Self::card(
-                        &p,
-                        h_flex()
-                            .gap_2()
-                            .child(Button::new("tab-all").primary().label("All"))
-                            .child(Button::new("tab-unread").ghost().label("Unread"))
-                            .child(Button::new("tab-flagged").ghost().label("Flagged")),
-                    ));
+                body = body.child(self.render_navigation_page(&p, cx));
             }
             Page::Collections => {
                 body = body.child(Self::section_title("List", &p));
