@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use gpui_kit::component::IconName;
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
@@ -16,11 +16,21 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{TitleBar, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{h_flex, v_flex, Icon, IconName, TitleBar};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
-const SIDEBAR_W: f32 = 220.;
+/// Expanded nav width — Python `FluentNavigationWindow`.
+const SIDEBAR_W: f32 = 240.;
+/// Compact nav width — Python `_NAV_COMPACT_WIDTH`.
+const SIDEBAR_COMPACT_W: f32 = 48.;
+const NAV_ITEM_H: f32 = 36.;
+const NAV_ICON: f32 = 16.;
+const NAV_INDICATOR_W: f32 = 3.;
+const NAV_INDICATOR_H: f32 = 16.;
 pub const WINDOW_TITLE: &str = "Fluent widget gallery - Harrix Swiss Knife";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,6 +78,23 @@ impl Page {
             Page::Pickers => "Date and time",
             Page::Editors => "Editors",
             Page::System => "System helpers",
+        }
+    }
+
+    /// Lucide IDs from Python `build_gallery`.
+    fn icon(self) -> LucideIcon {
+        match self {
+            Page::Apps => LucideIcon::AppWindow,
+            Page::Basic => LucideIcon::MousePointerClick,
+            Page::Text => LucideIcon::TextCursorInput,
+            Page::Display => LucideIcon::Info,
+            Page::Cards => LucideIcon::LayoutGrid,
+            Page::Navigation => LucideIcon::Navigation,
+            Page::Collections => LucideIcon::List,
+            Page::Dialogs => LucideIcon::MessageSquare,
+            Page::Pickers => LucideIcon::Calendar,
+            Page::Editors => LucideIcon::Code,
+            Page::System => LucideIcon::Monitor,
         }
     }
 }
@@ -153,6 +180,7 @@ pub struct GalleryView {
     project_root: PathBuf,
     dark: bool,
     page: Page,
+    nav_compact: bool,
     check: bool,
     toggle: bool,
     switch_on: bool,
@@ -185,6 +213,7 @@ impl GalleryView {
             project_root,
             dark,
             page: Page::Apps,
+            nav_compact: false,
             check: true,
             toggle: false,
             switch_on: true,
@@ -206,6 +235,11 @@ impl GalleryView {
     fn toggle_theme(&mut self, cx: &mut Context<Self>) {
         self.dark = !self.dark;
         apply_theme(self.dark, cx);
+        cx.notify();
+    }
+
+    fn toggle_nav(&mut self, cx: &mut Context<Self>) {
+        self.nav_compact = !self.nav_compact;
         cx.notify();
     }
 
@@ -301,21 +335,33 @@ impl GalleryView {
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
+        let compact = self.nav_compact;
+        let sidebar_w = if compact {
+            SIDEBAR_COMPACT_W
+        } else {
+            SIDEBAR_W
+        };
         let mut list = v_flex()
             .id("gallery-nav-list")
             .w_full()
             .flex_none()
             .gap_1()
-            .p_2();
+            .px_1()
+            .pb_2();
         for page in Page::all() {
             let selected = *page == self.page;
             let page = *page;
+            let title = page.title();
             list = list.child(
-                div()
-                    .id(SharedString::from(page.title()))
+                h_flex()
+                    .id(SharedString::from(title))
+                    .relative()
                     .w_full()
+                    .h(px(NAV_ITEM_H))
                     .px_2()
-                    .py_1()
+                    .gap_2()
+                    .items_center()
+                    .when(compact, |el| el.justify_center().px_0())
                     .rounded_md()
                     .cursor_pointer()
                     .bg(if selected {
@@ -324,9 +370,38 @@ impl GalleryView {
                         gpui_kit::transparent_black()
                     })
                     .hover(|el| el.bg(p.hover))
-                    .text_sm()
-                    .text_color(p.text)
-                    .child(page.title())
+                    .when(selected, |el| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .left(px(1.))
+                                .top(px((NAV_ITEM_H - NAV_INDICATOR_H) / 2.))
+                                .w(px(NAV_INDICATOR_W))
+                                .h(px(NAV_INDICATOR_H))
+                                .rounded_full()
+                                .bg(p.accent),
+                        )
+                    })
+                    .child(
+                        Icon::new(page.icon())
+                            .with_size(px(NAV_ICON))
+                            .text_color(p.text)
+                            .flex_shrink_0(),
+                    )
+                    .when(!compact, |el| {
+                        el.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_sm()
+                                .text_color(p.text)
+                                .child(title),
+                        )
+                    })
+                    .when(compact, |el| {
+                        el.tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.page = page;
                         this.page_scroll.set_offset(point(px(0.), px(0.)));
@@ -336,11 +411,22 @@ impl GalleryView {
         }
         v_flex()
             .id("gallery-sidebar")
-            .w(px(SIDEBAR_W))
+            .w(px(sidebar_w))
+            .flex_shrink_0()
             .h_full()
+            .overflow_hidden()
             .border_r_1()
             .border_color(p.border)
             .bg(p.sidebar_bg)
+            .child(
+                div().flex_shrink_0().px_1().pt_1().child(
+                    Button::new("gallery-nav-toggle")
+                        .ghost()
+                        .icon(IconName::Menu)
+                        .tooltip("Toggle navigation")
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_nav(cx))),
+                ),
+            )
             .child(
                 div()
                     .relative()
