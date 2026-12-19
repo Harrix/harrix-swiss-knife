@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
@@ -34,7 +35,7 @@ use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::separator::Separator;
 use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::stepper::{Stepper, StepperItem};
 use gpui_kit::component::switch::Switch;
@@ -51,6 +52,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use image::{Frame, RgbaImage};
+use smallvec::SmallVec;
 
 use crate::soft_calendar::{
     CivilDate, POPUP_WIDTH, SoftCalPanel, SoftCalendarModel, WEEKDAYS, days_in_month, month_labels,
@@ -203,6 +206,7 @@ const QR_HARRIX: [[bool; 25]; 25] = [
 
 type GallerySelect = SelectState<SearchableVec<&'static str>>;
 type GalleryCombo = ComboboxState<SearchableVec<&'static str>>;
+type GalleryScreenSelect = SelectState<SearchableVec<SharedString>>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -367,6 +371,17 @@ fn run_shell_command(command: &str) -> (String, i32) {
 
 fn decode_shell_bytes(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderImage>> {
+    // GPUI GPU path expects premultiplied BGRA (same as its SVG renderer).
+    for px in rgba.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    let buffer = RgbaImage::from_raw(w, h, rgba)?;
+    Some(Arc::new(RenderImage::new(SmallVec::from_const([
+        Frame::new(buffer),
+    ]))))
 }
 
 fn hexa(hex: u32, a: f32) -> Hsla {
@@ -568,12 +583,20 @@ pub struct GalleryView {
     roller_pair_open: bool,
     roller_pair_draft: [usize; 2],
     roller_pair_bounds: Bounds<Pixels>,
+    system_screen: Entity<GalleryScreenSelect>,
+    system_blur: Entity<SliderState>,
+    system_source: Option<hsk_win::CapturedScreen>,
+    system_preview: Option<Arc<RenderImage>>,
+    system_preview_message: SharedString,
+    system_busy: bool,
+    system_preview_gen: u64,
     _apps_date_sub: Subscription,
     _text_tree_sub: Subscription,
     _text_tree_filter_sub: Subscription,
     _transfer_left_filter_sub: Subscription,
     _transfer_right_filter_sub: Subscription,
     _terminal_sub: Subscription,
+    _system_blur_sub: Subscription,
 }
 
 impl GalleryView {
@@ -610,6 +633,35 @@ impl GalleryView {
         let terminal_sub = cx.subscribe(&terminal_input, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.run_terminal_command(cx);
+            }
+        });
+        let screens = hsk_win::list_screens();
+        let screen_labels: Vec<SharedString> = if screens.is_empty() {
+            vec!["0: (no screen)".into()]
+        } else {
+            screens
+                .iter()
+                .map(|screen| format!("{}: {}", screen.index, screen.name).into())
+                .collect()
+        };
+        let system_screen = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(screen_labels),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let system_blur = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(40.)
+                .step(1.)
+                .default_value(12.)
+        });
+        let system_blur_sub = cx.subscribe(&system_blur, |this, _, event: &SliderEvent, cx| {
+            if matches!(event, SliderEvent::Change(_) | SliderEvent::Release(_)) {
+                this.rebuild_system_preview(cx);
             }
         });
         let text_tree = cx.new(|cx| TreeState::new(cx).items(gallery_tree_items("")));
@@ -831,12 +883,21 @@ impl GalleryView {
             roller_pair_open: false,
             roller_pair_draft: [0; 2],
             roller_pair_bounds: Bounds::default(),
+            system_screen,
+            system_blur,
+            system_source: None,
+            system_preview: None,
+            system_preview_message: "Capture a monitor to preview, then blur with the slider."
+                .into(),
+            system_busy: false,
+            system_preview_gen: 0,
             _apps_date_sub: apps_date_sub,
             _text_tree_sub: text_tree_sub,
             _text_tree_filter_sub: text_tree_filter_sub,
             _transfer_left_filter_sub: transfer_left_filter_sub,
             _transfer_right_filter_sub: transfer_right_filter_sub,
             _terminal_sub: terminal_sub,
+            _system_blur_sub: system_blur_sub,
         }
     }
 
@@ -4030,22 +4091,7 @@ impl GalleryView {
                 body = body.child(self.render_editors_page(window, &p, cx));
             }
             Page::System => {
-                body = body
-                    .child(Self::section_title("Note", &p))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(p.text_secondary)
-                            .child(
-                                "Screen capture / blur live in the Python gallery. Use Classic… for that page.",
-                            ),
-                    )
-                    .child(
-                        Button::new("sys-classic")
-                            .primary()
-                            .label("Open Classic Python gallery")
-                            .on_click(cx.listener(|this, _, _, cx| this.launch_classic(cx))),
-                    );
+                body = body.child(self.render_system_page(&p, cx));
             }
         }
 
@@ -4292,6 +4338,148 @@ impl GalleryView {
             .w_full()
             .when(outgoing, |el| el.justify_end())
             .child(column)
+    }
+
+    fn system_blur_radius(&self, cx: &App) -> i32 {
+        self.system_blur.read(cx).value().end().round() as i32
+    }
+
+    fn capture_system_screen(&mut self, cx: &mut Context<Self>) {
+        if self.system_busy {
+            return;
+        }
+        let index = self
+            .system_screen
+            .read(cx)
+            .selected_index(cx)
+            .map(|path| path.row)
+            .unwrap_or(0);
+        self.system_busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let captured = cx
+                .background_executor()
+                .spawn(async move { hsk_win::capture_screen(index) })
+                .await;
+            let _ = this.update(cx, |this, cx| match captured {
+                Some(image) => {
+                    this.system_source = Some(image);
+                    this.system_preview_message = SharedString::default();
+                    this.rebuild_system_preview(cx);
+                }
+                None => {
+                    this.system_source = None;
+                    this.system_preview = None;
+                    this.system_preview_message = "Capture failed.".into();
+                    this.system_busy = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn rebuild_system_preview(&mut self, cx: &mut Context<Self>) {
+        let Some(source) = self.system_source.clone() else {
+            cx.notify();
+            return;
+        };
+        let radius = self.system_blur_radius(cx);
+        self.system_preview_gen = self.system_preview_gen.wrapping_add(1);
+        let preview_gen = self.system_preview_gen;
+        self.system_busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let blurred = cx
+                .background_executor()
+                .spawn(async move {
+                    let rgba = crate::system_blur::exponential_blur(
+                        source.width,
+                        source.height,
+                        &source.rgba,
+                        radius,
+                    );
+                    rgba_to_render_image(source.width, source.height, rgba)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.system_preview_gen != preview_gen {
+                    return;
+                }
+                this.system_preview = blurred;
+                this.system_busy = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn render_system_page(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let radius = self.system_blur_radius(cx);
+        let preview = if let Some(image) = &self.system_preview {
+            img(image.clone())
+                .size_full()
+                .object_fit(ObjectFit::Contain)
+                .into_any_element()
+        } else {
+            div()
+                .text_sm()
+                .text_color(p.text_secondary)
+                .child(self.system_preview_message.clone())
+                .into_any_element()
+        };
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(Self::section_title("Note", p))
+            .child(
+                div().text_sm().text_color(p.text_secondary).child(
+                    "Helpers from fluent.system: ScreenCaptureManager (QScreen.grabWindow) and exponential_blur (IIR).",
+                ),
+            )
+            .child(Self::section_title("Capture", p))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(Select::new(&self.system_screen).w(px(240.)))
+                    .child(
+                        Button::new("sys-capture")
+                            .primary()
+                            .icon(LucideIcon::Camera)
+                            .label("Capture screen")
+                            .disabled(self.system_busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.capture_system_screen(cx))),
+                    ),
+            )
+            .child(Self::section_title("Blur", p))
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(format!("Blur radius: {radius}")),
+                    )
+                    .child(Slider::new(&self.system_blur).w_full()),
+            )
+            .child(Self::section_title("Preview", p))
+            .child(
+                div()
+                    .id("gallery-system-preview")
+                    .w_full()
+                    .h(px(280.))
+                    .border_1()
+                    .border_color(p.border)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .overflow_hidden()
+                    .child(preview),
+            )
+            .into_any_element()
     }
 
     fn close_picker_popups(&mut self) {

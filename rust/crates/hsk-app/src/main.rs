@@ -12,6 +12,7 @@ mod icons_thumbs;
 mod icons_window;
 mod ipc;
 mod soft_calendar;
+mod system_blur;
 mod window_placement;
 mod worker;
 
