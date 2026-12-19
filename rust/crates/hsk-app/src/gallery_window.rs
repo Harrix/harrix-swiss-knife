@@ -7,12 +7,15 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
+use gpui_kit::component::alert::Alert;
 use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::breadcrumb::{Breadcrumb, BreadcrumbItem};
 use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::clipboard::Clipboard;
+use gpui_kit::component::color_picker::{ColorPicker, ColorPickerState};
 use gpui_kit::component::combobox::{Combobox, ComboboxState};
+use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{
     Input, InputContentType, InputEvent, InputState, NumberInput, OtpInput, OtpState, Textarea,
     TextareaState,
@@ -20,6 +23,7 @@ use gpui_kit::component::input::{
 use gpui_kit::component::link::Link;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::pagination::Pagination;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::{Progress, ProgressCircle};
@@ -40,7 +44,10 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeItem, TreeState, tree as tree_view};
-use gpui_kit::component::{Disableable as _, Icon, IconName, IndexPath, TitleBar, h_flex, v_flex};
+use gpui_kit::component::{
+    Disableable as _, Icon, IconName, IndexPath, Placement, TitleBar, WindowExt as _, h_flex,
+    v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -447,6 +454,20 @@ pub struct GalleryView {
     coll_list: usize,
     coll_view: usize,
     coll_carousel: usize,
+    dialog_input: Entity<InputState>,
+    dialog_color: Entity<ColorPickerState>,
+    dialog_popconfirm: bool,
+    dialog_flyout: bool,
+    dialog_tip: bool,
+    dialog_message_bar: bool,
+    dialog_splash: bool,
+    dialog_spotlight: bool,
+    dialog_wizard: bool,
+    dialog_wizard_step: usize,
+    dialog_info: [bool; 4],
+    dialog_note_a: bool,
+    dialog_note_b: bool,
+    dialog_tip_bounds: Bounds<Pixels>,
     sidebar_scroll: ScrollHandle,
     page_scroll: ScrollHandle,
     status: String,
@@ -649,6 +670,24 @@ impl GalleryView {
             coll_list: 1,
             coll_view: 0,
             coll_carousel: 0,
+            dialog_input: cx.new(|cx| InputState::new(window, cx).placeholder("New name")),
+            dialog_color: cx.new(|cx| {
+                let mut picker = ColorPickerState::new(window, cx);
+                picker.set_value(hexa(0x00_5F_B8, 1.), window, cx);
+                picker
+            }),
+            dialog_popconfirm: false,
+            dialog_flyout: false,
+            dialog_tip: false,
+            dialog_message_bar: false,
+            dialog_splash: false,
+            dialog_spotlight: false,
+            dialog_wizard: false,
+            dialog_wizard_step: 0,
+            dialog_info: [true; 4],
+            dialog_note_a: true,
+            dialog_note_b: true,
+            dialog_tip_bounds: Bounds::default(),
             sidebar_scroll: ScrollHandle::new(),
             page_scroll: ScrollHandle::new(),
             status: "GPUI gallery · Classic… opens the Python Fluent showcase".into(),
@@ -3077,6 +3116,656 @@ impl GalleryView {
             .into_any_element()
     }
 
+    fn render_dialogs_page(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity();
+        let input = self.dialog_input.clone();
+        let color = self.dialog_color.clone();
+
+        let dialog_buttons = h_flex()
+            .gap_2()
+            .flex_wrap()
+            .child(
+                Button::new("dlg-content")
+                    .label("Content dialog")
+                    .on_click(|_, window, cx| {
+                        window.open_alert_dialog(cx, |alert, _, _| {
+                            alert
+                                .confirm()
+                                .title("Delete file?")
+                                .description("This cannot be undone.")
+                        });
+                    }),
+            )
+            .child(
+                Button::new("dlg-message")
+                    .label("Message")
+                    .on_click(|_, window, cx| {
+                        window.open_dialog(cx, |dialog, _, _| {
+                            dialog
+                                .title("Info")
+                                .child(div().text_sm().child("Saved"))
+                                .footer(DialogFooter::new().child(
+                                    Button::new("dlg-msg-ok").primary().label("OK").on_click(
+                                        |_, window, cx| {
+                                            window.close_dialog(cx);
+                                        },
+                                    ),
+                                ))
+                        });
+                    }),
+            )
+            .child({
+                let input = input.clone();
+                Button::new("dlg-input")
+                    .label("Input")
+                    .on_click(move |_, window, cx| {
+                        let input = input.clone();
+                        window.open_dialog(cx, move |dialog, _, _| {
+                            dialog.title("Rename").child(Input::new(&input)).footer(
+                                DialogFooter::new()
+                                    .child(Button::new("dlg-in-cancel").label("Cancel").on_click(
+                                        |_, window, cx| {
+                                            window.close_dialog(cx);
+                                        },
+                                    ))
+                                    .child(
+                                        Button::new("dlg-in-ok").primary().label("OK").on_click(
+                                            |_, window, cx| {
+                                                window.close_dialog(cx);
+                                            },
+                                        ),
+                                    ),
+                            )
+                        });
+                    })
+            })
+            .child({
+                let color = color.clone();
+                Button::new("dlg-color")
+                    .label("Color")
+                    .on_click(move |_, window, cx| {
+                        let color = color.clone();
+                        window.open_dialog(cx, move |dialog, _, _| {
+                            dialog
+                                .title("Color")
+                                .child(ColorPicker::new(&color))
+                                .footer(
+                                    DialogFooter::new()
+                                        .child(
+                                            Button::new("dlg-color-cancel")
+                                                .label("Cancel")
+                                                .on_click(|_, window, cx| {
+                                                    window.close_dialog(cx);
+                                                }),
+                                        )
+                                        .child(
+                                            Button::new("dlg-color-ok")
+                                                .primary()
+                                                .label("OK")
+                                                .on_click(|_, window, cx| {
+                                                    window.close_dialog(cx);
+                                                }),
+                                        ),
+                                )
+                        });
+                    })
+            })
+            .child(
+                Button::new("dlg-wizard")
+                    .label("Wizard")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.dialog_wizard = true;
+                        this.dialog_wizard_step = 0;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Popover::new("dlg-popconfirm")
+                    .open(self.dialog_popconfirm)
+                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                        this.dialog_popconfirm = *open;
+                        cx.notify();
+                    }))
+                    .trigger(Button::new("dlg-popconfirm-btn").label("Popconfirm"))
+                    .content({
+                        let view = view.clone();
+                        move |_, _, _| {
+                            let view = view.clone();
+                            v_flex()
+                                .gap_2()
+                                .w(px(240.))
+                                .child(div().text_sm().child("Delete this item?"))
+                                .child(
+                                    h_flex()
+                                        .gap_2()
+                                        .justify_end()
+                                        .child({
+                                            let view = view.clone();
+                                            Button::new("dlg-pop-no").label("No").on_click(
+                                                move |_, _, cx| {
+                                                    view.update(cx, |this, cx| {
+                                                        this.dialog_popconfirm = false;
+                                                        cx.notify();
+                                                    });
+                                                },
+                                            )
+                                        })
+                                        .child({
+                                            let view = view.clone();
+                                            Button::new("dlg-pop-yes")
+                                                .primary()
+                                                .label("Yes")
+                                                .on_click(move |_, _, cx| {
+                                                    view.update(cx, |this, cx| {
+                                                        this.dialog_popconfirm = false;
+                                                        cx.notify();
+                                                    });
+                                                })
+                                        }),
+                                )
+                                .into_any_element()
+                        }
+                    }),
+            )
+            .child(
+                Popover::new("dlg-flyout")
+                    .open(self.dialog_flyout)
+                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                        this.dialog_flyout = *open;
+                        cx.notify();
+                    }))
+                    .trigger(Button::new("dlg-flyout-btn").label("Flyout"))
+                    .content(|_, _, _| div().text_sm().child("Flyout content").into_any_element()),
+            )
+            .child({
+                let view = view.clone();
+                div()
+                    .id("dlg-tip-anchor")
+                    .on_prepaint(move |bounds, _, cx| {
+                        view.update(cx, |this, _| this.dialog_tip_bounds = bounds);
+                    })
+                    .child(
+                        Popover::new("dlg-tip")
+                            .open(self.dialog_tip)
+                            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                                this.dialog_tip = *open;
+                                cx.notify();
+                            }))
+                            .trigger(Button::new("dlg-tip-btn").label("Teaching tip"))
+                            .content(|_, _, _| {
+                                v_flex()
+                                    .gap_1()
+                                    .w(px(240.))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child("Tip"),
+                                    )
+                                    .child(
+                                        div().text_sm().child("Teaching tips point at a control."),
+                                    )
+                                    .into_any_element()
+                            }),
+                    )
+            })
+            .child(
+                Button::new("dlg-tooltip")
+                    .label("Fluent tooltip")
+                    .tooltip("Fluent tooltip text"),
+            );
+
+        let mut notification_buttons = h_flex().gap_2().flex_wrap().child(
+            Button::new("dlg-msg-bar")
+                .label("Message bar")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.dialog_message_bar = true;
+                    cx.notify();
+                })),
+        );
+        notification_buttons =
+            notification_buttons
+                .child(Button::new("dlg-float").label("Floating message").on_click(
+                    |_, window, cx| {
+                        window.push_notification(
+                            Notification::success("All changes saved").title("Saved"),
+                            cx,
+                        );
+                    },
+                ))
+                .child(
+                    Button::new("dlg-toast")
+                        .label("Toast")
+                        .on_click(|_, window, cx| {
+                            window.push_notification(
+                                Notification::new()
+                                    .title("Toast")
+                                    .message("Shown at the screen corner"),
+                                cx,
+                            );
+                        }),
+                )
+                .child(
+                    Button::new("dlg-snack")
+                        .label("Snackbar")
+                        .on_click(|_, window, cx| {
+                            window.push_notification(
+                                Notification::new()
+                                    .message("Item archived")
+                                    .action(|_, _, _| Button::new("dlg-undo").label("Undo")),
+                                cx,
+                            );
+                        }),
+                )
+                .child(
+                    Button::new("dlg-drawer")
+                        .label("Drawer")
+                        .on_click(|_, window, cx| {
+                            window.open_sheet_at(Placement::Right, cx, |sheet, _, _| {
+                                sheet.title("Drawer").child(div().child("Drawer content"))
+                            });
+                        }),
+                )
+                .child(
+                    Button::new("dlg-sheet")
+                        .label("Sheet")
+                        .on_click(|_, window, cx| {
+                            window.open_sheet_at(Placement::Bottom, cx, |sheet, _, _| {
+                                sheet
+                                    .title("Bottom sheet")
+                                    .size(px(220.))
+                                    .child(div().child("Bottom sheet"))
+                            });
+                        }),
+                )
+                .child(
+                    Button::new("dlg-splash")
+                        .label("Splash")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.dialog_splash = true;
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                cx.background_executor()
+                                    .timer(std::time::Duration::from_millis(1200))
+                                    .await;
+                                let _ = this.update(cx, |this, cx| {
+                                    this.dialog_splash = false;
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        })),
+                )
+                .child(
+                    Button::new("dlg-spot")
+                        .label("Spotlight")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.dialog_spotlight = true;
+                            cx.notify();
+                        })),
+                );
+
+        let mut info_bars = v_flex().w_full().gap_2();
+        let info_specs = [
+            ("Info", "Informational message"),
+            ("Success", "Done"),
+            ("Warning", "Check settings"),
+            ("Error", "Something failed"),
+        ];
+        for (index, (title, message)) in info_specs.into_iter().enumerate() {
+            if !self.dialog_info[index] {
+                continue;
+            }
+            let alert = match index {
+                1 => Alert::success(("dlg-info", index), message),
+                2 => Alert::warning(("dlg-info", index), message),
+                3 => Alert::error(("dlg-info", index), message),
+                _ => Alert::info(("dlg-info", index), message),
+            };
+            info_bars = info_bars.child(alert.title(title).on_close(cx.listener(
+                move |this, _, _, cx| {
+                    this.dialog_info[index] = false;
+                    cx.notify();
+                },
+            )));
+        }
+
+        let mut notes = v_flex()
+            .w_full()
+            .min_h(px(220.))
+            .gap_2()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(
+                h_flex()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Notifications"),
+                    )
+                    .child(
+                        Button::new("dlg-clear")
+                            .label("Clear all")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.dialog_note_a = false;
+                                this.dialog_note_b = false;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        if self.dialog_note_a {
+            notes = notes.child(
+                Alert::success("dlg-note-a", "Restart to finish installing")
+                    .title("Update ready")
+                    .on_close(cx.listener(|this, _, _, cx| {
+                        this.dialog_note_a = false;
+                        cx.notify();
+                    })),
+            );
+        }
+        if self.dialog_note_b {
+            notes = notes.child(
+                Alert::warning("dlg-note-b", "Check your network connection")
+                    .title("Sync paused")
+                    .on_close(cx.listener(|this, _, _, cx| {
+                        this.dialog_note_b = false;
+                        cx.notify();
+                    })),
+            );
+        }
+        if !self.dialog_note_a && !self.dialog_note_b {
+            notes = notes.child(
+                div()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child("No new notifications"),
+            );
+        }
+
+        let mut page = v_flex()
+            .w_full()
+            .gap_4()
+            .child(Self::section_title("Dialogs", p))
+            .child(dialog_buttons)
+            .child(Self::section_title("Notifications", p))
+            .child(notification_buttons);
+        if self.dialog_message_bar {
+            page = page.child(
+                Alert::success("dlg-msg-inline", "All changes saved")
+                    .title("Saved")
+                    .on_close(cx.listener(|this, _, _, cx| {
+                        this.dialog_message_bar = false;
+                        cx.notify();
+                    })),
+            );
+        }
+        page.child(Self::section_title("Info bars", p))
+            .child(info_bars)
+            .child(Self::section_title("Notification center", p))
+            .child(notes)
+            .into_any_element()
+    }
+
+    fn render_dialog_overlays(&self, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut layers = Vec::new();
+        if self.dialog_wizard {
+            let step = self.dialog_wizard_step.min(2);
+            let labels = ["Welcome", "Choose options", "All set"];
+            let steps = ["Welcome", "Options", "Finish"];
+            layers.push(
+                div()
+                    .id("dlg-wizard-overlay")
+                    .absolute()
+                    .inset_0()
+                    .bg(gpui_kit::hsla(0., 0., 0., 0.35))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        v_flex()
+                            .w(px(420.))
+                            .gap_3()
+                            .p_4()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("Setup"),
+                            )
+                            .child(h_flex().gap_2().children(steps.into_iter().enumerate().map(
+                                |(index, label)| {
+                                    div()
+                                        .text_xs()
+                                        .text_color(if index == step {
+                                            p.accent
+                                        } else {
+                                            p.text_secondary
+                                        })
+                                        .child(label)
+                                },
+                            )))
+                            .child(div().text_sm().child(labels[step]))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .justify_end()
+                                    .child(Button::new("dlg-wiz-cancel").label("Cancel").on_click(
+                                        cx.listener(|this, _, _, cx| {
+                                            this.dialog_wizard = false;
+                                            cx.notify();
+                                        }),
+                                    ))
+                                    .when(step > 0, |el| {
+                                        el.child(
+                                            Button::new("dlg-wiz-back").label("Back").on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    this.dialog_wizard_step =
+                                                        this.dialog_wizard_step.saturating_sub(1);
+                                                    cx.notify();
+                                                }),
+                                            ),
+                                        )
+                                    })
+                                    .child(
+                                        Button::new("dlg-wiz-next")
+                                            .primary()
+                                            .label(if step == 2 { "Finish" } else { "Next" })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                if this.dialog_wizard_step >= 2 {
+                                                    this.dialog_wizard = false;
+                                                } else {
+                                                    this.dialog_wizard_step += 1;
+                                                }
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        }
+        if self.dialog_splash {
+            layers.push(
+                div()
+                    .id("dlg-splash-overlay")
+                    .absolute()
+                    .inset_0()
+                    .bg(gpui_kit::hsla(0., 0., 0., 0.28))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        v_flex()
+                            .w(px(320.))
+                            .gap_2()
+                            .p_4()
+                            .items_center()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("Fluent gallery"),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(p.text_secondary)
+                                    .child("Loading sample…"),
+                            )
+                            .child(
+                                ProgressCircle::new("dlg-splash-ring")
+                                    .loading(true)
+                                    .color(p.accent)
+                                    .size(px(28.)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child("Almost ready"),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        }
+        if self.dialog_spotlight {
+            let hole = self.dialog_tip_bounds;
+            let has_hole = hole.size.width > px(0.) && hole.size.height > px(0.);
+            let pad = px(4.);
+            let hole_left = hole.origin.x - pad;
+            let hole_top = hole.origin.y - pad;
+            let hole_w = hole.size.width + pad * 2.;
+            let hole_h = hole.size.height + pad * 2.;
+            let dim = gpui_kit::hsla(0., 0., 0., 0.45);
+            let card = v_flex()
+                .w(px(300.))
+                .gap_2()
+                .p_3()
+                .rounded_lg()
+                .border_1()
+                .border_color(p.border)
+                .bg(p.tile_bg)
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Teaching tip button"),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child("Spotlight highlights a control."),
+                )
+                .child(
+                    h_flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_xs().text_color(p.text_secondary).child("1 / 1"))
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(Button::new("dlg-spot-skip").label("Skip").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.dialog_spotlight = false;
+                                        cx.notify();
+                                    }),
+                                ))
+                                .child(
+                                    Button::new("dlg-spot-done")
+                                        .primary()
+                                        .label("Done")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.dialog_spotlight = false;
+                                            cx.notify();
+                                        })),
+                                ),
+                        ),
+                );
+            let mut overlay = div().id("dlg-spot-overlay").absolute().inset_0();
+            if has_hole {
+                overlay = overlay
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .w_full()
+                            .h(hole_top)
+                            .bg(dim),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(hole_top + hole_h)
+                            .w_full()
+                            .bottom_0()
+                            .bg(dim),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(hole_top)
+                            .w(hole_left)
+                            .h(hole_h)
+                            .bg(dim),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(hole_left + hole_w)
+                            .top(hole_top)
+                            .right_0()
+                            .h(hole_h)
+                            .bg(dim),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(hole_left)
+                            .top(hole_top)
+                            .w(hole_w)
+                            .h(hole_h)
+                            .rounded_md()
+                            .border_1()
+                            .border_color(p.accent),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(hole.origin.x)
+                            .top(hole.origin.y + hole.size.height + px(8.))
+                            .child(card),
+                    );
+            } else {
+                overlay = overlay
+                    .bg(dim)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(card);
+            }
+            layers.push(overlay.into_any_element());
+        }
+        layers
+    }
+
     fn render_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette();
         let title = self.page.title();
@@ -3196,25 +3885,7 @@ impl GalleryView {
                 body = body.child(self.render_collections_page(&p, cx));
             }
             Page::Dialogs => {
-                body = body
-                    .child(Self::section_title("Dialogs", &p))
-                    .child(Self::card(
-                        &p,
-                        h_flex()
-                            .gap_2()
-                            .flex_wrap()
-                            .child(Button::new("d-msg").label("Message"))
-                            .child(Button::new("d-in").label("Input"))
-                            .child(Button::new("d-ok").primary().label("Confirm")),
-                    ))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(p.text_secondary)
-                            .child(
-                                "Python Fluent dialogs stay available via Classic…. This page shows the GPUI button chrome.",
-                            ),
-                    );
+                body = body.child(self.render_dialogs_page(&p, cx));
             }
             Page::Pickers => {
                 body = body
@@ -3824,6 +4495,7 @@ impl Render for GalleryView {
         let status = self.status.clone();
         v_flex()
             .id("gallery-root")
+            .relative()
             .size_full()
             .bg(p.window_bg)
             .text_color(p.text)
@@ -3850,6 +4522,7 @@ impl Render for GalleryView {
             .when(self.date_popup_open && self.page == Page::Apps, |el| {
                 el.child(self.render_date_popup(&p, cx))
             })
+            .children(self.render_dialog_overlays(&p, cx))
     }
 }
 
