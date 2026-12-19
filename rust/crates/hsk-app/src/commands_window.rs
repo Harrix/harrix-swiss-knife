@@ -360,6 +360,7 @@ impl CommandsView {
                 | "OnScreenshotRegion"
                 | "OnScreenshotRegionClipboard"
                 | "OnScreenshotRegionTranslate"
+                | "OnFood"
         ) {
             self.status = format!("Opening {title}…");
             let id = id.to_string();

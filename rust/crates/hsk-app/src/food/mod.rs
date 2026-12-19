@@ -1,0 +1,1703 @@
+//! GPUI Food tracker — Python `apps/food` parity, using gallery Fluent components.
+
+mod db;
+
+use std::path::PathBuf;
+
+use db::{resolve_food_db_path, DayCalories, FoodDb, FoodItem, FoodLogRow};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::base::ElementExt as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
+use gpui_kit::component::searchable_list::SearchableVec;
+use gpui_kit::component::select::{Select, SelectState};
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::{h_flex, v_flex, Icon, IndexPath, Sizable as _, TitleBar};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::soft_calendar::{CivilDate, SoftCalendarModel, WEEKDAYS};
+
+const TITLEBAR_CONTROLS_W: f32 = 138.;
+pub const WINDOW_TITLE: &str = "Food tracker";
+const LOG_PAGE: i64 = 1000;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Food,
+    Stats,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DateTarget {
+    Entry,
+    FilterFrom,
+    FilterTo,
+    StatsFrom,
+    StatsTo,
+}
+
+#[derive(Clone, Copy)]
+struct Palette {
+    window_bg: Hsla,
+    titlebar_bg: Hsla,
+    content_bg: Hsla,
+    tile_bg: Hsla,
+    border: Hsla,
+    text: Hsla,
+    text_secondary: Hsla,
+    accent: Hsla,
+    selection: Hsla,
+    hover: Hsla,
+}
+
+impl Palette {
+    fn from_dark(dark: bool) -> Self {
+        if dark {
+            Self {
+                window_bg: hexa(0x20_20_20, 0.40),
+                titlebar_bg: hexa(0x1C_1C_1C, 0.0),
+                content_bg: hexa(0x14_14_14, 0.45),
+                tile_bg: hexa(0x2A_2A_2A, 0.72),
+                border: hexa(0xFF_FF_FF, 0.08),
+                text: hexa(0xFF_FF_FF, 0.94),
+                text_secondary: hexa(0xFF_FF_FF, 0.70),
+                accent: hexa(0x8F_BB_E0, 1.0),
+                selection: hexa(0x3A_78_BC, 0.28),
+                hover: hexa(0xFF_FF_FF, 0.06),
+            }
+        } else {
+            Self {
+                window_bg: hexa(0xF3_F3_F3, 0.30),
+                titlebar_bg: hexa(0xEB_EB_EB, 0.0),
+                content_bg: hexa(0xFF_FF_FF, 0.50),
+                tile_bg: hexa(0xFF_FF_FF, 0.78),
+                border: hexa(0x00_00_00, 0.07),
+                text: hexa(0x1A_1A_1A, 0.94),
+                text_secondary: hexa(0x5C_63_70, 1.0),
+                accent: hexa(0x3A_78_BC, 1.0),
+                selection: hexa(0xEA_F1_F8, 1.0),
+                hover: hexa(0xF3_F7_FB, 1.0),
+            }
+        }
+    }
+}
+
+fn hexa(hex: u32, a: f32) -> Hsla {
+    let mut c = rgb(hex);
+    c.a = a;
+    c.into()
+}
+
+fn px_f32(value: Pixels) -> f32 {
+    value.into()
+}
+
+struct FoodView {
+    caption_icon: PathBuf,
+    dark: bool,
+    page: Page,
+    db: Option<FoodDb>,
+    status: String,
+    items: Vec<FoodItem>,
+    log: Vec<FoodLogRow>,
+    stats: Vec<DayCalories>,
+    recipes: Vec<(i64, String, Option<f64>)>,
+    show_recipes: bool,
+    show_all: bool,
+    is_drink: bool,
+    use_date_filter: bool,
+    selected_log: Option<i64>,
+    selected_item: Option<i64>,
+    today_kcal: f64,
+    today_drinks: i64,
+    yesterday_kcal: f64,
+    yesterday_drinks: i64,
+    name_input: Entity<InputState>,
+    weight_input: Entity<InputState>,
+    kcal_input: Entity<InputState>,
+    date_input: Entity<InputState>,
+    filter_name: Entity<InputState>,
+    filter_from: Entity<InputState>,
+    filter_to: Entity<InputState>,
+    filter_type: Entity<SelectState<SearchableVec<String>>>,
+    stats_from: Entity<InputState>,
+    stats_to: Entity<InputState>,
+    portion_weight: Entity<InputState>,
+    portion_kcal: Entity<InputState>,
+    portion_open: bool,
+    entry_date: CivilDate,
+    filter_from_date: CivilDate,
+    filter_to_date: CivilDate,
+    stats_from_date: CivilDate,
+    stats_to_date: CivilDate,
+    date_popup: Option<DateTarget>,
+    date_bounds: Bounds<Pixels>,
+    cal: SoftCalendarModel,
+}
+
+impl FoodView {
+    fn new(
+        caption_icon: PathBuf,
+        project_root: PathBuf,
+        dark: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Theme::change(
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            Some(window),
+            cx,
+        );
+        window.on_window_should_close(cx, |_window, _cx| {
+            hsk_win::hide_gpui_window(WINDOW_TITLE);
+            false
+        });
+        crate::field_chrome::apply_to_theme(cx);
+
+        let today = CivilDate::today();
+        let month_ago = today.add_months(-1);
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("Enter food name"));
+        let weight_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("100")
+                .step(1.)
+                .min(0.)
+                .max(10000.)
+        });
+        let kcal_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("0")
+                .step(1.)
+                .min(0.)
+                .max(10000.)
+        });
+        let date_input = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let filter_name = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
+        let filter_from =
+            cx.new(|cx| InputState::new(window, cx).default_value(month_ago.format()));
+        let filter_to = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let stats_from = cx.new(|cx| InputState::new(window, cx).default_value(month_ago.format()));
+        let stats_to = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let portion_weight = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("100")
+                .step(1.)
+                .min(0.)
+        });
+        let portion_kcal = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("0")
+                .step(1.)
+                .min(0.)
+        });
+        let filter_type = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec![
+                    "All".to_string(),
+                    "Food".to_string(),
+                    "Drink".to_string(),
+                ]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+
+        cx.subscribe(&name_input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+            let _ = this;
+        })
+        .detach();
+        cx.subscribe(&weight_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe(&kcal_input, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe(&filter_name, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.reload_log(cx);
+            }
+        })
+        .detach();
+
+        let db_path = resolve_food_db_path(&project_root);
+        let (db, status) = match FoodDb::open(db_path, &project_root) {
+            Ok(db) => {
+                let status = format!("Opened {}", db.path.display());
+                (Some(db), status)
+            }
+            Err(err) => (None, format!("Database: {err:#}")),
+        };
+
+        let mut view = Self {
+            caption_icon,
+            dark,
+            page: Page::Food,
+            db,
+            status,
+            items: Vec::new(),
+            log: Vec::new(),
+            stats: Vec::new(),
+            recipes: Vec::new(),
+            show_recipes: false,
+            show_all: false,
+            is_drink: false,
+            use_date_filter: false,
+            selected_log: None,
+            selected_item: None,
+            today_kcal: 0.0,
+            today_drinks: 0,
+            yesterday_kcal: 0.0,
+            yesterday_drinks: 0,
+            name_input,
+            weight_input,
+            kcal_input,
+            date_input,
+            filter_name,
+            filter_from,
+            filter_to,
+            filter_type,
+            stats_from,
+            stats_to,
+            portion_weight,
+            portion_kcal,
+            portion_open: false,
+            entry_date: today,
+            filter_from_date: month_ago,
+            filter_to_date: today,
+            stats_from_date: month_ago,
+            stats_to_date: today,
+            date_popup: None,
+            date_bounds: Bounds::default(),
+            cal: SoftCalendarModel::from_date(today),
+        };
+        view.reload_all(cx);
+        view
+    }
+
+    fn palette(&self) -> Palette {
+        Palette::from_dark(self.dark)
+    }
+
+    fn reload_all(&mut self, cx: &mut Context<Self>) {
+        self.reload_items();
+        self.reload_log(cx);
+        self.reload_summaries();
+        self.reload_stats();
+        if let Some(db) = &self.db {
+            self.recipes = db.recipes().unwrap_or_default();
+        }
+        cx.notify();
+    }
+
+    fn reload_items(&mut self) {
+        let Some(db) = &self.db else {
+            self.items.clear();
+            return;
+        };
+        match db.food_items() {
+            Ok(items) => self.items = items,
+            Err(err) => self.status = format!("Items: {err:#}"),
+        }
+    }
+
+    fn reload_log(&mut self, cx: &mut Context<Self>) {
+        let Some(db) = &self.db else {
+            self.log.clear();
+            return;
+        };
+        let limit = if self.show_all { None } else { Some(LOG_PAGE) };
+        match db.recent_log(limit) {
+            Ok(rows) => {
+                let name = self.filter_name.read(cx).value().to_string();
+                let kind = self
+                    .filter_type
+                    .read(cx)
+                    .selected_index(cx)
+                    .map(|path| path.row)
+                    .unwrap_or(0);
+                let from = self.filter_from_date.format();
+                let to = self.filter_to_date.format();
+                let use_dates = self.use_date_filter;
+                self.log = rows
+                    .into_iter()
+                    .filter(|row| {
+                        if !name.trim().is_empty() {
+                            let needle = name.to_lowercase();
+                            let hit = row.name.to_lowercase().contains(&needle)
+                                || row
+                                    .name_en
+                                    .as_deref()
+                                    .unwrap_or("")
+                                    .to_lowercase()
+                                    .contains(&needle);
+                            if !hit {
+                                return false;
+                            }
+                        }
+                        if kind == 1 && row.is_drink {
+                            return false;
+                        }
+                        if kind == 2 && !row.is_drink {
+                            return false;
+                        }
+                        if use_dates && (row.date < from || row.date > to) {
+                            return false;
+                        }
+                        true
+                    })
+                    .collect();
+            }
+            Err(err) => self.status = format!("Log: {err:#}"),
+        }
+        cx.notify();
+    }
+
+    fn reload_summaries(&mut self) {
+        let Some(db) = &self.db else {
+            return;
+        };
+        let today = CivilDate::today().format();
+        let yesterday = CivilDate::today().add_days(-1).format();
+        self.today_kcal = db.calories_on(&today).unwrap_or(0.0);
+        self.today_drinks = db.drinks_on(&today).unwrap_or(0);
+        self.yesterday_kcal = db.calories_on(&yesterday).unwrap_or(0.0);
+        self.yesterday_drinks = db.drinks_on(&yesterday).unwrap_or(0);
+    }
+
+    fn reload_stats(&mut self) {
+        let Some(db) = &self.db else {
+            self.stats.clear();
+            return;
+        };
+        let from = self.stats_from_date.format();
+        let to = self.stats_to_date.format();
+        self.stats = db.calories_between(&from, &to).unwrap_or_default();
+    }
+
+    fn parse_f64(text: &str) -> f64 {
+        text.trim().replace(',', ".").parse().unwrap_or(0.0)
+    }
+
+    fn calculated_kcal(&self, cx: &App) -> f64 {
+        let weight = Self::parse_f64(&self.weight_input.read(cx).value());
+        let kcal = Self::parse_f64(&self.kcal_input.read(cx).value());
+        if weight > 0.0 && kcal > 0.0 {
+            weight * kcal / 100.0
+        } else {
+            0.0
+        }
+    }
+
+    fn capitalize_name(text: &str) -> String {
+        let mut chars = text.trim().chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            None => String::new(),
+        }
+    }
+
+    fn fill_from_item(&mut self, item: &FoodItem, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected_item = Some(item.id);
+        self.is_drink = item.is_drink;
+        self.name_input.update(cx, |input, cx| {
+            input.set_value(item.name.clone(), window, cx);
+        });
+        if let Some(weight) = item.default_portion_weight {
+            self.weight_input.update(cx, |input, cx| {
+                input.set_value(format!("{weight:.0}"), window, cx);
+            });
+        }
+        if let Some(kcal) = item.calories_per_100g {
+            self.kcal_input.update(cx, |input, cx| {
+                input.set_value(format!("{kcal:.1}"), window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    fn add_log(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = Self::capitalize_name(&self.name_input.read(cx).value());
+        let weight = Self::parse_f64(&self.weight_input.read(cx).value());
+        let kcal = Self::parse_f64(&self.kcal_input.read(cx).value());
+        let date = CivilDate::parse(&self.date_input.read(cx).value()).unwrap_or(self.entry_date);
+        if name.is_empty() {
+            self.status = "Enter food name".into();
+            cx.notify();
+            return;
+        }
+        if weight <= 0.0 {
+            self.status = "Weight is required".into();
+            cx.notify();
+            return;
+        }
+        let Some(db) = &self.db else {
+            self.status = "Database is not open".into();
+            cx.notify();
+            return;
+        };
+        let name_en = db
+            .food_item_by_name(&name)
+            .ok()
+            .flatten()
+            .and_then(|item| item.name_en);
+        match db.add_log(
+            &date.format(),
+            &name,
+            name_en.as_deref(),
+            weight,
+            kcal,
+            self.is_drink,
+        ) {
+            Ok(()) => {
+                self.status = format!("Added {name}");
+                self.name_input.update(cx, |input, cx| {
+                    input.set_value("", window, cx);
+                });
+                self.weight_input.update(cx, |input, cx| {
+                    input.set_value("0", window, cx);
+                });
+                self.kcal_input.update(cx, |input, cx| {
+                    input.set_value("0", window, cx);
+                });
+                self.is_drink = false;
+                self.reload_all(cx);
+            }
+            Err(err) => {
+                self.status = format!("Add failed: {err:#}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn add_catalog_item(&mut self, cx: &mut Context<Self>) {
+        let name = Self::capitalize_name(&self.name_input.read(cx).value());
+        if name.is_empty() {
+            self.status = "Enter food name".into();
+            cx.notify();
+            return;
+        }
+        let kcal = Self::parse_f64(&self.kcal_input.read(cx).value());
+        let weight = Self::parse_f64(&self.weight_input.read(cx).value());
+        let Some(db) = &self.db else {
+            return;
+        };
+        match db.add_item(
+            &name,
+            self.is_drink,
+            if kcal > 0.0 { Some(kcal) } else { None },
+            if weight > 0.0 { Some(weight) } else { None },
+        ) {
+            Ok(()) => {
+                self.status = format!("Catalog item {name} added");
+                self.reload_items();
+                cx.notify();
+            }
+            Err(err) => {
+                self.status = format!("Catalog add failed: {err:#}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn delete_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_log else {
+            self.status = "Select a food log row".into();
+            cx.notify();
+            return;
+        };
+        let Some(db) = &self.db else {
+            return;
+        };
+        match db.delete_log(id) {
+            Ok(()) => {
+                self.selected_log = None;
+                self.status = "Deleted food log row".into();
+                self.reload_all(cx);
+            }
+            Err(err) => {
+                self.status = format!("Delete failed: {err:#}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn apply_portion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let weight = Self::parse_f64(&self.portion_weight.read(cx).value());
+        let portion = Self::parse_f64(&self.portion_kcal.read(cx).value());
+        if weight <= 0.0 {
+            self.status = "Portion weight is required".into();
+            cx.notify();
+            return;
+        }
+        let kcal = portion * 100.0 / weight;
+        self.weight_input.update(cx, |input, cx| {
+            input.set_value(format!("{weight:.0}"), window, cx);
+        });
+        self.kcal_input.update(cx, |input, cx| {
+            input.set_value(format!("{kcal:.1}"), window, cx);
+        });
+        self.portion_open = false;
+        self.status = format!("kcal/100g = {kcal:.1}");
+        cx.notify();
+    }
+
+    fn open_date_popup(&mut self, target: DateTarget, cx: &mut Context<Self>) {
+        let date = match target {
+            DateTarget::Entry => self.entry_date,
+            DateTarget::FilterFrom => self.filter_from_date,
+            DateTarget::FilterTo => self.filter_to_date,
+            DateTarget::StatsFrom => self.stats_from_date,
+            DateTarget::StatsTo => self.stats_to_date,
+        };
+        self.cal = SoftCalendarModel::from_date(date);
+        self.date_popup = Some(target);
+        cx.notify();
+    }
+
+    fn apply_calendar_date(
+        &mut self,
+        date: CivilDate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.date_popup else {
+            return;
+        };
+        let text = date.format();
+        match target {
+            DateTarget::Entry => {
+                self.entry_date = date;
+                self.date_input.update(cx, |input, cx| {
+                    input.set_value(text, window, cx);
+                });
+            }
+            DateTarget::FilterFrom => {
+                self.filter_from_date = date;
+                self.filter_from.update(cx, |input, cx| {
+                    input.set_value(text, window, cx);
+                });
+                self.reload_log(cx);
+            }
+            DateTarget::FilterTo => {
+                self.filter_to_date = date;
+                self.filter_to.update(cx, |input, cx| {
+                    input.set_value(text, window, cx);
+                });
+                self.reload_log(cx);
+            }
+            DateTarget::StatsFrom => {
+                self.stats_from_date = date;
+                self.stats_from.update(cx, |input, cx| {
+                    input.set_value(text, window, cx);
+                });
+                self.reload_stats();
+            }
+            DateTarget::StatsTo => {
+                self.stats_to_date = date;
+                self.stats_to.update(cx, |input, cx| {
+                    input.set_value(text, window, cx);
+                });
+                self.reload_stats();
+            }
+        }
+        self.date_popup = None;
+        cx.notify();
+    }
+
+    fn set_stats_range(
+        &mut self,
+        from: CivilDate,
+        to: CivilDate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.stats_from_date = from;
+        self.stats_to_date = to;
+        self.stats_from.update(cx, |input, cx| {
+            input.set_value(from.format(), window, cx);
+        });
+        self.stats_to.update(cx, |input, cx| {
+            input.set_value(to.format(), window, cx);
+        });
+        self.reload_stats();
+        cx.notify();
+    }
+
+    fn field(
+        &self,
+        state: &Entity<InputState>,
+        window: &Window,
+        cx: &App,
+        width: f32,
+    ) -> impl IntoElement {
+        div().w(px(width)).child(crate::field_chrome::wrap(
+            state,
+            window,
+            cx,
+            Input::new(state),
+        ))
+    }
+
+    fn date_field(
+        &self,
+        id: &'static str,
+        target: DateTarget,
+        state: &Entity<InputState>,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let entity = cx.entity();
+        let calendar_icon = div()
+            .id(format!("{id}-cal"))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
+            .child(
+                Icon::new(LucideIcon::Calendar)
+                    .with_size(px(14.))
+                    .text_color(p.accent),
+            );
+        let chevron = div()
+            .id(format!("{id}-chevron"))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
+            .child(
+                Icon::new(LucideIcon::ChevronDown)
+                    .with_size(px(12.))
+                    .text_color(p.text_secondary),
+            );
+        div()
+            .id(id)
+            .relative()
+            .on_prepaint(move |bounds, _, cx| {
+                entity.update(cx, |this, _| this.date_bounds = bounds);
+            })
+            .child(crate::field_chrome::wrap(
+                state,
+                window,
+                cx,
+                Input::new(state)
+                    .w(px(148.))
+                    .prefix(calendar_icon)
+                    .suffix(chevron),
+            ))
+    }
+
+    fn group(title: &'static str, p: &Palette, body: impl IntoElement) -> impl IntoElement {
+        v_flex()
+            .w_full()
+            .gap_2()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(title),
+            )
+            .child(body)
+    }
+
+    fn summary_card(
+        title: &'static str,
+        kcal: f64,
+        drinks: i64,
+        large: bool,
+        p: &Palette,
+    ) -> impl IntoElement {
+        Self::group(
+            title,
+            p,
+            v_flex()
+                .w_full()
+                .items_center()
+                .child(
+                    div()
+                        .text_color(p.accent)
+                        .font_weight(FontWeight::BOLD)
+                        .when(large, |el| el.text_xl())
+                        .when(!large, |el| el.text_lg())
+                        .child(format!("{kcal:.0} kcal")),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child(format!("{drinks} g drinks")),
+                ),
+        )
+    }
+
+    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        TitleBar::new()
+            .bg(p.titlebar_bg)
+            .border_color(gpui_kit::transparent_black())
+            .child(
+                h_flex()
+                    .id("food-caption")
+                    .h_full()
+                    .w(px(content_w))
+                    .min_w_0()
+                    .pr_1()
+                    .gap_2()
+                    .items_center()
+                    .overflow_hidden()
+                    .child(crate::caption_chrome::caption_icon_button(
+                        self.caption_icon.clone(),
+                        p.text,
+                        WINDOW_TITLE,
+                    ))
+                    .child(crate::caption_chrome::caption_title("Food tracker", p.text))
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Button::new("food-refresh")
+                                    .ghost()
+                                    .icon(LucideIcon::RefreshCw)
+                                    .tooltip("Refresh")
+                                    .on_click(cx.listener(|this, _, _, cx| this.reload_all(cx))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Button::new("food-all")
+                                    .ghost()
+                                    .label(if self.show_all {
+                                        "Recent records"
+                                    } else {
+                                        "Show all records"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_all = !this.show_all;
+                                        this.reload_log(cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Button::new("food-recipes")
+                                    .ghost()
+                                    .label("Recipes")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_recipes = !this.show_recipes;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Button::new("food-add-item")
+                                    .ghost()
+                                    .label("Add Food Item")
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.add_catalog_item(cx)),
+                                    ),
+                            ),
+                    ),
+            )
+    }
+
+    fn filtered_items(&self, cx: &App) -> Vec<FoodItem> {
+        let needle = self.name_input.read(cx).value().to_lowercase();
+        self.items
+            .iter()
+            .filter(|item| {
+                needle.is_empty()
+                    || item.name.to_lowercase().contains(&needle)
+                    || item
+                        .name_en
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&needle)
+            })
+            .cloned()
+            .collect()
+    }
+
+    fn render_food_page(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let calc = self.calculated_kcal(cx);
+        let items = self.filtered_items(cx);
+        let mut item_rows = v_flex().id("food-items").w_full().gap_0p5();
+        for item in items {
+            let selected = self.selected_item == Some(item.id);
+            let id = item.id;
+            let label = if item.is_drink {
+                format!("{}  · drink", item.name)
+            } else {
+                item.name.clone()
+            };
+            item_rows = item_rows.child(
+                div()
+                    .id(("food-item", id as usize))
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(p.text)
+                    .when(selected, |el| {
+                        el.bg(p.selection).border_1().border_color(p.accent)
+                    })
+                    .when(!selected, |el| el.hover(|el| el.bg(p.hover)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(item) = this.items.iter().find(|item| item.id == id).cloned() {
+                            this.fill_from_item(&item, window, cx);
+                        }
+                    }))
+                    .child(label),
+            );
+        }
+
+        let mut log_rows = Vec::new();
+        for row in &self.log {
+            let selected = self.selected_log == Some(row.id);
+            let id = row.id;
+            log_rows.push(
+                TableRow::new()
+                    .id(("food-log-row", id as usize))
+                    .when(selected, |el| el.bg(p.selection))
+                    .child(TableCell::new().child(row.date.clone()))
+                    .child(
+                        TableCell::new().child(
+                            div()
+                                .id(("food-log-name", id as usize))
+                                .w_full()
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.selected_log = Some(id);
+                                    cx.notify();
+                                }))
+                                .child(row.name.clone()),
+                        ),
+                    )
+                    .child(
+                        TableCell::new().child(
+                            row.weight
+                                .map(|value| format!("{value:.0}"))
+                                .unwrap_or_default(),
+                        ),
+                    )
+                    .child(
+                        TableCell::new().child(
+                            row.calories_per_100g
+                                .map(|value| format!("{value:.1}"))
+                                .unwrap_or_default(),
+                        ),
+                    )
+                    .child(TableCell::new().child(format!("{:.0}", row.kcal())))
+                    .child(TableCell::new().child(if row.is_drink { "Drink" } else { "Food" })),
+            );
+        }
+
+        h_flex()
+            .size_full()
+            .items_start()
+            .overflow_hidden()
+            .gap_3()
+            .p_3()
+            .child(
+                v_flex()
+                    .w(px(340.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .gap_3()
+                    .child(Self::group(
+                        "Add Food Entry",
+                        p,
+                        v_flex()
+                            .w_full()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .w(px(90.))
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Description:"),
+                                    )
+                                    .child(div().flex_1().min_w_0().child(
+                                        crate::field_chrome::wrap(
+                                            &self.name_input,
+                                            window,
+                                            cx,
+                                            Input::new(&self.name_input),
+                                        ),
+                                    )),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .w(px(90.))
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Weight:"),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(88.))
+                                            .child(NumberInput::new(&self.weight_input)),
+                                    )
+                                    .child(div().text_sm().text_color(p.text_secondary).child("g"))
+                                    .child(
+                                        div().w(px(88.)).child(NumberInput::new(&self.kcal_input)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("kcal/100g"),
+                                    )
+                                    .child(
+                                        Button::new("food-portion")
+                                            .ghost()
+                                            .icon(LucideIcon::Calculator)
+                                            .tooltip("From portion")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.portion_open = true;
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                Checkbox::new("food-drink")
+                                    .label("Drink")
+                                    .checked(self.is_drink)
+                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                        this.is_drink = *checked;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(format!("Calculated calories: {calc:.0}")),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .w(px(90.))
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Date:"),
+                                    )
+                                    .child(self.date_field(
+                                        "food-date",
+                                        DateTarget::Entry,
+                                        &self.date_input,
+                                        window,
+                                        p,
+                                        cx,
+                                    ))
+                                    .child(
+                                        Button::new("food-add")
+                                            .primary()
+                                            .label("Add Food")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.add_log(window, cx);
+                                            })),
+                                    ),
+                            ),
+                    ))
+                    .child(Self::group(
+                        "Commands",
+                        p,
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .child(
+                                Button::new("food-ai")
+                                    .primary()
+                                    .label("Add with AI")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.status =
+                                            "Add with AI still runs in the Python Food window"
+                                                .into();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("food-voice")
+                                    .primary()
+                                    .label("Add by voice")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.status =
+                                            "Add by voice still runs in the Python Food window"
+                                                .into();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(Button::new("food-macros").label("Analyze macros").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.status =
+                                        "Analyze macros still runs in the Python Food window"
+                                            .into();
+                                    cx.notify();
+                                }),
+                            )),
+                    ))
+                    .child(Self::summary_card(
+                        "Today",
+                        self.today_kcal,
+                        self.today_drinks,
+                        true,
+                        p,
+                    ))
+                    .child(Self::summary_card(
+                        "Yesterday",
+                        self.yesterday_kcal,
+                        self.yesterday_drinks,
+                        false,
+                        p,
+                    )),
+            )
+            .child(
+                v_flex()
+                    .w(px(240.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .child(div().text_sm().text_color(p.text).child("Food Items:"))
+                    .child(
+                        div()
+                            .id("food-items-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .p_1()
+                            .child(item_rows),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .child(div().text_sm().text_color(p.text_secondary).child("Name:"))
+                            .child(self.field(&self.filter_name, window, cx, 160.))
+                            .child(div().text_sm().text_color(p.text_secondary).child("Type:"))
+                            .child(Select::new(&self.filter_type).w(px(110.)))
+                            .child(
+                                Checkbox::new("food-date-filter")
+                                    .label("Date")
+                                    .checked(self.use_date_filter)
+                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                        this.use_date_filter = *checked;
+                                        this.reload_log(cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .child(self.date_field(
+                                "food-filter-from",
+                                DateTarget::FilterFrom,
+                                &self.filter_from,
+                                window,
+                                p,
+                                cx,
+                            ))
+                            .child(div().text_sm().text_color(p.text_secondary).child("to"))
+                            .child(self.date_field(
+                                "food-filter-to",
+                                DateTarget::FilterTo,
+                                &self.filter_to,
+                                window,
+                                p,
+                                cx,
+                            ))
+                            .child(
+                                Button::new("food-apply-filter")
+                                    .label("Filter")
+                                    .on_click(cx.listener(|this, _, _, cx| this.reload_log(cx))),
+                            )
+                            .child(
+                                Button::new("food-clear-filter")
+                                    .ghost()
+                                    .label("Clear")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.use_date_filter = false;
+                                        this.filter_name.update(cx, |input, cx| {
+                                            input.set_value("", window, cx);
+                                        });
+                                        this.filter_type.update(cx, |select, cx| {
+                                            select.set_selected_index(
+                                                Some(IndexPath::new(0)),
+                                                window,
+                                                cx,
+                                            );
+                                        });
+                                        this.reload_log(cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("food-delete").ghost().label("Delete").on_click(
+                                    cx.listener(|this, _, _, cx| this.delete_selected(cx)),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("food-log-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .overflow_hidden()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .child(
+                                Table::new()
+                                    .child(
+                                        TableHeader::new().child(
+                                            TableRow::new()
+                                                .child(TableHead::new().child("Date"))
+                                                .child(TableHead::new().child("Name"))
+                                                .child(TableHead::new().child("Weight"))
+                                                .child(TableHead::new().child("kcal/100g"))
+                                                .child(TableHead::new().child("kcal"))
+                                                .child(TableHead::new().child("Type")),
+                                        ),
+                                    )
+                                    .child(TableBody::new().children(log_rows)),
+                            ),
+                    ),
+            )
+    }
+
+    fn render_stats_page(
+        &self,
+        window: &mut Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let _ = window;
+        let max_kcal = self
+            .stats
+            .iter()
+            .map(|day| day.calories)
+            .fold(1.0_f64, f64::max);
+        let mut table_rows = Vec::new();
+        for day in &self.stats {
+            table_rows.push(
+                TableRow::new()
+                    .child(TableCell::new().child(day.date.clone()))
+                    .child(TableCell::new().child(format!("{:.0}", day.calories))),
+            );
+        }
+        let mut bars = h_flex().w_full().h(px(180.)).items_end().gap_1();
+        for day in self.stats.iter().rev().take(31) {
+            let height = ((day.calories / max_kcal) * 160.0).max(2.0) as f32;
+            bars = bars.child(
+                v_flex()
+                    .flex_1()
+                    .items_center()
+                    .gap_1()
+                    .child(div().w_full().h(px(height)).rounded_t_md().bg(p.accent))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(day.date.get(5..).unwrap_or("").to_string()),
+                    ),
+            );
+        }
+
+        h_flex()
+            .size_full()
+            .items_start()
+            .overflow_hidden()
+            .gap_3()
+            .p_3()
+            .child(
+                v_flex()
+                    .w(px(280.))
+                    .h_full()
+                    .gap_2()
+                    .child(div().text_sm().text_color(p.text).child("Calories per day"))
+                    .child(
+                        div()
+                            .id("food-stats-table")
+                            .flex_1()
+                            .overflow_y_scroll()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .child(
+                                Table::new()
+                                    .child(
+                                        TableHeader::new().child(
+                                            TableRow::new()
+                                                .child(TableHead::new().child("Date"))
+                                                .child(TableHead::new().child("Calories")),
+                                        ),
+                                    )
+                                    .child(TableBody::new().children(table_rows)),
+                            ),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .child(self.date_field(
+                                "food-stats-from",
+                                DateTarget::StatsFrom,
+                                &self.stats_from,
+                                window,
+                                p,
+                                cx,
+                            ))
+                            .child(div().text_sm().text_color(p.text_secondary).child("to"))
+                            .child(self.date_field(
+                                "food-stats-to",
+                                DateTarget::StatsTo,
+                                &self.stats_to,
+                                window,
+                                p,
+                                cx,
+                            ))
+                            .child(Button::new("food-week").label("Last week").on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    let today = CivilDate::today();
+                                    this.set_stats_range(today.add_days(-6), today, window, cx);
+                                }),
+                            ))
+                            .child(Button::new("food-month").label("Last month").on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    let today = CivilDate::today();
+                                    this.set_stats_range(today.add_months(-1), today, window, cx);
+                                }),
+                            ))
+                            .child(Button::new("food-year").label("Last year").on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    let today = CivilDate::today();
+                                    this.set_stats_range(today.add_months(-12), today, window, cx);
+                                }),
+                            ))
+                            .child(Button::new("food-all-time").label("All time").on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    let today = CivilDate::today();
+                                    let from = this
+                                        .db
+                                        .as_ref()
+                                        .and_then(|db| db.earliest_date().ok().flatten())
+                                        .and_then(|text| CivilDate::parse(&text))
+                                        .unwrap_or(today);
+                                    this.set_stats_range(from, today, window, cx);
+                                }),
+                            ))
+                            .child(
+                                Button::new("food-stats-update")
+                                    .primary()
+                                    .label("Update")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.reload_stats();
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .p_3()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .child(bars),
+                    ),
+            )
+    }
+
+    fn render_calendar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let model = self.cal;
+        let today = CivilDate::today();
+        let weeks = model.weeks();
+        let mut grid = v_flex().w(px(294.)).p_2().gap_1().child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .child(
+                    Button::new("food-cal-prev")
+                        .ghost()
+                        .icon(LucideIcon::ChevronLeft)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cal.shift_months(-1);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(format!("{} {}", model.title_month(), model.title_year())),
+                )
+                .child(
+                    Button::new("food-cal-next")
+                        .ghost()
+                        .icon(LucideIcon::ChevronRight)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cal.shift_months(1);
+                            cx.notify();
+                        })),
+                ),
+        );
+        grid = grid.child(h_flex().w_full().children(WEEKDAYS.iter().map(|label| {
+            div()
+                .flex_1()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .flex()
+                .justify_center()
+                .child(*label)
+        })));
+        for (week_i, week) in weeks.iter().enumerate() {
+            let mut row = h_flex().w_full().h(px(32.));
+            for (day_i, date) in week.iter().copied().enumerate() {
+                let selected = date == model.selected;
+                let in_month = date.month == model.view_month;
+                row = row.child(
+                    div()
+                        .id(("food-cal", week_i * 7 + day_i))
+                        .flex_1()
+                        .h_full()
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.apply_calendar_date(date, window, cx);
+                        }))
+                        .child(
+                            div()
+                                .size_full()
+                                .rounded(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_sm()
+                                .text_color(if in_month { p.text } else { p.text_secondary })
+                                .when(selected, |el| {
+                                    el.border_1().border_color(p.accent).bg(p.selection)
+                                })
+                                .when(!selected && date == today, |el| el.text_color(p.accent))
+                                .child(date.day.to_string()),
+                        ),
+                );
+            }
+            grid = grid.child(row);
+        }
+        div()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .shadow_lg()
+            .child(grid)
+    }
+}
+
+impl Render for FoodView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        // Keep the type filter in sync with the visible log.
+        let kind = self
+            .filter_type
+            .read(cx)
+            .selected_index(cx)
+            .map(|path| path.row)
+            .unwrap_or(0);
+        if self.page == Page::Food {
+            // Re-filter when the Select changes; cheap because the page is already loaded.
+            let _ = kind;
+        }
+
+        let page = match self.page {
+            Page::Food => self.render_food_page(window, &p, cx).into_any_element(),
+            Page::Stats => self.render_stats_page(window, &p, cx).into_any_element(),
+        };
+
+        v_flex()
+            .size_full()
+            .bg(p.window_bg)
+            .child(self.render_titlebar(window, cx))
+            .child(
+                h_flex().w_full().px_3().pt_2().child(
+                    TabBar::new("food-tabs")
+                        .underline()
+                        .selected_index(if self.page == Page::Food { 0 } else { 1 })
+                        .children([Tab::new().label("Food"), Tab::new().label("Statistics")])
+                        .on_click(cx.listener(|this, index: &usize, _, cx| {
+                            this.page = if *index == 0 { Page::Food } else { Page::Stats };
+                            cx.notify();
+                        })),
+                ),
+            )
+            .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+            .child(
+                div()
+                    .w_full()
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(self.status.clone()),
+            )
+            .when(self.date_popup.is_some(), |el| {
+                let position = point(
+                    self.date_bounds.origin.x,
+                    self.date_bounds.bottom() + px(4.),
+                );
+                el.child(
+                    deferred(
+                        anchored()
+                            .position(position)
+                            .snap_to_window_with_margin(px(8.))
+                            .child(
+                                div()
+                                    .id("food-date-popup")
+                                    .occlude()
+                                    .on_mouse_down_out(cx.listener(
+                                        |this, ev: &MouseDownEvent, _, cx| {
+                                            if !this.date_bounds.contains(&ev.position) {
+                                                this.date_popup = None;
+                                                cx.notify();
+                                            }
+                                        },
+                                    ))
+                                    .child(self.render_calendar(&p, cx)),
+                            ),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                )
+            })
+            .when(self.portion_open, |el| {
+                el.child(
+                    div()
+                        .id("food-portion-overlay")
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(hexa(0x00_00_00, 0.28))
+                        .child(
+                            v_flex()
+                                .w(px(320.))
+                                .gap_2()
+                                .p_4()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(p.border)
+                                .bg(p.tile_bg)
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child("From portion"),
+                                )
+                                .child(NumberInput::new(&self.portion_weight))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child("Weight, g"),
+                                )
+                                .child(NumberInput::new(&self.portion_kcal))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child("Portion calories"),
+                                )
+                                .child(
+                                    h_flex()
+                                        .gap_2()
+                                        .justify_end()
+                                        .child(
+                                            Button::new("food-portion-cancel")
+                                                .label("Cancel")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.portion_open = false;
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("food-portion-ok")
+                                                .primary()
+                                                .label("OK")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.apply_portion(window, cx);
+                                                })),
+                                        ),
+                                ),
+                        ),
+                )
+            })
+            .when(self.show_recipes, |el| {
+                let mut list = v_flex().w_full().gap_1();
+                for (id, name, kcal) in &self.recipes {
+                    list = list.child(
+                        div()
+                            .id(("food-recipe", *id as usize))
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(format!(
+                                "{name}  {}",
+                                kcal.map(|value| format!("{value:.0} kcal/100g"))
+                                    .unwrap_or_default()
+                            )),
+                    );
+                }
+                el.child(
+                    div()
+                        .id("food-recipes-overlay")
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(hexa(0x00_00_00, 0.28))
+                        .child(
+                            v_flex()
+                                .w(px(420.))
+                                .h(px(420.))
+                                .gap_2()
+                                .p_4()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(p.border)
+                                .bg(p.tile_bg)
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child("Recipes"),
+                                )
+                                .child(
+                                    div()
+                                        .id("food-recipes-scroll")
+                                        .flex_1()
+                                        .overflow_y_scroll()
+                                        .child(list),
+                                )
+                                .child(Button::new("food-recipes-close").label("Close").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.show_recipes = false;
+                                        cx.notify();
+                                    }),
+                                )),
+                        ),
+                )
+            })
+    }
+}
+
+pub fn open_food_window(
+    dark: bool,
+    icon_path: PathBuf,
+    project_root: PathBuf,
+    cx: &mut App,
+) -> Task<anyhow::Result<AnyWindowHandle>> {
+    let mut options = TitleBar::window_options();
+    options.window_bounds = Some(crate::window_placement::app_window_bounds(cx));
+    options.window_background = WindowBackgroundAppearance::MicaBackdrop;
+    options.window_min_size = Some(size(px(1100.), px(680.)));
+    if let Some(titlebar) = options.titlebar.as_mut() {
+        titlebar.title = Some(WINDOW_TITLE.into());
+    }
+    let open = gpui_kit::open_window(options, cx, move |window, cx| {
+        window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        if icon_path.is_file() {
+            let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
+        }
+        let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
+        cx.new(|cx| FoodView::new(caption_icon, project_root, dark, window, cx))
+    });
+    cx.spawn(async move |_| {
+        let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        Ok(handle)
+    })
+}

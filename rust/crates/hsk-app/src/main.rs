@@ -6,6 +6,7 @@ mod catalog;
 mod commands_window;
 mod field_chrome;
 mod fonts;
+mod food;
 mod gallery_window;
 mod icons_model;
 mod icons_thumbs;
@@ -42,6 +43,7 @@ pub struct AppGlobals {
     icons_window: ParkingMutex<Option<AnyWindowHandle>>,
     about_window: ParkingMutex<Option<AnyWindowHandle>>,
     gallery_window: ParkingMutex<Option<AnyWindowHandle>>,
+    food_window: ParkingMutex<Option<AnyWindowHandle>>,
 }
 
 impl AppGlobals {
@@ -242,6 +244,45 @@ fn show_or_open_gallery_window(cx: &mut App) {
     .detach();
 }
 
+fn show_or_open_food_window(cx: &mut App) {
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| g.food_window.lock().clone());
+    if let Some(handle) = existing {
+        let _ = hsk_win::show_gpui_window(food::WINDOW_TITLE);
+        let activated = handle
+            .update(cx, |_, window, _| {
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.food_window.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let project_root = globals.project_root.clone();
+    let open = food::open_food_window(prefs.dark(), icon_path, project_root, cx);
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.food_window.lock() = Some(handle);
+                }
+            });
+        }
+        Err(err) => eprintln!("failed to open Food tracker: {err:#}"),
+    })
+    .detach();
+}
+
 pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     // Native GPUI windows for apps already ported off the Python UI.
     if action_id == "OnIcons" {
@@ -254,6 +295,10 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     }
     if action_id == "OnFluentGallery" {
         show_or_open_gallery_window(cx);
+        return;
+    }
+    if action_id == "OnFood" {
+        show_or_open_food_window(cx);
         return;
     }
     if action_id == "OnScreenshotRegion" {
@@ -385,6 +430,7 @@ fn run() -> Result<()> {
                 icons_window: ParkingMutex::new(None),
                 about_window: ParkingMutex::new(None),
                 gallery_window: ParkingMutex::new(None),
+                food_window: ParkingMutex::new(None),
             });
 
             if open_on_startup {
