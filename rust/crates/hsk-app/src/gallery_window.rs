@@ -7,7 +7,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::alert::Alert;
+use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::clipboard::Clipboard;
@@ -16,18 +16,20 @@ use gpui_kit::component::input::{
     Input, InputContentType, InputEvent, InputState, NumberInput, OtpInput, OtpState, Textarea,
     TextareaState,
 };
+use gpui_kit::component::link::Link;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::progress::Progress;
+use gpui_kit::component::progress::{Progress, ProgressCircle};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::rating::Rating;
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
+use gpui_kit::component::separator::Separator;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::slider::{Slider, SliderState};
-use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::stepper::{Stepper, StepperItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tag::Tag;
@@ -58,6 +60,110 @@ const NAV_INDICATOR_W: f32 = 3.;
 const NAV_INDICATOR_H: f32 = 16.;
 pub const WINDOW_TITLE: &str = "Fluent widget gallery - Harrix Swiss Knife";
 const TEXT_FIELD_W: f32 = 200.;
+const STATUS_CRITICAL: u32 = 0x00C4_2B1C;
+const STATUS_SUCCESS: u32 = 0x000F_7B0F;
+const QR_HARRIX: [[bool; 25]; 25] = [
+    [
+        true, true, true, true, true, true, true, false, true, true, false, false, true, false,
+        true, false, false, false, true, true, true, true, true, true, true,
+    ],
+    [
+        true, false, false, false, false, false, true, false, true, false, false, true, false,
+        true, false, false, true, false, true, false, false, false, false, false, true,
+    ],
+    [
+        true, false, true, true, true, false, true, false, true, true, false, true, false, true,
+        true, false, false, false, true, false, true, true, true, false, true,
+    ],
+    [
+        true, false, true, true, true, false, true, false, false, false, true, true, false, true,
+        true, true, true, false, true, false, true, true, true, false, true,
+    ],
+    [
+        true, false, true, true, true, false, true, false, true, true, false, true, true, true,
+        true, false, true, false, true, false, true, true, true, false, true,
+    ],
+    [
+        true, false, false, false, false, false, true, false, false, true, true, false, true, true,
+        true, false, false, false, true, false, false, false, false, false, true,
+    ],
+    [
+        true, true, true, true, true, true, true, false, true, false, true, false, true, false,
+        true, false, true, false, true, true, true, true, true, true, true,
+    ],
+    [
+        false, false, false, false, false, false, false, false, false, true, true, true, false,
+        true, false, true, false, false, false, false, false, false, false, false, false,
+    ],
+    [
+        true, false, false, true, true, true, true, true, true, false, false, true, false, true,
+        true, true, true, true, false, false, true, false, true, true, true,
+    ],
+    [
+        true, false, false, true, false, true, false, false, true, false, true, true, false, true,
+        true, true, false, false, false, true, true, true, true, true, false,
+    ],
+    [
+        true, false, true, true, true, true, true, true, true, true, true, false, true, false,
+        true, true, false, true, false, true, false, true, false, false, true,
+    ],
+    [
+        false, false, false, true, false, false, false, true, false, false, false, false, true,
+        false, false, true, false, false, true, true, false, true, true, true, true,
+    ],
+    [
+        true, true, false, true, false, false, true, true, false, true, true, true, true, false,
+        false, false, true, false, true, true, false, false, false, false, true,
+    ],
+    [
+        true, true, false, true, true, false, false, false, false, true, true, false, false, true,
+        true, true, false, true, false, false, true, false, false, true, false,
+    ],
+    [
+        true, true, false, false, true, true, true, false, false, false, true, true, true, true,
+        false, true, true, true, true, false, true, true, true, true, true,
+    ],
+    [
+        true, false, true, false, true, true, false, false, false, true, false, true, false, false,
+        false, true, true, false, true, true, false, true, true, false, true,
+    ],
+    [
+        true, false, true, false, false, false, true, true, false, false, true, false, true, true,
+        false, true, true, true, true, true, true, false, true, true, false,
+    ],
+    [
+        false, false, false, false, false, false, false, false, true, false, true, true, true,
+        false, true, false, true, false, false, false, true, false, true, true, false,
+    ],
+    [
+        true, true, true, true, true, true, true, false, true, true, false, true, true, false,
+        true, false, true, false, true, false, true, false, false, false, true,
+    ],
+    [
+        true, false, false, false, false, false, true, false, true, false, false, false, true,
+        true, true, true, true, false, false, false, true, false, false, true, true,
+    ],
+    [
+        true, false, true, true, true, false, true, false, true, true, false, true, false, false,
+        true, true, true, true, true, true, true, false, false, false, false,
+    ],
+    [
+        true, false, true, true, true, false, true, false, true, false, false, true, false, false,
+        false, true, true, true, true, false, false, false, false, true, true,
+    ],
+    [
+        true, false, true, true, true, false, true, false, false, true, false, true, false, true,
+        true, false, false, true, false, false, true, true, true, true, true,
+    ],
+    [
+        true, false, false, false, false, false, true, false, false, false, false, true, true,
+        false, false, true, false, true, false, true, true, false, true, true, true,
+    ],
+    [
+        true, true, true, true, true, true, true, false, true, true, true, false, true, false,
+        false, false, true, true, true, false, false, true, false, false, true,
+    ],
+];
 
 type GallerySelect = SelectState<SearchableVec<&'static str>>;
 type GalleryCombo = ComboboxState<SearchableVec<&'static str>>;
@@ -319,6 +425,9 @@ pub struct GalleryView {
     transfer_right_sel: Vec<usize>,
     transfer_left_filter: Entity<InputState>,
     transfer_right_filter: Entity<InputState>,
+    display_tag_closed: bool,
+    display_tag_checked: bool,
+    display_step: usize,
     sidebar_scroll: ScrollHandle,
     page_scroll: ScrollHandle,
     status: String,
@@ -503,6 +612,9 @@ impl GalleryView {
             transfer_right_sel: Vec::new(),
             transfer_left_filter: transfer_left_filter.clone(),
             transfer_right_filter: transfer_right_filter.clone(),
+            display_tag_closed: false,
+            display_tag_checked: false,
+            display_step: 0,
             sidebar_scroll: ScrollHandle::new(),
             page_scroll: ScrollHandle::new(),
             status: "GPUI gallery · Classic… opens the Python Fluent showcase".into(),
@@ -1392,6 +1504,427 @@ impl GalleryView {
         }
     }
 
+    fn info_badge_count(value: &'static str) -> AnyElement {
+        div()
+            .h(px(16.))
+            .min_w(px(16.))
+            .px_1()
+            .rounded_full()
+            .bg(hexa(STATUS_CRITICAL, 1.0))
+            .text_color(gpui_kit::white())
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(value)
+            .into_any_element()
+    }
+
+    fn info_badge_dot() -> AnyElement {
+        div()
+            .size(px(6.))
+            .rounded_full()
+            .bg(hexa(STATUS_CRITICAL, 1.0))
+            .into_any_element()
+    }
+
+    fn info_badge_check() -> AnyElement {
+        div()
+            .size(px(16.))
+            .rounded_full()
+            .bg(hexa(STATUS_SUCCESS, 1.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                Icon::new(LucideIcon::Check)
+                    .with_size(px(10.))
+                    .text_color(gpui_kit::white()),
+            )
+            .into_any_element()
+    }
+
+    fn countdown_tile(value: &'static str, caption: &'static str, p: &Palette) -> AnyElement {
+        v_flex()
+            .w(px(72.))
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .items_center()
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(value),
+            )
+            .child(div().text_xs().text_color(p.text_secondary).child(caption))
+            .into_any_element()
+    }
+
+    fn stat_card(
+        title: &'static str,
+        value: &'static str,
+        trend: &'static str,
+        trend_up: bool,
+        description: &'static str,
+        icon: Option<LucideIcon>,
+        p: &Palette,
+    ) -> AnyElement {
+        let mut header = h_flex()
+            .w_full()
+            .items_center()
+            .child(div().text_xs().text_color(p.text_secondary).child(title))
+            .child(div().flex_1());
+        if let Some(icon) = icon {
+            header = header.child(
+                Icon::new(icon)
+                    .with_size(px(18.))
+                    .text_color(p.text_secondary),
+            );
+        }
+        let mut body = v_flex()
+            .w(px(180.))
+            .p_3()
+            .gap_1()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(header)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_end()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(value),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(hexa(
+                                if trend_up {
+                                    STATUS_SUCCESS
+                                } else {
+                                    STATUS_CRITICAL
+                                },
+                                1.0,
+                            ))
+                            .child(trend),
+                    ),
+            );
+        if !description.is_empty() {
+            body = body.child(
+                div()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(description),
+            );
+        }
+        body.into_any_element()
+    }
+
+    fn timeline_entry(
+        time: &'static str,
+        title: &'static str,
+        content: &'static str,
+        success: bool,
+        p: &Palette,
+    ) -> AnyElement {
+        h_flex()
+            .gap_3()
+            .items_start()
+            .child(
+                div()
+                    .mt_1()
+                    .size(px(10.))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(p.tile_bg)
+                    .bg(if success {
+                        hexa(STATUS_SUCCESS, 1.0)
+                    } else {
+                        p.accent
+                    }),
+            )
+            .child(
+                v_flex()
+                    .gap_0p5()
+                    .child(div().text_xs().text_color(p.text_secondary).child(time))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .when(!content.is_empty(), |el| {
+                        el.child(div().text_sm().text_color(p.text_secondary).child(content))
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn render_qr_code(p: &Palette) -> AnyElement {
+        const CELL: f32 = 5.;
+        const QUIET: usize = 4;
+        let n = QR_HARRIX.len();
+        let mut rows = Vec::new();
+        for y in 0..(n + QUIET * 2) {
+            let mut cols = Vec::new();
+            for x in 0..(n + QUIET * 2) {
+                let dark = y >= QUIET
+                    && y < QUIET + n
+                    && x >= QUIET
+                    && x < QUIET + n
+                    && QR_HARRIX[y - QUIET][x - QUIET];
+                cols.push(
+                    div()
+                        .w(px(CELL))
+                        .h(px(CELL))
+                        .bg(if dark {
+                            gpui_kit::black()
+                        } else {
+                            gpui_kit::white()
+                        })
+                        .into_any_element(),
+                );
+            }
+            rows.push(h_flex().children(cols).into_any_element());
+        }
+        v_flex()
+            .p_1()
+            .rounded_md()
+            .border_1()
+            .border_color(p.border)
+            .bg(gpui_kit::white())
+            .children(rows)
+            .into_any_element()
+    }
+
+    fn render_display_page(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let mut badges = vec![
+            Self::info_badge_count("5"),
+            Self::info_badge_dot(),
+            Self::info_badge_check(),
+            Tag::new().child("Neutral").into_any_element(),
+        ];
+        if !self.display_tag_closed {
+            badges.push(
+                h_flex()
+                    .id("d-tag-close")
+                    .gap_1()
+                    .items_center()
+                    .px_2()
+                    .h(px(24.))
+                    .rounded_full()
+                    .bg(p.selection)
+                    .text_sm()
+                    .text_color(p.accent)
+                    .cursor_pointer()
+                    .child("Closable")
+                    .child(
+                        Icon::new(LucideIcon::X)
+                            .with_size(px(12.))
+                            .text_color(p.accent),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.display_tag_closed = true;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        badges.push(
+            div()
+                .id("d-tag-check")
+                .px_2()
+                .h(px(24.))
+                .rounded_full()
+                .border_1()
+                .border_color(p.border)
+                .bg(if self.display_tag_checked {
+                    p.accent
+                } else {
+                    p.tile_bg
+                })
+                .text_sm()
+                .text_color(if self.display_tag_checked {
+                    gpui_kit::white()
+                } else {
+                    p.text
+                })
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .child("Checkable")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.display_tag_checked = !this.display_tag_checked;
+                    cx.notify();
+                }))
+                .into_any_element(),
+        );
+        badges.push(Avatar::new().name("Anton Sergienko").into_any_element());
+        badges.push(Avatar::new().into_any_element());
+
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(Self::section_title("Badges and tags", p))
+            .child(Self::text_flow(badges))
+            .child(Self::section_title("Progress", p))
+            .child(Self::text_flow([
+                div()
+                    .w(px(240.))
+                    .child(Progress::new("d-bar").value(40.).color(p.accent))
+                    .into_any_element(),
+                ProgressCircle::new("d-ring")
+                    .value(64.)
+                    .color(p.accent)
+                    .size(px(48.))
+                    .child(div().text_xs().child("64%"))
+                    .into_any_element(),
+                ProgressCircle::new("d-busy")
+                    .loading(true)
+                    .color(p.accent)
+                    .size(px(40.))
+                    .into_any_element(),
+                Skeleton::new()
+                    .size(px(40.))
+                    .rounded_full()
+                    .into_any_element(),
+            ]))
+            .child(Self::section_title("Stats", p))
+            .child(Self::text_flow([
+                Self::stat_card(
+                    "Visitors",
+                    "12 480",
+                    "▲ 12%",
+                    true,
+                    "",
+                    Some(LucideIcon::Users),
+                    p,
+                ),
+                Self::stat_card("Errors", "3", "▼ 2", false, "Last 24 hours", None, p),
+                v_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        ProgressCircle::new("d-gauge")
+                            .value(0.)
+                            .color(p.accent)
+                            .size(px(120.))
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("0%"),
+                            ),
+                    )
+                    .child(div().text_xs().text_color(p.text_secondary).child("CPU"))
+                    .into_any_element(),
+            ]))
+            .child(Self::section_title("Steps", p))
+            .child(
+                div().w_full().child(
+                    Stepper::new("d-steps")
+                        .selected_index(self.display_step)
+                        .item(StepperItem::new().child("Account"))
+                        .item(StepperItem::new().child("Profile"))
+                        .item(StepperItem::new().child("Done"))
+                        .on_click(cx.listener(|this, index: &usize, _, cx| {
+                            this.display_step = *index;
+                            cx.notify();
+                        })),
+                ),
+            )
+            .child(Self::section_title("Timeline", p))
+            .child(
+                v_flex()
+                    .gap_4()
+                    .pl_1()
+                    .border_l_2()
+                    .border_color(p.border)
+                    .ml_1()
+                    .child(Self::timeline_entry(
+                        "09:00",
+                        "Started",
+                        "Project created",
+                        false,
+                        p,
+                    ))
+                    .child(Self::timeline_entry("12:30", "Reviewed", "", true, p)),
+            )
+            .child(Self::section_title("Numbers and codes", p))
+            .child(Self::text_flow([
+                div()
+                    .h(px(48.))
+                    .min_w(px(120.))
+                    .px_3()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.tile_bg)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.accent)
+                    .child("2026")
+                    .into_any_element(),
+                h_flex()
+                    .gap_2()
+                    .child(Self::countdown_tile("00", "Days", p))
+                    .child(Self::countdown_tile("03", "Hours", p))
+                    .child(Self::countdown_tile("02", "Minutes", p))
+                    .child(Self::countdown_tile("05", "Seconds", p))
+                    .into_any_element(),
+                Self::render_qr_code(p),
+            ]))
+            .child(Self::section_title("Dividers", p))
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_3()
+                    .child(Separator::horizontal())
+                    .child(Separator::horizontal().label("Section")),
+            )
+            .child(Self::section_title("Hyperlink label", p))
+            .child(
+                Link::new("d-github")
+                    .href("https://github.com/Harrix")
+                    .child("Open GitHub"),
+            )
+            .child(Self::section_title("Watermark sample", p))
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .min_h(px(100.))
+                    .child(div().child("Content under a watermark"))
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text.opacity(0.12))
+                            .child("CONFIDENTIAL"),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette();
         let title = self.page.title();
@@ -1499,31 +2032,7 @@ impl GalleryView {
                 body = body.child(self.render_text_page(window, &p, cx));
             }
             Page::Display => {
-                body = body
-                    .child(Self::section_title("Tags", &p))
-                    .child(Self::card(
-                        &p,
-                        h_flex()
-                            .gap_2()
-                            .child(Tag::new().child("Neutral"))
-                            .child(Tag::success().child("Success"))
-                            .child(Tag::warning().child("Warning"))
-                            .child(Tag::danger().child("Error")),
-                    ))
-                    .child(Self::section_title("Progress", &p))
-                    .child(Self::card(
-                        &p,
-                        v_flex()
-                            .gap_3()
-                            .child(div().w(px(240.)).child(Progress::new("g-bar").value(40.)))
-                            .child(Spinner::new())
-                            .child(Skeleton::new().h(px(16.)).w(px(180.))),
-                    ))
-                    .child(Self::section_title("Info bars", &p))
-                    .child(Alert::info("g-info", "Informational message"))
-                    .child(Alert::success("g-okbar", "Done"))
-                    .child(Alert::warning("g-warn", "Check settings"))
-                    .child(Alert::error("g-err", "Something failed"));
+                body = body.child(self.render_display_page(&p, cx));
             }
             Page::Cards => {
                 body = body.child(Self::section_title("Command cards", &p));
