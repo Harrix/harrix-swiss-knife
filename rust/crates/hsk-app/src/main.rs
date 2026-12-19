@@ -12,6 +12,7 @@ mod icons_model;
 mod icons_thumbs;
 mod icons_window;
 mod ipc;
+mod quick_launcher;
 mod screenshot;
 mod soft_calendar;
 mod system_blur;
@@ -44,6 +45,7 @@ pub struct AppGlobals {
     about_window: ParkingMutex<Option<AnyWindowHandle>>,
     gallery_window: ParkingMutex<Option<AnyWindowHandle>>,
     food_window: ParkingMutex<Option<AnyWindowHandle>>,
+    launcher_window: ParkingMutex<Option<AnyWindowHandle>>,
 }
 
 impl AppGlobals {
@@ -57,6 +59,10 @@ impl AppGlobals {
 
     pub(crate) fn project_root(&self) -> std::path::PathBuf {
         self.project_root.clone()
+    }
+
+    pub(crate) fn catalog(&self) -> Catalog {
+        self.catalog.clone()
     }
 }
 
@@ -283,6 +289,58 @@ fn show_or_open_food_window(cx: &mut App) {
     .detach();
 }
 
+fn toggle_quick_launcher(cx: &mut App) {
+    if hsk_win::gpui_window_visible(quick_launcher::WINDOW_TITLE) {
+        let _ = hsk_win::hide_gpui_window(quick_launcher::WINDOW_TITLE);
+        return;
+    }
+
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| g.launcher_window.lock().clone());
+    if let Some(handle) = existing {
+        let _ = hsk_win::show_gpui_window(quick_launcher::WINDOW_TITLE);
+        let activated = handle
+            .update(cx, |_, window, _| {
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.launcher_window.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let project_root = globals.project_root.clone();
+    let mut actions: Vec<_> = globals
+        .catalog()
+        .items
+        .into_iter()
+        .filter(|item| item.quick_launcher)
+        .collect();
+    actions.sort_by(|a, b| a.plain_title().cmp(b.plain_title()));
+    let open =
+        quick_launcher::open_quick_launcher(prefs.dark(), icon_path, project_root, actions, cx);
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.launcher_window.lock() = Some(handle);
+                }
+            });
+        }
+        Err(err) => eprintln!("failed to open Quick launcher: {err:#}"),
+    })
+    .detach();
+}
+
 pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     // Native GPUI windows for apps already ported off the Python UI.
     if action_id == "OnIcons" {
@@ -299,6 +357,10 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     }
     if action_id == "OnFood" {
         show_or_open_food_window(cx);
+        return;
+    }
+    if action_id == "OnQuickLauncher" {
+        toggle_quick_launcher(cx);
         return;
     }
     if action_id == "OnScreenshotRegion" {
@@ -431,7 +493,12 @@ fn run() -> Result<()> {
                 about_window: ParkingMutex::new(None),
                 gallery_window: ParkingMutex::new(None),
                 food_window: ParkingMutex::new(None),
+                launcher_window: ParkingMutex::new(None),
             });
+
+            if let Some(hotkey) = quick_launcher::quick_launcher_hotkey(&project_root) {
+                hsk_win::spawn_action_hotkey(hotkey, "OnQuickLauncher".into());
+            }
 
             if open_on_startup {
                 show_or_open_window(cx);

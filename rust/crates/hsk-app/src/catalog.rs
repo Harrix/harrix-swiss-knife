@@ -47,6 +47,8 @@ pub struct CatalogItem {
     pub identity_path: String,
     #[serde(default)]
     pub search_haystack: String,
+    #[serde(default)]
+    pub quick_launcher: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -158,7 +160,10 @@ impl Catalog {
                 continue;
             }
             let title = item.display_group().to_string();
-            if !submenu_meta.iter().any(|(existing, _, _)| existing == &title) {
+            if !submenu_meta
+                .iter()
+                .any(|(existing, _, _)| existing == &title)
+            {
                 submenu_meta.push((title, item.group_icon_path.clone(), item.group_icon.clone()));
             }
         }
@@ -280,6 +285,7 @@ mod tests {
             identity_class: String::new(),
             identity_path: String::new(),
             search_haystack: String::new(),
+            quick_launcher: false,
         }
     }
 

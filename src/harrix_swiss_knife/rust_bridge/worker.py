@@ -121,6 +121,8 @@ class _JsonLineSession(QObject):
             elif method == "run_action":
                 action_id = str(params.get("id") or "")
                 self._run_action(req_id, action_id, params if isinstance(params, dict) else {})
+            elif method == "run_markdown_choice":
+                self._run_markdown_choice(req_id, params if isinstance(params, dict) else {})
             elif method.startswith("icons_"):
                 self._icons_call(req_id, method, params if isinstance(params, dict) else {})
             elif method == "shutdown":
@@ -242,6 +244,23 @@ class _JsonLineSession(QObject):
                 self._reply(req_id, ok=False, error=str(exc))
 
         # Always hop onto the Qt event loop (socket slots are already on it, but keep explicit).
+        QTimer.singleShot(0, _invoke)
+
+    def _run_markdown_choice(self, req_id: Any, params: dict[str, Any]) -> None:
+        """Run one New Markdown picker choice from the Rust Quick launcher."""
+        title = str(params.get("title") or "")
+        ai_screenshot = bool(params.get("ai_screenshot"))
+
+        def _invoke() -> None:
+            try:
+                from harrix_swiss_knife.actions.markdown.new_markdown import OnNewMarkdown  # noqa: PLC0415
+
+                OnNewMarkdown().execute_picker_choice(title, ai_screenshot=ai_screenshot)
+                self._reply(req_id, ok=True, result={"title": title})
+            except Exception as exc:
+                logger.exception("run_markdown_choice %s failed", title)
+                self._reply(req_id, ok=False, error=str(exc))
+
         QTimer.singleShot(0, _invoke)
 
     def _show_usage_stats(self, req_id: Any, class_name: str | None) -> None:

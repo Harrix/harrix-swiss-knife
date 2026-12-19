@@ -361,6 +361,7 @@ impl CommandsView {
                 | "OnScreenshotRegionClipboard"
                 | "OnScreenshotRegionTranslate"
                 | "OnFood"
+                | "OnQuickLauncher"
         ) {
             self.status = format!("Opening {title}…");
             let id = id.to_string();

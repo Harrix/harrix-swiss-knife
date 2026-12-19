@@ -131,6 +131,12 @@ impl WorkerClient {
         )
     }
 
+    pub fn run_markdown_choice(&mut self, title: &str, ai_screenshot: bool) -> Result<()> {
+        let params = serde_json::json!({ "title": title, "ai_screenshot": ai_screenshot });
+        let _ = self.call("run_markdown_choice", Some(params))?;
+        Ok(())
+    }
+
     pub fn list_recent(&mut self, limit: usize) -> Result<Vec<String>> {
         let params = serde_json::json!({ "limit": limit });
         let value = self.call("list_recent", Some(params))?;

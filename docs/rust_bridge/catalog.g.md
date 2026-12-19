@@ -106,6 +106,7 @@ def build_catalog() -> dict[str, Any]:
                 "identity_class": identity.class_name,
                 "identity_path": identity.path,
                 "search_haystack": normalize_command_title(display),
+                "quick_launcher": bool(getattr(action_cls, "quick_launcher", False)),
             }
         )
     return {"items": items}

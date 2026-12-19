@@ -91,6 +91,14 @@ pub fn gpui_hwnd_for_title(title: &str) -> Option<HWND> {
     state.found.map(|h| HWND(h as *mut _))
 }
 
+/// Whether the GPUI window with `title` is currently visible.
+pub fn gpui_window_visible(title: &str) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe { IsWindowVisible(hwnd) }.as_bool()
+}
+
 /// Hide the GPUI window whose title equals `title` (keeps HWND alive).
 pub fn hide_gpui_window(title: &str) -> bool {
     let Some(hwnd) = gpui_hwnd_for_title(title) else {
