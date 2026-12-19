@@ -361,6 +361,7 @@ impl CommandsView {
                 | "OnScreenshotRegionClipboard"
                 | "OnScreenshotRegionTranslate"
                 | "OnFood"
+                | "OnFitness"
                 | "OnQuickLauncher"
         ) {
             self.status = format!("Opening {title}…");

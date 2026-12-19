@@ -1,0 +1,4162 @@
+//! GPUI Fitness tracker — Python `apps/fitness` parity, using gallery Fluent components.
+
+mod db;
+mod images;
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use db::{
+    resolve_fitness_db_path, resolve_initial_count, Exercise, ExerciseType, FitnessDb,
+    LastExercise, ProcessRow, StatRecord, WeightRow, WorkoutItem, WorkoutRow,
+};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::base::ElementExt as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
+use gpui_kit::component::radio::Radio;
+use gpui_kit::component::searchable_list::SearchableVec;
+use gpui_kit::component::select::{Select, SelectState};
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::{h_flex, v_flex, Icon, IndexPath, Sizable as _, TitleBar};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use images::{ensure_thumb, fitness_img_dir, ThumbCache};
+
+use crate::soft_calendar::{days_in_month, CivilDate, SoftCalendarModel, WEEKDAYS};
+
+const TITLEBAR_CONTROLS_W: f32 = 138.;
+pub const WINDOW_TITLE: &str = "Fitness tracker";
+const STEPS_ID: i64 = 39;
+const LOAD_MORE: i64 = 500;
+const COMPARE_COLORS: [u32; 6] = [
+    0x3A_78_BC, 0xCC_58_4C, 0x4C_AF_50, 0xC4_9A_2A, 0x8E_6B_B5, 0x03_83_87,
+];
+const MONTHS_SHORT: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const MONTHS_FULL: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Sets,
+    Workouts,
+    Charts,
+    Exercises,
+    Weight,
+    Statistics,
+}
+
+impl Page {
+    fn index(self) -> usize {
+        match self {
+            Self::Sets => 0,
+            Self::Workouts => 1,
+            Self::Charts => 2,
+            Self::Exercises => 3,
+            Self::Weight => 4,
+            Self::Statistics => 5,
+        }
+    }
+
+    fn from_index(index: usize) -> Self {
+        match index {
+            1 => Self::Workouts,
+            2 => Self::Charts,
+            3 => Self::Exercises,
+            4 => Self::Weight,
+            5 => Self::Statistics,
+            _ => Self::Sets,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DateTarget {
+    Entry,
+    ChartFrom,
+    ChartTo,
+    WeightDate,
+    WeightFrom,
+    WeightTo,
+    FilterFrom,
+    FilterTo,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChartAxis {
+    Sample,
+    Day,
+    Year,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChartKind {
+    Standard,
+    Sets,
+    Kcal,
+    CompareLast,
+    CompareSame,
+}
+
+impl ChartKind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "Standart",
+            Self::Sets => "Show Sets Chart",
+            Self::Kcal => "Kcal",
+            Self::CompareLast => "Compare last months",
+            Self::CompareSame => "Compare same months",
+        }
+    }
+
+    fn all() -> [Self; 5] {
+        [
+            Self::Standard,
+            Self::Sets,
+            Self::Kcal,
+            Self::CompareLast,
+            Self::CompareSame,
+        ]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WeightChartKind {
+    Weight,
+    CompareLast,
+    CompareSame,
+}
+
+impl WeightChartKind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Weight => "Weight",
+            Self::CompareLast => "Compare last months",
+            Self::CompareSame => "Compare same months",
+        }
+    }
+
+    fn all() -> [Self; 3] {
+        [Self::Weight, Self::CompareLast, Self::CompareSame]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StatsMode {
+    Records,
+    LastExercises,
+    CheckSteps,
+    Goals,
+}
+
+#[derive(Clone, Copy)]
+struct Palette {
+    window_bg: Hsla,
+    titlebar_bg: Hsla,
+    content_bg: Hsla,
+    tile_bg: Hsla,
+    border: Hsla,
+    text: Hsla,
+    text_secondary: Hsla,
+    accent: Hsla,
+    selection: Hsla,
+    hover: Hsla,
+}
+
+impl Palette {
+    fn from_dark(dark: bool) -> Self {
+        if dark {
+            Self {
+                window_bg: hexa(0x20_20_20, 0.40),
+                titlebar_bg: hexa(0x1C_1C_1C, 0.0),
+                content_bg: hexa(0x14_14_14, 0.45),
+                tile_bg: hexa(0x2A_2A_2A, 0.72),
+                border: hexa(0xFF_FF_FF, 0.08),
+                text: hexa(0xFF_FF_FF, 0.94),
+                text_secondary: hexa(0xFF_FF_FF, 0.70),
+                accent: hexa(0x8F_BB_E0, 1.0),
+                selection: hexa(0x3A_78_BC, 0.28),
+                hover: hexa(0xFF_FF_FF, 0.06),
+            }
+        } else {
+            Self {
+                window_bg: hexa(0xF3_F3_F3, 0.30),
+                titlebar_bg: hexa(0xEB_EB_EB, 0.0),
+                content_bg: hexa(0xFF_FF_FF, 0.50),
+                tile_bg: hexa(0xFF_FF_FF, 0.78),
+                border: hexa(0x00_00_00, 0.07),
+                text: hexa(0x1A_1A_1A, 0.94),
+                text_secondary: hexa(0x5C_63_70, 1.0),
+                accent: hexa(0x3A_78_BC, 1.0),
+                selection: hexa(0xEA_F1_F8, 1.0),
+                hover: hexa(0xF3_F7_FB, 1.0),
+            }
+        }
+    }
+}
+
+fn hexa(hex: u32, a: f32) -> Hsla {
+    let mut c = rgb(hex);
+    c.a = a;
+    c.into()
+}
+
+fn px_f32(value: Pixels) -> f32 {
+    value.into()
+}
+
+fn format_last(date: &str) -> String {
+    if let Some(parsed) = CivilDate::parse(date.get(..10).unwrap_or(date)) {
+        format!(
+            "{} {:02}, {}",
+            MONTHS_SHORT[(parsed.month as usize).saturating_sub(1)],
+            parsed.day,
+            parsed.year
+        )
+    } else {
+        date.to_string()
+    }
+}
+
+fn month_banner(month_key: &str, current_month: &str) -> String {
+    let mut parts = month_key.split('-');
+    let year = parts.next().unwrap_or("");
+    let month = parts
+        .next()
+        .and_then(|m| m.parse::<usize>().ok())
+        .unwrap_or(0);
+    let label = if (1..=12).contains(&month) {
+        format!("{} {year}", MONTHS_FULL[month - 1])
+    } else {
+        month_key.to_string()
+    };
+    if month_key == current_month {
+        format!("Current month · {label}")
+    } else {
+        label
+    }
+}
+
+fn format_weight_stat(value: f64) -> String {
+    if (value - value.round()).abs() < 0.05 {
+        format!("{:.0}", value.round())
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+fn sets_label(count: usize) -> String {
+    if count == 1 {
+        "1 set".into()
+    } else {
+        format!("{count} sets")
+    }
+}
+
+fn format_goal(target: f64, current_month: f64, today_progress: f64, today: CivilDate) -> String {
+    if target <= 0.0 {
+        return String::new();
+    }
+    let days_in = days_in_month(today.year, today.month);
+    let remaining_days = days_in.saturating_sub(today.day) + 1;
+    let progress_without_today = current_month - today_progress;
+    let remaining_to_goal = target - progress_without_today;
+    if remaining_days > 0 && remaining_to_goal > 0.0 {
+        let daily = (remaining_to_goal / remaining_days as f64).ceil();
+        let remaining_for_today = daily - today_progress;
+        if remaining_for_today > 0.0 {
+            return format!("(+{})", remaining_for_today as i64);
+        }
+        return format!("✅ ({})", today_progress as i64);
+    }
+    if remaining_to_goal <= 0.0 {
+        return format!("✅ ({})", today_progress as i64);
+    }
+    String::new()
+}
+
+fn exercise_label(name: &str, favorite: bool, extra: &str, dumbbell: bool) -> String {
+    let mut prefixes = String::new();
+    if favorite {
+        prefixes.push_str("⭐ ");
+    }
+    if dumbbell {
+        prefixes.push_str("🏋️ ");
+    }
+    if extra.is_empty() {
+        format!("{prefixes}{name}")
+    } else {
+        format!("{prefixes}{name} {extra}")
+    }
+}
+
+fn decorate_record_date(date: &str, today: CivilDate) -> String {
+    let Some(parsed) = CivilDate::parse(date.get(..10).unwrap_or(date)) else {
+        return date.to_string();
+    };
+    if parsed == today {
+        return format!("{date} ← 🏆TODAY 📅");
+    }
+    if parsed == today.add_days(-1) {
+        return format!("{date} ← 🏆YESTERDAY 📅");
+    }
+    if parsed.add_days(30).format() >= today.format() {
+        return format!("{date} ← 🏆LAST 30 DAYS 📅");
+    }
+    if parsed.add_days(365).format() >= today.format() {
+        return format!("{date} ← 🏆LAST 365 DAYS 📅");
+    }
+    date.to_string()
+}
+
+struct FitnessView {
+    caption_icon: PathBuf,
+    dark: bool,
+    page: Page,
+    db: Option<FitnessDb>,
+    img_dir: PathBuf,
+    thumbs: RefCell<ThumbCache>,
+    status: String,
+    exercises: Vec<Exercise>,
+    types: Vec<ExerciseType>,
+    sets_names: Vec<String>,
+    chart_names: Vec<String>,
+    process: Vec<ProcessRow>,
+    process_limit: i64,
+    process_has_more: bool,
+    workouts: Vec<WorkoutRow>,
+    workout_items: Vec<WorkoutItem>,
+    weights: Vec<WeightRow>,
+    stats_records: Vec<(StatRecord, Option<StatRecord>)>,
+    last_exercises: Vec<LastExercise>,
+    steps_rows: Vec<(String, String, String)>,
+    goal_rows: Vec<Vec<String>>,
+    goal_labels: HashMap<String, String>,
+    last_dates: HashMap<String, String>,
+    favorites: HashSet<String>,
+    dumbbells: HashSet<String>,
+    selected_exercise: Option<String>,
+    selected_type: Option<String>,
+    selected_process: Option<i64>,
+    selected_workout: Option<i64>,
+    selected_weight: Option<i64>,
+    chart_exercise: Option<String>,
+    chart_type: Option<String>,
+    chart_kind: ChartKind,
+    chart_period: usize,
+    chart_max_not_sum: bool,
+    compare_months: i64,
+    chart_series: Vec<(String, Vec<(String, f64)>)>,
+    chart_title: String,
+    chart_info: String,
+    weight_kind: WeightChartKind,
+    weight_series: Vec<(String, Vec<(String, f64)>)>,
+    stats_mode: StatsMode,
+    sets_today: i64,
+    count_input: Entity<InputState>,
+    date_input: Entity<InputState>,
+    exercise_filter: Entity<InputState>,
+    process_search: Entity<InputState>,
+    chart_from: Entity<InputState>,
+    chart_to: Entity<InputState>,
+    compare_input: Entity<InputState>,
+    weight_value: Entity<InputState>,
+    weight_date: Entity<InputState>,
+    weight_from: Entity<InputState>,
+    weight_to: Entity<InputState>,
+    record_count: Entity<InputState>,
+    new_exercise: Entity<InputState>,
+    new_type: Entity<InputState>,
+    type_select: Entity<SelectState<SearchableVec<String>>>,
+    filter_exercise: Entity<SelectState<SearchableVec<String>>>,
+    filter_type: Entity<SelectState<SearchableVec<String>>>,
+    chart_period_select: Entity<SelectState<SearchableVec<String>>>,
+    records_exercise: Entity<SelectState<SearchableVec<String>>>,
+    filter_from: Entity<InputState>,
+    filter_to: Entity<InputState>,
+    process_filter_open: bool,
+    process_date_filter: bool,
+    filter_from_date: CivilDate,
+    filter_to_date: CivilDate,
+    entry_date: CivilDate,
+    chart_from_date: CivilDate,
+    chart_to_date: CivilDate,
+    weight_date_value: CivilDate,
+    weight_from_date: CivilDate,
+    weight_to_date: CivilDate,
+    date_popup: Option<DateTarget>,
+    date_bounds: Bounds<Pixels>,
+    cal: SoftCalendarModel,
+}
+
+impl FitnessView {
+    fn new(
+        caption_icon: PathBuf,
+        project_root: PathBuf,
+        dark: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Theme::change(
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            Some(window),
+            cx,
+        );
+        window.on_window_should_close(cx, |_window, _cx| {
+            hsk_win::hide_gpui_window(WINDOW_TITLE);
+            false
+        });
+        crate::field_chrome::apply_to_theme(cx);
+
+        let today = CivilDate::today();
+        let month_ago = today.add_months(-1);
+        let count_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("30")
+                .step(1.)
+                .min(0.)
+                .max(1_000_000.)
+        });
+        let date_input = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let exercise_filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Filter exercises…"));
+        let process_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sets…"));
+        let filter_from =
+            cx.new(|cx| InputState::new(window, cx).default_value(month_ago.format()));
+        let filter_to = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let chart_from = cx.new(|cx| InputState::new(window, cx).default_value(month_ago.format()));
+        let chart_to = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let compare_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("12")
+                .step(1.)
+                .min(1.)
+        });
+        let weight_value = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("89.00")
+                .step(0.1)
+                .min(0.)
+                .max(300.)
+        });
+        let weight_date = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let weight_from =
+            cx.new(|cx| InputState::new(window, cx).default_value(month_ago.format()));
+        let weight_to = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let record_count = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("5")
+                .step(1.)
+                .min(1.)
+                .max(100.)
+        });
+        let new_exercise = cx.new(|cx| InputState::new(window, cx).placeholder("Exercise"));
+        let new_type = cx.new(|cx| InputState::new(window, cx).placeholder("Exercise type"));
+        let type_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["—".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let filter_exercise = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["All exercises".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let filter_type = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["All types".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let chart_period_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec![
+                    "Days".to_string(),
+                    "Months".to_string(),
+                    "Years".to_string(),
+                ]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let records_exercise = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["All exercises".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+
+        cx.subscribe(&exercise_filter, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe(&process_search, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.reload_process(cx);
+            }
+        })
+        .detach();
+
+        let db_path = resolve_fitness_db_path(&project_root);
+        let img_dir = fitness_img_dir(&db_path);
+        let process_limit = resolve_initial_count(&project_root);
+        let (db, status) = match FitnessDb::open(db_path, &project_root) {
+            Ok(db) => {
+                let status = format!("Opened {}", db.path.display());
+                (Some(db), status)
+            }
+            Err(err) => (None, format!("Database: {err:#}")),
+        };
+
+        let mut view = Self {
+            caption_icon,
+            dark,
+            page: Page::Sets,
+            db,
+            img_dir,
+            thumbs: RefCell::new(HashMap::new()),
+            status,
+            exercises: Vec::new(),
+            types: Vec::new(),
+            sets_names: Vec::new(),
+            chart_names: Vec::new(),
+            process: Vec::new(),
+            process_limit,
+            process_has_more: false,
+            workouts: Vec::new(),
+            workout_items: Vec::new(),
+            weights: Vec::new(),
+            stats_records: Vec::new(),
+            last_exercises: Vec::new(),
+            steps_rows: Vec::new(),
+            goal_rows: Vec::new(),
+            goal_labels: HashMap::new(),
+            last_dates: HashMap::new(),
+            favorites: HashSet::new(),
+            dumbbells: HashSet::new(),
+            selected_exercise: None,
+            selected_type: None,
+            selected_process: None,
+            selected_workout: None,
+            selected_weight: None,
+            chart_exercise: None,
+            chart_type: None,
+            chart_kind: ChartKind::CompareLast,
+            chart_period: 0,
+            chart_max_not_sum: false,
+            compare_months: 12,
+            chart_series: Vec::new(),
+            chart_title: String::new(),
+            chart_info: String::new(),
+            weight_kind: WeightChartKind::Weight,
+            weight_series: Vec::new(),
+            stats_mode: StatsMode::Records,
+            sets_today: 0,
+            count_input,
+            date_input,
+            exercise_filter,
+            process_search,
+            chart_from,
+            chart_to,
+            compare_input,
+            weight_value,
+            weight_date,
+            weight_from,
+            weight_to,
+            record_count,
+            new_exercise,
+            new_type,
+            type_select,
+            filter_exercise,
+            filter_type,
+            chart_period_select,
+            records_exercise,
+            filter_from,
+            filter_to,
+            process_filter_open: false,
+            process_date_filter: false,
+            filter_from_date: month_ago,
+            filter_to_date: today,
+            entry_date: today,
+            chart_from_date: month_ago,
+            chart_to_date: today,
+            weight_date_value: today,
+            weight_from_date: month_ago,
+            weight_to_date: today,
+            date_popup: None,
+            date_bounds: Bounds::default(),
+            cal: SoftCalendarModel::from_date(today),
+        };
+        view.reload_all(window, cx);
+        view
+    }
+
+    fn palette(&self) -> Palette {
+        Palette::from_dark(self.dark)
+    }
+
+    fn parse_f64(text: &str) -> f64 {
+        text.trim().replace(',', ".").parse().unwrap_or(0.0)
+    }
+
+    fn selected_text(select: &Entity<SelectState<SearchableVec<String>>>, cx: &App) -> String {
+        select
+            .read(cx)
+            .selected_value()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn reload_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        match db.exercises() {
+            Ok(items) => {
+                self.favorites = items
+                    .iter()
+                    .filter(|e| e.is_favorite)
+                    .map(|e| e.name.clone())
+                    .collect();
+                self.exercises = items;
+            }
+            Err(err) => self.status = format!("Exercises: {err:#}"),
+        }
+        self.types = db.all_types().unwrap_or_default();
+        self.sets_names = db.exercises_by_frequency(500).unwrap_or_default();
+        self.chart_names = db.exercises_by_last_execution().unwrap_or_default();
+        self.last_dates = db.last_dates().unwrap_or_default();
+        self.dumbbells = db.dumbbell_names().unwrap_or_default();
+        self.workouts = db.workouts().unwrap_or_default();
+        self.weights = db.weights().unwrap_or_default();
+        self.sets_today = db.sets_today(&CivilDate::today().format()).unwrap_or(0);
+        self.refresh_goals();
+        if self.selected_exercise.is_none() {
+            if let Some(name) = self.sets_names.first().cloned() {
+                self.apply_exercise(&name, window, cx);
+            }
+        }
+        if self.chart_exercise.is_none() {
+            self.chart_exercise = self.chart_names.first().cloned();
+        }
+        if self.selected_workout.is_none() {
+            self.selected_workout = self.workouts.first().map(|w| w.id);
+        }
+        self.reload_filter_selects(window, cx);
+        self.reload_process(cx);
+        self.reload_workout_items();
+        self.reload_chart(cx);
+        self.reload_weight_chart(window, cx);
+        self.reload_statistics(cx);
+        self.update_status(cx);
+        cx.notify();
+    }
+
+    fn refresh_goals(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let today = CivilDate::today();
+        let mut month = today;
+        let mut keys = Vec::new();
+        for _ in 0..self.compare_months.max(1) {
+            keys.push(format!("{:04}-{:02}", month.year, month.month));
+            month = month.add_months(-1);
+        }
+        let date_from = format!("{}-01", keys.last().cloned().unwrap_or_default());
+        let date_to = today.format();
+        let monthly = db.monthly_totals(&date_from, &date_to).unwrap_or_default();
+        let today_totals = db.totals_on(&date_to).unwrap_or_default();
+        let current_month = keys.first().cloned().unwrap_or_default();
+        let allowed: HashSet<String> = keys.into_iter().collect();
+        let mut max_by: HashMap<String, f64> = HashMap::new();
+        let mut current_by: HashMap<String, f64> = HashMap::new();
+        for (name, key, total) in monthly {
+            if !allowed.contains(&key) {
+                continue;
+            }
+            max_by
+                .entry(name.clone())
+                .and_modify(|v| *v = v.max(total))
+                .or_insert(total);
+            if key == current_month {
+                current_by.insert(name, total);
+            }
+        }
+        self.goal_labels.clear();
+        for (name, target) in max_by {
+            let label = format_goal(
+                target,
+                current_by.get(&name).copied().unwrap_or(0.0),
+                today_totals.get(&name).copied().unwrap_or(0.0),
+                today,
+            );
+            if !label.is_empty() {
+                self.goal_labels.insert(name, label);
+            }
+        }
+    }
+
+    fn exercise_goal_info(&self, name: &str) -> String {
+        let Some(db) = self.db.as_ref() else {
+            return String::new();
+        };
+        if name.is_empty() {
+            return String::new();
+        }
+        let today = CivilDate::today();
+        let count = self.compare_months.max(1);
+        let mut month = today;
+        let mut keys = Vec::new();
+        for _ in 0..count {
+            keys.push(format!("{:04}-{:02}", month.year, month.month));
+            month = month.add_months(-1);
+        }
+        let date_from = format!("{}-01", keys.last().cloned().unwrap_or_default());
+        let date_to = today.format();
+        let monthly = db.monthly_totals(&date_from, &date_to).unwrap_or_default();
+        let today_progress = db
+            .totals_on(&date_to)
+            .unwrap_or_default()
+            .get(name)
+            .copied()
+            .unwrap_or(0.0);
+        let current_key = keys.first().cloned().unwrap_or_default();
+        let last_key = keys.get(1).cloned().unwrap_or_default();
+        let mut current = 0.0;
+        let mut last_month = 0.0;
+        let mut max_value: f64 = 0.0;
+        let mut max_month_index = 0usize;
+        for (exercise, key, total) in monthly {
+            if exercise != name {
+                continue;
+            }
+            if let Some(index) = keys.iter().position(|item| item == &key) {
+                if total > max_value {
+                    max_value = total;
+                    max_month_index = index;
+                }
+            }
+            if key == current_key {
+                current = total;
+            }
+            if key == last_key {
+                last_month = total;
+            }
+        }
+        let unit = self
+            .exercises
+            .iter()
+            .find(|exercise| exercise.name == name)
+            .map(|exercise| exercise.unit.as_str())
+            .unwrap_or("");
+        let unit_text = if unit.is_empty() {
+            String::new()
+        } else {
+            format!(" {unit}")
+        };
+        let remaining_days = days_in_month(today.year, today.month).saturating_sub(today.day);
+        let including_today = remaining_days + 1;
+        let mut primary = format!(
+            "Exercise goals · Current: {}{unit_text} · Max ({count} mo): {}{unit_text}",
+            current as i64, max_value as i64
+        );
+        if last_month > 0.0 && max_month_index != 1 {
+            primary.push_str(&format!(" · Last month: {}{unit_text}", last_month as i64));
+        }
+        let mut details = Vec::new();
+        if last_month > 0.0 && max_month_index != 1 {
+            let remaining_to_last = last_month - current;
+            if remaining_to_last > 0.0 {
+                details.push(format!(
+                    "To last month: {}{unit_text}",
+                    remaining_to_last as i64
+                ));
+                if remaining_days > 0 {
+                    let daily = (remaining_to_last / f64::from(remaining_days)).ceil() as i64;
+                    details.push(format!(
+                        "Per day (last month, {remaining_days} left): {daily}{unit_text}"
+                    ));
+                }
+            } else {
+                details.push("Last month goal reached".into());
+            }
+        }
+        let remaining_to_max = max_value - current;
+        if remaining_to_max > 0.0 {
+            details.push(format!("To max: {}{unit_text}", remaining_to_max as i64));
+            if including_today > 0 {
+                let daily = (remaining_to_max / f64::from(including_today)).ceil() as i64;
+                details.push(format!(
+                    "Per day incl. today ({including_today}d): {daily}{unit_text}"
+                ));
+                let still = daily as f64 - today_progress;
+                if still > 0.0 {
+                    details.push(format!("Still today: {}{unit_text}", still as i64));
+                } else {
+                    details.push(format!("Today done ({}{unit_text})", today_progress as i64));
+                }
+            }
+            if remaining_days > 0 {
+                let daily = (remaining_to_max / f64::from(remaining_days)).ceil() as i64;
+                details.push(format!(
+                    "Per day for max ({remaining_days} left): {daily}{unit_text}"
+                ));
+            } else {
+                details.push("Month ending — reach max today".into());
+            }
+        } else if max_value > 0.0 {
+            details.push("Max goal reached".into());
+        }
+        if details.is_empty() {
+            primary
+        } else {
+            format!("{primary} · {}", details.join(" · "))
+        }
+    }
+
+    fn reload_filter_selects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut exercises = vec!["All exercises".to_string()];
+        exercises.extend(self.sets_names.iter().cloned());
+        let mut types = vec!["All types".to_string()];
+        let mut seen = HashSet::new();
+        for ty in &self.types {
+            if seen.insert(ty.name.clone()) {
+                types.push(ty.name.clone());
+            }
+        }
+        self.filter_exercise = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(exercises.clone()),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        self.filter_type = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(types),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let records_index = self
+            .selected_exercise
+            .as_ref()
+            .and_then(|name| exercises.iter().position(|item| item == name))
+            .unwrap_or(0);
+        self.records_exercise = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(exercises),
+                Some(IndexPath::new(records_index)),
+                window,
+                cx,
+            )
+        });
+    }
+
+    fn apply_exercise(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected_exercise = Some(name.to_string());
+        let types = self
+            .exercises
+            .iter()
+            .find(|e| e.name == name)
+            .and_then(|ex| self.db.as_ref().and_then(|db| db.types_for(ex.id).ok()))
+            .unwrap_or_default();
+        let mut labels: Vec<String> = types.iter().map(|t| t.name.clone()).collect();
+        if labels.is_empty() {
+            labels.push(String::new());
+        }
+        self.selected_type = types.first().map(|t| t.name.clone());
+        self.type_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(labels),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        if let Some(ex) = self.exercises.iter().find(|e| e.name == name) {
+            if let Some(db) = self.db.as_ref() {
+                if let Ok(Some((_, value, _))) = db.last_record(ex.id) {
+                    self.count_input.update(cx, |input, cx| {
+                        input.set_value(value, window, cx);
+                    });
+                }
+            }
+        }
+        if let Some(index) = self
+            .sets_names
+            .iter()
+            .position(|item| item == name)
+            .map(|i| i + 1)
+        {
+            let mut names = vec!["All exercises".to_string()];
+            names.extend(self.sets_names.iter().cloned());
+            self.records_exercise = cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(names),
+                    Some(IndexPath::new(index)),
+                    window,
+                    cx,
+                )
+            });
+        }
+        self.reload_statistics(cx);
+        self.update_status(cx);
+        cx.notify();
+    }
+
+    fn reload_process(&mut self, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let exercise = Self::selected_text(&self.filter_exercise, cx);
+        let type_name = Self::selected_text(&self.filter_type, cx);
+        let search = self.process_search.read(cx).value().to_string();
+        let from = self
+            .process_date_filter
+            .then(|| self.filter_from_date.format());
+        let to = self
+            .process_date_filter
+            .then(|| self.filter_to_date.format());
+        match db.process_page(
+            Some(exercise.as_str()),
+            Some(type_name.as_str()),
+            &search,
+            from.as_deref(),
+            to.as_deref(),
+            self.process_limit,
+        ) {
+            Ok(rows) => {
+                self.process_has_more = rows.len() as i64 >= self.process_limit;
+                self.process = rows;
+            }
+            Err(err) => self.status = format!("Sets: {err:#}"),
+        }
+        self.update_status(cx);
+        cx.notify();
+    }
+
+    fn reload_workout_items(&mut self) {
+        self.workout_items.clear();
+        let Some(id) = self.selected_workout else {
+            return;
+        };
+        if let Some(db) = self.db.as_ref() {
+            self.workout_items = db.workout_items(id).unwrap_or_default();
+        }
+    }
+
+    fn reload_chart(&mut self, cx: &App) {
+        self.compare_months = Self::parse_f64(&self.compare_input.read(cx).value()).max(1.0) as i64;
+        let from = self.chart_from_date.format();
+        let to = self.chart_to_date.format();
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        self.chart_series.clear();
+        match self.chart_kind {
+            ChartKind::Sets => {
+                let points = db.chart_sets(&from, &to).unwrap_or_default();
+                self.chart_title = "Sets".into();
+                self.chart_info.clear();
+                self.chart_series.push((
+                    "Sets".into(),
+                    group_points(points, self.chart_period, self.chart_max_not_sum),
+                ));
+            }
+            ChartKind::Kcal => {
+                let points = db.chart_kcal(&from, &to).unwrap_or_default();
+                self.chart_title = "Kcal".into();
+                self.chart_info.clear();
+                self.chart_series.push((
+                    "Kcal".into(),
+                    group_points(points, self.chart_period, self.chart_max_not_sum),
+                ));
+            }
+            ChartKind::Standard => {
+                let name = self.chart_exercise.clone().unwrap_or_default();
+                let ty = self.chart_type.clone();
+                let raw = db
+                    .chart_exercise(&name, ty.as_deref(), &from, &to)
+                    .unwrap_or_default();
+                self.chart_title = name.clone();
+                self.chart_info = self.exercise_goal_info(&name);
+                self.chart_series.push((
+                    name,
+                    group_points(sum_by_date(raw), self.chart_period, self.chart_max_not_sum),
+                ));
+            }
+            ChartKind::CompareLast | ChartKind::CompareSame => {
+                let name = self.chart_exercise.clone().unwrap_or_default();
+                let ty = self.chart_type.clone();
+                let today = CivilDate::today();
+                let count = self.compare_months.max(1) as usize;
+                for i in 0..count {
+                    let month = if self.chart_kind == ChartKind::CompareSame {
+                        today.add_months(-(i as i32) * 12)
+                    } else {
+                        today.add_months(-(i as i32))
+                    };
+                    let start = CivilDate::new(month.year, month.month, 1);
+                    let last = days_in_month(month.year, month.month);
+                    let end = if i == 0 {
+                        today
+                    } else {
+                        CivilDate::new(month.year, month.month, last)
+                    };
+                    let raw = db
+                        .chart_exercise(&name, ty.as_deref(), &start.format(), &end.format())
+                        .unwrap_or_default();
+                    let mut cumulative = 0.0;
+                    let mut points: Vec<(String, f64)> = Vec::new();
+                    for (date, value) in raw {
+                        cumulative += value;
+                        let day = date.get(8..10).unwrap_or("1").to_string();
+                        if let Some(last) = points.last_mut() {
+                            if last.0 == day {
+                                last.1 = cumulative;
+                                continue;
+                            }
+                        }
+                        points.push((day, cumulative));
+                    }
+                    if let Some(last_pt) = points.last().cloned() {
+                        let end_day = if i == 0 { today.day } else { last };
+                        if last_pt.0.parse::<u32>().unwrap_or(0) < end_day {
+                            points.push((end_day.to_string(), last_pt.1));
+                        }
+                    }
+                    let label = format!(
+                        "{} {}",
+                        MONTHS_FULL[(month.month as usize).saturating_sub(1)],
+                        month.year
+                    );
+                    self.chart_series.push((label, points));
+                }
+                self.chart_title = if self.chart_kind == ChartKind::CompareSame {
+                    format!("{name} (Same months comparison)")
+                } else {
+                    format!("{name} (Last {count} months comparison)")
+                };
+                self.chart_info = self.exercise_goal_info(&name);
+            }
+        }
+    }
+
+    fn reload_weight_chart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        if let Ok(Some(earliest)) = db.earliest_weight_date() {
+            if let Some(date) = CivilDate::parse(&earliest) {
+                if self.weight_from_date == CivilDate::today().add_months(-1) {
+                    self.weight_from_date = date;
+                    self.weight_from.update(cx, |input, cx| {
+                        input.set_value(date.format(), window, cx);
+                    });
+                }
+            }
+        }
+        let from = self.weight_from_date.format();
+        let to = self.weight_to_date.format();
+        self.weight_series.clear();
+        match self.weight_kind {
+            WeightChartKind::Weight => {
+                let points = db.weight_chart(&from, &to).unwrap_or_default();
+                self.weight_series.push(("Weight".into(), points));
+            }
+            WeightChartKind::CompareLast | WeightChartKind::CompareSame => {
+                let today = CivilDate::today();
+                for i in 0..self.compare_months.max(1) {
+                    let month = if self.weight_kind == WeightChartKind::CompareSame {
+                        today.add_months(-i as i32 * 12)
+                    } else {
+                        today.add_months(-i as i32)
+                    };
+                    let start = CivilDate::new(month.year, month.month, 1).format();
+                    let end = if i == 0 {
+                        today.format()
+                    } else {
+                        CivilDate::new(
+                            month.year,
+                            month.month,
+                            days_in_month(month.year, month.month),
+                        )
+                        .format()
+                    };
+                    let raw = db.weight_chart(&start, &end).unwrap_or_default();
+                    let points = raw
+                        .into_iter()
+                        .map(|(date, value)| (date.get(8..10).unwrap_or("1").to_string(), value))
+                        .collect();
+                    self.weight_series.push((
+                        format!(
+                            "{} {}",
+                            MONTHS_FULL[(month.month as usize).saturating_sub(1)],
+                            month.year
+                        ),
+                        points,
+                    ));
+                }
+            }
+        }
+    }
+
+    fn reload_statistics(&mut self, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let selected = Self::selected_text(&self.records_exercise, cx);
+        let exercise = if selected.is_empty() || selected == "All exercises" {
+            None
+        } else {
+            Some(selected)
+        };
+        let count = Self::parse_f64(&self.record_count.read(cx).value()).max(1.0) as i64;
+        match self.stats_mode {
+            StatsMode::Records => {
+                let all = db
+                    .top_records(exercise.as_deref(), count, None)
+                    .unwrap_or_default();
+                let year_from = CivilDate::today().add_days(-365).format();
+                let year = db
+                    .top_records(exercise.as_deref(), count, Some(&year_from))
+                    .unwrap_or_default();
+                let mut year_map: HashMap<(String, String, usize), StatRecord> = HashMap::new();
+                let mut year_idx: HashMap<(String, String), usize> = HashMap::new();
+                for row in year {
+                    let key = (row.exercise_name.clone(), row.type_name.clone());
+                    let idx = year_idx.entry(key.clone()).or_insert(0);
+                    year_map.insert((key.0, key.1, *idx), row);
+                    *idx += 1;
+                }
+                let mut all_idx: HashMap<(String, String), usize> = HashMap::new();
+                self.stats_records = all
+                    .into_iter()
+                    .map(|row| {
+                        let key = (row.exercise_name.clone(), row.type_name.clone());
+                        let idx = all_idx.entry(key.clone()).or_insert(0);
+                        let year_row = year_map.remove(&(key.0, key.1, *idx));
+                        *idx += 1;
+                        (row, year_row)
+                    })
+                    .collect();
+            }
+            StatsMode::LastExercises => {
+                self.last_exercises = db
+                    .last_exercises(&CivilDate::today().format())
+                    .unwrap_or_default();
+            }
+            StatsMode::CheckSteps => {
+                self.steps_rows = check_steps(db);
+            }
+            StatsMode::Goals => {
+                self.goal_rows = self.build_goal_rows();
+            }
+        }
+        cx.notify();
+    }
+
+    fn build_goal_rows(&self) -> Vec<Vec<String>> {
+        let Some(db) = self.db.as_ref() else {
+            return Vec::new();
+        };
+        let today = CivilDate::today();
+        let mut month = today;
+        let mut keys = Vec::new();
+        for _ in 0..self.compare_months.max(1) {
+            keys.push(format!("{:04}-{:02}", month.year, month.month));
+            month = month.add_months(-1);
+        }
+        let date_from = format!("{}-01", keys.last().cloned().unwrap_or_default());
+        let monthly = db
+            .monthly_totals(&date_from, &today.format())
+            .unwrap_or_default();
+        let mut by_ex: HashMap<String, HashMap<String, f64>> = HashMap::new();
+        for (name, key, total) in monthly {
+            by_ex.entry(name).or_default().insert(key, total);
+        }
+        let remaining_days = days_in_month(today.year, today.month).saturating_sub(today.day);
+        let current_key = format!("{:04}-{:02}", today.year, today.month);
+        let last_key = {
+            let last = today.add_months(-1);
+            format!("{:04}-{:02}", last.year, last.month)
+        };
+        let mut rows = Vec::new();
+        for ex in &self.exercises {
+            let months = by_ex.get(&ex.name);
+            let current = months
+                .and_then(|m| m.get(&current_key).copied())
+                .unwrap_or(0.0);
+            let last = months
+                .and_then(|m| m.get(&last_key).copied())
+                .unwrap_or(0.0);
+            let max = months
+                .map(|m| m.values().copied().fold(0.0, f64::max))
+                .unwrap_or(0.0);
+            let unit = ex.unit.clone();
+            if max <= 0.0 {
+                rows.push(vec![
+                    ex.name.clone(),
+                    unit,
+                    "0".into(),
+                    "No data".into(),
+                    "No data".into(),
+                    "N/A".into(),
+                    "N/A".into(),
+                    "N/A".into(),
+                    "N/A".into(),
+                ]);
+                continue;
+            }
+            let rem_last = (last - current).max(0.0);
+            let rem_max = (max - current).max(0.0);
+            let daily = |remaining: f64| {
+                if remaining <= 0.0 {
+                    "✅".into()
+                } else if remaining_days == 0 {
+                    format!("{remaining:.0} {unit}")
+                } else {
+                    format!("{:.0} {unit}", (remaining / remaining_days as f64).ceil())
+                }
+            };
+            rows.push(vec![
+                ex.name.clone(),
+                unit.clone(),
+                format!("{:.0} {unit}", current),
+                if last > 0.0 {
+                    format!("{:.0} {unit}", last)
+                } else {
+                    "No data".into()
+                },
+                format!("{:.0} {unit}", max),
+                if rem_last > 0.0 {
+                    format!("{:.0} {unit}", rem_last)
+                } else {
+                    "✅".into()
+                },
+                if rem_max > 0.0 {
+                    format!("{:.0} {unit}", rem_max)
+                } else {
+                    "✅".into()
+                },
+                daily(rem_last),
+                daily(rem_max),
+            ]);
+        }
+        rows
+    }
+
+    fn update_status(&mut self, cx: &App) {
+        let exercise = self.selected_exercise.clone().unwrap_or_default();
+        let loaded = self.process.len();
+        let more = if self.process_has_more {
+            "more below"
+        } else {
+            ""
+        };
+        let search = self.process_search.read(cx).value();
+        let filtered = if search.trim().is_empty() {
+            format!("{loaded} loaded")
+        } else {
+            format!("{loaded} loaded · filtered")
+        };
+        self.status = [
+            format!("{} sets today", self.sets_today),
+            exercise,
+            filtered,
+            more.into(),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    }
+
+    fn add_set(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.selected_exercise.clone() else {
+            self.status = "Please select an exercise".into();
+            cx.notify();
+            return;
+        };
+        let Some(ex) = self.exercises.iter().find(|e| e.name == name).cloned() else {
+            return;
+        };
+        let type_name = Self::selected_text(&self.type_select, cx);
+        let type_id = self
+            .types
+            .iter()
+            .find(|t| t.exercise_id == ex.id && t.name == type_name)
+            .map(|t| t.id)
+            .unwrap_or(-1);
+        if ex.is_type_required && type_id < 0 {
+            self.status = "Please select a type".into();
+            cx.notify();
+            return;
+        }
+        let value = self.count_input.read(cx).value().to_string();
+        let date = self.entry_date.format();
+        if let Some(db) = self.db.as_ref() {
+            if let Err(err) = db.add_process(ex.id, type_id, value.trim(), &date) {
+                self.status = format!("Add set: {err:#}");
+                cx.notify();
+                return;
+            }
+        }
+        self.reload_all(window, cx);
+    }
+
+    #[allow(dead_code)]
+    fn delete_selected_process(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_process else {
+            return;
+        };
+        if let Some(db) = self.db.as_ref() {
+            let _ = db.delete_process(id);
+        }
+        self.selected_process = None;
+        self.reload_all(window, cx);
+    }
+
+    fn add_weight(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let value = Self::parse_f64(&self.weight_value.read(cx).value());
+        let date = self.weight_date_value.format();
+        if let Some(db) = self.db.as_ref() {
+            let _ = db.add_weight(value, &date);
+        }
+        self.weights = self
+            .db
+            .as_ref()
+            .and_then(|db| db.weights().ok())
+            .unwrap_or_default();
+        self.reload_weight_chart(window, cx);
+        cx.notify();
+    }
+
+    fn delete_weight(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_weight else {
+            return;
+        };
+        if let Some(db) = self.db.as_ref() {
+            let _ = db.delete_weight(id);
+        }
+        self.selected_weight = None;
+        self.weights = self
+            .db
+            .as_ref()
+            .and_then(|db| db.weights().ok())
+            .unwrap_or_default();
+        self.reload_weight_chart(window, cx);
+        cx.notify();
+    }
+
+    fn create_empty_workout(&mut self, cx: &mut Context<Self>) {
+        let date = CivilDate::today().format();
+        let name = format!("Workout {date}");
+        if let Some(db) = self.db.as_ref() {
+            if let Ok(id) = db.save_empty_workout(&name, "male", 0, &date) {
+                self.selected_workout = Some(id);
+            }
+            self.workouts = db.workouts().unwrap_or_default();
+        }
+        self.reload_workout_items();
+        cx.notify();
+    }
+
+    fn open_date_popup(&mut self, target: DateTarget, cx: &mut Context<Self>) {
+        let date = match target {
+            DateTarget::Entry => self.entry_date,
+            DateTarget::ChartFrom => self.chart_from_date,
+            DateTarget::ChartTo => self.chart_to_date,
+            DateTarget::WeightDate => self.weight_date_value,
+            DateTarget::WeightFrom => self.weight_from_date,
+            DateTarget::WeightTo => self.weight_to_date,
+            DateTarget::FilterFrom => self.filter_from_date,
+            DateTarget::FilterTo => self.filter_to_date,
+        };
+        self.cal = SoftCalendarModel::from_date(date);
+        self.date_popup = Some(target);
+        cx.notify();
+    }
+
+    fn apply_calendar_date(
+        &mut self,
+        date: CivilDate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = self.date_popup else {
+            return;
+        };
+        match target {
+            DateTarget::Entry => {
+                self.entry_date = date;
+                self.date_input.update(cx, |input, cx| {
+                    input.set_value(date.format(), window, cx);
+                });
+            }
+            DateTarget::ChartFrom => {
+                self.chart_from_date = date;
+                self.chart_from.update(cx, |input, cx| {
+                    input.set_value(date.format(), window, cx);
+                });
+                self.reload_chart(cx);
+            }
+            DateTarget::ChartTo => {
+                self.chart_to_date = date;
+                self.chart_to.update(cx, |input, cx| {
+                    input.set_value(date.format(), window, cx);
+                });
+                self.reload_chart(cx);
+            }
+            DateTarget::WeightDate => {
+                self.weight_date_value = date;
+                self.weight_date.update(cx, |input, cx| {
+                    input.set_value(date.format(), window, cx);
+                });
+            }
+            DateTarget::WeightFrom => {
+                self.weight_from_date = date;
+                self.weight_from.update(cx, |input, cx| {
+                    input.set_value(date.format(), window, cx);
+                });
+                self.reload_weight_chart(window, cx);
+            }
+            DateTarget::WeightTo => {
+                self.weight_to_date = date;
+                self.weight_to.update(cx, |input, cx| {
+                    input.set_value(date.format(), window, cx);
+                });
+                self.reload_weight_chart(window, cx);
+            }
+            DateTarget::FilterFrom => {
+                self.filter_from_date = date;
+                self.filter_from.update(cx, |input, cx| {
+                    input.set_value(date.format(), window, cx);
+                });
+                self.reload_process(cx);
+            }
+            DateTarget::FilterTo => {
+                self.filter_to_date = date;
+                self.filter_to.update(cx, |input, cx| {
+                    input.set_value(date.format(), window, cx);
+                });
+                self.reload_process(cx);
+            }
+        }
+        self.date_popup = None;
+        cx.notify();
+    }
+
+    fn date_field(
+        &self,
+        id: &'static str,
+        target: DateTarget,
+        state: &Entity<InputState>,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let entity = cx.entity();
+        let calendar_icon = div()
+            .id(format!("{id}-cal"))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
+            .child(
+                Icon::new(LucideIcon::Calendar)
+                    .with_size(px(14.))
+                    .text_color(p.accent),
+            );
+        let chevron = div()
+            .id(format!("{id}-chevron"))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
+            .child(
+                Icon::new(LucideIcon::ChevronDown)
+                    .with_size(px(12.))
+                    .text_color(p.text_secondary),
+            );
+        div()
+            .id(id)
+            .relative()
+            .on_prepaint(move |bounds, _, cx| {
+                entity.update(cx, |this, _| this.date_bounds = bounds);
+            })
+            .child(crate::field_chrome::wrap(
+                state,
+                window,
+                cx,
+                Input::new(state)
+                    .w(px(148.))
+                    .prefix(calendar_icon)
+                    .suffix(chevron),
+            ))
+    }
+
+    fn group(title: &'static str, p: &Palette, body: impl IntoElement) -> impl IntoElement {
+        v_flex()
+            .w_full()
+            .gap_2()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(title),
+            )
+            .child(body)
+    }
+
+    fn thumb(&self, name: &str, preview: bool, size: f32) -> AnyElement {
+        ensure_thumb(&mut self.thumbs.borrow_mut(), &self.img_dir, name, preview);
+        let key = if preview {
+            format!("static:{name}")
+        } else {
+            format!("min:{name}")
+        };
+        if let Some(image) = self.thumbs.borrow().get(&key) {
+            img(image.clone())
+                .size(px(size))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element()
+        } else {
+            div()
+                .size(px(size))
+                .rounded_md()
+                .bg(hexa(0xF3_F7_FB, 1.0))
+                .into_any_element()
+        }
+    }
+
+    fn filtered_names(&self, names: &[String], cx: &App) -> Vec<String> {
+        let needle = self.exercise_filter.read(cx).value().to_lowercase();
+        names
+            .iter()
+            .filter(|name| {
+                if needle.is_empty() {
+                    return true;
+                }
+                let local = self
+                    .exercises
+                    .iter()
+                    .find(|e| e.name == **name)
+                    .map(|e| e.name_local.to_lowercase())
+                    .unwrap_or_default();
+                name.to_lowercase().contains(&needle) || local.contains(&needle)
+            })
+            .cloned()
+            .collect()
+    }
+
+    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        TitleBar::new()
+            .bg(p.titlebar_bg)
+            .border_color(gpui_kit::transparent_black())
+            .child(
+                h_flex()
+                    .id("fit-caption")
+                    .h_full()
+                    .w(px(content_w))
+                    .min_w_0()
+                    .pr_1()
+                    .gap_2()
+                    .items_center()
+                    .overflow_hidden()
+                    .child(crate::caption_chrome::caption_icon_button(
+                        self.caption_icon.clone(),
+                        p.text,
+                        WINDOW_TITLE,
+                    ))
+                    .child(crate::caption_chrome::caption_title(
+                        "Fitness tracker - Harrix Swiss Knife",
+                        p.text,
+                    ))
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Button::new("fit-refresh")
+                                    .ghost()
+                                    .icon(LucideIcon::RefreshCw)
+                                    .tooltip("Refresh")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reload_all(window, cx);
+                                    })),
+                            ),
+                    ),
+            )
+    }
+
+    fn render_exercise_list(
+        &self,
+        id: &'static str,
+        names: Vec<String>,
+        selected: Option<&str>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+        on_pick: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + Clone + 'static,
+    ) -> impl IntoElement {
+        let mut list = v_flex().id(id).w_full().gap_0p5();
+        for (index, name) in names.into_iter().enumerate() {
+            let is_selected = selected == Some(name.as_str());
+            let extra = self.goal_labels.get(&name).cloned().unwrap_or_default();
+            let label = exercise_label(
+                &name,
+                self.favorites.contains(&name),
+                &extra,
+                self.dumbbells.contains(&name),
+            );
+            let local = self
+                .exercises
+                .iter()
+                .find(|e| e.name == name)
+                .map(|e| e.name_local.clone())
+                .unwrap_or_default();
+            let last = self
+                .last_dates
+                .get(&name)
+                .map(|d| format!("Last: {}", format_last(d)))
+                .unwrap_or_else(|| "Last: Never".into());
+            let pick = on_pick.clone();
+            let pick_name = name.clone();
+            list = list.child(
+                div()
+                    .id((id, index))
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(is_selected, |el| {
+                        el.bg(p.selection).border_1().border_color(p.accent)
+                    })
+                    .when(!is_selected, |el| el.hover(|el| el.bg(p.hover)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        pick(this, pick_name.clone(), window, cx);
+                    }))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .child(self.thumb(&name, false, 48.))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(div().text_sm().text_color(p.text).child(label))
+                                    .when(!local.trim().is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(p.text_secondary)
+                                                .child(local),
+                                        )
+                                    })
+                                    .child(
+                                        div().text_xs().text_color(p.text_secondary).child(last),
+                                    ),
+                            ),
+                    ),
+            );
+        }
+        div()
+            .id(format!("{id}-scroll"))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(list)
+    }
+
+    fn render_sets(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let selected = self.selected_exercise.as_deref();
+        let exercise = selected.and_then(|name| self.exercises.iter().find(|e| e.name == name));
+        let title = selected
+            .map(|name| format!("Exercise: {name}"))
+            .unwrap_or_else(|| "Exercise: not selected".into());
+        let last_line = if let Some(name) = selected {
+            let last = self
+                .last_dates
+                .get(name)
+                .map(|d| format!("Last: {}", format_last(d)))
+                .unwrap_or_else(|| "Last: Never".into());
+            let today_total = exercise
+                .and_then(|ex| {
+                    self.db
+                        .as_ref()
+                        .and_then(|db| db.total_today(ex.id, &CivilDate::today().format()).ok())
+                })
+                .unwrap_or(0.0);
+            if today_total > 0.0 {
+                let unit = exercise.map(|e| e.unit.as_str()).unwrap_or("times");
+                format!("{last}, Today: {today_total:.0} {unit}")
+            } else {
+                last
+            }
+        } else {
+            "Choose an exercise in the adjacent panel".into()
+        };
+        let unit = exercise
+            .map(|e| e.unit.clone())
+            .unwrap_or_else(|| "times".into());
+        let names = self.filtered_names(&self.sets_names, cx);
+        let current_month = {
+            let today = CivilDate::today();
+            format!("{:04}-{:02}", today.year, today.month)
+        };
+
+        let mut log = v_flex().id("fit-process").w_full();
+        let mut last_month = String::new();
+        let mut last_day = String::new();
+        let mut day_count = 0usize;
+        let mut day_start = 0usize;
+        let rows = self.process.clone();
+        for (index, row) in rows.iter().enumerate() {
+            let day = row.day().to_string();
+            let month = day.get(..7).unwrap_or("").to_string();
+            if month != last_month {
+                if !last_day.is_empty() {
+                    // day header already emitted
+                }
+                last_month = month.clone();
+                last_day.clear();
+                let month_count = rows
+                    .iter()
+                    .filter(|item| item.day().starts_with(&month))
+                    .count();
+                log = log.child(
+                    h_flex()
+                        .w_full()
+                        .px_2()
+                        .py_1()
+                        .bg(p.selection)
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(month_banner(&month, &current_month)),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(p.text_secondary)
+                                .child(sets_label(month_count)),
+                        ),
+                );
+            }
+            if day != last_day {
+                if !last_day.is_empty() {
+                    let _ = day_start;
+                    let _ = day_count;
+                }
+                day_count = rows.iter().filter(|r| r.day() == day).count();
+                last_day = day.clone();
+                day_start = index;
+                log = log.child(
+                    h_flex()
+                        .w_full()
+                        .px_2()
+                        .py_1()
+                        .bg(p.hover)
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(p.text_secondary)
+                                .child(day.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(p.text_secondary)
+                                .child(sets_label(day_count)),
+                        ),
+                );
+            }
+            let selected_row = self.selected_process == Some(row.id);
+            let id = row.id;
+            let band = if index % 2 == 0 {
+                hexa(0xFF_FF_FF, 0.92)
+            } else {
+                hexa(0xF3_F7_FB, 1.0)
+            };
+            log = log.child(
+                h_flex()
+                    .id(("fit-set", index))
+                    .w_full()
+                    .h(px(30.))
+                    .px_2()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer()
+                    .bg(band)
+                    .when(selected_row, |el| el.bg(p.selection))
+                    .when(!selected_row, |el| el.hover(|el| el.bg(p.hover)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected_process = Some(id);
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(id.to_string()),
+                    )
+                    .child(self.thumb(&row.exercise_name, false, 22.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(row.exercise_name.clone()),
+                    )
+                    .child(
+                        div()
+                            .w(px(120.))
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(row.type_name.clone()),
+                    )
+                    .child(
+                        div()
+                            .w(px(100.))
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(row.quantity_label()),
+                    ),
+            );
+        }
+
+        h_flex()
+            .size_full()
+            .items_start()
+            .overflow_hidden()
+            .gap_3()
+            .p_3()
+            .child(
+                v_flex()
+                    .w(px(320.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .gap_3()
+                    .child(Self::group(
+                        "New set",
+                        p,
+                        v_flex()
+                            .w_full()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child(last_line),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .w(px(90.))
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Count:"),
+                                    )
+                                    .child(
+                                        div().flex_1().child(NumberInput::new(&self.count_input)),
+                                    )
+                                    .child(
+                                        div().text_sm().text_color(p.text_secondary).child(unit),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .w(px(90.))
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Type:"),
+                                    )
+                                    .child(div().flex_1().child(Select::new(&self.type_select))),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .w(px(90.))
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Date:"),
+                                    )
+                                    .child(self.date_field(
+                                        "fit-date",
+                                        DateTarget::Entry,
+                                        &self.date_input,
+                                        window,
+                                        p,
+                                        cx,
+                                    )),
+                            )
+                            .child(
+                                Button::new("fit-add-set")
+                                    .primary()
+                                    .icon(LucideIcon::Plus)
+                                    .label("Add set")
+                                    .on_click(
+                                        cx.listener(|this, _, window, cx| this.add_set(window, cx)),
+                                    ),
+                            )
+                            .child(
+                                Button::new("fit-add-voice")
+                                    .icon(LucideIcon::Mic)
+                                    .label("Add by voice")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.status =
+                                            "Add by voice uses the Python speech pipeline".into();
+                                        cx.notify();
+                                    })),
+                            ),
+                    ))
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(150.))
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(if let Some(name) = selected {
+                                self.thumb(name, true, 140.)
+                            } else {
+                                div()
+                                    .text_sm()
+                                    .text_color(p.text_secondary)
+                                    .child("No exercise selected")
+                                    .into_any_element()
+                            }),
+                    )
+                    .child(Self::group(
+                        "Sets today",
+                        p,
+                        div()
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .text_3xl()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(p.text)
+                            .child(self.sets_today.to_string()),
+                    )),
+            )
+            .child(
+                v_flex()
+                    .w(px(340.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .child(
+                        Button::new("fit-select-exercise")
+                            .icon(LucideIcon::Dumbbell)
+                            .label("Select exercise"),
+                    )
+                    .child(crate::field_chrome::wrap(
+                        &self.exercise_filter,
+                        window,
+                        cx,
+                        Input::new(&self.exercise_filter),
+                    ))
+                    .child(self.render_exercise_list(
+                        "fit-sets-ex",
+                        names,
+                        selected,
+                        p,
+                        cx,
+                        |this, name, window, cx| this.apply_exercise(&name, window, cx),
+                    )),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .child(div().flex_1().child(crate::field_chrome::wrap(
+                                &self.process_search,
+                                window,
+                                cx,
+                                Input::new(&self.process_search),
+                            )))
+                            .child(div().w(px(180.)).child(Select::new(&self.filter_exercise)))
+                            .child(div().w(px(140.)).child(Select::new(&self.filter_type)))
+                            .child(
+                                Button::new("fit-process-filter")
+                                    .icon(LucideIcon::ListFilter)
+                                    .label(if self.process_date_filter {
+                                        "Filter (1)"
+                                    } else {
+                                        "Filter"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.process_filter_open = !this.process_filter_open;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .when(self.process_filter_open, |el| {
+                        el.child(
+                            h_flex()
+                                .w_full()
+                                .gap_2()
+                                .items_center()
+                                .child(div().text_sm().text_color(p.text_secondary).child("From:"))
+                                .child(self.date_field(
+                                    "fit-filter-from",
+                                    DateTarget::FilterFrom,
+                                    &self.filter_from,
+                                    window,
+                                    p,
+                                    cx,
+                                ))
+                                .child(div().text_sm().text_color(p.text_secondary).child("To:"))
+                                .child(self.date_field(
+                                    "fit-filter-to",
+                                    DateTarget::FilterTo,
+                                    &self.filter_to,
+                                    window,
+                                    p,
+                                    cx,
+                                ))
+                                .child(
+                                    Checkbox::new("fit-use-date-filter")
+                                        .label("Date filter")
+                                        .checked(self.process_date_filter)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.process_date_filter = !this.process_date_filter;
+                                            this.reload_process(cx);
+                                        })),
+                                ),
+                        )
+                    })
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .px_2()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(div().w(px(64.)).child("ID"))
+                            .child(div().flex_1().child("Exercise"))
+                            .child(div().w(px(120.)).child("Exercise Type"))
+                            .child(div().w(px(100.)).child("Quantity")),
+                    )
+                    .child(
+                        div()
+                            .id("fit-process-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .child(log),
+                    )
+                    .when(self.process_has_more, |el| {
+                        el.child(Button::new("fit-load-more").label("Load more").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.process_limit += LOAD_MORE;
+                                this.reload_process(cx);
+                            }),
+                        ))
+                    }),
+            )
+    }
+
+    fn render_workouts(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut list = v_flex().id("fit-workouts").w_full().gap_0p5();
+        for (index, workout) in self.workouts.iter().enumerate() {
+            let selected = self.selected_workout == Some(workout.id);
+            let id = workout.id;
+            let caption = if workout.duration_min > 0 {
+                format!("{} (~{} min)", workout.name, workout.duration_min)
+            } else {
+                workout.name.clone()
+            };
+            list = list.child(
+                div()
+                    .id(("fit-workout", index))
+                    .w_full()
+                    .px_2()
+                    .py_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(selected, |el| {
+                        el.bg(p.selection).border_1().border_color(p.accent)
+                    })
+                    .when(!selected, |el| el.hover(|el| el.bg(p.hover)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected_workout = Some(id);
+                        this.reload_workout_items();
+                        cx.notify();
+                    }))
+                    .child(div().text_sm().text_color(p.text).child(caption)),
+            );
+        }
+        let workout = self
+            .selected_workout
+            .and_then(|id| self.workouts.iter().find(|w| w.id == id));
+        let title = workout
+            .map(|w| w.name.clone())
+            .unwrap_or_else(|| "Select a workout".into());
+        let meta = workout
+            .map(|w| format!("{} · {}", w.created_date, w.gender))
+            .unwrap_or_default();
+        let duration = workout
+            .map(|w| {
+                if w.duration_min > 0 {
+                    format!("~{} min", w.duration_min)
+                } else {
+                    String::new()
+                }
+            })
+            .unwrap_or_default();
+        let kcal: f64 = self.workout_items.iter().map(WorkoutItem::kcal).sum();
+        let mut table = v_flex().w_full();
+        table = table.child(
+            h_flex()
+                .w_full()
+                .px_2()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(div().w(px(48.)).child("Done"))
+                .child(div().w(px(48.)).child(""))
+                .child(div().flex_1().child("Exercise"))
+                .child(div().w(px(140.)).child("Type"))
+                .child(div().w(px(64.)).child("Value"))
+                .child(div().w(px(64.)).child("Unit"))
+                .child(div().w(px(64.)).child("kcal")),
+        );
+        for (index, item) in self.workout_items.iter().enumerate() {
+            let id = item.id;
+            let done = item.is_done;
+            table =
+                table.child(
+                    h_flex()
+                        .id(("fit-witem", index))
+                        .w_full()
+                        .h(px(36.))
+                        .px_2()
+                        .items_center()
+                        .gap_2()
+                        .child(Checkbox::new(("fit-wdone", index)).checked(done).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                if let Some(db) = this.db.as_ref() {
+                                    let _ = db.set_workout_item_done(id, !done);
+                                }
+                                this.reload_workout_items();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(self.thumb(&item.exercise_name, false, 28.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .text_color(p.text)
+                                .child(item.exercise_name.clone()),
+                        )
+                        .child(
+                            div()
+                                .w(px(140.))
+                                .text_sm()
+                                .text_color(p.text)
+                                .child(item.type_name.clone()),
+                        )
+                        .child(
+                            div()
+                                .w(px(64.))
+                                .text_sm()
+                                .text_color(p.text)
+                                .child(item.target_value.clone()),
+                        )
+                        .child(
+                            div()
+                                .w(px(64.))
+                                .text_sm()
+                                .text_color(p.text)
+                                .child(item.unit.clone()),
+                        )
+                        .child(
+                            div()
+                                .w(px(64.))
+                                .text_sm()
+                                .text_color(p.text)
+                                .child(format!("{:.1}", item.kcal())),
+                        ),
+                );
+        }
+
+        h_flex()
+            .size_full()
+            .gap_3()
+            .p_3()
+            .child(
+                v_flex()
+                    .w(px(320.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child("Workouts"),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .child(
+                                Button::new("fit-workout-new")
+                                    .primary()
+                                    .icon(LucideIcon::Sparkles)
+                                    .label("New")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.status =
+                                            "AI workout generation stays on the Python pipeline"
+                                                .into();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("fit-workout-empty")
+                                    .icon(LucideIcon::File)
+                                    .label("Empty")
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.create_empty_workout(cx)),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("fit-workouts-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .child(list),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(title),
+                            )
+                            .child(
+                                Button::new("fit-workout-add-ex")
+                                    .icon(LucideIcon::Dumbbell)
+                                    .label("Add exercise"),
+                            )
+                            .child(
+                                Button::new("fit-workout-start")
+                                    .primary()
+                                    .icon(LucideIcon::Play)
+                                    .label("Start")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.status =
+                                            "Workout session timers stay on the Python lightbox"
+                                                .into();
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(div().text_sm().text_color(p.text_secondary).child(meta))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(p.text_secondary)
+                                    .child("Duration:"),
+                            )
+                            .child(div().text_sm().text_color(p.text).child(duration)),
+                    )
+                    .child(
+                        div()
+                            .id("fit-witems-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .child(table),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(format!("Estimated kcal: {kcal:.0}")),
+                    ),
+            )
+    }
+
+    fn render_chart_toolbar(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let compare = matches!(
+            self.chart_kind,
+            ChartKind::CompareLast | ChartKind::CompareSame
+        );
+        let refresh = Button::new("fit-update-chart")
+            .icon(LucideIcon::RefreshCw)
+            .label("Refresh")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.chart_period = this
+                    .chart_period_select
+                    .read(cx)
+                    .selected_index(cx)
+                    .map(|p| p.row)
+                    .unwrap_or(0);
+                this.refresh_goals();
+                this.reload_chart(cx);
+                cx.notify();
+            }));
+        if compare {
+            h_flex()
+                .w_full()
+                .gap_2()
+                .items_center()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child("Labels:"),
+                )
+                .child(div().text_sm().text_color(p.text).child("Auto"))
+                .child(div().text_sm().text_color(p.text_secondary).child(
+                    if self.chart_kind == ChartKind::CompareSame {
+                        "Number of years"
+                    } else {
+                        "Number of months"
+                    },
+                ))
+                .child(
+                    div()
+                        .w(px(80.))
+                        .child(NumberInput::new(&self.compare_input)),
+                )
+                .child(div().flex_1())
+                .child(refresh)
+                .child(if let Some(name) = self.chart_exercise.clone() {
+                    self.thumb(&name, true, 56.).into_any_element()
+                } else {
+                    div().into_any_element()
+                })
+                .into_any_element()
+        } else {
+            v_flex()
+                .w_full()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(p.text_secondary)
+                                .child("Period:"),
+                        )
+                        .child(
+                            div()
+                                .w(px(110.))
+                                .child(Select::new(&self.chart_period_select)),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(p.text_secondary)
+                                .child("Labels:"),
+                        )
+                        .child(div().text_sm().text_color(p.text).child("Auto"))
+                        .child(
+                            Checkbox::new("fit-max-value")
+                                .label("Max value, not sum")
+                                .checked(self.chart_max_not_sum)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.chart_max_not_sum = !this.chart_max_not_sum;
+                                    this.reload_chart(cx);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(div().flex_1())
+                        .child(refresh)
+                        .child(if let Some(name) = self.chart_exercise.clone() {
+                            self.thumb(&name, true, 56.).into_any_element()
+                        } else {
+                            div().into_any_element()
+                        }),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .items_center()
+                        .child(div().text_sm().text_color(p.text_secondary).child("From:"))
+                        .child(self.date_field(
+                            "fit-chart-from",
+                            DateTarget::ChartFrom,
+                            &self.chart_from,
+                            window,
+                            p,
+                            cx,
+                        ))
+                        .child(div().text_sm().text_color(p.text_secondary).child("To:"))
+                        .child(self.date_field(
+                            "fit-chart-to",
+                            DateTarget::ChartTo,
+                            &self.chart_to,
+                            window,
+                            p,
+                            cx,
+                        ))
+                        .child(Button::new("fit-chart-month").label("Last month").on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.chart_from_date = CivilDate::today().add_months(-1);
+                                this.chart_to_date = CivilDate::today();
+                                this.chart_from.update(cx, |i, cx| {
+                                    i.set_value(this.chart_from_date.format(), window, cx)
+                                });
+                                this.chart_to.update(cx, |i, cx| {
+                                    i.set_value(this.chart_to_date.format(), window, cx)
+                                });
+                                this.reload_chart(cx);
+                                cx.notify();
+                            }),
+                        ))
+                        .child(Button::new("fit-chart-year").label("Last year").on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.chart_from_date = CivilDate::today().add_months(-12);
+                                this.chart_to_date = CivilDate::today();
+                                this.chart_from.update(cx, |i, cx| {
+                                    i.set_value(this.chart_from_date.format(), window, cx)
+                                });
+                                this.chart_to.update(cx, |i, cx| {
+                                    i.set_value(this.chart_to_date.format(), window, cx)
+                                });
+                                this.reload_chart(cx);
+                                cx.notify();
+                            }),
+                        ))
+                        .child(Button::new("fit-chart-all").label("All time").on_click(
+                            cx.listener(|this, _, window, cx| {
+                                if let Some(db) = this.db.as_ref() {
+                                    if let Ok(Some(date)) = db.earliest_process_date() {
+                                        if let Some(parsed) = CivilDate::parse(&date) {
+                                            this.chart_from_date = parsed;
+                                        }
+                                    }
+                                }
+                                this.chart_to_date = CivilDate::today();
+                                this.chart_from.update(cx, |i, cx| {
+                                    i.set_value(this.chart_from_date.format(), window, cx)
+                                });
+                                this.chart_to.update(cx, |i, cx| {
+                                    i.set_value(this.chart_to_date.format(), window, cx)
+                                });
+                                this.reload_chart(cx);
+                                cx.notify();
+                            }),
+                        )),
+                )
+                .into_any_element()
+        }
+    }
+
+    fn render_charts(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut radios = v_flex().w_full().gap_1();
+        for kind in ChartKind::all() {
+            radios = radios.child(
+                Radio::new(format!("fit-chart-{}", kind.label()))
+                    .label(kind.label())
+                    .checked(self.chart_kind == kind)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.chart_kind = kind;
+                        this.reload_chart(cx);
+                        cx.notify();
+                    })),
+            );
+        }
+        let names = self.chart_names.clone();
+        let types: Vec<String> = self
+            .chart_exercise
+            .as_ref()
+            .and_then(|name| self.exercises.iter().find(|e| e.name == *name))
+            .map(|ex| {
+                let mut list = vec!["All types".to_string()];
+                list.extend(
+                    self.types
+                        .iter()
+                        .filter(|t| t.exercise_id == ex.id)
+                        .map(|t| t.name.clone()),
+                );
+                list
+            })
+            .unwrap_or_else(|| vec!["All types".into()]);
+        let mut type_list = v_flex().id("fit-chart-types").w_full();
+        for (index, ty) in types.into_iter().enumerate() {
+            let selected = self.chart_type.as_deref().unwrap_or("All types") == ty;
+            let pick = ty.clone();
+            type_list = type_list.child(
+                div()
+                    .id(("fit-chart-type", index))
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(selected, |el| el.bg(p.selection))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.chart_type = if pick == "All types" {
+                            None
+                        } else {
+                            Some(pick.clone())
+                        };
+                        this.reload_chart(cx);
+                        cx.notify();
+                    }))
+                    .child(div().text_sm().text_color(p.text).child(ty)),
+            );
+        }
+
+        h_flex()
+            .size_full()
+            .gap_3()
+            .p_3()
+            .child(
+                v_flex()
+                    .w(px(280.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .child(Self::group("Chart", p, radios))
+                    .child(
+                        div()
+                            .id("fit-chart-ex-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .child(self.render_exercise_list(
+                                "fit-chart-ex",
+                                names,
+                                self.chart_exercise.as_deref(),
+                                p,
+                                cx,
+                                |this, name, _, cx| {
+                                    this.chart_exercise = Some(name);
+                                    this.chart_type = None;
+                                    this.reload_chart(cx);
+                                    cx.notify();
+                                },
+                            )),
+                    )
+                    .child(Self::group("Type", p, type_list)),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .gap_2()
+                    .child(self.render_chart_toolbar(window, p, cx))
+                    .when(!self.chart_info.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .w_full()
+                                .px_3()
+                                .py_2()
+                                .rounded_lg()
+                                .bg(p.hover)
+                                .text_xs()
+                                .text_color(p.text_secondary)
+                                .child(self.chart_info.clone()),
+                        )
+                    })
+                    .child(self.render_series_chart(
+                        &self.chart_title,
+                        &self.chart_series,
+                        if matches!(
+                            self.chart_kind,
+                            ChartKind::CompareLast | ChartKind::CompareSame
+                        ) {
+                            ChartAxis::Day
+                        } else {
+                            ChartAxis::Sample
+                        },
+                        false,
+                        None,
+                        None,
+                        p,
+                    )),
+            )
+    }
+
+    fn render_exercises(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut left = v_flex().w_full();
+        left = left.child(
+            h_flex()
+                .w_full()
+                .px_2()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(div().w(px(40.)).child(""))
+                .child(div().flex_1().child("Exercise"))
+                .child(div().w(px(64.)).child("Unit"))
+                .child(div().w(px(90.)).child("Type Required"))
+                .child(div().w(px(110.)).child("Calories per Unit"))
+                .child(div().w(px(140.)).child("Local")),
+        );
+        for (index, ex) in self.exercises.iter().enumerate() {
+            left =
+                left.child(
+                    h_flex()
+                        .id(("fit-ex-row", index))
+                        .w_full()
+                        .h(px(36.))
+                        .px_2()
+                        .items_center()
+                        .gap_2()
+                        .child(self.thumb(&ex.name, false, 28.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .text_color(p.text)
+                                .child(ex.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .w(px(64.))
+                                .text_sm()
+                                .text_color(p.text)
+                                .child(ex.unit.clone()),
+                        )
+                        .child(div().w(px(90.)).child(
+                            Checkbox::new(("fit-ex-req", index)).checked(ex.is_type_required),
+                        ))
+                        .child(
+                            div()
+                                .w(px(110.))
+                                .text_sm()
+                                .text_color(p.text)
+                                .child(format!("{:.1}", ex.calories_per_unit)),
+                        )
+                        .child(
+                            div()
+                                .w(px(140.))
+                                .text_sm()
+                                .text_color(p.text_secondary)
+                                .child(ex.name_local.clone()),
+                        ),
+                );
+        }
+        let mut right = v_flex().w_full();
+        right = right.child(
+            h_flex()
+                .w_full()
+                .px_2()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(div().w(px(40.)).child(""))
+                .child(div().flex_1().child("Exercise"))
+                .child(div().w(px(140.)).child("Exercise Type"))
+                .child(div().w(px(110.)).child("Calories Modifier"))
+                .child(div().w(px(140.)).child("Local")),
+        );
+        for (index, ty) in self.types.iter().enumerate() {
+            right = right.child(
+                h_flex()
+                    .id(("fit-ty-row", index))
+                    .w_full()
+                    .h(px(36.))
+                    .px_2()
+                    .items_center()
+                    .gap_2()
+                    .child(self.thumb(&ty.exercise_name, false, 28.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(ty.exercise_name.clone()),
+                    )
+                    .child(
+                        div()
+                            .w(px(140.))
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(ty.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .w(px(110.))
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(format!("{:.1}", ty.calories_modifier)),
+                    )
+                    .child(
+                        div()
+                            .w(px(140.))
+                            .text_sm()
+                            .text_color(p.text_secondary)
+                            .child(ty.name_local.clone()),
+                    ),
+            );
+        }
+        h_flex()
+            .size_full()
+            .gap_3()
+            .p_3()
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(format!("Exercises: ({})", self.exercises.len())),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(div().w(px(160.)).child(crate::field_chrome::wrap(
+                                &self.new_exercise,
+                                window,
+                                cx,
+                                Input::new(&self.new_exercise),
+                            )))
+                            .child(
+                                Button::new("fit-add-exercise")
+                                    .primary()
+                                    .icon(LucideIcon::Plus)
+                                    .label("Add exercise")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let name = this.new_exercise.read(cx).value().to_string();
+                                        if name.trim().is_empty() {
+                                            return;
+                                        }
+                                        if let Some(db) = this.db.as_ref() {
+                                            let _ =
+                                                db.add_exercise(name.trim(), "times", false, 0.0);
+                                        }
+                                        this.reload_all(window, cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("fit-ex-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .child(left),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(format!("Exercise Types: ({})", self.types.len())),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(div().w(px(160.)).child(crate::field_chrome::wrap(
+                                &self.new_type,
+                                window,
+                                cx,
+                                Input::new(&self.new_type),
+                            )))
+                            .child(
+                                Button::new("fit-add-type")
+                                    .icon(LucideIcon::Plus)
+                                    .label("Add type")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let name = this.new_type.read(cx).value().to_string();
+                                        let Some(ex_name) = this.selected_exercise.clone() else {
+                                            return;
+                                        };
+                                        let Some(ex) =
+                                            this.exercises.iter().find(|e| e.name == ex_name)
+                                        else {
+                                            return;
+                                        };
+                                        if name.trim().is_empty() {
+                                            return;
+                                        }
+                                        if let Some(db) = this.db.as_ref() {
+                                            let _ = db.add_type(ex.id, name.trim());
+                                        }
+                                        this.reload_all(window, cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("fit-ty-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .child(right),
+                    ),
+            )
+    }
+
+    fn render_weight(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut radios = v_flex().w_full().gap_1();
+        for kind in WeightChartKind::all() {
+            radios = radios.child(
+                Radio::new(format!("fit-wchart-{}", kind.label()))
+                    .label(kind.label())
+                    .checked(self.weight_kind == kind)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.weight_kind = kind;
+                        this.reload_weight_chart(window, cx);
+                        cx.notify();
+                    })),
+            );
+        }
+        let mut table = v_flex().w_full();
+        table = table.child(
+            h_flex()
+                .w_full()
+                .px_2()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(div().w(px(40.)).child(""))
+                .child(div().w(px(80.)).child("Weight"))
+                .child(div().flex_1().child("Date")),
+        );
+        for (index, row) in self.weights.iter().enumerate() {
+            let selected = self.selected_weight == Some(row.id);
+            let id = row.id;
+            table = table.child(
+                h_flex()
+                    .id(("fit-wrow", index))
+                    .w_full()
+                    .h(px(28.))
+                    .px_2()
+                    .items_center()
+                    .cursor_pointer()
+                    .when(selected, |el| el.bg(p.selection))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.selected_weight = Some(id);
+                        if let Some(row) = this.weights.iter().find(|r| r.id == id) {
+                            this.weight_value.update(cx, |input, cx| {
+                                input.set_value(format!("{:.2}", row.value), window, cx);
+                            });
+                        }
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .w(px(40.))
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(id.to_string()),
+                    )
+                    .child(
+                        div()
+                            .w(px(80.))
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(format!("{:.1}", row.value)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(row.date.clone()),
+                    ),
+            );
+        }
+        h_flex()
+            .size_full()
+            .gap_3()
+            .p_3()
+            .child(
+                v_flex()
+                    .w(px(280.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .child(Self::group("Chart", p, radios))
+                    .child(Self::group(
+                        "Add weight",
+                        p,
+                        v_flex()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().w(px(70.)).text_sm().text_color(p.text_secondary).child("Weight:"))
+                                    .child(NumberInput::new(&self.weight_value)),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().w(px(70.)).text_sm().text_color(p.text_secondary).child("Date:"))
+                                    .child(self.date_field(
+                                        "fit-weight-date",
+                                        DateTarget::WeightDate,
+                                        &self.weight_date,
+                                        window,
+                                        p,
+                                        cx,
+                                    )),
+                            )
+                            .child(
+                                Button::new("fit-add-weight")
+                                    .primary()
+                                    .icon(LucideIcon::Plus)
+                                    .label("Add weight")
+                                    .on_click(cx.listener(|this, _, window, cx| this.add_weight(window, cx))),
+                            ),
+                    ))
+                    .child(Self::group(
+                        "Commands",
+                        p,
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("fit-del-weight")
+                                    .icon(LucideIcon::Trash)
+                                    .label("Delete")
+                                    .on_click(cx.listener(|this, _, window, cx| this.delete_weight(window, cx))),
+                            )
+                            .child(
+                                Button::new("fit-refresh-weight")
+                                    .icon(LucideIcon::RefreshCw)
+                                    .label("Refresh")
+                                    .on_click(cx.listener(|this, _, window, cx| this.reload_all(window, cx))),
+                            ),
+                    ))
+                    .child(
+                        div()
+                            .id("fit-weight-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .child(table),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .gap_2()
+                    .child(if self.weight_kind == WeightChartKind::Weight {
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .child(div().text_sm().text_color(p.text_secondary).child("Period:"))
+                            .child(div().text_sm().text_color(p.text).child("Months"))
+                            .child(div().text_sm().text_color(p.text_secondary).child("Labels:"))
+                            .child(div().text_sm().text_color(p.text).child("Auto"))
+                            .child(div().text_sm().text_color(p.text_secondary).child("From:"))
+                            .child(self.date_field("fit-w-from", DateTarget::WeightFrom, &self.weight_from, window, p, cx))
+                            .child(div().text_sm().text_color(p.text_secondary).child("To:"))
+                            .child(self.date_field("fit-w-to", DateTarget::WeightTo, &self.weight_to, window, p, cx))
+                            .child(
+                                Button::new("fit-w-month").label("Last month").on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.weight_from_date = CivilDate::today().add_months(-1);
+                                        this.weight_to_date = CivilDate::today();
+                                        this.weight_from.update(cx, |i, cx| i.set_value(this.weight_from_date.format(), window, cx));
+                                        this.weight_to.update(cx, |i, cx| i.set_value(this.weight_to_date.format(), window, cx));
+                                        this.reload_weight_chart(window, cx);
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                Button::new("fit-w-year").label("Last year").on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.weight_from_date = CivilDate::today().add_months(-12);
+                                        this.weight_to_date = CivilDate::today();
+                                        this.weight_from.update(cx, |i, cx| i.set_value(this.weight_from_date.format(), window, cx));
+                                        this.weight_to.update(cx, |i, cx| i.set_value(this.weight_to_date.format(), window, cx));
+                                        this.reload_weight_chart(window, cx);
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                Button::new("fit-w-all").label("All time").on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        if let Some(db) = this.db.as_ref() {
+                                            if let Ok(Some(date)) = db.earliest_weight_date() {
+                                                if let Some(parsed) = CivilDate::parse(&date) {
+                                                    this.weight_from_date = parsed;
+                                                }
+                                            }
+                                        }
+                                        this.weight_to_date = CivilDate::today();
+                                        this.weight_from.update(cx, |i, cx| i.set_value(this.weight_from_date.format(), window, cx));
+                                        this.weight_to.update(cx, |i, cx| i.set_value(this.weight_to_date.format(), window, cx));
+                                        this.reload_weight_chart(window, cx);
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                Button::new("fit-w-update")
+                                    .icon(LucideIcon::RefreshCw)
+                                    .label("Refresh")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reload_weight_chart(window, cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .into_any_element()
+                    } else {
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .child(div().text_sm().text_color(p.text_secondary).child("Labels:"))
+                            .child(div().text_sm().text_color(p.text).child("Auto"))
+                            .child(div().text_sm().text_color(p.text_secondary).child("Number of months"))
+                            .child(div().w(px(80.)).child(NumberInput::new(&self.compare_input)))
+                            .child(div().flex_1())
+                            .child(
+                                Button::new("fit-w-update-compare")
+                                    .icon(LucideIcon::RefreshCw)
+                                    .label("Refresh")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reload_weight_chart(window, cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .into_any_element()
+                    })
+                    .child({
+                        let values: Vec<f64> = self
+                            .weight_series
+                            .first()
+                            .map(|(_, pts)| pts.iter().map(|(_, v)| *v).collect())
+                            .unwrap_or_default();
+                        let footer = if self.weight_kind == WeightChartKind::Weight && !values.is_empty() {
+                            let min = values.iter().copied().fold(f64::MAX, f64::min);
+                            let max = values.iter().copied().fold(f64::MIN, f64::max);
+                            let avg = values.iter().sum::<f64>() / values.len() as f64;
+                            let change = values.last().copied().unwrap_or(0.0)
+                                - values.first().copied().unwrap_or(0.0);
+                            Some(format!(
+                                "Min: {} kg | Max: {} kg | Avg: {avg:.1} kg | Change: {change:+.1} kg",
+                                format_weight_stat(min),
+                                format_weight_stat(max),
+                            ))
+                        } else {
+                            None
+                        };
+                        let hline = if self.weight_kind == WeightChartKind::Weight {
+                            values.last().copied()
+                        } else {
+                            None
+                        };
+                        self.render_series_chart(
+                            "Weight Progress",
+                            &self.weight_series,
+                            if self.weight_kind == WeightChartKind::Weight {
+                                ChartAxis::Year
+                            } else {
+                                ChartAxis::Day
+                            },
+                            true,
+                            hline,
+                            footer,
+                            p,
+                        )
+                    }),
+            )
+    }
+
+    fn render_statistics(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let preview = Self::selected_text(&self.records_exercise, cx);
+        let mut table = v_flex().w_full();
+        match self.stats_mode {
+            StatsMode::Records => {
+                table = table.child(
+                    h_flex()
+                        .w_full()
+                        .px_2()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(div().w(px(140.)).child("Exercise"))
+                        .child(div().w(px(100.)).child("Type"))
+                        .child(div().w(px(80.)).child("All-Time Value"))
+                        .child(div().w(px(70.)).child("All-Time Unit"))
+                        .child(div().w(px(180.)).child("All-Time Date"))
+                        .child(div().w(px(80.)).child("Year Value"))
+                        .child(div().w(px(70.)).child("Year Unit"))
+                        .child(div().flex_1().child("Year Date")),
+                );
+                let today = CivilDate::today();
+                for (index, (all, year)) in self.stats_records.iter().enumerate() {
+                    table =
+                        table.child(
+                            h_flex()
+                                .id(("fit-stat", index))
+                                .w_full()
+                                .h(px(28.))
+                                .px_2()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .w(px(140.))
+                                        .text_sm()
+                                        .text_color(p.text)
+                                        .child(all.exercise_name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(100.))
+                                        .text_sm()
+                                        .text_color(p.text)
+                                        .child(all.type_name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(80.))
+                                        .text_sm()
+                                        .text_color(p.text)
+                                        .child(format!("{:.0}", all.value)),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(70.))
+                                        .text_sm()
+                                        .text_color(p.text)
+                                        .child(all.unit.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(180.))
+                                        .text_xs()
+                                        .text_color(p.text)
+                                        .child(decorate_record_date(&all.date, today)),
+                                )
+                                .child(
+                                    div().w(px(80.)).text_sm().text_color(p.text).child(
+                                        year.as_ref()
+                                            .map(|r| format!("{:.0}", r.value))
+                                            .unwrap_or_default(),
+                                    ),
+                                )
+                                .child(div().w(px(70.)).text_sm().text_color(p.text).child(
+                                    year.as_ref().map(|r| r.unit.clone()).unwrap_or_default(),
+                                ))
+                                .child(
+                                    div().flex_1().text_xs().text_color(p.text).child(
+                                        year.as_ref()
+                                            .map(|r| decorate_record_date(&r.date, today))
+                                            .unwrap_or_default(),
+                                    ),
+                                ),
+                        );
+                }
+            }
+            StatsMode::LastExercises => {
+                table = table.child(
+                    h_flex()
+                        .w_full()
+                        .px_2()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(div().flex_1().child("Exercise"))
+                        .child(div().w(px(160.)).child("Last Execution Date"))
+                        .child(div().w(px(90.)).child("Days Ago")),
+                );
+                for (index, row) in self.last_exercises.iter().enumerate() {
+                    table = table.child(
+                        h_flex()
+                            .id(("fit-last", index))
+                            .w_full()
+                            .h(px(28.))
+                            .px_2()
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(160.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.date.clone()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(90.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.days_ago.to_string()),
+                            ),
+                    );
+                }
+            }
+            StatsMode::CheckSteps => {
+                table = table.child(
+                    h_flex()
+                        .w_full()
+                        .px_2()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(div().w(px(120.)).child("Issue Type"))
+                        .child(div().w(px(120.)).child("Date"))
+                        .child(div().flex_1().child("Details")),
+                );
+                for (index, (kind, date, details)) in self.steps_rows.iter().enumerate() {
+                    table = table.child(
+                        h_flex()
+                            .id(("fit-steps", index))
+                            .w_full()
+                            .h(px(28.))
+                            .px_2()
+                            .items_center()
+                            .child(
+                                div()
+                                    .w(px(120.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(kind.clone()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(120.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(date.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(details.clone()),
+                            ),
+                    );
+                }
+            }
+            StatsMode::Goals => {
+                table = table.child(
+                    h_flex()
+                        .w_full()
+                        .px_2()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(div().w(px(160.)).child("Exercise"))
+                        .child(div().w(px(60.)).child("Unit"))
+                        .child(div().w(px(110.)).child("Current Progress"))
+                        .child(div().w(px(110.)).child("Last Month Goal"))
+                        .child(div().w(px(90.)).child("Max Goal"))
+                        .child(div().w(px(140.)).child("Remaining to Last Month"))
+                        .child(div().w(px(120.)).child("Remaining to Max"))
+                        .child(div().w(px(150.)).child("Daily Needed (Last Month)"))
+                        .child(div().flex_1().child("Daily Needed (Max)")),
+                );
+                for (index, row) in self.goal_rows.iter().enumerate() {
+                    table = table.child(
+                        h_flex()
+                            .id(("fit-goal", index))
+                            .w_full()
+                            .h(px(28.))
+                            .px_2()
+                            .items_center()
+                            .child(
+                                div()
+                                    .w(px(160.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.first().cloned().unwrap_or_default()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(60.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.get(1).cloned().unwrap_or_default()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(110.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.get(2).cloned().unwrap_or_default()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(110.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.get(3).cloned().unwrap_or_default()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(90.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.get(4).cloned().unwrap_or_default()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(140.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.get(5).cloned().unwrap_or_default()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(120.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.get(6).cloned().unwrap_or_default()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(150.))
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.get(7).cloned().unwrap_or_default()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(row.get(8).cloned().unwrap_or_default()),
+                            ),
+                    );
+                }
+            }
+        }
+
+        h_flex()
+            .size_full()
+            .gap_3()
+            .p_3()
+            .child(
+                v_flex()
+                    .w(px(300.))
+                    .h_full()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .child(Self::group(
+                        "Records",
+                        p,
+                        v_flex()
+                            .gap_2()
+                            .child(Select::new(&self.records_exercise))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Record count:"),
+                                    )
+                                    .child(NumberInput::new(&self.record_count)),
+                            )
+                            .child(
+                                Button::new("fit-records")
+                                    .icon(LucideIcon::Trophy)
+                                    .label("Refresh")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.stats_mode = StatsMode::Records;
+                                        this.reload_statistics(cx);
+                                    })),
+                            ),
+                    ))
+                    .child(
+                        Button::new("fit-last-ex")
+                            .icon(LucideIcon::Calendar)
+                            .label("Last exercises")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.stats_mode = StatsMode::LastExercises;
+                                this.reload_statistics(cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("fit-check-steps")
+                            .icon(LucideIcon::Footprints)
+                            .label("Check steps")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.stats_mode = StatsMode::CheckSteps;
+                                this.reload_statistics(cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("fit-goals")
+                            .icon(LucideIcon::Target)
+                            .label("Goal tips")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.stats_mode = StatsMode::Goals;
+                                this.reload_statistics(cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(150.))
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(if preview != "All exercises" && !preview.is_empty() {
+                                self.thumb(&preview, true, 140.)
+                            } else if let Some(name) = self.selected_exercise.clone() {
+                                self.thumb(&name, true, 140.)
+                            } else {
+                                div().into_any_element()
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .id("fit-stats-scroll")
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
+                    .overflow_y_scroll()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.tile_bg)
+                    .child(table),
+            )
+    }
+
+    fn render_series_chart(
+        &self,
+        title: &str,
+        series: &[(String, Vec<(String, f64)>)],
+        axis: ChartAxis,
+        fit_y: bool,
+        hline: Option<f64>,
+        footer: Option<String>,
+        p: &Palette,
+    ) -> impl IntoElement {
+        let by_day = axis == ChartAxis::Day;
+        let mut y_min = if fit_y { f64::MAX } else { 0.0_f64 };
+        let mut y_max = if fit_y { f64::MIN } else { 1.0_f64 };
+        for (_, points) in series {
+            for (_, value) in points {
+                y_max = y_max.max(*value);
+                y_min = y_min.min(*value);
+            }
+        }
+        if fit_y {
+            if !y_min.is_finite() || !y_max.is_finite() {
+                y_min = 0.0;
+                y_max = 1.0;
+            } else {
+                let pad = ((y_max - y_min) * 0.08).max(0.5);
+                y_min = (y_min - pad).max(0.0);
+                y_max += pad;
+            }
+        }
+        if (y_max - y_min).abs() < 0.001 {
+            y_max = y_min + 1.0;
+        }
+        let series = series.to_vec();
+        let labels = series
+            .first()
+            .map(|(_, pts)| pts.clone())
+            .unwrap_or_default();
+        let paint = series.clone();
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .gap_2()
+            .child(
+                div()
+                    .w_full()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .flex()
+                    .justify_center()
+                    .child(title.to_string()),
+            )
+            .child(
+                h_flex()
+                    .gap_3()
+                    .children(series.iter().enumerate().map(|(i, (name, _))| {
+                        div()
+                            .text_xs()
+                            .text_color(hexa(COMPARE_COLORS[i % COMPARE_COLORS.len()], 1.0))
+                            .child(name.clone())
+                    })),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h(px(280.))
+                    .w_full()
+                    .child({
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, _| {
+                                paint_axes(window, bounds, y_min, y_max, hexa(0x00_00_00, 0.12));
+                                if let Some(value) = hline {
+                                    paint_hline(
+                                        window,
+                                        bounds,
+                                        value,
+                                        y_min,
+                                        y_max,
+                                        hexa(0xCC_58_4C, 0.85),
+                                    );
+                                }
+                                for (i, (_, points)) in paint.iter().enumerate() {
+                                    paint_polyline(
+                                        window,
+                                        bounds,
+                                        points,
+                                        y_min,
+                                        y_max,
+                                        by_day,
+                                        hexa(COMPARE_COLORS[i % COMPARE_COLORS.len()], 1.0),
+                                    );
+                                }
+                            },
+                        )
+                        .absolute()
+                        .inset_0()
+                    })
+                    .child(chart_axis_labels(
+                        &labels,
+                        y_min,
+                        y_max,
+                        axis,
+                        p.text_secondary,
+                    )),
+            )
+            .when(footer.is_some(), |el| {
+                el.child(
+                    div()
+                        .w_full()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .flex()
+                        .justify_center()
+                        .child(footer.clone().unwrap_or_default()),
+                )
+            })
+    }
+
+    fn render_calendar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let model = self.cal;
+        let today = CivilDate::today();
+        let weeks = model.weeks();
+        let mut grid = v_flex().w(px(294.)).p_2().gap_1().child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .child(
+                    Button::new("fit-cal-prev")
+                        .ghost()
+                        .icon(LucideIcon::ChevronLeft)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cal.shift_months(-1);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(format!("{} {}", model.title_month(), model.title_year())),
+                )
+                .child(
+                    Button::new("fit-cal-next")
+                        .ghost()
+                        .icon(LucideIcon::ChevronRight)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cal.shift_months(1);
+                            cx.notify();
+                        })),
+                ),
+        );
+        grid = grid.child(h_flex().w_full().children(WEEKDAYS.iter().map(|label| {
+            div()
+                .flex_1()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .flex()
+                .justify_center()
+                .child(*label)
+        })));
+        for (week_i, week) in weeks.iter().enumerate() {
+            let mut row = h_flex().w_full().h(px(32.));
+            for (day_i, date) in week.iter().copied().enumerate() {
+                let selected = date == model.selected;
+                let in_month = date.month == model.view_month;
+                row = row.child(
+                    div()
+                        .id(("fit-cal", week_i * 7 + day_i))
+                        .flex_1()
+                        .h_full()
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.apply_calendar_date(date, window, cx);
+                        }))
+                        .child(
+                            div()
+                                .size_full()
+                                .rounded(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_sm()
+                                .text_color(if in_month { p.text } else { p.text_secondary })
+                                .when(selected, |el| {
+                                    el.border_1().border_color(p.accent).bg(p.selection)
+                                })
+                                .when(!selected && date == today, |el| el.text_color(p.accent))
+                                .child(date.day.to_string()),
+                        ),
+                );
+            }
+            grid = grid.child(row);
+        }
+        div()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .shadow_lg()
+            .child(grid)
+    }
+}
+
+impl Render for FitnessView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let page = match self.page {
+            Page::Sets => self.render_sets(window, &p, cx).into_any_element(),
+            Page::Workouts => self.render_workouts(&p, cx).into_any_element(),
+            Page::Charts => self.render_charts(window, &p, cx).into_any_element(),
+            Page::Exercises => self.render_exercises(window, &p, cx).into_any_element(),
+            Page::Weight => self.render_weight(window, &p, cx).into_any_element(),
+            Page::Statistics => self.render_statistics(&p, cx).into_any_element(),
+        };
+        v_flex()
+            .size_full()
+            .bg(p.window_bg)
+            .child(self.render_titlebar(window, cx))
+            .child(
+                h_flex().w_full().px_3().pt_2().child(
+                    TabBar::new("fit-tabs")
+                        .underline()
+                        .selected_index(self.page.index())
+                        .children([
+                            Tab::new().label("Sets"),
+                            Tab::new().label("Workouts"),
+                            Tab::new().label("Charts"),
+                            Tab::new().label("Exercises"),
+                            Tab::new().label("Weight"),
+                            Tab::new().label("Statistics"),
+                        ])
+                        .on_click(cx.listener(|this, index: &usize, window, cx| {
+                            this.page = Page::from_index(*index);
+                            if this.page == Page::Charts {
+                                this.reload_chart(cx);
+                            }
+                            if this.page == Page::Weight {
+                                this.reload_weight_chart(window, cx);
+                            }
+                            if this.page == Page::Statistics {
+                                this.reload_statistics(cx);
+                            }
+                            cx.notify();
+                        })),
+                ),
+            )
+            .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+            .child(
+                div()
+                    .w_full()
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(self.status.clone()),
+            )
+            .when(self.date_popup.is_some(), |el| {
+                let position = point(
+                    self.date_bounds.origin.x,
+                    self.date_bounds.bottom() + px(4.),
+                );
+                el.child(
+                    deferred(
+                        anchored()
+                            .position(position)
+                            .snap_to_window_with_margin(px(8.))
+                            .child(
+                                div()
+                                    .id("fit-date-popup")
+                                    .occlude()
+                                    .on_mouse_down_out(cx.listener(
+                                        |this, ev: &MouseDownEvent, _, cx| {
+                                            if !this.date_bounds.contains(&ev.position) {
+                                                this.date_popup = None;
+                                                cx.notify();
+                                            }
+                                        },
+                                    ))
+                                    .child(self.render_calendar(&p, cx)),
+                            ),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                )
+            })
+    }
+}
+
+pub fn open_fitness_window(
+    dark: bool,
+    icon_path: PathBuf,
+    project_root: PathBuf,
+    cx: &mut App,
+) -> Task<anyhow::Result<AnyWindowHandle>> {
+    let mut options = TitleBar::window_options();
+    options.window_bounds = Some(crate::window_placement::app_window_bounds(cx));
+    options.window_background = WindowBackgroundAppearance::MicaBackdrop;
+    options.window_min_size = Some(size(px(1200.), px(760.)));
+    if let Some(titlebar) = options.titlebar.as_mut() {
+        titlebar.title = Some(WINDOW_TITLE.into());
+    }
+    let open = gpui_kit::open_window(options, cx, move |window, cx| {
+        window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        if icon_path.is_file() {
+            let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
+        }
+        let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
+        cx.new(|cx| FitnessView::new(caption_icon, project_root, dark, window, cx))
+    });
+    cx.spawn(async move |_| {
+        let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        Ok(handle)
+    })
+}
+
+fn sum_by_date(rows: Vec<(String, f64)>) -> Vec<(String, f64)> {
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for (date, value) in rows {
+        let day = date.get(..10).unwrap_or(&date).to_string();
+        if let Some(last) = out.last_mut() {
+            if last.0 == day {
+                last.1 += value;
+                continue;
+            }
+        }
+        out.push((day, value));
+    }
+    out
+}
+
+fn group_points(
+    mut daily: Vec<(String, f64)>,
+    period: usize,
+    max_not_sum: bool,
+) -> Vec<(String, f64)> {
+    daily.sort_by(|a, b| a.0.cmp(&b.0));
+    if period == 0 {
+        return daily;
+    }
+    let mut grouped: Vec<(String, f64)> = Vec::new();
+    for (date, value) in daily {
+        let key = if period == 2 {
+            date.get(..4).unwrap_or(&date).to_string()
+        } else {
+            date.get(..7).unwrap_or(&date).to_string()
+        };
+        if let Some(last) = grouped.last_mut() {
+            if last.0 == key {
+                last.1 = if max_not_sum {
+                    last.1.max(value)
+                } else {
+                    last.1 + value
+                };
+                continue;
+            }
+        }
+        grouped.push((key, value));
+    }
+    grouped
+}
+
+fn check_steps(db: &FitnessDb) -> Vec<(String, String, String)> {
+    let records = db.steps_by_date(STEPS_ID).unwrap_or_default();
+    if records.is_empty() {
+        return vec![(
+            "No Data".into(),
+            String::new(),
+            "No records found for steps".into(),
+        )];
+    }
+    let recorded: HashSet<String> = records.iter().map(|r| r.0.clone()).collect();
+    let yesterday = CivilDate::today().add_days(-1);
+    let mut rows = Vec::new();
+    if let Some(first) = CivilDate::parse(&records[0].0) {
+        let mut current = first;
+        while current.format() <= yesterday.format() {
+            let date = current.format();
+            if !recorded.contains(&date) {
+                rows.push(("Missing".into(), date, "No steps record".into()));
+            }
+            current = current.add_days(1);
+        }
+    }
+    for (date, count, values) in records {
+        if count > 1 {
+            rows.push((
+                "Duplicate".into(),
+                date,
+                format!("{count} records: {values}"),
+            ));
+        }
+    }
+    if rows.is_empty() {
+        rows.push((
+            "OK".into(),
+            String::new(),
+            "No missing or duplicate days".into(),
+        ));
+    }
+    rows
+}
+
+fn chart_plot_rect(bounds: Bounds<Pixels>) -> (f32, f32, f32, f32) {
+    let left = px_f32(bounds.origin.x) + 48.0;
+    let top = px_f32(bounds.origin.y) + 16.0;
+    let right = px_f32(bounds.origin.x) + px_f32(bounds.size.width) - 16.0;
+    let bottom = px_f32(bounds.origin.y) + px_f32(bounds.size.height) - 28.0;
+    (left, top, right, bottom)
+}
+
+fn y_to_px(value: f64, y_min: f64, y_max: f64, top: f32, bottom: f32) -> f32 {
+    let t = ((value - y_min) / (y_max - y_min)).clamp(0.0, 1.0) as f32;
+    bottom - t * (bottom - top)
+}
+
+fn paint_axes(window: &mut Window, bounds: Bounds<Pixels>, y_min: f64, y_max: f64, color: Hsla) {
+    let (left, top, right, bottom) = chart_plot_rect(bounds);
+    let mut builder = PathBuilder::stroke(px(1.));
+    builder.move_to(point(px(left), px(top)));
+    builder.line_to(point(px(left), px(bottom)));
+    builder.line_to(point(px(right), px(bottom)));
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+    for i in 0..=4 {
+        let value = y_min + (y_max - y_min) * (i as f64 / 4.0);
+        let y = y_to_px(value, y_min, y_max, top, bottom);
+        let mut grid = PathBuilder::stroke(px(1.));
+        grid.move_to(point(px(left), px(y)));
+        grid.line_to(point(px(right), px(y)));
+        if let Ok(path) = grid.build() {
+            window.paint_path(path, color);
+        }
+    }
+}
+
+fn paint_polyline(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    points: &[(String, f64)],
+    y_min: f64,
+    y_max: f64,
+    by_day: bool,
+    color: Hsla,
+) {
+    if points.is_empty() {
+        return;
+    }
+    let (left, top, right, bottom) = chart_plot_rect(bounds);
+    let n = points.len().max(1) as f32;
+    let day_axis = by_day
+        || points.iter().all(|(label, _)| {
+            label
+                .parse::<u32>()
+                .ok()
+                .is_some_and(|day| (1..=31).contains(&day))
+        });
+    let mut builder = PathBuilder::stroke(px(1.8));
+    for (i, (label, value)) in points.iter().enumerate() {
+        let x = if day_axis {
+            let day = label.parse::<f32>().unwrap_or(1.0).clamp(1.0, 31.0);
+            left + (right - left) * ((day - 1.0) / 30.0)
+        } else if points.len() == 1 {
+            (left + right) / 2.0
+        } else {
+            left + (right - left) * (i as f32 / (n - 1.0))
+        };
+        let y = y_to_px(*value, y_min, y_max, top, bottom);
+        if i == 0 {
+            builder.move_to(point(px(x), px(y)));
+        } else {
+            builder.line_to(point(px(x), px(y)));
+        }
+    }
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+}
+
+fn paint_hline(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    value: f64,
+    y_min: f64,
+    y_max: f64,
+    color: Hsla,
+) {
+    let (left, top, right, bottom) = chart_plot_rect(bounds);
+    let y = y_to_px(value, y_min, y_max, top, bottom);
+    let mut builder = PathBuilder::stroke(px(1.2));
+    builder.move_to(point(px(left), px(y)));
+    builder.line_to(point(px(right), px(y)));
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+}
+
+fn chart_axis_labels(
+    points: &[(String, f64)],
+    y_min: f64,
+    y_max: f64,
+    axis: ChartAxis,
+    muted: Hsla,
+) -> impl IntoElement {
+    let mut labels = div().absolute().inset_0();
+    for i in 0..=4 {
+        let value = y_min + (y_max - y_min) * (i as f64 / 4.0);
+        let top_pct = 1.0 - (i as f32 / 4.0);
+        labels = labels.child(
+            div()
+                .absolute()
+                .left(px(4.))
+                .top(relative(top_pct * 0.82 + 0.04))
+                .text_xs()
+                .text_color(muted)
+                .child(format!("{value:.0}")),
+        );
+    }
+    if axis == ChartAxis::Day {
+        for day in [
+            1_u32, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31,
+        ] {
+            let x_pct = (day as f32 - 1.0) / 30.0;
+            labels = labels.child(
+                div()
+                    .absolute()
+                    .left(relative(0.08 + x_pct * 0.86))
+                    .bottom(px(4.))
+                    .text_xs()
+                    .text_color(muted)
+                    .child(day.to_string()),
+            );
+        }
+    } else if !points.is_empty() {
+        let step = (points.len() / 8).max(1);
+        for (i, (date, _)) in points.iter().enumerate() {
+            if i % step != 0 && i + 1 != points.len() {
+                continue;
+            }
+            let x_pct = if points.len() == 1 {
+                0.5
+            } else {
+                i as f32 / (points.len() - 1) as f32
+            };
+            let text = if axis == ChartAxis::Year {
+                date.get(..4).unwrap_or(date).to_string()
+            } else {
+                date.get(5..).unwrap_or(date).to_string()
+            };
+            labels = labels.child(
+                div()
+                    .absolute()
+                    .left(relative(0.08 + x_pct * 0.86))
+                    .bottom(px(4.))
+                    .text_xs()
+                    .text_color(muted)
+                    .child(text),
+            );
+        }
+    }
+    labels
+}
