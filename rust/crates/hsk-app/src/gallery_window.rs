@@ -5,11 +5,18 @@ use std::process::Command;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
+use gpui_kit::component::Selectable as _;
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::Progress;
+use gpui_kit::component::radio::Radio;
+use gpui_kit::component::rating::Rating;
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::slider::{Slider, SliderState};
@@ -18,16 +25,20 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::{h_flex, v_flex, Icon, IconName, TitleBar};
+use gpui_kit::component::{Icon, IconName, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::soft_calendar::{
-    month_labels, CivilDate, SoftCalPanel, SoftCalendarModel, POPUP_WIDTH, WEEKDAYS,
+    CivilDate, POPUP_WIDTH, SoftCalPanel, SoftCalendarModel, WEEKDAYS, month_labels,
 };
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
+const GALLERY_EMOJIS: &[&str] = &[
+    "😀", "😃", "😄", "😁", "😅", "😂", "🤣", "😊", "😇", "🙂", "😉", "😍", "😘", "😜", "🤔", "😎",
+    "🤝", "👍", "👎", "👏", "🙏", "💪", "✅", "❌", "⭐", "🔥", "💡", "📌", "📎", "📝", "📦", "🚀",
+    "🎉", "☕", "🍕", "🌈", "☀️",
+];
 /// Expanded nav width — Python `FluentNavigationWindow`.
 const SIDEBAR_W: f32 = 240.;
 /// Compact nav width — Python `_NAV_COMPACT_WIDTH`.
@@ -194,7 +205,14 @@ pub struct GalleryView {
     nav_compact: bool,
     check: bool,
     toggle: bool,
+    pill: bool,
     switch_on: bool,
+    basic_on: bool,
+    basic_check: bool,
+    radio: bool,
+    rating: usize,
+    emoji: SharedString,
+    emoji_open: bool,
     slider: Entity<SliderState>,
     name_input: Entity<InputState>,
     search_input: Entity<InputState>,
@@ -250,8 +268,15 @@ impl GalleryView {
             nav_compact: false,
             check: true,
             toggle: false,
+            pill: false,
             switch_on: true,
-            slider: cx.new(|_| SliderState::new().default_value(40.)),
+            basic_on: false,
+            basic_check: false,
+            radio: false,
+            rating: 0,
+            emoji: "Emoji".into(),
+            emoji_open: false,
+            slider: cx.new(|_| SliderState::new().default_value(0.)),
             name_input: cx.new(|cx| InputState::new(window, cx).placeholder("Name / amount peer")),
             search_input: cx.new(|cx| InputState::new(window, cx).placeholder("Search…")),
             date_input: cx.new(|cx| InputState::new(window, cx).placeholder("yyyy-MM-dd")),
@@ -513,6 +538,214 @@ impl GalleryView {
             .child(child)
     }
 
+    fn basic_copy_paste_menu(
+        menu: PopupMenu,
+        _: &mut Window,
+        _: &mut Context<PopupMenu>,
+    ) -> PopupMenu {
+        menu.item(PopupMenuItem::new("Copy").icon(LucideIcon::Copy))
+            .item(PopupMenuItem::new("Paste").icon(LucideIcon::Clipboard))
+    }
+
+    fn render_basic_emoji_grid(view: Entity<Self>, hover: Hsla) -> AnyElement {
+        let mut cells = Vec::with_capacity(GALLERY_EMOJIS.len());
+        for (index, glyph) in GALLERY_EMOJIS.iter().enumerate() {
+            let view = view.clone();
+            let glyph = *glyph;
+            cells.push(
+                div()
+                    .id(("b-emoji-cell", index))
+                    .w(px(36.))
+                    .h(px(36.))
+                    .rounded(px(4.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|el| el.bg(hover))
+                    .on_click(move |_, _, cx| {
+                        view.update(cx, |this, cx| {
+                            this.emoji = glyph.into();
+                            this.emoji_open = false;
+                            cx.notify();
+                        });
+                    })
+                    .child(glyph)
+                    .into_any_element(),
+            );
+        }
+        h_flex()
+            .w(px(288.))
+            .flex_wrap()
+            .gap_1()
+            .children(cells)
+            .into_any_element()
+    }
+
+    fn render_basic_buttons(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let view = cx.entity();
+        let hover = p.hover;
+        let buttons = [
+            Button::new("b-std").label("Standard").into_any_element(),
+            Button::new("b-acc")
+                .primary()
+                .label("Accent")
+                .icon(IconName::Check)
+                .into_any_element(),
+            Button::new("b-ghost")
+                .ghost()
+                .label("Subtle")
+                .into_any_element(),
+            Button::new("b-pill")
+                .label("Pill")
+                .rounded(px(16.))
+                .when(self.pill, |button| button.primary())
+                .selected(self.pill)
+                .toggled(self.pill)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.pill = !this.pill;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            Button::new("b-toggle")
+                .label("Toggle")
+                .when(self.toggle, |button| button.primary())
+                .selected(self.toggle)
+                .toggled(self.toggle)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle = !this.toggle;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            Button::new("b-link")
+                .link()
+                .label("Hyperlink")
+                .on_click(|_, _, cx| cx.open_url("https://github.com"))
+                .into_any_element(),
+            Button::new("b-dd")
+                .label("Drop-down")
+                .dropdown_caret(true)
+                .dropdown_menu(Self::basic_copy_paste_menu)
+                .into_any_element(),
+            DropdownButton::new("b-split")
+                .button(
+                    Button::new("b-split-main")
+                        .label("Split")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.status = "Split action".into();
+                            cx.notify();
+                        })),
+                )
+                .dropdown_menu(Self::basic_copy_paste_menu)
+                .into_any_element(),
+            Button::new("b-icon")
+                .ghost()
+                .icon(LucideIcon::Settings)
+                .tooltip("Settings")
+                .into_any_element(),
+            Button::new("b-tool")
+                .ghost()
+                .label("Tool")
+                .icon(LucideIcon::Wrench)
+                .into_any_element(),
+            Clipboard::new("b-copy")
+                .label("Copy")
+                .value("copied text")
+                .with_size(gpui_kit::component::Size::Medium)
+                .into_any_element(),
+            Popover::new("b-emoji")
+                .open(self.emoji_open)
+                .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                    this.emoji_open = *open;
+                    cx.notify();
+                }))
+                .trigger(Button::new("b-emoji-btn").label(self.emoji.clone()))
+                .content(move |_, _, _| Self::render_basic_emoji_grid(view.clone(), hover))
+                .into_any_element(),
+        ];
+        h_flex()
+            .gap_3()
+            .flex_wrap()
+            .children(buttons)
+            .into_any_element()
+    }
+
+    fn render_basic_toggles(&self, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .gap_3()
+            .items_center()
+            .children([
+                Switch::new("b-sw")
+                    .checked(self.basic_on)
+                    .label(if self.basic_on { "On" } else { "Off" })
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.basic_on = *checked;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                Checkbox::new("b-cb")
+                    .label("Check box")
+                    .checked(self.basic_check)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.basic_check = *checked;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                Radio::new("b-radio")
+                    .label("Radio")
+                    .checked(self.radio)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.radio = true;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            ])
+            .into_any_element()
+    }
+
+    fn render_basic_rating_slider(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        h_flex()
+            .gap_4()
+            .items_center()
+            .children([
+                Rating::new("b-rating")
+                    .value(self.rating)
+                    .color(p.accent)
+                    .on_click(cx.listener(|this, value: &usize, _, cx| {
+                        // gpui-kit decrements when a filled star is clicked; Python
+                        // `FluentRatingControl` clears when the current star is clicked.
+                        this.rating = if *value < this.rating {
+                            let star = *value + 1;
+                            if star == this.rating { 0 } else { star }
+                        } else {
+                            *value
+                        };
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                div()
+                    .w(px(160.))
+                    .child(Slider::new(&self.slider))
+                    .into_any_element(),
+            ])
+            .into_any_element()
+    }
+
+    fn render_basic_page(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        v_flex()
+            .w_full()
+            .gap_4()
+            .children([
+                Self::section_title("Buttons", p).into_any_element(),
+                self.render_basic_buttons(p, cx),
+                Self::section_title("Toggles", p).into_any_element(),
+                self.render_basic_toggles(cx),
+                Self::section_title("Rating and slider", p).into_any_element(),
+                self.render_basic_rating_slider(p, cx),
+            ])
+            .into_any_element()
+    }
+
     fn render_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette();
         let title = self.page.title();
@@ -614,62 +847,7 @@ impl GalleryView {
                     );
             }
             Page::Basic => {
-                body = body
-                    .child(Self::section_title("Buttons", &p))
-                    .child(Self::card(
-                        &p,
-                        h_flex()
-                            .gap_2()
-                            .flex_wrap()
-                            .child(Button::new("b-std").label("Standard"))
-                            .child(
-                                Button::new("b-acc")
-                                    .primary()
-                                    .label("Accent")
-                                    .icon(IconName::Check),
-                            )
-                            .child(Button::new("b-ghost").ghost().label("Subtle"))
-                            .child(
-                                Button::new("b-icon")
-                                    .icon(IconName::Settings)
-                                    .tooltip("Settings"),
-                            )
-                            .child(
-                                Button::new("b-toggle")
-                                    .label(if self.toggle { "Toggle on" } else { "Toggle" })
-                                    .toggled(self.toggle)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.toggle = !this.toggle;
-                                        cx.notify();
-                                    })),
-                            ),
-                    ))
-                    .child(Self::section_title("Toggles", &p))
-                    .child(Self::card(
-                        &p,
-                        h_flex()
-                            .gap_3()
-                            .child(Switch::new("b-sw").checked(self.switch_on).on_click(
-                                cx.listener(|this, checked: &bool, _, cx| {
-                                    this.switch_on = *checked;
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(
-                                Checkbox::new("b-cb")
-                                    .label("Check box")
-                                    .checked(self.check)
-                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                        this.check = *checked;
-                                        cx.notify();
-                                    })),
-                            ),
-                    ))
-                    .child(Self::section_title("Slider", &p))
-                    .child(Self::card(
-                        &p,
-                        div().w(px(240.)).child(Slider::new(&self.slider)),
-                    ));
+                body = body.child(self.render_basic_page(&p, cx));
             }
             Page::Text => {
                 body = body
