@@ -1,0 +1,3505 @@
+//! GPUI Finance tracker — Python `apps/finance` parity, using gallery Fluent components.
+
+mod db;
+mod format;
+mod icons;
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use db::{
+    resolve_finance_db_path, AccountRow, Category, Currency, ExchangeRow, FinanceDb, RateRow,
+    TransactionRow, TxFilter,
+};
+use format::{
+    display_rate, format_amount, format_amount_with_currency, format_comma_amount, major_to_minor,
+    minor_to_major, parse_amount, with_currency,
+};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::base::ElementExt as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
+use gpui_kit::component::radio::Radio;
+use gpui_kit::component::searchable_list::SearchableVec;
+use gpui_kit::component::select::{Select, SelectState};
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::{h_flex, v_flex, Icon, IndexPath, Sizable as _, TitleBar};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use icons::{category_color, lucide_icon, resolve_category_lucide};
+
+use crate::soft_calendar::{CivilDate, SoftCalendarModel, WEEKDAYS};
+
+const TITLEBAR_CONTROLS_W: f32 = 138.;
+pub const WINDOW_TITLE: &str = "Finance Tracker";
+const COMPARE_COLORS: [u32; 6] = [
+    0x3A_78_BC, 0xCC_58_4C, 0x4C_AF_50, 0xC4_9A_2A, 0x8E_6B_B5, 0x03_83_87,
+];
+const MONTHS_FULL: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const REPORT_TYPES: [&str; 10] = [
+    "Monthly Summary",
+    "Yearly Summary",
+    "Month Summary",
+    "Year Summary",
+    "Category Analysis",
+    "Currency Analysis",
+    "Account Balances",
+    "Income vs Expenses",
+    "Monthly Income vs Previous Years",
+    "Average Salary by Year",
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Transactions,
+    Accounts,
+    Exchange,
+    Rates,
+    Charts,
+    Reports,
+}
+
+impl Page {
+    fn index(self) -> usize {
+        match self {
+            Self::Transactions => 0,
+            Self::Accounts => 1,
+            Self::Exchange => 2,
+            Self::Rates => 3,
+            Self::Charts => 4,
+            Self::Reports => 5,
+        }
+    }
+
+    fn from_index(index: usize) -> Self {
+        match index {
+            1 => Self::Accounts,
+            2 => Self::Exchange,
+            3 => Self::Rates,
+            4 => Self::Charts,
+            5 => Self::Reports,
+            _ => Self::Transactions,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DateTarget {
+    Entry,
+    FilterFrom,
+    FilterTo,
+    Exchange,
+    RatesFrom,
+    RatesTo,
+    RateUpdate,
+    ChartFrom,
+    ChartTo,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChartKind {
+    Balance,
+    BalanceYears,
+    ExpenseIncome,
+    IncomeMinusExpense,
+    ExpenseIncomeYears,
+    ExpenseShare,
+    Category,
+    CompareLast,
+    CompareSame,
+    CompareYears,
+    AverageSalary,
+    Heatmap,
+}
+
+impl ChartKind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Balance => "Balance",
+            Self::BalanceYears => "Balance (compare last years)",
+            Self::ExpenseIncome => "Expense and Income",
+            Self::IncomeMinusExpense => "Income - Expense",
+            Self::ExpenseIncomeYears => "Expense and Income (compare last years)",
+            Self::ExpenseShare => "Expense share",
+            Self::Category => "Category",
+            Self::CompareLast => "Compare last months",
+            Self::CompareSame => "Compare same months",
+            Self::CompareYears => "Compare last years",
+            Self::AverageSalary => "Average Salary by Year",
+            Self::Heatmap => "Heatmap",
+        }
+    }
+
+    fn all() -> [Self; 12] {
+        [
+            Self::Balance,
+            Self::BalanceYears,
+            Self::ExpenseIncome,
+            Self::IncomeMinusExpense,
+            Self::ExpenseIncomeYears,
+            Self::ExpenseShare,
+            Self::Category,
+            Self::CompareLast,
+            Self::CompareSame,
+            Self::CompareYears,
+            Self::AverageSalary,
+            Self::Heatmap,
+        ]
+    }
+
+    fn uses_compare_months(self) -> bool {
+        matches!(self, Self::CompareLast | Self::CompareSame)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Palette {
+    window_bg: Hsla,
+    titlebar_bg: Hsla,
+    content_bg: Hsla,
+    tile_bg: Hsla,
+    border: Hsla,
+    text: Hsla,
+    text_secondary: Hsla,
+    accent: Hsla,
+    selection: Hsla,
+    hover: Hsla,
+    success: Hsla,
+    danger: Hsla,
+}
+
+impl Palette {
+    fn from_dark(dark: bool) -> Self {
+        if dark {
+            Self {
+                window_bg: hexa(0x20_20_20, 0.40),
+                titlebar_bg: hexa(0x1C_1C_1C, 0.0),
+                content_bg: hexa(0x14_14_14, 0.45),
+                tile_bg: hexa(0x2A_2A_2A, 0.72),
+                border: hexa(0xFF_FF_FF, 0.08),
+                text: hexa(0xFF_FF_FF, 0.94),
+                text_secondary: hexa(0xFF_FF_FF, 0.70),
+                accent: hexa(0x8F_BB_E0, 1.0),
+                selection: hexa(0x3A_78_BC, 0.28),
+                hover: hexa(0xFF_FF_FF, 0.06),
+                success: hexa(0x4C_AF_50, 1.0),
+                danger: hexa(0xCC_58_4C, 1.0),
+            }
+        } else {
+            Self {
+                window_bg: hexa(0xF3_F3_F3, 0.30),
+                titlebar_bg: hexa(0xEB_EB_EB, 0.0),
+                content_bg: hexa(0xFF_FF_FF, 0.50),
+                tile_bg: hexa(0xFF_FF_FF, 0.78),
+                border: hexa(0x00_00_00, 0.07),
+                text: hexa(0x1A_1A_1A, 0.94),
+                text_secondary: hexa(0x5C_63_70, 1.0),
+                accent: hexa(0x3A_78_BC, 1.0),
+                selection: hexa(0xEA_F1_F8, 1.0),
+                hover: hexa(0xF3_F7_FB, 1.0),
+                success: hexa(0x4C_AF_50, 1.0),
+                danger: hexa(0xCC_58_4C, 1.0),
+            }
+        }
+    }
+}
+
+fn hexa(hex: u32, a: f32) -> Hsla {
+    let mut c = rgb(hex);
+    c.a = a;
+    c.into()
+}
+
+fn px_f32(value: Pixels) -> f32 {
+    value.into()
+}
+
+fn month_banner(month_key: &str, current_month: &str) -> String {
+    let mut parts = month_key.split('-');
+    let year = parts.next().unwrap_or("");
+    let month = parts
+        .next()
+        .and_then(|m| m.parse::<usize>().ok())
+        .unwrap_or(0);
+    let label = if (1..=12).contains(&month) {
+        format!("{} {year}", MONTHS_FULL[month - 1])
+    } else {
+        month_key.to_string()
+    };
+    if month_key == current_month {
+        format!("Current month · {label}")
+    } else {
+        label
+    }
+}
+
+fn category_label(category: &Category) -> String {
+    category_display(&category.name, category.category_type, &category.name_local)
+}
+
+fn category_display(name: &str, category_type: i64, name_local: &str) -> String {
+    let mut display = name.to_string();
+    if category_type == 1 {
+        display = format!("{display} (Income)");
+    }
+    if !name_local.trim().is_empty() {
+        display = format!("{display} ({})", name_local.trim());
+    }
+    display
+}
+
+fn category_icon_name(category: &Category) -> &'static str {
+    resolve_category_lucide(&category.icon, &category.icon_lucide)
+}
+
+struct FinanceView {
+    caption_icon: PathBuf,
+    dark: bool,
+    page: Page,
+    db: Option<FinanceDb>,
+    status: String,
+    currencies: Vec<Currency>,
+    categories: Vec<Category>,
+    expense_categories: Vec<Category>,
+    income_categories: Vec<Category>,
+    transactions: Vec<TransactionRow>,
+    accounts: Vec<AccountRow>,
+    exchanges: Vec<ExchangeRow>,
+    rates: Vec<RateRow>,
+    tx_limit: i64,
+    load_more: i64,
+    tx_has_more: bool,
+    selected_category: Option<String>,
+    selected_tx: Option<i64>,
+    selected_account: Option<i64>,
+    #[allow(dead_code)]
+    selected_exchange: Option<i64>,
+    #[allow(dead_code)]
+    selected_rate: Option<i64>,
+    selected_report: usize,
+    filter_open: bool,
+    use_date_filter: bool,
+    today_expense: f64,
+    yesterday_expense: f64,
+    total_income: f64,
+    total_expense: f64,
+    account_total: f64,
+    account_details: String,
+    default_code: String,
+    default_id: i64,
+    default_symbol: String,
+    chart_kind: ChartKind,
+    chart_period: usize,
+    compare_months: i64,
+    chart_series: Vec<(String, Vec<(String, f64)>)>,
+    chart_title: String,
+    chart_categories: HashSet<String>,
+    report_headers: Vec<String>,
+    report_rows: Vec<Vec<String>>,
+    description_input: Entity<InputState>,
+    amount_input: Entity<InputState>,
+    date_input: Entity<InputState>,
+    tag_input: Entity<InputState>,
+    search_input: Entity<InputState>,
+    filter_from: Entity<InputState>,
+    filter_to: Entity<InputState>,
+    exchange_from_amount: Entity<InputState>,
+    exchange_to_amount: Entity<InputState>,
+    exchange_rate: Entity<InputState>,
+    exchange_fee: Entity<InputState>,
+    exchange_desc: Entity<InputState>,
+    exchange_date: Entity<InputState>,
+    rates_from: Entity<InputState>,
+    rates_to: Entity<InputState>,
+    rate_days: Entity<InputState>,
+    rate_update_date: Entity<InputState>,
+    rate_update_value: Entity<InputState>,
+    chart_from: Entity<InputState>,
+    chart_to: Entity<InputState>,
+    compare_input: Entity<InputState>,
+    currency_select: Entity<SelectState<SearchableVec<String>>>,
+    filter_type: Entity<SelectState<SearchableVec<String>>>,
+    filter_category: Entity<SelectState<SearchableVec<String>>>,
+    filter_currency: Entity<SelectState<SearchableVec<String>>>,
+    exchange_from: Entity<SelectState<SearchableVec<String>>>,
+    exchange_to: Entity<SelectState<SearchableVec<String>>>,
+    rates_currency: Entity<SelectState<SearchableVec<String>>>,
+    chart_period_select: Entity<SelectState<SearchableVec<String>>>,
+    date_popup: Option<DateTarget>,
+    date_bounds: Bounds<Pixels>,
+    cal: SoftCalendarModel,
+}
+
+impl FinanceView {
+    fn new(
+        caption_icon: PathBuf,
+        project_root: PathBuf,
+        dark: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Theme::change(
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            Some(window),
+            cx,
+        );
+        window.on_window_should_close(cx, |_window, _cx| {
+            hsk_win::hide_gpui_window(WINDOW_TITLE);
+            false
+        });
+        crate::field_chrome::apply_to_theme(cx);
+
+        let today = CivilDate::today();
+        let month_ago = today.add_months(-1);
+        let two_years_ago = today.add_months(-24);
+        let description_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("What did you buy?"));
+        let amount_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("100.00")
+                .step(1.)
+                .min(0.)
+        });
+        let date_input = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let tag_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Optional, comma-separated"));
+        let search_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search by description…"));
+        let filter_from =
+            cx.new(|cx| InputState::new(window, cx).default_value(month_ago.format()));
+        let filter_to = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let exchange_from_amount = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("100.00")
+                .step(1.)
+                .min(0.)
+        });
+        let exchange_to_amount = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("0.00")
+                .step(1.)
+                .min(0.)
+        });
+        let exchange_rate = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("1.00")
+                .step(0.0001)
+                .min(0.)
+        });
+        let exchange_fee = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("0.00")
+                .step(0.01)
+                .min(0.)
+        });
+        let exchange_desc =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Exchange description (optional)"));
+        let exchange_date = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let rates_from = cx.new(|cx| InputState::new(window, cx).default_value("2013-01-01"));
+        let rates_to = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let rate_days = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("1")
+                .step(1.)
+                .min(1.)
+        });
+        let rate_update_date =
+            cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let rate_update_value = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("1.00")
+                .step(0.0001)
+                .min(0.)
+        });
+        let chart_from =
+            cx.new(|cx| InputState::new(window, cx).default_value(two_years_ago.format()));
+        let chart_to = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
+        let compare_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("12")
+                .step(1.)
+                .min(1.)
+        });
+        let currency_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["RUB".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let filter_type = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec![
+                    "All types".to_string(),
+                    "Expense".to_string(),
+                    "Income".to_string(),
+                ]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let filter_category = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["All categories".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let filter_currency = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["All currencies".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let exchange_from = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["RUB".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let exchange_to = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["USD".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let rates_currency = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec!["All currencies".to_string()]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let chart_period_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec![
+                    "Days".to_string(),
+                    "Months".to_string(),
+                    "Years".to_string(),
+                ]),
+                Some(IndexPath::new(1)),
+                window,
+                cx,
+            )
+        });
+
+        cx.subscribe(&search_input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.reload_transactions(cx);
+            }
+        })
+        .detach();
+
+        let db_path = resolve_finance_db_path(&project_root);
+        let config = crate::config::load_app_config(&project_root);
+        let tx_limit = config
+            .as_ref()
+            .map(crate::config::initial_count)
+            .unwrap_or(1000);
+        let load_more = config
+            .as_ref()
+            .map(crate::config::load_more_count)
+            .unwrap_or(500);
+        let (db, status) = match FinanceDb::open(db_path, &project_root) {
+            Ok(db) => {
+                let status = format!("Opened {}", db.path.display());
+                (Some(db), status)
+            }
+            Err(err) => (None, format!("Database: {err:#}")),
+        };
+
+        let mut view = Self {
+            caption_icon,
+            dark,
+            page: Page::Transactions,
+            db,
+            status,
+            currencies: Vec::new(),
+            categories: Vec::new(),
+            expense_categories: Vec::new(),
+            income_categories: Vec::new(),
+            transactions: Vec::new(),
+            accounts: Vec::new(),
+            exchanges: Vec::new(),
+            rates: Vec::new(),
+            tx_limit,
+            load_more,
+            tx_has_more: false,
+            selected_category: None,
+            selected_tx: None,
+            selected_account: None,
+            selected_exchange: None,
+            selected_rate: None,
+            selected_report: 0,
+            filter_open: false,
+            use_date_filter: false,
+            today_expense: 0.0,
+            yesterday_expense: 0.0,
+            total_income: 0.0,
+            total_expense: 0.0,
+            account_total: 0.0,
+            account_details: String::new(),
+            default_code: "RUB".into(),
+            default_id: 1,
+            default_symbol: "₽".into(),
+            chart_kind: ChartKind::Balance,
+            chart_period: 1,
+            compare_months: 12,
+            chart_series: Vec::new(),
+            chart_title: "Balance".into(),
+            chart_categories: HashSet::new(),
+            report_headers: Vec::new(),
+            report_rows: Vec::new(),
+            description_input,
+            amount_input,
+            date_input,
+            tag_input,
+            search_input,
+            filter_from,
+            filter_to,
+            exchange_from_amount,
+            exchange_to_amount,
+            exchange_rate,
+            exchange_fee,
+            exchange_desc,
+            exchange_date,
+            rates_from,
+            rates_to,
+            rate_days,
+            rate_update_date,
+            rate_update_value,
+            chart_from,
+            chart_to,
+            compare_input,
+            currency_select,
+            filter_type,
+            filter_category,
+            filter_currency,
+            exchange_from,
+            exchange_to,
+            rates_currency,
+            chart_period_select,
+            date_popup: None,
+            date_bounds: Bounds::default(),
+            cal: SoftCalendarModel::today(),
+        };
+        view.reload_all(window, cx);
+        view
+    }
+
+    fn palette(&self) -> Palette {
+        Palette::from_dark(self.dark)
+    }
+
+    fn selected_text(select: &Entity<SelectState<SearchableVec<String>>>, cx: &App) -> String {
+        select
+            .read(cx)
+            .selected_value()
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn current_filter(&self, cx: &App) -> TxFilter {
+        let description = self.search_input.read(cx).value().to_string();
+        let type_text = Self::selected_text(&self.filter_type, cx);
+        let category = Self::selected_text(&self.filter_category, cx);
+        let currency = Self::selected_text(&self.filter_currency, cx);
+        TxFilter {
+            description: if description.trim().is_empty() {
+                None
+            } else {
+                Some(description)
+            },
+            category_type: match type_text.as_str() {
+                "Expense" => Some(0),
+                "Income" => Some(1),
+                _ => None,
+            },
+            category_name: if category.is_empty() || category == "All categories" {
+                None
+            } else {
+                Some(category)
+            },
+            currency_code: if currency.is_empty() || currency.starts_with("All") {
+                None
+            } else {
+                Some(
+                    currency
+                        .split_whitespace()
+                        .last()
+                        .unwrap_or(&currency)
+                        .to_string(),
+                )
+            },
+            date_from: if self.use_date_filter {
+                Some(self.filter_from.read(cx).value().to_string())
+            } else {
+                None
+            },
+            date_to: if self.use_date_filter {
+                Some(self.filter_to.read(cx).value().to_string())
+            } else {
+                None
+            },
+        }
+    }
+
+    fn filter_active(&self, cx: &App) -> bool {
+        let filter = self.current_filter(cx);
+        filter.description.is_some()
+            || filter.category_type.is_some()
+            || filter.category_name.is_some()
+            || filter.currency_code.is_some()
+            || filter.date_from.is_some()
+    }
+
+    fn reload_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (default_currency, currencies, categories, expense_categories, income_categories) = {
+            let Some(db) = self.db.as_ref() else {
+                return;
+            };
+            (
+                db.default_currency().ok(),
+                db.currencies().unwrap_or_default(),
+                db.categories().unwrap_or_default(),
+                db.categories_by_type(0).unwrap_or_default(),
+                db.categories_by_type(1).unwrap_or_default(),
+            )
+        };
+        if let Some((code, id, symbol)) = default_currency {
+            self.default_code = code;
+            self.default_id = id;
+            self.default_symbol = symbol;
+        }
+        self.currencies = currencies;
+        self.categories = categories;
+        self.expense_categories = expense_categories;
+        self.income_categories = income_categories;
+        if self.chart_categories.is_empty() {
+            for category in &self.categories {
+                self.chart_categories.insert(category.name.clone());
+            }
+        }
+        let codes: Vec<String> = self.currencies.iter().map(|c| c.code.clone()).collect();
+        let default_index = codes
+            .iter()
+            .position(|code| code == &self.default_code)
+            .unwrap_or(0);
+        self.currency_select = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(codes.clone()),
+                Some(IndexPath::new(default_index)),
+                window,
+                cx,
+            )
+        });
+        let mut filter_categories = vec!["All categories".to_string()];
+        filter_categories.extend(self.categories.iter().map(|c| c.name.clone()));
+        self.filter_category = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(filter_categories),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        let mut filter_currencies = vec!["All currencies".to_string()];
+        filter_currencies.extend(
+            self.currencies
+                .iter()
+                .map(|c| format!("{} {}", c.symbol, c.code)),
+        );
+        self.filter_currency = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(filter_currencies),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        self.exchange_from = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(codes.clone()),
+                Some(IndexPath::new(default_index)),
+                window,
+                cx,
+            )
+        });
+        let usd_index = codes.iter().position(|code| code == "USD").unwrap_or(0);
+        self.exchange_to = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(codes.clone()),
+                Some(IndexPath::new(usd_index)),
+                window,
+                cx,
+            )
+        });
+        let mut rate_codes = vec!["All currencies".to_string()];
+        rate_codes.extend(codes.iter().filter(|code| *code != "USD").cloned());
+        self.rates_currency = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(rate_codes),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
+        self.reload_transactions(cx);
+        self.reload_summaries();
+        let (accounts, account_total, exchanges) = {
+            let Some(db) = self.db.as_ref() else {
+                return;
+            };
+            (
+                db.accounts().unwrap_or_default(),
+                db.total_accounts_balance(self.default_id).unwrap_or(0.0),
+                db.exchanges().unwrap_or_default(),
+            )
+        };
+        self.accounts = accounts;
+        self.account_total = account_total;
+        self.account_details = self.build_account_details();
+        self.exchanges = exchanges;
+        if let Some(from) = {
+            self.db
+                .as_ref()
+                .and_then(|db| db.earliest_transaction_date().ok().flatten())
+        } {
+            self.rates_from
+                .update(cx, |state, cx| state.set_value(from, window, cx));
+        }
+        self.reload_rates(cx);
+        self.reload_chart(cx);
+        self.reload_report();
+        self.update_status(cx);
+        cx.notify();
+    }
+
+    fn reload_transactions(&mut self, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let filter = self.current_filter(cx);
+        match db.transactions(&filter, self.tx_limit, 0) {
+            Ok(rows) => {
+                self.tx_has_more = rows.len() as i64 >= self.tx_limit;
+                self.transactions = rows;
+            }
+            Err(err) => {
+                self.status = format!("Transactions: {err:#}");
+            }
+        }
+        self.update_status(cx);
+        cx.notify();
+    }
+
+    fn reload_summaries(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let today = CivilDate::today();
+        let today_s = today.format();
+        let yesterday_s = today.add_days(-1).format();
+        if let Ok((_, expenses)) =
+            db.income_vs_expenses(self.default_id, Some(&today_s), Some(&today_s))
+        {
+            self.today_expense = expenses;
+        }
+        if let Ok((_, expenses)) =
+            db.income_vs_expenses(self.default_id, Some(&yesterday_s), Some(&yesterday_s))
+        {
+            self.yesterday_expense = expenses;
+        }
+        if let Ok((income, expenses)) = db.income_vs_expenses(self.default_id, None, None) {
+            self.total_income = income;
+            self.total_expense = expenses;
+        }
+    }
+
+    fn reload_rates(&mut self, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let code = Self::selected_text(&self.rates_currency, cx);
+        let currency = if code.is_empty() || code.starts_with("All") {
+            None
+        } else {
+            Some(code)
+        };
+        let from = self.rates_from.read(cx).value().to_string();
+        let to = self.rates_to.read(cx).value().to_string();
+        self.rates = db
+            .rates(currency.as_deref(), Some(&from), Some(&to), self.tx_limit)
+            .unwrap_or_default();
+    }
+
+    fn reload_chart(&mut self, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        if let Ok(value) = self.compare_input.read(cx).value().parse::<i64>() {
+            self.compare_months = value.max(1);
+        }
+        self.chart_period = match Self::selected_text(&self.chart_period_select, cx).as_str() {
+            "Days" => 0,
+            "Years" => 2,
+            _ => 1,
+        };
+        let from = self.chart_from.read(cx).value().to_string();
+        let to = self.chart_to.read(cx).value().to_string();
+        let flow = db
+            .daily_flow(self.default_id, Some(&from), Some(&to))
+            .unwrap_or_default();
+        let history = db
+            .daily_flow(self.default_id, None, None)
+            .unwrap_or_default();
+        let selected: Vec<String> = self.chart_categories.iter().cloned().collect();
+        self.chart_series.clear();
+        self.chart_title = self.chart_kind.label().to_string();
+        match self.chart_kind {
+            ChartKind::Balance => {
+                let mut running = 0.0;
+                let mut points = Vec::new();
+                for day in &history {
+                    running += day.income - day.expense;
+                    if day.date.as_str() >= from.as_str() && day.date.as_str() <= to.as_str() {
+                        points.push((day.date.clone(), running));
+                    }
+                }
+                self.chart_series.push((
+                    "Balance".into(),
+                    group_points_last(points, self.chart_period),
+                ));
+            }
+            ChartKind::ExpenseIncome | ChartKind::ExpenseIncomeYears => {
+                let income: Vec<(String, f64)> =
+                    flow.iter().map(|d| (d.date.clone(), d.income)).collect();
+                let expense: Vec<(String, f64)> =
+                    flow.iter().map(|d| (d.date.clone(), d.expense)).collect();
+                self.chart_series
+                    .push(("Income".into(), group_points(income, self.chart_period)));
+                self.chart_series
+                    .push(("Expense".into(), group_points(expense, self.chart_period)));
+            }
+            ChartKind::IncomeMinusExpense => {
+                let points: Vec<(String, f64)> = flow
+                    .iter()
+                    .map(|d| (d.date.clone(), d.income - d.expense))
+                    .collect();
+                self.chart_series.push((
+                    "Income - Expense".into(),
+                    group_points(points, self.chart_period),
+                ));
+            }
+            ChartKind::Category | ChartKind::ExpenseShare | ChartKind::Heatmap => {
+                let totals = db
+                    .category_expense_totals(self.default_id, Some(&from), Some(&to), &selected)
+                    .unwrap_or_default();
+                self.chart_series.push(("Expense".into(), totals));
+            }
+            ChartKind::CompareLast
+            | ChartKind::CompareSame
+            | ChartKind::CompareYears
+            | ChartKind::BalanceYears => {
+                let monthly = db
+                    .monthly_income_expense(self.default_id)
+                    .unwrap_or_default();
+                let mut by_year: HashMap<String, Vec<(String, f64)>> = HashMap::new();
+                for (month, income, expense) in monthly {
+                    let year = month.get(..4).unwrap_or(&month).to_string();
+                    let label = month.get(5..).unwrap_or(&month).to_string();
+                    by_year
+                        .entry(year)
+                        .or_default()
+                        .push((label, income - expense));
+                }
+                let mut years: Vec<String> = by_year.keys().cloned().collect();
+                years.sort();
+                let take = self.compare_months.max(1) as usize;
+                for year in years.into_iter().rev().take(take.min(6)).rev() {
+                    if let Some(points) = by_year.remove(&year) {
+                        self.chart_series.push((year, points));
+                    }
+                }
+            }
+            ChartKind::AverageSalary => {
+                let yearly = db
+                    .yearly_income_expense(self.default_id)
+                    .unwrap_or_default();
+                let annual: Vec<(String, f64)> = yearly
+                    .iter()
+                    .map(|(year, income, _)| (year.clone(), *income))
+                    .collect();
+                let monthly: Vec<(String, f64)> = yearly
+                    .iter()
+                    .map(|(year, income, _)| (year.clone(), income / 12.0))
+                    .collect();
+                self.chart_series.push(("Annual Income".into(), annual));
+                self.chart_series
+                    .push(("Average Monthly Income".into(), monthly));
+            }
+        }
+    }
+
+    fn reload_report(&mut self) {
+        let kind = REPORT_TYPES
+            .get(self.selected_report)
+            .copied()
+            .unwrap_or("Monthly Summary");
+        self.report_headers.clear();
+        self.report_rows.clear();
+        if matches!(kind, "Yearly Summary") {
+            self.fill_period_expense_report(false);
+            return;
+        }
+        if matches!(kind, "Monthly Summary" | "Month Summary") {
+            self.fill_period_expense_report(true);
+            return;
+        }
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        match kind {
+            "Account Balances" => {
+                self.report_headers = vec![
+                    "Name".into(),
+                    "Balance".into(),
+                    "Currency".into(),
+                    "Liquid".into(),
+                    "Cash".into(),
+                ];
+                for account in db.accounts().unwrap_or_default() {
+                    self.report_rows.push(vec![
+                        account.name.clone(),
+                        format_amount(account.balance_major(), true, 2),
+                        account.currency_code.clone(),
+                        if account.is_liquid { "👍" } else { "⛔" }.into(),
+                        if account.is_cash { "💵" } else { "💳" }.into(),
+                    ]);
+                }
+            }
+            "Income vs Expenses" | "Year Summary" | "Average Salary by Year" => {
+                self.report_headers = vec![
+                    "Year".into(),
+                    "Income".into(),
+                    "Expenses".into(),
+                    "Balance".into(),
+                ];
+                for (year, income, expense) in db
+                    .yearly_income_expense(self.default_id)
+                    .unwrap_or_default()
+                {
+                    self.report_rows.push(vec![
+                        year,
+                        format_amount(income, true, 2),
+                        format_amount(expense, true, 2),
+                        format_amount(income - expense, true, 2),
+                    ]);
+                }
+            }
+            "Category Analysis" => {
+                self.report_headers = vec!["Category".into(), "Expense".into()];
+                for (name, value) in db
+                    .category_expense_totals(self.default_id, None, None, &[])
+                    .unwrap_or_default()
+                {
+                    self.report_rows
+                        .push(vec![name, format_amount(value, true, 2)]);
+                }
+            }
+            "Currency Analysis" => {
+                self.report_headers = vec!["Currency".into(), "Accounts".into()];
+                let mut totals: Vec<(String, f64)> = db
+                    .currency_account_totals()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect();
+                totals.sort_by(|a, b| a.0.cmp(&b.0));
+                for (code, value) in totals {
+                    self.report_rows
+                        .push(vec![code, format_amount(value, true, 2)]);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn fill_period_expense_report(&mut self, monthly: bool) {
+        let default_id = self.default_id;
+        let totals = {
+            let Some(db) = self.db.as_ref() else {
+                return;
+            };
+            if monthly {
+                db.monthly_expense_by_category(default_id)
+                    .unwrap_or_default()
+            } else {
+                db.yearly_expense_by_category(default_id)
+                    .unwrap_or_default()
+            }
+        };
+        let categories = self.expense_summary_categories();
+        let period_header = if monthly { "Month" } else { "Year" };
+        self.report_headers = vec![period_header.into(), "Total".into(), "Cafe + Food".into()];
+        self.report_headers.extend(categories.iter().cloned());
+        let mut by_period: HashMap<String, HashMap<String, f64>> = HashMap::new();
+        for (period, name, amount) in totals {
+            by_period.entry(period).or_default().insert(name, amount);
+        }
+        let mut periods: Vec<String> = by_period.keys().cloned().collect();
+        periods.sort();
+        periods.reverse();
+        for period in periods {
+            let amounts = by_period.get(&period).cloned().unwrap_or_default();
+            let total: f64 = categories
+                .iter()
+                .map(|name| amounts.get(name).copied().unwrap_or(0.0))
+                .sum();
+            let combined: f64 = categories
+                .iter()
+                .filter(|name| category_has_token(name, "cafe") || category_has_token(name, "food"))
+                .map(|name| amounts.get(name).copied().unwrap_or(0.0))
+                .sum();
+            let mut row = vec![
+                period,
+                format_amount(total, true, 2),
+                format_amount(combined, true, 2),
+            ];
+            for name in &categories {
+                row.push(format_amount(
+                    amounts.get(name).copied().unwrap_or(0.0),
+                    true,
+                    2,
+                ));
+            }
+            self.report_rows.push(row);
+        }
+    }
+
+    fn expense_summary_categories(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .expense_categories
+            .iter()
+            .map(|category| category.name.clone())
+            .collect();
+        names.sort_by(|a, b| {
+            expense_summary_sort_key(a)
+                .cmp(&expense_summary_sort_key(b))
+                .then_with(|| a.cmp(b))
+        });
+        names
+    }
+
+    fn exchange_loss(&self, row: &ExchangeRow, date: Option<&str>) -> f64 {
+        let Some(db) = self.db.as_ref() else {
+            return 0.0;
+        };
+        let Some(from) = db.currency_by_code(&row.from_code).ok().flatten() else {
+            return 0.0;
+        };
+        let Some(to) = db.currency_by_code(&row.to_code).ok().flatten() else {
+            return 0.0;
+        };
+        let amount_from = minor_to_major(row.amount_from_minor, row.from_subdivision);
+        let amount_to = minor_to_major(row.amount_to_minor, row.to_subdivision);
+        let fee = minor_to_major(row.fee_minor, row.from_subdivision);
+        let rate = db.convert_amount(1.0, from.id, to.id, date).unwrap_or(0.0);
+        if rate == 0.0 {
+            return 0.0;
+        }
+        let expected_from = amount_to / rate;
+        let loss_from = -((amount_from + fee) - expected_from);
+        if from.id == self.default_id {
+            loss_from
+        } else {
+            db.convert_amount(loss_from, from.id, self.default_id, None)
+                .unwrap_or(loss_from)
+        }
+    }
+
+    fn build_account_details(&self) -> String {
+        let Some(db) = self.db.as_ref() else {
+            return String::new();
+        };
+        let totals = db.currency_account_totals().unwrap_or_default();
+        let mut lines = Vec::new();
+        let mut codes: Vec<String> = totals.keys().cloned().collect();
+        codes.sort();
+        for code in codes {
+            let balance = totals.get(&code).copied().unwrap_or(0.0);
+            let symbol = self
+                .currencies
+                .iter()
+                .find(|c| c.code == code)
+                .map(|c| c.symbol.clone())
+                .unwrap_or_else(|| code.clone());
+            if code == self.default_code {
+                lines.push(format!(
+                    "{code}: {}",
+                    with_currency(&format_comma_amount(balance), &self.default_symbol)
+                ));
+            } else if let Some(from) = self.currencies.iter().find(|c| c.code == code) {
+                let converted = db
+                    .convert_amount(balance, from.id, self.default_id, None)
+                    .unwrap_or(balance);
+                lines.push(format!(
+                    "{code}: {} → {}",
+                    with_currency(&format_comma_amount(balance), &symbol),
+                    with_currency(&format_comma_amount(converted), &self.default_symbol)
+                ));
+            }
+        }
+        lines.join("\n")
+    }
+
+    fn update_status(&mut self, cx: &App) {
+        let mut parts = Vec::new();
+        if self.filter_active(cx) {
+            parts.push("Filtered".to_string());
+        }
+        if !self.transactions.is_empty() {
+            parts.push(format!("{} loaded", self.transactions.len()));
+        }
+        if self.tx_has_more {
+            parts.push("more below".into());
+        }
+        if parts.is_empty() {
+            if let Some(db) = self.db.as_ref() {
+                self.status = format!("Opened {}", db.path.display());
+            }
+        } else {
+            self.status = parts.join(" · ");
+        }
+    }
+
+    fn add_transaction(&mut self, cx: &mut Context<Self>) {
+        let Some(category_name) = self.selected_category.clone() else {
+            self.status = "Category: not selected".into();
+            cx.notify();
+            return;
+        };
+        let description = self.description_input.read(cx).value().to_string();
+        if description.trim().is_empty() {
+            self.status = "Description is required".into();
+            cx.notify();
+            return;
+        }
+        let Some(amount) = parse_amount(&self.amount_input.read(cx).value()) else {
+            self.status = "Amount is invalid".into();
+            cx.notify();
+            return;
+        };
+        let date = self.date_input.read(cx).value().to_string();
+        let tag = self.tag_input.read(cx).value().to_string();
+        let currency_code = Self::selected_text(&self.currency_select, cx);
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let Some(category_id) = db.category_id_by_name(&category_name).ok().flatten() else {
+            self.status = "Unknown category".into();
+            cx.notify();
+            return;
+        };
+        let currency_id = db
+            .currency_by_code(&currency_code)
+            .ok()
+            .flatten()
+            .map(|c| c.id)
+            .unwrap_or(self.default_id);
+        if let Err(err) =
+            db.add_transaction(amount, &description, category_id, currency_id, &date, &tag)
+        {
+            self.status = format!("Add failed: {err:#}");
+            cx.notify();
+            return;
+        }
+        self.reload_transactions(cx);
+        self.reload_summaries();
+        self.reload_chart(cx);
+        self.reload_report();
+    }
+
+    fn add_exchange(&mut self, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let from_code = Self::selected_text(&self.exchange_from, cx);
+        let to_code = Self::selected_text(&self.exchange_to, cx);
+        let Some(from) = db.currency_by_code(&from_code).ok().flatten() else {
+            return;
+        };
+        let Some(to) = db.currency_by_code(&to_code).ok().flatten() else {
+            return;
+        };
+        let amount_from = parse_amount(&self.exchange_from_amount.read(cx).value()).unwrap_or(0.0);
+        let amount_to = parse_amount(&self.exchange_to_amount.read(cx).value()).unwrap_or(0.0);
+        let rate = parse_amount(&self.exchange_rate.read(cx).value()).unwrap_or(0.0);
+        let fee = parse_amount(&self.exchange_fee.read(cx).value()).unwrap_or(0.0);
+        let date = self.exchange_date.read(cx).value().to_string();
+        let description = self.exchange_desc.read(cx).value().to_string();
+        if let Err(err) = db.add_exchange(
+            from.id,
+            to.id,
+            amount_from,
+            amount_to,
+            rate,
+            fee,
+            &date,
+            &description,
+        ) {
+            self.status = format!("Exchange failed: {err:#}");
+        } else {
+            self.exchanges = db.exchanges().unwrap_or_default();
+        }
+        cx.notify();
+    }
+
+    fn calculate_exchange_to(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let amount_from = parse_amount(&self.exchange_from_amount.read(cx).value()).unwrap_or(0.0);
+        let rate = parse_amount(&self.exchange_rate.read(cx).value()).unwrap_or(0.0);
+        let fee = parse_amount(&self.exchange_fee.read(cx).value()).unwrap_or(0.0);
+        let amount_to = ((amount_from - fee) * rate).max(0.0);
+        self.exchange_to_amount.update(cx, |state, cx| {
+            state.set_value(format!("{amount_to:.2}"), window, cx);
+        });
+        cx.notify();
+    }
+
+    fn open_date_popup(&mut self, target: DateTarget, cx: &mut Context<Self>) {
+        self.date_popup = Some(target);
+        cx.notify();
+    }
+
+    fn apply_calendar_date(
+        &mut self,
+        date: CivilDate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = date.format();
+        if let Some(target) = self.date_popup {
+            let state = match target {
+                DateTarget::Entry => &self.date_input,
+                DateTarget::FilterFrom => &self.filter_from,
+                DateTarget::FilterTo => &self.filter_to,
+                DateTarget::Exchange => &self.exchange_date,
+                DateTarget::RatesFrom => &self.rates_from,
+                DateTarget::RatesTo => &self.rates_to,
+                DateTarget::RateUpdate => &self.rate_update_date,
+                DateTarget::ChartFrom => &self.chart_from,
+                DateTarget::ChartTo => &self.chart_to,
+            };
+            state.update(cx, |input, cx| input.set_value(value, window, cx));
+        }
+        self.date_popup = None;
+        cx.notify();
+    }
+
+    fn group(title: &'static str, p: &Palette, body: impl IntoElement) -> impl IntoElement {
+        v_flex()
+            .w_full()
+            .gap_2()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .when(!title.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(title),
+                )
+            })
+            .child(body)
+    }
+
+    fn summary_card(
+        title: &'static str,
+        value: &str,
+        large: bool,
+        p: &Palette,
+    ) -> impl IntoElement {
+        Self::group(
+            "",
+            p,
+            v_flex()
+                .w_full()
+                .items_center()
+                .gap_1()
+                .child(div().text_xs().text_color(p.text_secondary).child(title))
+                .child(
+                    div()
+                        .text_color(p.accent)
+                        .font_weight(FontWeight::BOLD)
+                        .when(large, |el| el.text_xl())
+                        .when(!large, |el| el.text_lg())
+                        .child(value.to_string()),
+                ),
+        )
+    }
+
+    fn date_field(
+        &self,
+        id: &'static str,
+        target: DateTarget,
+        state: &Entity<InputState>,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let entity = cx.entity();
+        let calendar_icon = div()
+            .id(format!("{id}-cal"))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
+            .child(
+                Icon::new(LucideIcon::Calendar)
+                    .with_size(px(14.))
+                    .text_color(p.accent),
+            );
+        let chevron = div()
+            .id(format!("{id}-chevron"))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
+            .child(
+                Icon::new(LucideIcon::ChevronDown)
+                    .with_size(px(12.))
+                    .text_color(p.text_secondary),
+            );
+        div()
+            .id(id)
+            .relative()
+            .on_prepaint(move |bounds, _, cx| {
+                entity.update(cx, |this, _| this.date_bounds = bounds);
+            })
+            .child(crate::field_chrome::wrap(
+                state,
+                window,
+                cx,
+                Input::new(state)
+                    .w(px(148.))
+                    .prefix(calendar_icon)
+                    .suffix(chevron),
+            ))
+    }
+
+    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        TitleBar::new()
+            .bg(p.titlebar_bg)
+            .border_color(gpui_kit::transparent_black())
+            .child(
+                h_flex()
+                    .id("fin-caption")
+                    .h_full()
+                    .w(px(content_w))
+                    .min_w_0()
+                    .pr_1()
+                    .gap_2()
+                    .items_center()
+                    .overflow_hidden()
+                    .child(crate::caption_chrome::caption_icon_button(
+                        self.caption_icon.clone(),
+                        p.text,
+                        WINDOW_TITLE,
+                    ))
+                    .child(crate::caption_chrome::caption_title(
+                        "Finance Tracker - Harrix Swiss Knife",
+                        p.text,
+                    ))
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Button::new("fin-refresh")
+                                    .ghost()
+                                    .icon(LucideIcon::RefreshCw)
+                                    .tooltip("Refresh")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reload_all(window, cx);
+                                    })),
+                            ),
+                    ),
+            )
+    }
+
+    fn render_category_list(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut list = v_flex()
+            .id("fin-categories")
+            .w_full()
+            .gap_1()
+            .overflow_y_scroll();
+        list = list.child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text_secondary)
+                .child("EXPENSE"),
+        );
+        for category in &self.expense_categories {
+            list = list.child(self.category_row(category, p, cx));
+        }
+        list = list.child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text_secondary)
+                .pt_2()
+                .child("INCOME"),
+        );
+        for category in &self.income_categories {
+            list = list.child(self.category_row(category, p, cx));
+        }
+        list
+    }
+
+    fn category_row(
+        &self,
+        category: &Category,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let selected = self.selected_category.as_deref() == Some(category.name.as_str());
+        let name = category.name.clone();
+        let label = category_label(category);
+        let icon_name = category_icon_name(category);
+        let icon = lucide_icon(icon_name);
+        let icon_color = hexa(category_color(icon_name), 1.0);
+        div()
+            .id(format!("fin-cat-{}", category.id))
+            .w_full()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .cursor_pointer()
+            .when(selected, |el| {
+                el.bg(p.selection).border_1().border_color(p.accent)
+            })
+            .when(!selected, |el| el.hover(|s| s.bg(p.hover)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.selected_category = Some(name.clone());
+                cx.notify();
+            }))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .when_some(icon, |el, icon| {
+                        el.child(Icon::new(icon).with_size(px(16.)).text_color(icon_color))
+                    })
+                    .child(div().text_sm().text_color(p.text).child(label)),
+            )
+    }
+
+    fn render_transactions(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let category_caption = self
+            .selected_category
+            .as_ref()
+            .and_then(|name| {
+                self.categories
+                    .iter()
+                    .find(|c| c.name == *name)
+                    .map(category_label)
+            })
+            .map(|label| format!("Category: {label}"))
+            .unwrap_or_else(|| "Category: not selected".into());
+        let today_text = format_amount_with_currency(self.today_expense, &self.default_symbol);
+        let yesterday_text =
+            format_amount_with_currency(self.yesterday_expense, &self.default_symbol);
+        h_flex()
+            .size_full()
+            .gap_2()
+            .p_2()
+            .child(
+                v_flex()
+                    .w(px(320.))
+                    .h_full()
+                    .gap_2()
+                    .child(Self::group(
+                        "New transaction",
+                        p,
+                        v_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child(category_caption),
+                            )
+                            .child(Self::labeled(
+                                "Description:",
+                                Input::new(&self.description_input),
+                                p,
+                            ))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .w(px(90.))
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Amount:"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(120.))
+                                            .child(NumberInput::new(&self.amount_input)),
+                                    )
+                                    .child(
+                                        div().w(px(88.)).child(Select::new(&self.currency_select)),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .w(px(90.))
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Date:"),
+                                    )
+                                    .child(self.date_field(
+                                        "fin-date",
+                                        DateTarget::Entry,
+                                        &self.date_input,
+                                        window,
+                                        p,
+                                        cx,
+                                    )),
+                            )
+                            .child(Self::labeled("Tags:", Input::new(&self.tag_input), p))
+                            .child(
+                                Button::new("fin-add")
+                                    .primary()
+                                    .icon(LucideIcon::Plus)
+                                    .label("Add transaction")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.add_transaction(cx);
+                                    })),
+                            ),
+                    ))
+                    .child(
+                        Button::new("fin-ai")
+                            .label("Add with AI")
+                            .icon(LucideIcon::Sparkles)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.status =
+                                    "Add with AI is not available in the Rust build yet".into();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .min_h(px(72.))
+                            .rounded_md()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(p.text_secondary)
+                                    .child("Attach receipt · Ctrl+V"),
+                            ),
+                    )
+                    .child(Self::group(
+                        "Expenses",
+                        p,
+                        v_flex()
+                            .gap_2()
+                            .child(Self::summary_card("Today", &today_text, true, p))
+                            .child(Self::summary_card("Yesterday", &yesterday_text, false, p)),
+                    )),
+            )
+            .child(
+                v_flex()
+                    .w(px(290.))
+                    .h_full()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child("Transaction category"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .child(self.render_category_list(p, cx)),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .gap_2()
+                    .child(self.render_tx_filter(window, p, cx))
+                    .child(div().flex_1().min_h_0().child(self.render_tx_table(p, cx)))
+                    .when(self.tx_has_more, |el| {
+                        el.child(
+                            Button::new("fin-more")
+                                .label("Load more")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.tx_limit += this.load_more;
+                                    this.reload_transactions(cx);
+                                })),
+                        )
+                    }),
+            )
+    }
+
+    fn labeled(label: &'static str, field: impl IntoElement, p: &Palette) -> impl IntoElement {
+        h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .w(px(90.))
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(label),
+            )
+            .child(div().flex_1().child(field))
+    }
+
+    fn render_tx_filter(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .child(div().flex_1().child(Input::new(&self.search_input)))
+                    .child(
+                        Button::new("fin-filter")
+                            .icon(LucideIcon::ListFilter)
+                            .label(if self.filter_open {
+                                "Filter ▴"
+                            } else {
+                                "Filter"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.filter_open = !this.filter_open;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("fin-clear-filter")
+                            .icon(LucideIcon::Eraser)
+                            .tooltip("Clear filter")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.search_input
+                                    .update(cx, |state, cx| state.set_value("", window, cx));
+                                this.use_date_filter = false;
+                                this.reload_transactions(cx);
+                            })),
+                    ),
+            )
+            .when(self.filter_open, |el| {
+                el.child(
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(div().w(px(140.)).child(Select::new(&self.filter_type)))
+                        .child(div().w(px(180.)).child(Select::new(&self.filter_category)))
+                        .child(div().w(px(150.)).child(Select::new(&self.filter_currency)))
+                        .child(
+                            Checkbox::new("fin-use-date")
+                                .label("Use date")
+                                .checked(self.use_date_filter)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.use_date_filter = !this.use_date_filter;
+                                    this.reload_transactions(cx);
+                                })),
+                        )
+                        .child(self.date_field(
+                            "fin-filter-from",
+                            DateTarget::FilterFrom,
+                            &self.filter_from,
+                            window,
+                            p,
+                            cx,
+                        ))
+                        .child(div().text_sm().text_color(p.text_secondary).child("to"))
+                        .child(self.date_field(
+                            "fin-filter-to",
+                            DateTarget::FilterTo,
+                            &self.filter_to,
+                            window,
+                            p,
+                            cx,
+                        )),
+                )
+            })
+    }
+
+    fn render_tx_table(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let today = CivilDate::today();
+        let current_month = format!("{:04}-{:02}", today.year, today.month);
+        let grouped = !self.filter_active(cx);
+        let mut month_income: HashMap<String, f64> = HashMap::new();
+        let mut month_expense: HashMap<String, f64> = HashMap::new();
+        let mut day_income: HashMap<String, f64> = HashMap::new();
+        let mut day_expense: HashMap<String, f64> = HashMap::new();
+        let mut day_count: HashMap<String, usize> = HashMap::new();
+        if let Some(db) = self.db.as_ref() {
+            for row in &self.transactions {
+                let major = db
+                    .convert_amount(
+                        row.amount_major(),
+                        row.currency_id,
+                        self.default_id,
+                        Some(row.day()),
+                    )
+                    .unwrap_or(row.amount_major());
+                let month = row.day().get(..7).unwrap_or(row.day()).to_string();
+                if row.is_income() {
+                    *month_income.entry(month).or_insert(0.0) += major;
+                    *day_income.entry(row.day().to_string()).or_insert(0.0) += major;
+                } else {
+                    *month_expense.entry(month).or_insert(0.0) += major;
+                    *day_expense.entry(row.day().to_string()).or_insert(0.0) += major;
+                }
+                *day_count.entry(row.day().to_string()).or_insert(0) += 1;
+            }
+        }
+        let mut table = v_flex()
+            .id("fin-tx-table")
+            .size_full()
+            .overflow_y_scroll()
+            .child(self.tx_table_header(p));
+        if grouped {
+            let current_income = month_income.get(&current_month).copied().unwrap_or(0.0);
+            let current_expense = month_expense.get(&current_month).copied().unwrap_or(0.0);
+            if current_income > 0.0 || current_expense > 0.0 {
+                table = table.child(self.month_row(
+                    &current_month,
+                    true,
+                    current_income,
+                    current_expense,
+                    p,
+                ));
+            }
+        }
+        let mut previous_date = String::new();
+        let mut previous_month = String::new();
+        for row in &self.transactions {
+            let day = row.day().to_string();
+            let month = day.get(..7).unwrap_or(&day).to_string();
+            if grouped && day != previous_date {
+                if month != previous_month && month != current_month {
+                    table = table.child(self.month_row(
+                        &month,
+                        false,
+                        month_income.get(&month).copied().unwrap_or(0.0),
+                        month_expense.get(&month).copied().unwrap_or(0.0),
+                        p,
+                    ));
+                    previous_month = month.clone();
+                } else if previous_month.is_empty() {
+                    previous_month = month.clone();
+                }
+                table = table.child(self.day_row(
+                    &day,
+                    day_count.get(&day).copied().unwrap_or(0),
+                    day_income.get(&day).copied().unwrap_or(0.0),
+                    day_expense.get(&day).copied().unwrap_or(0.0),
+                    p,
+                ));
+                previous_date = day;
+            }
+            table = table.child(self.tx_row(row, p, cx));
+        }
+        table
+    }
+
+    fn report_table_header(&self, p: &Palette) -> impl IntoElement {
+        h_flex()
+            .px_2()
+            .py_1()
+            .gap_2()
+            .border_b_1()
+            .border_color(p.border)
+            .children(self.report_headers.iter().map(|label| {
+                div()
+                    .w(px(100.))
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_secondary)
+                    .child(label.clone())
+            }))
+    }
+
+    fn table_header(&self, labels: &[&str], p: &Palette) -> impl IntoElement {
+        h_flex()
+            .w_full()
+            .px_2()
+            .py_1()
+            .gap_2()
+            .border_b_1()
+            .border_color(p.border)
+            .children(labels.iter().map(|label| {
+                div()
+                    .flex_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_secondary)
+                    .child((*label).to_string())
+            }))
+    }
+
+    fn month_row(
+        &self,
+        month: &str,
+        current: bool,
+        income: f64,
+        expense: f64,
+        p: &Palette,
+    ) -> impl IntoElement {
+        h_flex()
+            .w_full()
+            .px_2()
+            .py_1()
+            .bg(p.selection)
+            .justify_between()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(month_banner(month, if current { month } else { "" })),
+            )
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.success)
+                            .when(income > 0.0, |el| {
+                                el.child(format!(
+                                    "Income: +{}",
+                                    format_amount_with_currency(income, &self.default_symbol)
+                                ))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.danger)
+                            .when(expense > 0.0, |el| {
+                                el.child(format!(
+                                    "Expenses: -{}",
+                                    format_amount_with_currency(expense, &self.default_symbol)
+                                ))
+                            }),
+                    ),
+            )
+    }
+
+    fn day_row(
+        &self,
+        day: &str,
+        _count: usize,
+        income: f64,
+        expense: f64,
+        p: &Palette,
+    ) -> impl IntoElement {
+        let total_label = if income > 0.0 { "Expenses" } else { "Total" };
+        h_flex()
+            .w_full()
+            .px_2()
+            .py_1()
+            .bg(p.hover)
+            .justify_between()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(p.text)
+                    .whitespace_nowrap()
+                    .child(day.to_string()),
+            )
+            .child(
+                h_flex()
+                    .gap_3()
+                    .when(income > 0.0, |el| {
+                        el.child(div().text_xs().text_color(p.success).child(format!(
+                            "Income: +{}",
+                            format_amount_with_currency(income, &self.default_symbol)
+                        )))
+                    })
+                    .child(div().text_xs().text_color(p.text).child(format!(
+                        "{total_label}: {}",
+                        format_amount_with_currency(-expense, &self.default_symbol)
+                    ))),
+            )
+    }
+
+    fn tx_row(
+        &self,
+        row: &TransactionRow,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let selected = self.selected_tx == Some(row.id);
+        let id = row.id;
+        let amount = format!(
+            "{}{}",
+            if row.is_income() { "+" } else { "-" },
+            format_amount(row.amount_major(), true, 2)
+        );
+        let icon_name = resolve_category_lucide(&row.category_icon, &row.icon_lucide);
+        let icon = lucide_icon(icon_name);
+        let icon_color = hexa(category_color(icon_name), 1.0);
+        let category = category_display(&row.category_name, row.category_type, &row.category_local);
+        h_flex()
+            .id(format!("fin-tx-{id}"))
+            .w_full()
+            .px_2()
+            .py_1()
+            .gap_2()
+            .cursor_pointer()
+            .when(selected, |el| {
+                el.bg(p.selection).border_1().border_color(p.accent)
+            })
+            .when(!selected, |el| el.hover(|s| s.bg(p.hover)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.selected_tx = Some(id);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .w(px(56.))
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(id.to_string()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(row.description.clone()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(row.description_en.clone()),
+            )
+            .child(
+                div()
+                    .w(px(110.))
+                    .text_sm()
+                    .text_color(if row.is_income() { p.success } else { p.text })
+                    .child(amount),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .items_center()
+                    .overflow_hidden()
+                    .when_some(icon, |el, icon| {
+                        el.child(Icon::new(icon).with_size(px(14.)).text_color(icon_color))
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(category),
+                    ),
+            )
+            .child(
+                div()
+                    .w(px(56.))
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(row.currency_code.clone()),
+            )
+            .child(
+                div()
+                    .w(px(90.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(row.tag.clone()),
+            )
+    }
+
+    fn tx_table_header(&self, p: &Palette) -> impl IntoElement {
+        h_flex()
+            .w_full()
+            .px_2()
+            .py_1()
+            .gap_2()
+            .border_b_1()
+            .border_color(p.border)
+            .child(Self::tx_header_cell("ID", px(56.), false, p))
+            .child(Self::tx_header_cell("Description", px(0.), true, p))
+            .child(Self::tx_header_cell("English", px(0.), true, p))
+            .child(Self::tx_header_cell("Amount", px(110.), false, p))
+            .child(Self::tx_header_cell("Category", px(0.), true, p))
+            .child(Self::tx_header_cell("Currency", px(56.), false, p))
+            .child(Self::tx_header_cell("Tag", px(90.), false, p))
+    }
+
+    fn tx_header_cell(
+        label: &'static str,
+        width: Pixels,
+        flex: bool,
+        p: &Palette,
+    ) -> impl IntoElement {
+        div()
+            .when(flex, |el| el.flex_1().min_w_0())
+            .when(!flex, |el| el.w(width))
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text_secondary)
+            .child(label)
+    }
+
+    fn render_accounts(&self, p: &Palette, _cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .size_full()
+            .gap_2()
+            .p_2()
+            .child(
+                v_flex()
+                    .w(px(300.))
+                    .h_full()
+                    .gap_2()
+                    .child(Self::group(
+                        "Balance",
+                        p,
+                        v_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .text_xl()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(p.text)
+                                    .flex()
+                                    .justify_center()
+                                    .child(with_currency(
+                                        &format_comma_amount(self.account_total),
+                                        &self.default_symbol,
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(p.text_secondary)
+                                    .child(self.account_details.clone()),
+                            ),
+                    ))
+                    .child(
+                        Button::new("fin-balance-check")
+                            .primary()
+                            .icon(LucideIcon::Calculator)
+                            .label("Balance Check")
+                            .on_click(|_, _, _| {}),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(
+                        self.table_header(
+                            &["ID", "Name", "Balance", "Currency", "Liquid", "Cash"],
+                            p,
+                        ),
+                    )
+                    .child(
+                        v_flex()
+                            .id("fin-accounts")
+                            .flex_1()
+                            .overflow_y_scroll()
+                            .children(self.accounts.iter().map(|account| {
+                                let selected = self.selected_account == Some(account.id);
+                                let band = if account.is_cash {
+                                    p.hover
+                                } else if account.is_liquid {
+                                    p.selection
+                                } else {
+                                    p.tile_bg
+                                };
+                                h_flex()
+                                    .id(format!("fin-acc-{}", account.id))
+                                    .w_full()
+                                    .px_2()
+                                    .py_1()
+                                    .gap_2()
+                                    .bg(band)
+                                    .when(selected, |el| {
+                                        el.bg(p.selection).border_1().border_color(p.accent)
+                                    })
+                                    .child(
+                                        div()
+                                            .w(px(48.))
+                                            .text_xs()
+                                            .text_color(p.text_secondary)
+                                            .child(account.id.to_string()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .text_color(p.text)
+                                            .child(account.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .text_color(p.text)
+                                            .child(format_comma_amount(account.balance_major())),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .text_color(p.text)
+                                            .child(account.currency_code.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .text_color(p.text)
+                                            .child(if account.is_liquid { "👍" } else { "⛔" }),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .text_color(p.text)
+                                            .child(if account.is_cash { "💵" } else { "💳" }),
+                                    )
+                            })),
+                    ),
+            )
+    }
+
+    fn render_exchange(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        h_flex()
+            .size_full()
+            .gap_2()
+            .p_2()
+            .child(
+                v_flex().w(px(440.)).h_full().child(Self::group(
+                    "Currency Exchange",
+                    p,
+                    v_flex()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(div().w(px(90.)).text_sm().child("From:"))
+                                .child(div().flex_1().child(Select::new(&self.exchange_from)))
+                                .child(
+                                    div()
+                                        .w(px(120.))
+                                        .child(NumberInput::new(&self.exchange_from_amount)),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(div().w(px(90.)).text_sm().child("To:"))
+                                .child(div().flex_1().child(Select::new(&self.exchange_to)))
+                                .child(
+                                    div()
+                                        .w(px(120.))
+                                        .child(NumberInput::new(&self.exchange_to_amount)),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(div().w(px(90.)).text_sm().child("Rate:"))
+                                .child(div().flex_1().child(NumberInput::new(&self.exchange_rate)))
+                                .child(Button::new("fin-calc-to").label("Calculate to").on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.calculate_exchange_to(window, cx);
+                                    }),
+                                )),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(div().w(px(90.)).text_sm().child("Fee:"))
+                                .child(div().flex_1().child(NumberInput::new(&self.exchange_fee)))
+                                .child(Button::new("fin-calc-fee").label("Calculate Fee")),
+                        )
+                        .child(Self::labeled(
+                            "Description:",
+                            Input::new(&self.exchange_desc),
+                            p,
+                        ))
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(div().w(px(90.)).text_sm().child("Date:"))
+                                .child(self.date_field(
+                                    "fin-ex-date",
+                                    DateTarget::Exchange,
+                                    &self.exchange_date,
+                                    window,
+                                    p,
+                                    cx,
+                                )),
+                        )
+                        .child(
+                            Button::new("fin-add-ex")
+                                .primary()
+                                .label("Add Exchange")
+                                .on_click(cx.listener(|this, _, _, cx| this.add_exchange(cx))),
+                        ),
+                )),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(self.table_header(
+                        &[
+                            "ID",
+                            "From",
+                            "To",
+                            "Amount From",
+                            "Amount To",
+                            "Rate",
+                            "Fee",
+                            "Date",
+                            "Description",
+                            "Loss",
+                            "Today's Loss",
+                        ],
+                        p,
+                    ))
+                    .child(
+                        v_flex()
+                            .id("fin-exchanges")
+                            .flex_1()
+                            .overflow_y_scroll()
+                            .children(self.exchanges.iter().map(|row| {
+                                let loss = self.exchange_loss(row, Some(row.date.as_str()));
+                                let today_loss = self.exchange_loss(row, None);
+                                h_flex()
+                                    .id(format!("fin-ex-{}", row.id))
+                                    .w_full()
+                                    .px_2()
+                                    .py_1()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .w(px(48.))
+                                            .text_xs()
+                                            .text_color(p.text_secondary)
+                                            .child(row.id.to_string()),
+                                    )
+                                    .child(div().flex_1().text_sm().child(row.from_code.clone()))
+                                    .child(div().flex_1().text_sm().child(row.to_code.clone()))
+                                    .child(div().flex_1().text_sm().child(format_amount(
+                                        minor_to_major(row.amount_from_minor, row.from_subdivision),
+                                        true,
+                                        2,
+                                    )))
+                                    .child(div().flex_1().text_sm().child(format_amount(
+                                        minor_to_major(row.amount_to_minor, row.to_subdivision),
+                                        true,
+                                        2,
+                                    )))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .child(format_amount(row.rate, true, 4)),
+                                    )
+                                    .child(div().flex_1().text_sm().child(format_amount(
+                                        minor_to_major(row.fee_minor, row.from_subdivision),
+                                        true,
+                                        2,
+                                    )))
+                                    .child(div().flex_1().text_sm().child(row.date.clone()))
+                                    .child(div().flex_1().text_sm().child(row.description.clone()))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .child(format_amount(loss, true, 2)),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .child(format_amount(today_loss, true, 2)),
+                                    )
+                            })),
+                    ),
+            )
+    }
+
+    fn render_rates(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let code = Self::selected_text(&self.rates_currency, cx);
+        let series_code = if code.is_empty() || code.starts_with("All") {
+            "RUB".to_string()
+        } else {
+            code
+        };
+        let from = self.rates_from.read(cx).value().to_string();
+        let to = self.rates_to.read(cx).value().to_string();
+        let series = self
+            .db
+            .as_ref()
+            .and_then(|db| db.rate_series(&series_code, Some(&from), Some(&to)).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(date, rate)| (date, display_rate(rate)))
+            .collect::<Vec<_>>();
+        let series_name = self
+            .currencies
+            .iter()
+            .find(|currency| currency.code == series_code)
+            .map(|currency| currency.name.clone())
+            .unwrap_or_else(|| series_code.clone());
+        let chart_title = format!("Exchange Rate: {series_code} to USD ({series_name})");
+        h_flex()
+            .size_full()
+            .gap_2()
+            .p_2()
+            .child(
+                v_flex()
+                    .w(px(380.))
+                    .h_full()
+                    .gap_2()
+                    .child(Self::group(
+                        "Commands",
+                        p,
+                        v_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("fin-rates-update")
+                                    .primary()
+                                    .label("Update")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.status =
+                                            "Exchange rate download stays on the Python worker"
+                                                .into();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("fin-rates-refresh")
+                                    .label("Refresh Table")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.reload_rates(cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().text_sm().child("Delete the last"))
+                                    .child(
+                                        div().w(px(110.)).child(NumberInput::new(&self.rate_days)),
+                                    )
+                                    .child(div().text_sm().child("days"))
+                                    .child(
+                                        Button::new("fin-rates-delete").label("Delete").on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                let days = this
+                                                    .rate_days
+                                                    .read(cx)
+                                                    .value()
+                                                    .parse::<i64>()
+                                                    .unwrap_or(0);
+                                                if let Some(db) = this.db.as_ref() {
+                                                    let _ = db.delete_rates_last_days(days);
+                                                }
+                                                this.reload_rates(cx);
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().text_sm().child("For"))
+                                    .child(self.date_field(
+                                        "fin-rate-upd",
+                                        DateTarget::RateUpdate,
+                                        &self.rate_update_date,
+                                        window,
+                                        p,
+                                        cx,
+                                    ))
+                                    .child(
+                                        div()
+                                            .w(px(130.))
+                                            .child(NumberInput::new(&self.rate_update_value)),
+                                    )
+                                    .child(
+                                        Button::new("fin-rate-save").label("Update Rate").on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                let code =
+                                                    Self::selected_text(&this.rates_currency, cx);
+                                                let date = this
+                                                    .rate_update_date
+                                                    .read(cx)
+                                                    .value()
+                                                    .to_string();
+                                                let rate = parse_amount(
+                                                    &this.rate_update_value.read(cx).value(),
+                                                )
+                                                .unwrap_or(0.0);
+                                                if !code.starts_with("All") {
+                                                    if let Some(db) = this.db.as_ref() {
+                                                        let _ = db.update_rate(&code, &date, rate);
+                                                    }
+                                                }
+                                                this.reload_rates(cx);
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    ),
+                            ),
+                    ))
+                    .child(Self::group(
+                        "Filter For Table",
+                        p,
+                        v_flex()
+                            .gap_2()
+                            .child(Select::new(&self.rates_currency))
+                            .child(self.date_field(
+                                "fin-rates-from",
+                                DateTarget::RatesFrom,
+                                &self.rates_from,
+                                window,
+                                p,
+                                cx,
+                            ))
+                            .child(self.date_field(
+                                "fin-rates-to",
+                                DateTarget::RatesTo,
+                                &self.rates_to,
+                                window,
+                                p,
+                                cx,
+                            ))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("fin-rates-clear")
+                                            .label("Clear Filter")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.rates_currency.update(cx, |state, cx| {
+                                                    state.set_selected_index(
+                                                        Some(IndexPath::new(0)),
+                                                        window,
+                                                        cx,
+                                                    );
+                                                });
+                                                this.reload_rates(cx);
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("fin-rates-apply")
+                                            .primary()
+                                            .label("Apply Filter")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.reload_rates(cx);
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    )),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(Button::new("fin-rates-month").label("Last Month").on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    let today = CivilDate::today();
+                                    this.rates_from.update(cx, |s, cx| {
+                                        s.set_value(today.add_months(-1).format(), window, cx)
+                                    });
+                                    this.rates_to.update(cx, |s, cx| {
+                                        s.set_value(today.format(), window, cx)
+                                    });
+                                    this.reload_rates(cx);
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(Button::new("fin-rates-year").label("Last Year").on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    let today = CivilDate::today();
+                                    this.rates_from.update(cx, |s, cx| {
+                                        s.set_value(today.add_months(-12).format(), window, cx)
+                                    });
+                                    this.rates_to.update(cx, |s, cx| {
+                                        s.set_value(today.format(), window, cx)
+                                    });
+                                    this.reload_rates(cx);
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(Button::new("fin-rates-all").label("All Time").on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    let today = CivilDate::today();
+                                    let from = this
+                                        .db
+                                        .as_ref()
+                                        .and_then(|db| db.earliest_rate_date().ok().flatten())
+                                        .unwrap_or_else(|| today.format());
+                                    this.rates_from
+                                        .update(cx, |s, cx| s.set_value(from, window, cx));
+                                    this.rates_to.update(cx, |s, cx| {
+                                        s.set_value(today.format(), window, cx)
+                                    });
+                                    this.reload_rates(cx);
+                                    cx.notify();
+                                }),
+                            )),
+                    )
+                    .child(self.render_series_chart(
+                        &chart_title,
+                        &[("Rate".into(), series)],
+                        false,
+                        p,
+                    ))
+                    .child(self.table_header(&["From", "To", "Rate", "Date"], p))
+                    .child(
+                        v_flex()
+                            .id("fin-rates-table")
+                            .flex_1()
+                            .overflow_y_scroll()
+                            .children(self.rates.iter().map(|row| {
+                                h_flex()
+                                    .id(format!("fin-rate-{}", row.id))
+                                    .w_full()
+                                    .px_2()
+                                    .py_1()
+                                    .gap_2()
+                                    .child(div().w(px(48.)).text_sm().child(row.to_code.clone()))
+                                    .child(div().w(px(48.)).text_sm().child(row.from_code.clone()))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .child(format!("{:.6}", display_rate(row.rate))),
+                                    )
+                                    .child(div().w(px(100.)).text_sm().child(row.date.clone()))
+                            })),
+                    ),
+            )
+    }
+
+    fn render_charts(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        h_flex()
+            .size_full()
+            .gap_2()
+            .p_2()
+            .child(
+                v_flex()
+                    .w(px(440.))
+                    .h_full()
+                    .gap_2()
+                    .child(Self::group(
+                        "Type Of Chart",
+                        p,
+                        v_flex()
+                            .gap_1()
+                            .children(ChartKind::all().into_iter().map(|kind| {
+                                Radio::new(format!("fin-chart-{}", kind.label()))
+                                    .label(kind.label())
+                                    .checked(self.chart_kind == kind)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.chart_kind = kind;
+                                        this.reload_chart(cx);
+                                        cx.notify();
+                                    }))
+                            })),
+                    ))
+                    .child(div().text_sm().text_color(p.text).child("Categories:"))
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .flex_wrap()
+                            .child(Button::new("fin-cat-all").label("Select All").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.chart_categories =
+                                        this.categories.iter().map(|c| c.name.clone()).collect();
+                                    this.reload_chart(cx);
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(Button::new("fin-cat-none").label("Deselect All").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.chart_categories.clear();
+                                    this.reload_chart(cx);
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(
+                                Button::new("fin-cat-exp")
+                                    .label("Select only Expense")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.chart_categories = this
+                                            .expense_categories
+                                            .iter()
+                                            .map(|c| c.name.clone())
+                                            .collect();
+                                        this.reload_chart(cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("fin-cat-inc")
+                                    .label("Select only Income")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.chart_categories = this
+                                            .income_categories
+                                            .iter()
+                                            .map(|c| c.name.clone())
+                                            .collect();
+                                        this.reload_chart(cx);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        v_flex()
+                            .id("fin-chart-cats")
+                            .flex_1()
+                            .overflow_y_scroll()
+                            .children(self.categories.iter().map(|category| {
+                                let name = category.name.clone();
+                                let checked = self.chart_categories.contains(&name);
+                                Checkbox::new(format!("fin-chart-cat-{}", category.id))
+                                    .label(category_label(category))
+                                    .checked(checked)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.chart_categories.contains(&name) {
+                                            this.chart_categories.remove(&name);
+                                        } else {
+                                            this.chart_categories.insert(name.clone());
+                                        }
+                                        this.reload_chart(cx);
+                                        cx.notify();
+                                    }))
+                            })),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .gap_2()
+                    .child(self.render_chart_toolbar(window, p, cx))
+                    .child(self.render_series_chart(
+                        &self.chart_title,
+                        &self.chart_series,
+                        matches!(
+                            self.chart_kind,
+                            ChartKind::CompareLast | ChartKind::CompareSame
+                        ),
+                        p,
+                    )),
+            )
+    }
+
+    fn render_chart_toolbar(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        if self.chart_kind.uses_compare_months() {
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(div().text_sm().child("Number of months:"))
+                .child(
+                    div()
+                        .w(px(80.))
+                        .child(NumberInput::new(&self.compare_input)),
+                )
+                .child(
+                    Button::new("fin-chart-refresh")
+                        .label("Refresh")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.reload_chart(cx);
+                            cx.notify();
+                        })),
+                )
+        } else {
+            h_flex()
+                .gap_2()
+                .items_center()
+                .flex_wrap()
+                .child(div().text_sm().child("Period:"))
+                .child(
+                    div()
+                        .w(px(120.))
+                        .child(Select::new(&self.chart_period_select)),
+                )
+                .child(div().text_sm().child("From:"))
+                .child(self.date_field(
+                    "fin-chart-from",
+                    DateTarget::ChartFrom,
+                    &self.chart_from,
+                    window,
+                    p,
+                    cx,
+                ))
+                .child(div().text_sm().child("To:"))
+                .child(self.date_field(
+                    "fin-chart-to",
+                    DateTarget::ChartTo,
+                    &self.chart_to,
+                    window,
+                    p,
+                    cx,
+                ))
+                .child(
+                    Button::new("fin-chart-week")
+                        .label("Last week")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let today = CivilDate::today();
+                            this.chart_from.update(cx, |s, cx| {
+                                s.set_value(today.add_days(-7).format(), window, cx)
+                            });
+                            this.chart_to
+                                .update(cx, |s, cx| s.set_value(today.format(), window, cx));
+                            this.reload_chart(cx);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("fin-chart-month")
+                        .label("Last Month")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let today = CivilDate::today();
+                            this.chart_from.update(cx, |s, cx| {
+                                s.set_value(today.add_months(-1).format(), window, cx)
+                            });
+                            this.chart_to
+                                .update(cx, |s, cx| s.set_value(today.format(), window, cx));
+                            this.reload_chart(cx);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("fin-chart-year")
+                        .label("Last Year")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let today = CivilDate::today();
+                            this.chart_from.update(cx, |s, cx| {
+                                s.set_value(today.add_months(-12).format(), window, cx)
+                            });
+                            this.chart_to
+                                .update(cx, |s, cx| s.set_value(today.format(), window, cx));
+                            this.reload_chart(cx);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("fin-chart-all")
+                        .label("All Time")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let today = CivilDate::today();
+                            let from = this
+                                .db
+                                .as_ref()
+                                .and_then(|db| db.earliest_transaction_date().ok().flatten())
+                                .unwrap_or_else(|| today.format());
+                            this.chart_from
+                                .update(cx, |s, cx| s.set_value(from, window, cx));
+                            this.chart_to
+                                .update(cx, |s, cx| s.set_value(today.format(), window, cx));
+                            this.reload_chart(cx);
+                            cx.notify();
+                        })),
+                )
+        }
+    }
+
+    fn render_reports(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .size_full()
+            .gap_2()
+            .p_2()
+            .child(
+                v_flex()
+                    .w(px(300.))
+                    .h_full()
+                    .gap_2()
+                    .child(Self::group(
+                        "Generate Report",
+                        p,
+                        v_flex()
+                            .gap_1()
+                            .children(REPORT_TYPES.iter().enumerate().map(|(index, label)| {
+                                let selected = self.selected_report == index;
+                                div()
+                                    .id(format!("fin-report-{index}"))
+                                    .w_full()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .when(selected, |el| {
+                                        el.bg(p.selection).border_1().border_color(p.accent)
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.selected_report = index;
+                                        this.reload_report();
+                                        cx.notify();
+                                    }))
+                                    .child(div().text_sm().text_color(p.text).child(*label))
+                            })),
+                    ))
+                    .child(Self::group(
+                        "Quick Summary",
+                        p,
+                        v_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(p.success)
+                                    .child(format!(
+                                        "Total Income:\n{}",
+                                        format_amount_with_currency(
+                                            self.total_income,
+                                            &self.default_symbol
+                                        )
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(p.danger)
+                                    .child(format!(
+                                        "Total Expenses:\n{}",
+                                        format_amount_with_currency(
+                                            self.total_expense,
+                                            &self.default_symbol
+                                        )
+                                    )),
+                            ),
+                    )),
+            )
+            .child(
+                v_flex().flex_1().min_w_0().h_full().child(
+                    div()
+                        .id("fin-report-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_x_scroll()
+                        .overflow_y_scroll()
+                        .child(
+                            v_flex()
+                                .min_w(px((self.report_headers.len().max(1) as f32) * 108.))
+                                .child(self.report_table_header(p))
+                                .children(self.report_rows.iter().enumerate().map(|(i, row)| {
+                                    h_flex()
+                                        .id(format!("fin-report-row-{i}"))
+                                        .px_2()
+                                        .py_1()
+                                        .gap_2()
+                                        .children(row.iter().map(|cell| {
+                                            div()
+                                                .w(px(100.))
+                                                .flex_shrink_0()
+                                                .overflow_hidden()
+                                                .whitespace_nowrap()
+                                                .text_sm()
+                                                .text_color(p.text)
+                                                .child(cell.clone())
+                                        }))
+                                })),
+                        ),
+                ),
+            )
+    }
+
+    fn render_series_chart(
+        &self,
+        title: &str,
+        series: &[(String, Vec<(String, f64)>)],
+        by_day: bool,
+        p: &Palette,
+    ) -> impl IntoElement {
+        let mut y_min = 0.0_f64;
+        let mut y_max = 1.0_f64;
+        for (_, points) in series {
+            for (_, value) in points {
+                y_max = y_max.max(*value);
+                y_min = y_min.min(*value);
+            }
+        }
+        if (y_max - y_min).abs() < 0.001 {
+            y_max = y_min + 1.0;
+        }
+        let series = series.to_vec();
+        let labels = series
+            .first()
+            .map(|(_, pts)| pts.clone())
+            .unwrap_or_default();
+        let paint = series.clone();
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .gap_2()
+            .child(
+                div()
+                    .w_full()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .flex()
+                    .justify_center()
+                    .child(title.to_string()),
+            )
+            .child(
+                h_flex()
+                    .gap_3()
+                    .children(series.iter().enumerate().map(|(i, (name, _))| {
+                        div()
+                            .text_xs()
+                            .text_color(hexa(COMPARE_COLORS[i % COMPARE_COLORS.len()], 1.0))
+                            .child(name.clone())
+                    })),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h(px(280.))
+                    .w_full()
+                    .child({
+                        let grid = p.border;
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, window, _| {
+                                paint_axes(window, bounds, y_min, y_max, grid);
+                                for (i, (_, points)) in paint.iter().enumerate() {
+                                    paint_polyline(
+                                        window,
+                                        bounds,
+                                        points,
+                                        y_min,
+                                        y_max,
+                                        by_day,
+                                        hexa(COMPARE_COLORS[i % COMPARE_COLORS.len()], 1.0),
+                                    );
+                                }
+                            },
+                        )
+                        .absolute()
+                        .inset_0()
+                    })
+                    .child(chart_axis_labels(&labels, y_min, y_max, p.text_secondary)),
+            )
+    }
+
+    fn render_calendar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let model = self.cal;
+        let today = CivilDate::today();
+        let weeks = model.weeks();
+        let mut grid = v_flex().w(px(294.)).p_2().gap_1().child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .child(
+                    Button::new("fin-cal-prev")
+                        .ghost()
+                        .icon(LucideIcon::ChevronLeft)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cal.shift_months(-1);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(format!("{} {}", model.title_month(), model.title_year())),
+                )
+                .child(
+                    Button::new("fin-cal-next")
+                        .ghost()
+                        .icon(LucideIcon::ChevronRight)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cal.shift_months(1);
+                            cx.notify();
+                        })),
+                ),
+        );
+        grid = grid.child(h_flex().w_full().children(WEEKDAYS.iter().map(|label| {
+            div()
+                .flex_1()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .flex()
+                .justify_center()
+                .child(*label)
+        })));
+        for (week_i, week) in weeks.iter().enumerate() {
+            let mut row = h_flex().w_full().h(px(32.));
+            for (day_i, date) in week.iter().copied().enumerate() {
+                let selected = date == model.selected;
+                let in_month = date.month == model.view_month;
+                row = row.child(
+                    div()
+                        .id(("fin-cal", week_i * 7 + day_i))
+                        .flex_1()
+                        .h_full()
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.apply_calendar_date(date, window, cx);
+                        }))
+                        .child(
+                            div()
+                                .size_full()
+                                .rounded(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_sm()
+                                .text_color(if in_month { p.text } else { p.text_secondary })
+                                .when(selected, |el| {
+                                    el.border_1().border_color(p.accent).bg(p.selection)
+                                })
+                                .when(!selected && date == today, |el| el.text_color(p.accent))
+                                .child(date.day.to_string()),
+                        ),
+                );
+            }
+            grid = grid.child(row);
+        }
+        div()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .shadow_lg()
+            .child(grid)
+    }
+}
+
+impl Render for FinanceView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let page = match self.page {
+            Page::Transactions => self.render_transactions(window, &p, cx).into_any_element(),
+            Page::Accounts => self.render_accounts(&p, cx).into_any_element(),
+            Page::Exchange => self.render_exchange(window, &p, cx).into_any_element(),
+            Page::Rates => self.render_rates(window, &p, cx).into_any_element(),
+            Page::Charts => self.render_charts(window, &p, cx).into_any_element(),
+            Page::Reports => self.render_reports(&p, cx).into_any_element(),
+        };
+        v_flex()
+            .size_full()
+            .bg(p.window_bg)
+            .child(self.render_titlebar(window, cx))
+            .child(
+                h_flex().w_full().px_3().pt_2().child(
+                    TabBar::new("fin-tabs")
+                        .underline()
+                        .selected_index(self.page.index())
+                        .children([
+                            Tab::new().label("Transactions"),
+                            Tab::new().label("Accounts"),
+                            Tab::new().label("Currency Exchange"),
+                            Tab::new().label("Exchange Rates"),
+                            Tab::new().label("Charts"),
+                            Tab::new().label("Reports"),
+                        ])
+                        .on_click(cx.listener(|this, index: &usize, _, cx| {
+                            this.page = Page::from_index(*index);
+                            if this.page == Page::Rates {
+                                this.reload_rates(cx);
+                            }
+                            if this.page == Page::Charts {
+                                this.reload_chart(cx);
+                            }
+                            if this.page == Page::Reports {
+                                this.reload_report();
+                            }
+                            cx.notify();
+                        })),
+                ),
+            )
+            .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+            .child(
+                div()
+                    .w_full()
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(self.status.clone()),
+            )
+            .when(self.date_popup.is_some(), |el| {
+                let position = point(
+                    self.date_bounds.origin.x,
+                    self.date_bounds.bottom() + px(4.),
+                );
+                el.child(
+                    deferred(
+                        anchored()
+                            .position(position)
+                            .snap_to_window_with_margin(px(8.))
+                            .child(
+                                div()
+                                    .id("fin-date-popup")
+                                    .occlude()
+                                    .on_mouse_down_out(cx.listener(
+                                        |this, ev: &MouseDownEvent, _, cx| {
+                                            if !this.date_bounds.contains(&ev.position) {
+                                                this.date_popup = None;
+                                                cx.notify();
+                                            }
+                                        },
+                                    ))
+                                    .child(self.render_calendar(&p, cx)),
+                            ),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                )
+            })
+    }
+}
+
+pub fn open_finance_window(
+    dark: bool,
+    icon_path: PathBuf,
+    project_root: PathBuf,
+    cx: &mut App,
+) -> Task<anyhow::Result<AnyWindowHandle>> {
+    let mut options = TitleBar::window_options();
+    options.window_bounds = Some(crate::window_placement::app_window_bounds(cx));
+    options.window_background = WindowBackgroundAppearance::MicaBackdrop;
+    options.window_min_size = Some(size(px(1200.), px(760.)));
+    if let Some(titlebar) = options.titlebar.as_mut() {
+        titlebar.title = Some(WINDOW_TITLE.into());
+    }
+    let open = gpui_kit::open_window(options, cx, move |window, cx| {
+        window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        if icon_path.is_file() {
+            let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
+        }
+        let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
+        cx.new(|cx| FinanceView::new(caption_icon, project_root, dark, window, cx))
+    });
+    cx.spawn(async move |_| {
+        let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        Ok(handle)
+    })
+}
+
+fn group_points(daily: Vec<(String, f64)>, period: usize) -> Vec<(String, f64)> {
+    group_points_with(daily, period, true)
+}
+
+fn group_points_last(daily: Vec<(String, f64)>, period: usize) -> Vec<(String, f64)> {
+    group_points_with(daily, period, false)
+}
+
+fn group_points_with(daily: Vec<(String, f64)>, period: usize, sum: bool) -> Vec<(String, f64)> {
+    if period == 0 {
+        return daily;
+    }
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for (date, value) in daily {
+        let key = if period == 2 {
+            date.get(..4).unwrap_or(&date).to_string()
+        } else {
+            date.get(..7).unwrap_or(&date).to_string()
+        };
+        if let Some(last) = out.last_mut() {
+            if last.0 == key {
+                if sum {
+                    last.1 += value;
+                } else {
+                    last.1 = value;
+                }
+                continue;
+            }
+        }
+        out.push((key, value));
+    }
+    out
+}
+
+fn category_has_token(name: &str, token: &str) -> bool {
+    name.chars()
+        .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
+        .collect::<String>()
+        .to_lowercase()
+        .split_whitespace()
+        .any(|part| part == token)
+}
+
+fn expense_summary_sort_key(name: &str) -> u8 {
+    if category_has_token(name, "cafe") {
+        0
+    } else if category_has_token(name, "food") {
+        1
+    } else {
+        2
+    }
+}
+
+fn chart_plot_rect(bounds: Bounds<Pixels>) -> (f32, f32, f32, f32) {
+    let left = px_f32(bounds.origin.x) + 48.0;
+    let top = px_f32(bounds.origin.y) + 16.0;
+    let right = px_f32(bounds.origin.x) + px_f32(bounds.size.width) - 16.0;
+    let bottom = px_f32(bounds.origin.y) + px_f32(bounds.size.height) - 28.0;
+    (left, top, right, bottom)
+}
+
+fn y_to_px(value: f64, y_min: f64, y_max: f64, top: f32, bottom: f32) -> f32 {
+    let t = ((value - y_min) / (y_max - y_min)).clamp(0.0, 1.0) as f32;
+    bottom - t * (bottom - top)
+}
+
+fn paint_axes(window: &mut Window, bounds: Bounds<Pixels>, y_min: f64, y_max: f64, color: Hsla) {
+    let (left, top, right, bottom) = chart_plot_rect(bounds);
+    let mut builder = PathBuilder::stroke(px(1.));
+    builder.move_to(point(px(left), px(top)));
+    builder.line_to(point(px(left), px(bottom)));
+    builder.line_to(point(px(right), px(bottom)));
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+    for i in 0..=4 {
+        let value = y_min + (y_max - y_min) * (i as f64 / 4.0);
+        let y = y_to_px(value, y_min, y_max, top, bottom);
+        let mut grid = PathBuilder::stroke(px(1.));
+        grid.move_to(point(px(left), px(y)));
+        grid.line_to(point(px(right), px(y)));
+        if let Ok(path) = grid.build() {
+            window.paint_path(path, color);
+        }
+    }
+}
+
+fn paint_polyline(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    points: &[(String, f64)],
+    y_min: f64,
+    y_max: f64,
+    by_day: bool,
+    color: Hsla,
+) {
+    if points.is_empty() {
+        return;
+    }
+    let (left, top, right, bottom) = chart_plot_rect(bounds);
+    let n = points.len().max(1) as f32;
+    let mut builder = PathBuilder::stroke(px(1.8));
+    for (i, (label, value)) in points.iter().enumerate() {
+        let x = if by_day {
+            let day = label
+                .parse::<f32>()
+                .unwrap_or((i as f32) + 1.0)
+                .clamp(1.0, 31.0);
+            left + (right - left) * ((day - 1.0) / 30.0)
+        } else if points.len() == 1 {
+            (left + right) / 2.0
+        } else {
+            left + (right - left) * (i as f32 / (n - 1.0))
+        };
+        let y = y_to_px(*value, y_min, y_max, top, bottom);
+        if i == 0 {
+            builder.move_to(point(px(x), px(y)));
+        } else {
+            builder.line_to(point(px(x), px(y)));
+        }
+    }
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+}
+
+fn chart_axis_labels(
+    points: &[(String, f64)],
+    y_min: f64,
+    y_max: f64,
+    muted: Hsla,
+) -> impl IntoElement {
+    let mut labels = div().absolute().inset_0();
+    for i in 0..=4 {
+        let value = y_min + (y_max - y_min) * (i as f64 / 4.0);
+        let top_pct = 1.0 - (i as f32 / 4.0);
+        labels = labels.child(
+            div()
+                .absolute()
+                .left(px(4.))
+                .top(relative(top_pct * 0.82 + 0.04))
+                .text_xs()
+                .text_color(muted)
+                .child(format!("{value:.0}")),
+        );
+    }
+    if !points.is_empty() {
+        let step = (points.len() / 8).max(1);
+        for (i, (date, _)) in points.iter().enumerate() {
+            if i % step != 0 && i + 1 != points.len() {
+                continue;
+            }
+            let x_pct = if points.len() == 1 {
+                0.5
+            } else {
+                i as f32 / (points.len() - 1) as f32
+            };
+            labels = labels.child(
+                div()
+                    .absolute()
+                    .left(relative(0.08 + x_pct * 0.86))
+                    .bottom(px(4.))
+                    .text_xs()
+                    .text_color(muted)
+                    .child(date.clone()),
+            );
+        }
+    }
+    labels
+}
+
+// Keep unused import warnings down if helpers stay for later table edits.
+#[allow(dead_code)]
+fn _minor_round(amount: f64, subdivision: i64) -> i64 {
+    major_to_minor(amount, subdivision)
+}

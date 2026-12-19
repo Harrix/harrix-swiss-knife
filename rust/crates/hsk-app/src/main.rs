@@ -4,7 +4,9 @@ mod about_window;
 mod caption_chrome;
 mod catalog;
 mod commands_window;
+mod config;
 mod field_chrome;
+mod finance;
 mod fitness;
 mod fonts;
 mod food;
@@ -47,6 +49,7 @@ pub struct AppGlobals {
     gallery_window: ParkingMutex<Option<AnyWindowHandle>>,
     food_window: ParkingMutex<Option<AnyWindowHandle>>,
     fitness_window: ParkingMutex<Option<AnyWindowHandle>>,
+    finance_window: ParkingMutex<Option<AnyWindowHandle>>,
     launcher_window: ParkingMutex<Option<AnyWindowHandle>>,
 }
 
@@ -330,6 +333,45 @@ fn show_or_open_fitness_window(cx: &mut App) {
     .detach();
 }
 
+fn show_or_open_finance_window(cx: &mut App) {
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| g.finance_window.lock().clone());
+    if let Some(handle) = existing {
+        let _ = hsk_win::show_gpui_window(finance::WINDOW_TITLE);
+        let activated = handle
+            .update(cx, |_, window, _| {
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.finance_window.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let project_root = globals.project_root.clone();
+    let open = finance::open_finance_window(prefs.dark(), icon_path, project_root, cx);
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.finance_window.lock() = Some(handle);
+                }
+            });
+        }
+        Err(err) => eprintln!("failed to open Finance tracker: {err:#}"),
+    })
+    .detach();
+}
+
 fn toggle_quick_launcher(cx: &mut App) {
     if hsk_win::gpui_window_visible(quick_launcher::WINDOW_TITLE) {
         let _ = hsk_win::hide_gpui_window(quick_launcher::WINDOW_TITLE);
@@ -402,6 +444,10 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     }
     if action_id == "OnFitness" {
         show_or_open_fitness_window(cx);
+        return;
+    }
+    if action_id == "OnFinance" {
+        show_or_open_finance_window(cx);
         return;
     }
     if action_id == "OnQuickLauncher" {
@@ -539,6 +585,7 @@ fn run() -> Result<()> {
                 gallery_window: ParkingMutex::new(None),
                 food_window: ParkingMutex::new(None),
                 fitness_window: ParkingMutex::new(None),
+                finance_window: ParkingMutex::new(None),
                 launcher_window: ParkingMutex::new(None),
             });
 

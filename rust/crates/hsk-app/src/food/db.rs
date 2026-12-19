@@ -112,14 +112,11 @@ pub struct FoodDb {
 
 /// Resolve `sqlite_food` from `config/config.json`, with a project fallback.
 pub fn resolve_food_db_path(project_root: &Path) -> PathBuf {
-    let config_path = project_root.join("config").join("config.json");
-    if let Ok(text) = std::fs::read_to_string(&config_path) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-            if let Some(path) = value.get("sqlite_food").and_then(|v| v.as_str()) {
-                let configured = PathBuf::from(path);
-                if configured.is_file() {
-                    return configured;
-                }
+    if let Some(value) = crate::config::load_app_config(project_root) {
+        if let Some(path) = value.get("sqlite_food").and_then(|v| v.as_str()) {
+            let configured = PathBuf::from(path);
+            if configured.is_file() {
+                return configured;
             }
         }
     }
@@ -128,11 +125,7 @@ pub fn resolve_food_db_path(project_root: &Path) -> PathBuf {
 
 /// Load calorie bands from `config/config.json`.
 pub fn resolve_calorie_thresholds(project_root: &Path) -> CalorieThresholds {
-    let config_path = project_root.join("config").join("config.json");
-    let Ok(text) = std::fs::read_to_string(&config_path) else {
-        return CalorieThresholds::default();
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+    let Some(value) = crate::config::load_app_config(project_root) else {
         return CalorieThresholds::default();
     };
     let raw = value.get("food_calorie_thresholds");

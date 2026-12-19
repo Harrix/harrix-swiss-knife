@@ -128,14 +128,11 @@ pub struct FitnessDb {
 
 /// Resolve `sqlite_fitness` from `config/config.json`.
 pub fn resolve_fitness_db_path(project_root: &Path) -> PathBuf {
-    let config_path = project_root.join("config").join("config.json");
-    if let Ok(text) = std::fs::read_to_string(&config_path) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-            if let Some(path) = value.get("sqlite_fitness").and_then(|v| v.as_str()) {
-                let configured = PathBuf::from(path);
-                if configured.is_file() {
-                    return configured;
-                }
+    if let Some(value) = crate::config::load_app_config(project_root) {
+        if let Some(path) = value.get("sqlite_fitness").and_then(|v| v.as_str()) {
+            let configured = PathBuf::from(path);
+            if configured.is_file() {
+                return configured;
             }
         }
     }
@@ -144,18 +141,9 @@ pub fn resolve_fitness_db_path(project_root: &Path) -> PathBuf {
 
 /// First page size from `apps.initial_count`.
 pub fn resolve_initial_count(project_root: &Path) -> i64 {
-    let config_path = project_root.join("config").join("config.json");
-    let Ok(text) = std::fs::read_to_string(&config_path) else {
-        return 1000;
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return 1000;
-    };
-    value
-        .get("apps")
-        .and_then(|apps| apps.get("initial_count"))
-        .and_then(|v| v.as_i64())
-        .filter(|n| *n > 0)
+    crate::config::load_app_config(project_root)
+        .as_ref()
+        .map(crate::config::initial_count)
         .unwrap_or(1000)
 }
 

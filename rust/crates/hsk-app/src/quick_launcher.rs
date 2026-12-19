@@ -94,11 +94,7 @@ fn px_f32(value: Pixels) -> f32 {
 
 /// Load Markdown panel choices from `config.json`, matching `OnNewMarkdown`.
 pub fn load_markdown_choices(project_root: &Path) -> (bool, Vec<MarkdownChoice>) {
-    let config_path = project_root.join("config").join("config.json");
-    let Ok(text) = std::fs::read_to_string(config_path) else {
-        return (true, default_markdown_commands());
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+    let Some(value) = crate::config::load_app_config(project_root) else {
         return (true, default_markdown_commands());
     };
     let split = value
@@ -155,8 +151,7 @@ fn markdown_sort_key(title: &str) -> String {
 }
 
 pub fn quick_launcher_hotkey(project_root: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(project_root.join("config").join("config.json")).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let value = crate::config::load_app_config(project_root)?;
     let hotkeys = value.get("hotkeys")?.as_array()?;
     for entry in hotkeys {
         if entry.get("action").and_then(|v| v.as_str()) == Some("OnQuickLauncher") {

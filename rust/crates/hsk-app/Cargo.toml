@@ -13,6 +13,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 crossbeam-channel.workspace = true
 gpui-kit = { workspace = true, features = ["tree-sitter-python"] }
+harrix-rslib.workspace = true
 hsk-win.workspace = true
 image = { workspace = true, features = ["png", "jpeg", "webp"] }
 parking_lot.workspace = true

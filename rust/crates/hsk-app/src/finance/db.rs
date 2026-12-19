@@ -1,0 +1,1050 @@
+//! SQLite access for the Finance tracker — same `finance.db` as the Python app.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+
+use super::format::{major_to_minor, minor_to_major};
+
+/// Currency catalog row.
+#[derive(Clone, Debug)]
+pub struct Currency {
+    pub id: i64,
+    pub code: String,
+    #[allow(dead_code)]
+    pub name: String,
+    pub symbol: String,
+    pub subdivision: i64,
+}
+
+/// Category catalog row.
+#[derive(Clone, Debug)]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    pub category_type: i64,
+    pub icon: String,
+    pub name_local: String,
+    pub icon_lucide: String,
+}
+
+/// Account row.
+#[derive(Clone, Debug)]
+pub struct AccountRow {
+    pub id: i64,
+    pub name: String,
+    pub balance_minor: i64,
+    pub currency_code: String,
+    pub currency_id: i64,
+    pub subdivision: i64,
+    #[allow(dead_code)]
+    pub symbol: String,
+    pub is_liquid: bool,
+    pub is_cash: bool,
+}
+
+impl AccountRow {
+    pub fn balance_major(&self) -> f64 {
+        minor_to_major(self.balance_minor, self.subdivision)
+    }
+}
+
+/// Transaction log row.
+#[derive(Clone, Debug)]
+pub struct TransactionRow {
+    pub id: i64,
+    pub amount_minor: i64,
+    pub description: String,
+    pub description_en: String,
+    pub category_name: String,
+    pub category_type: i64,
+    pub category_icon: String,
+    pub category_local: String,
+    pub icon_lucide: String,
+    pub currency_id: i64,
+    pub currency_code: String,
+    #[allow(dead_code)]
+    pub symbol: String,
+    pub subdivision: i64,
+    pub date: String,
+    pub tag: String,
+}
+
+impl TransactionRow {
+    pub fn amount_major(&self) -> f64 {
+        minor_to_major(self.amount_minor, self.subdivision)
+    }
+
+    pub fn day(&self) -> &str {
+        self.date.get(..10).unwrap_or(self.date.as_str())
+    }
+
+    pub fn is_income(&self) -> bool {
+        self.category_type == 1
+    }
+}
+
+/// Currency exchange row.
+#[derive(Clone, Debug)]
+pub struct ExchangeRow {
+    pub id: i64,
+    pub from_code: String,
+    pub to_code: String,
+    pub amount_from_minor: i64,
+    pub amount_to_minor: i64,
+    pub from_subdivision: i64,
+    pub to_subdivision: i64,
+    pub rate: f64,
+    pub fee_minor: i64,
+    pub date: String,
+    pub description: String,
+}
+
+/// Exchange rate table row (USD quoted).
+#[derive(Clone, Debug)]
+pub struct RateRow {
+    pub id: i64,
+    pub from_code: String,
+    pub to_code: String,
+    pub rate: f64,
+    pub date: String,
+}
+
+/// Daily income / expense in default-currency major units.
+#[derive(Clone, Debug)]
+pub struct DayFlow {
+    pub date: String,
+    pub income: f64,
+    pub expense: f64,
+}
+
+/// Filters for the transactions table.
+#[derive(Clone, Debug, Default)]
+pub struct TxFilter {
+    pub description: Option<String>,
+    pub category_type: Option<i64>,
+    pub category_name: Option<String>,
+    pub currency_code: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+}
+
+/// Opened Finance database.
+pub struct FinanceDb {
+    conn: Connection,
+    pub path: PathBuf,
+}
+
+/// Resolve `sqlite_finance` from `config/config.json`.
+pub fn resolve_finance_db_path(project_root: &Path) -> PathBuf {
+    if let Some(config) = crate::config::load_app_config(project_root) {
+        if let Some(path) = config.get("sqlite_finance").and_then(|v| v.as_str()) {
+            let configured = PathBuf::from(path);
+            if configured.is_file() {
+                return configured;
+            }
+        }
+    }
+    project_root.join("databases").join("finance.db")
+}
+
+const TX_SELECT: &str = "
+    SELECT t._id, t.amount, t.description, IFNULL(t.description_en, ''),
+           cat.name, cat.type, IFNULL(cat.icon, ''), IFNULL(cat.name_local, ''),
+           IFNULL(cat.icon_lucide, ''),
+           c._id, c.code, c.symbol, c.subdivision, t.date,
+           COALESCE((
+             SELECT GROUP_CONCAT(tg.name, ', ')
+             FROM transaction_tags tt
+             JOIN tags tg ON tg._id = tt._id_tags
+             WHERE tt._id_transactions = t._id
+           ), IFNULL(t.tag, ''))
+    FROM transactions t
+    JOIN categories cat ON t._id_categories = cat._id
+    JOIN currencies c ON t._id_currencies = c._id
+";
+
+fn map_tx(row: &rusqlite::Row<'_>) -> rusqlite::Result<TransactionRow> {
+    Ok(TransactionRow {
+        id: row.get(0)?,
+        amount_minor: row.get(1)?,
+        description: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+        description_en: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+        category_name: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+        category_type: row.get(5)?,
+        category_icon: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
+        category_local: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+        icon_lucide: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+        currency_id: row.get(9)?,
+        currency_code: row.get::<_, Option<String>>(10)?.unwrap_or_default(),
+        symbol: row.get::<_, Option<String>>(11)?.unwrap_or_default(),
+        subdivision: row.get::<_, Option<i64>>(12)?.unwrap_or(100),
+        date: row.get::<_, Option<String>>(13)?.unwrap_or_default(),
+        tag: row.get::<_, Option<String>>(14)?.unwrap_or_default(),
+    })
+}
+
+impl FinanceDb {
+    /// Open `path`, creating the schema from `recover.sql` when the file is missing.
+    pub fn open(path: PathBuf, project_root: &Path) -> Result<Self> {
+        if !path.is_file() {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let recover = project_root.join("src/harrix_swiss_knife/apps/finance/recover.sql");
+            let conn = Connection::open(&path)
+                .with_context(|| format!("create finance db {}", path.display()))?;
+            if recover.is_file() {
+                let sql = std::fs::read_to_string(&recover)?;
+                conn.execute_batch(&sql)?;
+            }
+            return Ok(Self { conn, path });
+        }
+        let conn = Connection::open(&path)
+            .with_context(|| format!("open finance db {}", path.display()))?;
+        Ok(Self { conn, path })
+    }
+
+    pub fn currencies(&self) -> Result<Vec<Currency>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT _id, code, name, symbol, subdivision FROM currencies ORDER BY _id")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(Currency {
+                id: row.get(0)?,
+                code: row.get(1)?,
+                name: row.get(2)?,
+                symbol: row.get(3)?,
+                subdivision: row.get::<_, Option<i64>>(4)?.unwrap_or(100),
+            })
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn categories(&self) -> Result<Vec<Category>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT _id, name, type, IFNULL(icon, ''), IFNULL(name_local, ''), IFNULL(icon_lucide, '')
+             FROM categories ORDER BY type, name",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(Category {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                category_type: row.get(2)?,
+                icon: row.get(3)?,
+                name_local: row.get(4)?,
+                icon_lucide: row.get(5)?,
+            })
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn categories_by_type(&self, category_type: i64) -> Result<Vec<Category>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT _id, name, type, IFNULL(icon, ''), IFNULL(name_local, ''), IFNULL(icon_lucide, '')
+             FROM categories WHERE type = ?1 ORDER BY name",
+        )?;
+        let rows = stmt.query_map(params![category_type], |row| {
+            Ok(Category {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                category_type: row.get(2)?,
+                icon: row.get(3)?,
+                name_local: row.get(4)?,
+                icon_lucide: row.get(5)?,
+            })
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn category_id_by_name(&self, name: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT _id FROM categories WHERE name = ?1",
+                params![name],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn default_currency(&self) -> Result<(String, i64, String)> {
+        let stored: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'default_currency'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut currency_id = 1_i64;
+        if let Some(value) = stored {
+            if let Ok(id) = value.parse::<i64>() {
+                currency_id = id;
+            } else if let Some(found) = self.currency_by_code(&value)? {
+                return Ok((found.code, found.id, found.symbol));
+            }
+        }
+        if let Some(found) = self.currency_by_id(currency_id)? {
+            return Ok((found.code, found.id, found.symbol));
+        }
+        Ok(("RUB".into(), 1, "₽".into()))
+    }
+
+    pub fn currency_by_id(&self, id: i64) -> Result<Option<Currency>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT _id, code, name, symbol, subdivision FROM currencies WHERE _id = ?1",
+                params![id],
+                |row| {
+                    Ok(Currency {
+                        id: row.get(0)?,
+                        code: row.get(1)?,
+                        name: row.get(2)?,
+                        symbol: row.get(3)?,
+                        subdivision: row.get::<_, Option<i64>>(4)?.unwrap_or(100),
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn currency_by_code(&self, code: &str) -> Result<Option<Currency>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT _id, code, name, symbol, subdivision FROM currencies WHERE code = ?1",
+                params![code],
+                |row| {
+                    Ok(Currency {
+                        id: row.get(0)?,
+                        code: row.get(1)?,
+                        name: row.get(2)?,
+                        symbol: row.get(3)?,
+                        subdivision: row.get::<_, Option<i64>>(4)?.unwrap_or(100),
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn accounts(&self) -> Result<Vec<AccountRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT a._id, a.name, a.balance, c.code, c._id, c.subdivision, c.symbol,
+                    a.is_liquid, a.is_cash
+             FROM accounts a
+             JOIN currencies c ON a._id_currencies = c._id
+             ORDER BY a.name",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(AccountRow {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                balance_minor: row.get(2)?,
+                currency_code: row.get(3)?,
+                currency_id: row.get(4)?,
+                subdivision: row.get::<_, Option<i64>>(5)?.unwrap_or(100),
+                symbol: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
+                is_liquid: row.get::<_, i64>(7)? != 0,
+                is_cash: row.get::<_, i64>(8)? != 0,
+            })
+        })?;
+        let mut items: Vec<AccountRow> = rows.filter_map(Result::ok).collect();
+        items.sort_by(|a, b| {
+            let ga = (a.is_cash as i64, if a.is_liquid { 0 } else { 1 });
+            let gb = (b.is_cash as i64, if b.is_liquid { 0 } else { 1 });
+            ga.cmp(&gb)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        Ok(items)
+    }
+
+    pub fn transactions(
+        &self,
+        filter: &TxFilter,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<TransactionRow>> {
+        let mut sql = String::from(TX_SELECT);
+        let mut clauses: Vec<String> = Vec::new();
+        if filter.category_type.is_some() {
+            clauses.push("cat.type = :category_type".into());
+        }
+        if filter.category_name.as_ref().is_some_and(|s| !s.is_empty()) {
+            clauses.push("cat.name = :category_name".into());
+        }
+        if filter.currency_code.as_ref().is_some_and(|s| !s.is_empty()) {
+            clauses.push("c.code = :currency_code".into());
+        }
+        if filter.date_from.is_some() && filter.date_to.is_some() {
+            clauses.push("t.date BETWEEN :date_from AND :date_to".into());
+        }
+        if !clauses.is_empty() {
+            sql.push_str(" WHERE ");
+            sql.push_str(&clauses.join(" AND "));
+        }
+        sql.push_str(" ORDER BY t.date DESC, t._id DESC");
+        let description = filter
+            .description
+            .as_ref()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if description.is_none() {
+            sql.push_str(" LIMIT :limit OFFSET :offset");
+        }
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut named: Vec<(&str, &dyn rusqlite::ToSql)> = Vec::new();
+        let category_type = filter.category_type.unwrap_or(0);
+        let category_name = filter.category_name.clone().unwrap_or_default();
+        let currency_code = filter.currency_code.clone().unwrap_or_default();
+        let date_from = filter.date_from.clone().unwrap_or_default();
+        let date_to = filter.date_to.clone().unwrap_or_default();
+        if filter.category_type.is_some() {
+            named.push((":category_type", &category_type));
+        }
+        if filter.category_name.as_ref().is_some_and(|s| !s.is_empty()) {
+            named.push((":category_name", &category_name));
+        }
+        if filter.currency_code.as_ref().is_some_and(|s| !s.is_empty()) {
+            named.push((":currency_code", &currency_code));
+        }
+        if filter.date_from.is_some() && filter.date_to.is_some() {
+            named.push((":date_from", &date_from));
+            named.push((":date_to", &date_to));
+        }
+        if description.is_none() {
+            named.push((":limit", &limit));
+            named.push((":offset", &offset));
+        }
+        let mut rows = stmt.query(named.as_slice())?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(map_tx(row)?);
+        }
+        if let Some(needle) = description {
+            let folded = needle.to_lowercase();
+            out.retain(|row| {
+                row.description.to_lowercase().contains(&folded)
+                    || row.description_en.to_lowercase().contains(&folded)
+            });
+            let start = offset.max(0) as usize;
+            out = out
+                .into_iter()
+                .skip(start)
+                .take(limit.max(0) as usize)
+                .collect();
+        }
+        Ok(out)
+    }
+
+    #[allow(dead_code)]
+    pub fn transaction_count(&self, filter: &TxFilter) -> Result<i64> {
+        Ok(self.transactions(filter, i64::MAX, 0)?.len() as i64)
+    }
+
+    pub fn add_transaction(
+        &self,
+        amount_major: f64,
+        description: &str,
+        category_id: i64,
+        currency_id: i64,
+        date: &str,
+        tag: &str,
+    ) -> Result<()> {
+        let subdivision = self
+            .currency_by_id(currency_id)?
+            .map(|c| c.subdivision)
+            .unwrap_or(100);
+        let amount = major_to_minor(amount_major, subdivision);
+        self.conn.execute(
+            "INSERT INTO transactions (amount, description, _id_categories, _id_currencies, date, tag, description_en)
+             VALUES (?1, ?2, ?3, ?4, ?5, '', NULL)",
+            params![amount, description.trim(), category_id, currency_id, date],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        self.set_transaction_tags(id, tag)?;
+        Ok(())
+    }
+
+    fn set_transaction_tags(&self, transaction_id: i64, tag_text: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM transaction_tags WHERE _id_transactions = ?1",
+            params![transaction_id],
+        )?;
+        let names: Vec<String> = tag_text
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        for name in &names {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO tags (name) VALUES (?1)",
+                params![name],
+            )?;
+            let tag_id: i64 = self.conn.query_row(
+                "SELECT _id FROM tags WHERE name = ?1",
+                params![name],
+                |row| row.get(0),
+            )?;
+            self.conn.execute(
+                "INSERT OR IGNORE INTO transaction_tags (_id_transactions, _id_tags) VALUES (?1, ?2)",
+                params![transaction_id, tag_id],
+            )?;
+        }
+        let joined = names.join(", ");
+        self.conn.execute(
+            "UPDATE transactions SET tag = ?1 WHERE _id = ?2",
+            params![joined, transaction_id],
+        )?;
+        Ok(())
+    }
+
+    fn has_rates(&self) -> bool {
+        self.conn
+            .query_row("SELECT 1 FROM exchange_rates LIMIT 1", [], |_| Ok(()))
+            .optional()
+            .ok()
+            .flatten()
+            .is_some()
+    }
+
+    fn conversion_sql(&self, currency_id: i64, use_tx_date: bool) -> Result<(String, String)> {
+        if !self.has_rates() {
+            return Ok((String::new(), "t.amount".into()));
+        }
+        let usd_id = self.currency_by_code("USD")?.map(|c| c.id).unwrap_or(-1);
+        let (source_date, target_date, direct_date) = if use_tx_date {
+            (
+                "AND ser2.date <= t.date",
+                "AND ter2.date <= t.date",
+                "AND er2.date <= t.date",
+            )
+        } else {
+            (
+                "AND ser2.date <= date('now')",
+                "AND ter2.date <= date('now')",
+                "AND er2.date <= date('now')",
+            )
+        };
+        if currency_id == usd_id {
+            let join = format!(
+                "LEFT JOIN exchange_rates er ON er._id_currency = t._id_currencies
+                   AND er.date = (
+                     SELECT MAX(date) FROM exchange_rates er2
+                     WHERE er2._id_currency = t._id_currencies {direct_date}
+                   )"
+            );
+            let case_sql = format!(
+                "CASE WHEN t._id_currencies = {currency_id} THEN t.amount
+                      ELSE COALESCE(er.rate * t.amount, t.amount) END"
+            );
+            return Ok((join, case_sql));
+        }
+        let join = format!(
+            "LEFT JOIN exchange_rates source_er ON source_er._id_currency = t._id_currencies
+               AND source_er.date = (
+                 SELECT MAX(date) FROM exchange_rates ser2
+                 WHERE ser2._id_currency = t._id_currencies {source_date}
+               )
+             LEFT JOIN exchange_rates target_er ON target_er._id_currency = {currency_id}
+               AND target_er.date = (
+                 SELECT MAX(date) FROM exchange_rates ter2
+                 WHERE ter2._id_currency = {currency_id} {target_date}
+               )"
+        );
+        let case_sql = format!(
+            "CASE
+               WHEN t._id_currencies = {currency_id} THEN t.amount
+               WHEN t._id_currencies = {usd_id} THEN COALESCE(t.amount / NULLIF(target_er.rate, 0), t.amount)
+               ELSE COALESCE(source_er.rate * t.amount / NULLIF(target_er.rate, 0), t.amount)
+             END"
+        );
+        Ok((join, case_sql))
+    }
+
+    pub fn income_vs_expenses(
+        &self,
+        currency_id: i64,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+    ) -> Result<(f64, f64)> {
+        let (join, conv) = self.conversion_sql(currency_id, true)?;
+        let mut where_extra = String::new();
+        if date_from.is_some() && date_to.is_some() {
+            where_extra = " AND t.date BETWEEN ?1 AND ?2".into();
+        }
+        let income_sql = format!(
+            "SELECT COALESCE(SUM({conv}), 0) FROM transactions t
+             JOIN categories cat ON t._id_categories = cat._id
+             {join}
+             WHERE cat.type = 1{where_extra}"
+        );
+        let expense_sql = format!(
+            "SELECT COALESCE(SUM({conv}), 0) FROM transactions t
+             JOIN categories cat ON t._id_categories = cat._id
+             {join}
+             WHERE cat.type = 0{where_extra}"
+        );
+        let income_minor: f64 = if let (Some(from), Some(to)) = (date_from, date_to) {
+            self.conn
+                .query_row(&income_sql, params![from, to], |row| row.get(0))?
+        } else {
+            self.conn.query_row(&income_sql, [], |row| row.get(0))?
+        };
+        let expense_minor: f64 = if let (Some(from), Some(to)) = (date_from, date_to) {
+            self.conn
+                .query_row(&expense_sql, params![from, to], |row| row.get(0))?
+        } else {
+            self.conn.query_row(&expense_sql, [], |row| row.get(0))?
+        };
+        Ok((income_minor / 100.0, expense_minor / 100.0))
+    }
+
+    pub fn daily_flow(
+        &self,
+        currency_id: i64,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+    ) -> Result<Vec<DayFlow>> {
+        let (join, conv) = self.conversion_sql(currency_id, true)?;
+        let mut where_extra = String::new();
+        if date_from.is_some() && date_to.is_some() {
+            where_extra = " AND t.date BETWEEN ?1 AND ?2".into();
+        }
+        let sql = format!(
+            "SELECT substr(t.date, 1, 10),
+                    COALESCE(SUM(CASE WHEN cat.type = 1 THEN {conv} ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN cat.type = 0 THEN {conv} ELSE 0 END), 0)
+             FROM transactions t
+             JOIN categories cat ON t._id_categories = cat._id
+             {join}
+             WHERE 1=1{where_extra}
+             GROUP BY substr(t.date, 1, 10)
+             ORDER BY substr(t.date, 1, 10)"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut out = Vec::new();
+        let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<DayFlow> {
+            Ok(DayFlow {
+                date: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                income: row.get::<_, f64>(1)? / 100.0,
+                expense: row.get::<_, f64>(2)? / 100.0,
+            })
+        };
+        if let (Some(from), Some(to)) = (date_from, date_to) {
+            let rows = stmt.query_map(params![from, to], map_row)?;
+            out.extend(rows.filter_map(Result::ok));
+        } else {
+            let rows = stmt.query_map([], map_row)?;
+            out.extend(rows.filter_map(Result::ok));
+        }
+        Ok(out)
+    }
+
+    pub fn category_expense_totals(
+        &self,
+        currency_id: i64,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+        selected: &[String],
+    ) -> Result<Vec<(String, f64)>> {
+        let (join, conv) = self.conversion_sql(currency_id, true)?;
+        let mut where_extra = String::from(" WHERE cat.type = 0");
+        if date_from.is_some() && date_to.is_some() {
+            where_extra.push_str(" AND t.date BETWEEN ?1 AND ?2");
+        }
+        let sql = format!(
+            "SELECT cat.name, COALESCE(SUM({conv}), 0)
+             FROM transactions t
+             JOIN categories cat ON t._id_categories = cat._id
+             {join}
+             {where_extra}
+             GROUP BY cat.name
+             ORDER BY 2 DESC"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut out = Vec::new();
+        let collect = |row: &rusqlite::Row<'_>| -> rusqlite::Result<(String, f64)> {
+            Ok((
+                row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                row.get::<_, f64>(1)? / 100.0,
+            ))
+        };
+        if let (Some(from), Some(to)) = (date_from, date_to) {
+            let rows = stmt.query_map(params![from, to], collect)?;
+            out.extend(rows.filter_map(Result::ok));
+        } else {
+            let rows = stmt.query_map([], collect)?;
+            out.extend(rows.filter_map(Result::ok));
+        }
+        if !selected.is_empty() {
+            out.retain(|(name, _)| selected.iter().any(|item| item == name));
+        }
+        Ok(out)
+    }
+
+    /// Yearly expense totals by category name, in default-currency major units.
+    pub fn yearly_expense_by_category(
+        &self,
+        currency_id: i64,
+    ) -> Result<Vec<(String, String, f64)>> {
+        let (join, conv) = self.conversion_sql(currency_id, true)?;
+        let sql = format!(
+            "SELECT strftime('%Y', t.date), cat.name, COALESCE(SUM({conv}), 0)
+             FROM transactions t
+             JOIN categories cat ON t._id_categories = cat._id
+             {join}
+             WHERE cat.type = 0
+             GROUP BY strftime('%Y', t.date), cat.name
+             ORDER BY 1, 2"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                row.get::<_, f64>(2)? / 100.0,
+            ))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    /// Monthly expense totals by category name, in default-currency major units.
+    pub fn monthly_expense_by_category(
+        &self,
+        currency_id: i64,
+    ) -> Result<Vec<(String, String, f64)>> {
+        let (join, conv) = self.conversion_sql(currency_id, true)?;
+        let sql = format!(
+            "SELECT strftime('%Y-%m', t.date), cat.name, COALESCE(SUM({conv}), 0)
+             FROM transactions t
+             JOIN categories cat ON t._id_categories = cat._id
+             {join}
+             WHERE cat.type = 0
+             GROUP BY strftime('%Y-%m', t.date), cat.name
+             ORDER BY 1, 2"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                row.get::<_, f64>(2)? / 100.0,
+            ))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn monthly_income_expense(&self, currency_id: i64) -> Result<Vec<(String, f64, f64)>> {
+        let (join, conv) = self.conversion_sql(currency_id, true)?;
+        let sql = format!(
+            "SELECT strftime('%Y-%m', t.date),
+                    COALESCE(SUM(CASE WHEN cat.type = 1 THEN {conv} ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN cat.type = 0 THEN {conv} ELSE 0 END), 0)
+             FROM transactions t
+             JOIN categories cat ON t._id_categories = cat._id
+             {join}
+             GROUP BY strftime('%Y-%m', t.date)
+             ORDER BY 1"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                row.get::<_, f64>(1)? / 100.0,
+                row.get::<_, f64>(2)? / 100.0,
+            ))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn yearly_income_expense(&self, currency_id: i64) -> Result<Vec<(String, f64, f64)>> {
+        let (join, conv) = self.conversion_sql(currency_id, true)?;
+        let sql = format!(
+            "SELECT strftime('%Y', t.date),
+                    COALESCE(SUM(CASE WHEN cat.type = 1 THEN {conv} ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN cat.type = 0 THEN {conv} ELSE 0 END), 0)
+             FROM transactions t
+             JOIN categories cat ON t._id_categories = cat._id
+             {join}
+             GROUP BY strftime('%Y', t.date)
+             ORDER BY 1"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                row.get::<_, f64>(1)? / 100.0,
+                row.get::<_, f64>(2)? / 100.0,
+            ))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn total_accounts_balance(&self, currency_id: i64) -> Result<f64> {
+        let accounts = self.accounts()?;
+        let mut total = 0.0;
+        for account in accounts {
+            total += self.convert_amount(
+                account.balance_major(),
+                account.currency_id,
+                currency_id,
+                None,
+            )?;
+        }
+        Ok(total)
+    }
+
+    pub fn currency_account_totals(&self) -> Result<HashMap<String, f64>> {
+        let mut map = HashMap::new();
+        for account in self.accounts()? {
+            *map.entry(account.currency_code.clone()).or_insert(0.0) += account.balance_major();
+        }
+        Ok(map)
+    }
+
+    pub fn convert_amount(
+        &self,
+        amount: f64,
+        from_id: i64,
+        to_id: i64,
+        date: Option<&str>,
+    ) -> Result<f64> {
+        if from_id == to_id {
+            return Ok(amount);
+        }
+        let usd = self.currency_by_code("USD")?.map(|c| c.id);
+        let rate = |currency_id: i64| -> Result<Option<f64>> {
+            if usd == Some(currency_id) {
+                return Ok(Some(1.0));
+            }
+            let value = if let Some(day) = date {
+                self.conn
+                    .query_row(
+                        "SELECT rate FROM exchange_rates
+                         WHERE _id_currency = ?1 AND date <= ?2
+                         ORDER BY date DESC LIMIT 1",
+                        params![currency_id, day],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+            } else {
+                self.conn
+                    .query_row(
+                        "SELECT rate FROM exchange_rates
+                         WHERE _id_currency = ?1 AND date <= date('now')
+                         ORDER BY date DESC LIMIT 1",
+                        params![currency_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+            };
+            Ok(value)
+        };
+        let from_rate = rate(from_id)?.unwrap_or(1.0);
+        let to_rate = rate(to_id)?.unwrap_or(1.0);
+        if to_rate == 0.0 {
+            return Ok(amount);
+        }
+        Ok(amount * from_rate / to_rate)
+    }
+
+    pub fn exchanges(&self) -> Result<Vec<ExchangeRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT ce._id, cf.code, ct.code, ce.amount_from, ce.amount_to,
+                    cf.subdivision, ct.subdivision, ce.exchange_rate, IFNULL(ce.fee, 0),
+                    ce.date, IFNULL(ce.description, '')
+             FROM currency_exchanges ce
+             JOIN currencies cf ON ce._id_currency_from = cf._id
+             JOIN currencies ct ON ce._id_currency_to = ct._id
+             ORDER BY ce.date DESC, ce._id DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(ExchangeRow {
+                id: row.get(0)?,
+                from_code: row.get(1)?,
+                to_code: row.get(2)?,
+                amount_from_minor: row.get(3)?,
+                amount_to_minor: row.get(4)?,
+                from_subdivision: row.get::<_, Option<i64>>(5)?.unwrap_or(100),
+                to_subdivision: row.get::<_, Option<i64>>(6)?.unwrap_or(100),
+                rate: row.get::<_, Option<f64>>(7)?.unwrap_or(0.0),
+                fee_minor: row.get(8)?,
+                date: row.get::<_, Option<String>>(9)?.unwrap_or_default(),
+                description: row.get(10)?,
+            })
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn add_exchange(
+        &self,
+        from_id: i64,
+        to_id: i64,
+        amount_from: f64,
+        amount_to: f64,
+        rate: f64,
+        fee: f64,
+        date: &str,
+        description: &str,
+    ) -> Result<()> {
+        let from = self.currency_by_id(from_id)?.context("from currency")?;
+        let to = self.currency_by_id(to_id)?.context("to currency")?;
+        self.conn.execute(
+            "INSERT INTO currency_exchanges
+             (_id_currency_from, _id_currency_to, amount_from, amount_to, exchange_rate, fee, date, description)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                from_id,
+                to_id,
+                major_to_minor(amount_from, from.subdivision),
+                major_to_minor(amount_to, to.subdivision),
+                rate,
+                major_to_minor(fee, from.subdivision),
+                date,
+                description
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn rates(
+        &self,
+        currency_code: Option<&str>,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<RateRow>> {
+        let mut sql = String::from(
+            "SELECT er._id, 'USD', c.code, er.rate, er.date
+             FROM exchange_rates er
+             JOIN currencies c ON er._id_currency = c._id
+             WHERE 1=1",
+        );
+        if currency_code.is_some() {
+            sql.push_str(" AND c.code = ?1");
+        }
+        if date_from.is_some() && date_to.is_some() {
+            if currency_code.is_some() {
+                sql.push_str(" AND er.date BETWEEN ?2 AND ?3");
+            } else {
+                sql.push_str(" AND er.date BETWEEN ?1 AND ?2");
+            }
+        }
+        sql.push_str(" ORDER BY er.date DESC, er._id DESC LIMIT ");
+        sql.push_str(&limit.max(1).to_string());
+        let mut stmt = self.conn.prepare(&sql)?;
+        let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<RateRow> {
+            Ok(RateRow {
+                id: row.get(0)?,
+                from_code: row.get(1)?,
+                to_code: row.get(2)?,
+                rate: row.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+                date: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+            })
+        };
+        let rows = match (currency_code, date_from, date_to) {
+            (Some(code), Some(from), Some(to)) => {
+                stmt.query_map(params![code, from, to], map_row)?
+            }
+            (Some(code), _, _) => stmt.query_map(params![code], map_row)?,
+            (None, Some(from), Some(to)) => stmt.query_map(params![from, to], map_row)?,
+            _ => stmt.query_map([], map_row)?,
+        };
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn rate_series(
+        &self,
+        currency_code: &str,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+    ) -> Result<Vec<(String, f64)>> {
+        let mut sql = String::from(
+            "SELECT er.date, er.rate
+             FROM exchange_rates er
+             JOIN currencies c ON er._id_currency = c._id
+             WHERE c.code = ?1",
+        );
+        if date_from.is_some() && date_to.is_some() {
+            sql.push_str(" AND er.date BETWEEN ?2 AND ?3");
+        }
+        sql.push_str(" ORDER BY er.date ASC");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let map_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<(String, f64)> {
+            Ok((
+                row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                row.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+            ))
+        };
+        let rows = if let (Some(from), Some(to)) = (date_from, date_to) {
+            stmt.query_map(params![currency_code, from, to], map_row)?
+        } else {
+            stmt.query_map(params![currency_code], map_row)?
+        };
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn update_rate(&self, currency_code: &str, date: &str, rate: f64) -> Result<()> {
+        let currency = self
+            .currency_by_code(currency_code)
+            .ok()
+            .flatten()
+            .context("currency")?;
+        let existing: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT _id FROM exchange_rates WHERE _id_currency = ?1 AND date = ?2",
+                params![currency.id, date],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(id) = existing {
+            self.conn.execute(
+                "UPDATE exchange_rates SET rate = ?1 WHERE _id = ?2",
+                params![rate, id],
+            )?;
+        } else {
+            self.conn.execute(
+                "INSERT INTO exchange_rates (_id_currency, rate, date) VALUES (?1, ?2, ?3)",
+                params![currency.id, rate, date],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn delete_rates_last_days(&self, days: i64) -> Result<usize> {
+        let changed = self.conn.execute(
+            "DELETE FROM exchange_rates WHERE date >= date('now', ?1)",
+            params![format!("-{days} days")],
+        )?;
+        Ok(changed)
+    }
+
+    pub fn earliest_transaction_date(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT MIN(date) FROM transactions WHERE date IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    pub fn earliest_rate_date(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT MIN(date) FROM exchange_rates WHERE date IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+}
