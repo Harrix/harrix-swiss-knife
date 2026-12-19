@@ -11,6 +11,7 @@ mod icons_model;
 mod icons_thumbs;
 mod icons_window;
 mod ipc;
+mod soft_calendar;
 mod window_placement;
 mod worker;
 

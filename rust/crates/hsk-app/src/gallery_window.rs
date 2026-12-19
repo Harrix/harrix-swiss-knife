@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::skeleton::Skeleton;
@@ -21,6 +22,10 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::{h_flex, v_flex, Icon, IconName, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+
+use crate::soft_calendar::{
+    month_labels, CivilDate, SoftCalPanel, SoftCalendarModel, POPUP_WIDTH, WEEKDAYS,
+};
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 /// Expanded nav width — Python `FluentNavigationWindow`.
@@ -46,6 +51,12 @@ enum Page {
     Pickers,
     Editors,
     System,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CalTarget {
+    Popup,
+    Inline,
 }
 
 impl Page {
@@ -188,10 +199,17 @@ pub struct GalleryView {
     name_input: Entity<InputState>,
     search_input: Entity<InputState>,
     date_input: Entity<InputState>,
+    apps_date_input: Entity<InputState>,
     editor_input: Entity<InputState>,
     sidebar_scroll: ScrollHandle,
     page_scroll: ScrollHandle,
     status: String,
+    date_field_date: CivilDate,
+    date_popup_open: bool,
+    date_popup_cal: SoftCalendarModel,
+    inline_cal: SoftCalendarModel,
+    date_field_bounds: Bounds<Pixels>,
+    _apps_date_sub: Subscription,
 }
 
 impl GalleryView {
@@ -208,6 +226,22 @@ impl GalleryView {
             false
         });
         apply_theme(dark, cx);
+        let today = CivilDate::today();
+        let apps_date_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("yyyy-MM-dd")
+                .default_value(today.format())
+        });
+        let apps_date_sub =
+            cx.subscribe(&apps_date_input, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    if let Some(date) = CivilDate::parse(&input.read(cx).value()) {
+                        this.date_field_date = date;
+                        this.date_popup_cal.select(date);
+                        cx.notify();
+                    }
+                }
+            });
         Self {
             caption_icon,
             project_root,
@@ -221,10 +255,17 @@ impl GalleryView {
             name_input: cx.new(|cx| InputState::new(window, cx).placeholder("Name / amount peer")),
             search_input: cx.new(|cx| InputState::new(window, cx).placeholder("Search…")),
             date_input: cx.new(|cx| InputState::new(window, cx).placeholder("yyyy-MM-dd")),
+            apps_date_input,
             editor_input: cx.new(|cx| InputState::new(window, cx).placeholder("Editor text…")),
             sidebar_scroll: ScrollHandle::new(),
             page_scroll: ScrollHandle::new(),
             status: "GPUI gallery · Classic… opens the Python Fluent showcase".into(),
+            date_field_date: today,
+            date_popup_open: false,
+            date_popup_cal: SoftCalendarModel::from_date(today),
+            inline_cal: SoftCalendarModel::today(),
+            date_field_bounds: Bounds::default(),
+            _apps_date_sub: apps_date_sub,
         }
     }
 
@@ -404,6 +445,7 @@ impl GalleryView {
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.page = page;
+                        this.date_popup_open = false;
                         this.page_scroll.set_offset(point(px(0.), px(0.)));
                         cx.notify();
                     })),
@@ -513,11 +555,12 @@ impl GalleryView {
                             .child(Button::new("g-ok").success().label("Success"))
                             .child(Button::new("g-del").danger().label("Danger")),
                     ))
-                    .child(Self::section_title("Date / name fields", &p))
+                    .child(Self::section_title("Date field (SoftCalendar popup)", &p))
                     .child(Self::card(
                         &p,
                         h_flex()
                             .gap_2()
+                            .items_center()
                             .child(
                                 crate::field_chrome::wrap(
                                     &self.name_input,
@@ -526,15 +569,10 @@ impl GalleryView {
                                     Input::new(&self.name_input).w(px(220.)),
                                 ),
                             )
-                            .child(
-                                crate::field_chrome::wrap(
-                                    &self.date_input,
-                                    window,
-                                    cx,
-                                    Input::new(&self.date_input).w(px(140.)),
-                                ),
-                            ),
+                            .child(self.render_date_field(&p, window, cx)),
                     ))
+                    .child(Self::section_title("SoftCalendar (inline)", &p))
+                    .child(self.render_soft_calendar(CalTarget::Inline, &p, cx))
                     .child(Self::section_title("Form chrome", &p))
                     .child(Self::card(
                         &p,
@@ -834,6 +872,533 @@ impl GalleryView {
             )
             .into_any_element()
     }
+
+    fn cal_model(&self, target: CalTarget) -> SoftCalendarModel {
+        match target {
+            CalTarget::Popup => self.date_popup_cal,
+            CalTarget::Inline => self.inline_cal,
+        }
+    }
+
+    fn cal_model_mut(&mut self, target: CalTarget) -> &mut SoftCalendarModel {
+        match target {
+            CalTarget::Popup => &mut self.date_popup_cal,
+            CalTarget::Inline => &mut self.inline_cal,
+        }
+    }
+
+    fn toggle_date_popup(&mut self, cx: &mut Context<Self>) {
+        if self.date_popup_open {
+            self.date_popup_open = false;
+        } else {
+            if let Some(date) = CivilDate::parse(&self.apps_date_input.read(cx).value()) {
+                self.date_field_date = date;
+            }
+            self.date_popup_cal = SoftCalendarModel::from_date(self.date_field_date);
+            self.date_popup_open = true;
+        }
+        cx.notify();
+    }
+
+    fn apply_popup_date(&mut self, date: CivilDate, window: &mut Window, cx: &mut Context<Self>) {
+        self.date_field_date = date;
+        self.date_popup_cal.select(date);
+        self.apps_date_input.update(cx, |state, cx| {
+            state.set_value(date.format(), window, cx);
+        });
+        self.date_popup_open = false;
+        cx.notify();
+    }
+
+    fn render_date_field(
+        &self,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let entity = cx.entity();
+        let calendar_icon = div()
+            .id("apps-date-cal-icon")
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_date_popup(cx)))
+            .child(
+                Icon::new(LucideIcon::Calendar)
+                    .with_size(px(14.))
+                    .text_color(p.accent),
+            );
+        let chevron = div()
+            .id("apps-date-chevron")
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_date_popup(cx)))
+            .child(
+                Icon::new(LucideIcon::ChevronDown)
+                    .with_size(px(12.))
+                    .text_color(p.text_secondary),
+            );
+        div()
+            .id("apps-date-field")
+            .relative()
+            .flex_shrink_0()
+            .on_prepaint(move |bounds, _, cx| {
+                entity.update(cx, |this, _| this.date_field_bounds = bounds);
+            })
+            .child(crate::field_chrome::wrap(
+                &self.apps_date_input,
+                window,
+                cx,
+                Input::new(&self.apps_date_input)
+                    .w(px(176.))
+                    .prefix(calendar_icon)
+                    .suffix(chevron),
+            ))
+    }
+
+    fn render_date_popup(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let position = point(
+            self.date_field_bounds.origin.x,
+            self.date_field_bounds.bottom() + px(4.),
+        );
+        deferred(
+            anchored()
+                .position(position)
+                .snap_to_window_with_margin(px(8.))
+                .child(
+                    div()
+                        .id("apps-date-popup")
+                        .occlude()
+                        .on_mouse_down_out(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                            if !this.date_field_bounds.contains(&ev.position) {
+                                this.date_popup_open = false;
+                                cx.notify();
+                            }
+                        }))
+                        .child(self.render_soft_calendar(CalTarget::Popup, p, cx)),
+                ),
+        )
+        .with_priority(gpui_kit::base::POPUP_PRIORITY)
+    }
+
+    fn render_soft_calendar(
+        &self,
+        target: CalTarget,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let model = self.cal_model(target);
+        let today = CivilDate::today();
+        let surface = if self.dark {
+            hexa(0x2A_2A_2A, 1.0)
+        } else {
+            hexa(0xFF_FF_FF, 1.0)
+        };
+        let outside = if self.dark {
+            hexa(0x7A_7A_7A, 1.0)
+        } else {
+            hexa(0xBF_BF_BF, 1.0)
+        };
+        let panel_border = if self.dark {
+            hexa(0xFF_FF_FF, 0.12)
+        } else {
+            hexa(0xE8_E8_E8, 1.0)
+        };
+        let hairline = if self.dark {
+            hexa(0xFF_FF_FF, 0.08)
+        } else {
+            hexa(0xF0_F0_F0, 1.0)
+        };
+        let weekday = p.text_secondary;
+        let selected_fill = surface;
+        let kind = match target {
+            CalTarget::Popup => "popup",
+            CalTarget::Inline => "inline",
+        };
+
+        let mut header = h_flex()
+            .w_full()
+            .h(px(44.))
+            .px_2()
+            .gap_0p5()
+            .items_center()
+            .child(Self::cal_nav_button(
+                format!("{kind}-prev-year"),
+                LucideIcon::ChevronsLeft,
+                p,
+                cx.listener(move |this, _, _, cx| {
+                    this.cal_model_mut(target).prev_jump();
+                    cx.notify();
+                }),
+            ));
+        if model.panel == SoftCalPanel::Day {
+            header = header.child(Self::cal_nav_button(
+                format!("{kind}-prev-month"),
+                LucideIcon::ChevronLeft,
+                p,
+                cx.listener(move |this, _, _, cx| {
+                    this.cal_model_mut(target).shift_months(-1);
+                    cx.notify();
+                }),
+            ));
+        }
+        header = header.child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .justify_center()
+                .items_center()
+                .gap_0()
+                .when(model.panel == SoftCalPanel::Day, |el| {
+                    el.child(Self::cal_title_chip(
+                        format!("{kind}-title-month"),
+                        model.title_month(),
+                        p,
+                        cx.listener(move |this, _, _, cx| {
+                            this.cal_model_mut(target).open_month_pick();
+                            cx.notify();
+                        }),
+                    ))
+                })
+                .child(Self::cal_title_chip(
+                    format!("{kind}-title-year"),
+                    model.title_year(),
+                    p,
+                    cx.listener(move |this, _, _, cx| {
+                        this.cal_model_mut(target).open_year_pick();
+                        cx.notify();
+                    }),
+                )),
+        );
+        if model.panel == SoftCalPanel::Day {
+            header = header.child(Self::cal_nav_button(
+                format!("{kind}-next-month"),
+                LucideIcon::ChevronRight,
+                p,
+                cx.listener(move |this, _, _, cx| {
+                    this.cal_model_mut(target).shift_months(1);
+                    cx.notify();
+                }),
+            ));
+        }
+        header = header.child(Self::cal_nav_button(
+            format!("{kind}-next-year"),
+            LucideIcon::ChevronsRight,
+            p,
+            cx.listener(move |this, _, _, cx| {
+                this.cal_model_mut(target).next_jump();
+                cx.notify();
+            }),
+        ));
+
+        let body = match model.panel {
+            SoftCalPanel::Day => {
+                let weeks = model.weeks();
+                let mut grid =
+                    v_flex()
+                        .w_full()
+                        .child(h_flex().w_full().h(px(28.)).items_center().children(
+                            WEEKDAYS.iter().map(|label| {
+                                div()
+                                    .flex_1()
+                                    .text_xs()
+                                    .text_color(weekday)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(*label)
+                            }),
+                        ));
+                for (week_i, week) in weeks.iter().enumerate() {
+                    let mut row = h_flex().w_full().h(px(36.));
+                    for (day_i, date) in week.iter().copied().enumerate() {
+                        let in_month =
+                            date.month == model.view_month && date.year == model.view_year;
+                        let selected = date == model.selected;
+                        let is_today = date == today;
+                        let text_color = if selected {
+                            p.text
+                        } else if is_today {
+                            p.accent
+                        } else if in_month {
+                            p.text
+                        } else {
+                            outside
+                        };
+                        row = row.child(
+                            div()
+                                .id((kind, week_i * 7 + day_i))
+                                .flex_1()
+                                .h_full()
+                                .p(px(3.))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if target == CalTarget::Popup {
+                                        this.apply_popup_date(date, window, cx);
+                                    } else {
+                                        this.cal_model_mut(target).select(date);
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(
+                                    div()
+                                        .size_full()
+                                        .rounded(px(4.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_sm()
+                                        .text_color(text_color)
+                                        .when(selected, |el| {
+                                            el.border_1().border_color(p.accent).bg(selected_fill)
+                                        })
+                                        .when(!selected && is_today, |el| el.bg(p.selection))
+                                        .when(!selected && !is_today, |el| {
+                                            el.hover(|el| el.bg(p.hover))
+                                        })
+                                        .child(date.day.to_string()),
+                                ),
+                        );
+                    }
+                    grid = grid.child(row);
+                }
+                grid.into_any_element()
+            }
+            SoftCalPanel::Month => {
+                let mut grid = v_flex().w_full().px_2().py_3().gap_3();
+                for row_i in 0..4 {
+                    let mut row = h_flex().w_full().gap_2();
+                    for col_i in 0..3 {
+                        let month = (row_i * 3 + col_i + 1) as u32;
+                        let label = month_labels()[(month - 1) as usize];
+                        let selected =
+                            month == model.view_month && model.month_pick_year == model.view_year;
+                        let is_current =
+                            month == today.month && model.month_pick_year == today.year;
+                        row = row.child(
+                            div()
+                                .id((kind, 100 + month as usize))
+                                .flex_1()
+                                .h(px(40.))
+                                .rounded(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .text_sm()
+                                .text_color(if selected {
+                                    p.text
+                                } else if is_current {
+                                    p.accent
+                                } else {
+                                    p.text
+                                })
+                                .when(selected, |el| {
+                                    el.border_1().border_color(p.accent).bg(selected_fill)
+                                })
+                                .when(!selected && is_current, |el| el.bg(p.selection))
+                                .when(!selected && !is_current, |el| el.hover(|el| el.bg(p.hover)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.cal_model_mut(target).pick_month(month);
+                                    cx.notify();
+                                }))
+                                .child(label),
+                        );
+                    }
+                    grid = grid.child(row);
+                }
+                grid.into_any_element()
+            }
+            SoftCalPanel::Year => {
+                let years = model.year_panel_years();
+                let mut grid = v_flex().w_full().px_2().py_3().gap_3();
+                for row_i in 0..4 {
+                    let mut row = h_flex().w_full().gap_2();
+                    for col_i in 0..3 {
+                        let year = years[row_i * 3 + col_i];
+                        let muted = year < model.decade_start || year >= model.decade_start + 10;
+                        let selected = year == model.view_year;
+                        let is_current = year == today.year;
+                        row = row.child(
+                            div()
+                                .id((kind, 200 + (year - model.decade_start + 1) as usize))
+                                .flex_1()
+                                .h(px(40.))
+                                .rounded(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .text_sm()
+                                .text_color(if selected {
+                                    p.text
+                                } else if is_current {
+                                    p.accent
+                                } else if muted {
+                                    outside
+                                } else {
+                                    p.text
+                                })
+                                .when(selected, |el| {
+                                    el.border_1().border_color(p.accent).bg(selected_fill)
+                                })
+                                .when(!selected && is_current, |el| el.bg(p.selection))
+                                .when(!selected && !is_current, |el| el.hover(|el| el.bg(p.hover)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.cal_model_mut(target).pick_year(year);
+                                    cx.notify();
+                                }))
+                                .child(year.to_string()),
+                        );
+                    }
+                    grid = grid.child(row);
+                }
+                grid.into_any_element()
+            }
+        };
+
+        v_flex()
+            .id(format!("soft-calendar-{kind}"))
+            .w(px(POPUP_WIDTH))
+            .flex_shrink_0()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(panel_border)
+            .bg(surface)
+            .overflow_hidden()
+            .child(header)
+            .child(div().w_full().h(px(1.)).bg(hairline))
+            .child(body)
+            .child(div().w_full().h(px(1.)).bg(hairline))
+            .child(
+                h_flex()
+                    .w_full()
+                    .h(px(36.))
+                    .px_1()
+                    .items_center()
+                    .child(Self::cal_footer_button(
+                        format!("{kind}-yesterday"),
+                        "Yesterday",
+                        p,
+                        cx.listener(move |this, _, window, cx| {
+                            let date = CivilDate::today().add_days(-1);
+                            if target == CalTarget::Popup {
+                                this.apply_popup_date(date, window, cx);
+                            } else {
+                                this.cal_model_mut(target).select_yesterday();
+                                cx.notify();
+                            }
+                        }),
+                    ))
+                    .child(Self::cal_footer_button(
+                        format!("{kind}-today"),
+                        "Today",
+                        p,
+                        cx.listener(move |this, _, window, cx| {
+                            let date = CivilDate::today();
+                            if target == CalTarget::Popup {
+                                this.apply_popup_date(date, window, cx);
+                            } else {
+                                this.cal_model_mut(target).select_today();
+                                cx.notify();
+                            }
+                        }),
+                    ))
+                    .child(Self::cal_footer_button(
+                        format!("{kind}-plus"),
+                        "+1 day",
+                        p,
+                        cx.listener(move |this, _, window, cx| {
+                            let date = this.cal_model(target).selected.add_days(1);
+                            if target == CalTarget::Popup {
+                                this.apply_popup_date(date, window, cx);
+                            } else {
+                                this.cal_model_mut(target).shift_selected(1);
+                                cx.notify();
+                            }
+                        }),
+                    ))
+                    .child(Self::cal_footer_button(
+                        format!("{kind}-minus"),
+                        "-1 day",
+                        p,
+                        cx.listener(move |this, _, window, cx| {
+                            let date = this.cal_model(target).selected.add_days(-1);
+                            if target == CalTarget::Popup {
+                                this.apply_popup_date(date, window, cx);
+                            } else {
+                                this.cal_model_mut(target).shift_selected(-1);
+                                cx.notify();
+                            }
+                        }),
+                    )),
+            )
+    }
+
+    fn cal_nav_button(
+        id: impl Into<ElementId>,
+        icon: LucideIcon,
+        p: &Palette,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> impl IntoElement {
+        div()
+            .id(id)
+            .w(px(28.))
+            .h(px(28.))
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|el| el.bg(p.hover))
+            .on_click(on_click)
+            .child(
+                Icon::new(icon)
+                    .with_size(px(16.))
+                    .text_color(p.text_secondary),
+            )
+    }
+
+    fn cal_title_chip(
+        id: impl Into<ElementId>,
+        label: String,
+        p: &Palette,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> impl IntoElement {
+        div()
+            .id(id)
+            .px_1p5()
+            .py_0p5()
+            .rounded(px(4.))
+            .cursor_pointer()
+            .font_weight(FontWeight::BOLD)
+            .text_sm()
+            .text_color(p.text)
+            .hover(|el| el.bg(p.hover))
+            .on_click(on_click)
+            .child(label)
+    }
+
+    fn cal_footer_button(
+        id: impl Into<ElementId>,
+        label: &'static str,
+        p: &Palette,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> impl IntoElement {
+        div()
+            .id(id)
+            .flex_1()
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .text_sm()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(p.accent)
+            .hover(|el| el.bg(p.hover).text_color(p.text))
+            .on_click(on_click)
+            .child(label)
+    }
 }
 
 impl Render for GalleryView {
@@ -865,6 +1430,9 @@ impl Render for GalleryView {
                     .bg(p.titlebar_bg)
                     .child(div().text_xs().text_color(p.text_secondary).child(status)),
             )
+            .when(self.date_popup_open && self.page == Page::Apps, |el| {
+                el.child(self.render_date_popup(&p, cx))
+            })
     }
 }
 
