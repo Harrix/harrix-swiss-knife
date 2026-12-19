@@ -35,6 +35,7 @@ use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::stepper::{Stepper, StepperItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
@@ -443,6 +444,9 @@ pub struct GalleryView {
     nav_doc_tab: usize,
     nav_ribbon: usize,
     nav_crumb: usize,
+    coll_list: usize,
+    coll_view: usize,
+    coll_carousel: usize,
     sidebar_scroll: ScrollHandle,
     page_scroll: ScrollHandle,
     status: String,
@@ -642,6 +646,9 @@ impl GalleryView {
             nav_doc_tab: 0,
             nav_ribbon: 0,
             nav_crumb: 3,
+            coll_list: 1,
+            coll_view: 0,
+            coll_carousel: 0,
             sidebar_scroll: ScrollHandle::new(),
             page_scroll: ScrollHandle::new(),
             status: "GPUI gallery · Classic… opens the Python Fluent showcase".into(),
@@ -2736,6 +2743,340 @@ impl GalleryView {
             .into_any_element()
     }
 
+    fn collection_row(
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        selected: bool,
+        p: &Palette,
+    ) -> AnyElement {
+        div()
+            .id(id)
+            .w_full()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .cursor_pointer()
+            .bg(if selected { p.selection } else { p.tile_bg })
+            .when(!selected, |el| el.hover(|el| el.bg(p.hover)))
+            .text_sm()
+            .child(label.into())
+            .into_any_element()
+    }
+
+    fn render_collections_page(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let mut list_rows = Vec::new();
+        for index in 0..7 {
+            list_rows.push(
+                div()
+                    .id(("coll-list", index))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.coll_list = index;
+                        cx.notify();
+                    }))
+                    .child(Self::collection_row(
+                        ("coll-list-row", index),
+                        format!("Item {}", index + 1),
+                        self.coll_list == index,
+                        p,
+                    ))
+                    .into_any_element(),
+            );
+        }
+
+        let mut view_rows = Vec::new();
+        for index in 0..5 {
+            view_rows.push(
+                div()
+                    .id(("coll-view", index))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.coll_view = index;
+                        cx.notify();
+                    }))
+                    .child(Self::collection_row(
+                        ("coll-view-row", index),
+                        format!("View item {}", index + 1),
+                        self.coll_view == index,
+                        p,
+                    ))
+                    .into_any_element(),
+            );
+        }
+
+        let mut table_rows = Vec::new();
+        for row in 0..4 {
+            table_rows.push(
+                TableRow::new()
+                    .child(TableCell::new().child(format!("File {row}")))
+                    .child(TableCell::new().child(format!("{} KB", row * 10)))
+                    .child(TableCell::new().child("md")),
+            );
+        }
+
+        let mut virtual_rows = Vec::new();
+        for index in 0..80 {
+            virtual_rows.push(
+                div()
+                    .w_full()
+                    .px_3()
+                    .py_1()
+                    .text_sm()
+                    .child(format!("Row {}", index + 1))
+                    .into_any_element(),
+            );
+        }
+
+        let slides = ["Slide 1", "Slide 2", "Slide 3"];
+        let mut dots = Vec::new();
+        for index in 0..slides.len() {
+            dots.push(
+                div()
+                    .id(("coll-dot", index))
+                    .size(px(8.))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .bg(if self.coll_carousel == index {
+                        p.accent
+                    } else {
+                        p.border
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.coll_carousel = index;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(Self::section_title("List", p))
+            .child(
+                v_flex()
+                    .id("coll-list-box")
+                    .w_full()
+                    .h(px(180.))
+                    .overflow_y_scroll()
+                    .gap_1()
+                    .p_1()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.tile_bg)
+                    .children(list_rows),
+            )
+            .child(Self::section_title("List view", p))
+            .child(
+                v_flex()
+                    .id("coll-view-box")
+                    .w_full()
+                    .h(px(140.))
+                    .overflow_y_scroll()
+                    .gap_1()
+                    .p_1()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.tile_bg)
+                    .children(view_rows),
+            )
+            .child(Self::section_title("Table", p))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(200.))
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(p.border)
+                    .overflow_hidden()
+                    .child(
+                        Table::new()
+                            .child(
+                                TableHeader::new().child(
+                                    TableRow::new()
+                                        .child(TableHead::new().child("Name"))
+                                        .child(TableHead::new().child("Size"))
+                                        .child(TableHead::new().child("Type")),
+                                ),
+                            )
+                            .child(TableBody::new().children(table_rows)),
+                    ),
+            )
+            .child(Self::section_title("Tree", p))
+            .child(
+                v_flex()
+                    .w_full()
+                    .h(px(140.))
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.tile_bg)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .w_full()
+                            .px_3()
+                            .py_2()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_secondary)
+                            .border_b_1()
+                            .border_color(p.border)
+                            .child("Name"),
+                    )
+                    .child(
+                        v_flex()
+                            .p_2()
+                            .gap_1()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        Icon::new(LucideIcon::ChevronDown)
+                                            .with_size(px(14.))
+                                            .text_color(p.text_secondary),
+                                    )
+                                    .child(div().text_sm().child("Folder")),
+                            )
+                            .child(div().pl_6().text_sm().child("File.txt")),
+                    ),
+            )
+            .child(Self::section_title("Virtual list (100 000 rows)", p))
+            .child(
+                v_flex()
+                    .id("coll-virtual")
+                    .w_full()
+                    .h(px(160.))
+                    .overflow_y_scroll()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.tile_bg)
+                    .children(virtual_rows),
+            )
+            .child(Self::section_title("Graphics", p))
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(220.))
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.hover)
+                    .overflow_hidden()
+                    .child({
+                        let line_color = p.text_secondary;
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, _| {
+                                let mut builder = PathBuilder::stroke(px(1.5));
+                                builder.move_to(point(
+                                    bounds.origin.x + px(86.),
+                                    bounds.origin.y + px(44.),
+                                ));
+                                builder.line_to(point(
+                                    bounds.origin.x + px(306.),
+                                    bounds.origin.y + px(134.),
+                                ));
+                                if let Ok(path) = builder.build() {
+                                    window.paint_path(path, line_color);
+                                }
+                            },
+                        )
+                        .absolute()
+                        .inset_0()
+                    })
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(16.))
+                            .top(px(16.))
+                            .w(px(140.))
+                            .h(px(56.))
+                            .px_3()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.accent)
+                            .bg(p.tile_bg)
+                            .flex()
+                            .items_center()
+                            .child(div().text_sm().child("Start")),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(236.))
+                            .top(px(106.))
+                            .w(px(140.))
+                            .h(px(56.))
+                            .px_3()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .flex()
+                            .items_center()
+                            .child(div().text_sm().child("Finish")),
+                    ),
+            )
+            .child(Self::section_title("Carousel", p))
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(160.))
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.accent.opacity(0.12))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(slides[self.coll_carousel.min(slides.len() - 1)]),
+                    )
+                    .child(h_flex().gap_2().justify_center().children(dots)),
+            )
+            .child(Self::section_title("Upload area", p))
+            .child(
+                v_flex()
+                    .w_full()
+                    .h(px(100.))
+                    .items_center()
+                    .justify_center()
+                    .gap_1()
+                    .rounded_lg()
+                    .border_1()
+                    .border_dashed()
+                    .border_color(p.border)
+                    .bg(p.tile_bg)
+                    .child(
+                        Icon::new(LucideIcon::Upload)
+                            .with_size(px(20.))
+                            .text_color(p.text_secondary),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Drop files here"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child("or click to browse"),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette();
         let title = self.page.title();
@@ -2852,22 +3193,7 @@ impl GalleryView {
                 body = body.child(self.render_navigation_page(&p, cx));
             }
             Page::Collections => {
-                body = body.child(Self::section_title("List", &p));
-                for name in ["Income", "Expense", "Transfer", "Exchange"] {
-                    let selected = name == "Expense";
-                    body = body.child(
-                        div()
-                            .w_full()
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .bg(if selected { p.selection } else { p.tile_bg })
-                            .border_1()
-                            .border_color(p.border)
-                            .text_sm()
-                            .child(name),
-                    );
-                }
+                body = body.child(self.render_collections_page(&p, cx));
             }
             Page::Dialogs => {
                 body = body
