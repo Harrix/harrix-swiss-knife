@@ -220,8 +220,10 @@ fn month_label(month_key: &str, current_month: &str) -> String {
 
 struct FoodView {
     caption_icon: PathBuf,
+    project_root: PathBuf,
     lucide_dir: PathBuf,
     dark: bool,
+    check_mode: bool,
     page: Page,
     db: Option<FoodDb>,
     status: String,
@@ -402,8 +404,10 @@ impl FoodView {
 
         let mut view = Self {
             caption_icon,
+            project_root,
             lucide_dir: lucide,
             dark,
+            check_mode: false,
             page: Page::Food,
             db,
             status,
@@ -509,8 +513,17 @@ impl FoodView {
             self.log.clear();
             return;
         };
-        let limit = if self.show_all { None } else { Some(LOG_PAGE) };
-        match db.recent_log(limit) {
+        let limit = if self.show_all || self.check_mode {
+            None
+        } else {
+            Some(LOG_PAGE)
+        };
+        let loaded = if self.check_mode {
+            db.problematic_log()
+        } else {
+            db.recent_log(limit)
+        };
+        match loaded {
             Ok(rows) => {
                 let name = self.filter_name.read(cx).value().to_string();
                 let kind = self.current_filter_kind(cx);
@@ -1136,6 +1149,44 @@ impl FoodView {
                                         cx.listener(|this, _, _, cx| this.add_catalog_item(cx)),
                                     ),
                             ),
+                    )
+                    .child(
+                        Button::new("food-save-item").ghost().label("Save item").on_click(
+                            cx.listener(|this, _, _, cx| this.save_selected_item(cx)),
+                        ),
+                    )
+                    .child(
+                        Button::new("food-check").ghost().label("Check").on_click(
+                            cx.listener(|this, _, _, cx| this.toggle_check(cx)),
+                        ),
+                    )
+                    .child(
+                        Button::new("food-translate")
+                            .ghost()
+                            .label("Translate")
+                            .on_click(cx.listener(|this, _, _, cx| this.translate_food_names(cx))),
+                    )
+                    .child(
+                        Button::new("food-export").ghost().label("Export CSV").on_click(
+                            cx.listener(|this, _, _, cx| this.export_log_csv(cx)),
+                        ),
+                    )
+                    .child(
+                        Button::new("food-export-json")
+                            .ghost()
+                            .label("Export JSON")
+                            .on_click(cx.listener(|this, _, _, cx| this.export_log_json(cx))),
+                    )
+                    .child(
+                        Button::new("food-import-json")
+                            .ghost()
+                            .label("Import JSON")
+                            .on_click(cx.listener(|this, _, _, cx| this.import_log_json(cx))),
+                    )
+                    .child(
+                        Button::new("food-photos").ghost().label("Open photos").on_click(
+                            cx.listener(|this, _, _, cx| this.open_photos(cx)),
+                        ),
                     ),
             )
     }
@@ -1411,6 +1462,21 @@ impl FoodView {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.add_log(window, cx);
                                     })),
+                            )
+                            .child(
+                                Button::new("food-kcal-ai")
+                                    .w_full()
+                                    .icon(LucideIcon::Sparkles)
+                                    .label("kcal with AI")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.kcal_with_ai(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("food-save-log")
+                                    .w_full()
+                                    .label("Save selected row")
+                                    .on_click(cx.listener(|this, _, _, cx| this.apply_log_edit(cx))),
                             ),
                     ))
                     .child(
@@ -1427,10 +1493,7 @@ impl FoodView {
                                             .icon(LucideIcon::Sparkles)
                                             .label("Add with AI")
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.status =
-                                                    "Add with AI still runs in the Python Food window"
-                                                        .into();
-                                                cx.notify();
+                                                this.add_food_with_ai(false, cx);
                                             })),
                                     )
                                     .child(
@@ -1439,10 +1502,7 @@ impl FoodView {
                                             .icon(LucideIcon::Mic)
                                             .label("Add by voice")
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.status =
-                                                    "Add by voice still runs in the Python Food window"
-                                                        .into();
-                                                cx.notify();
+                                                this.add_food_with_ai(true, cx);
                                             })),
                                     ),
                             )
@@ -1452,10 +1512,7 @@ impl FoodView {
                                     .icon(LucideIcon::ChartPie)
                                     .label("Analyze macros")
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.status =
-                                            "Analyze macros still runs in the Python Food window"
-                                                .into();
-                                        cx.notify();
+                                        this.analyze_week_macros(cx);
                                     })),
                             ),
                     )
@@ -1472,7 +1529,7 @@ impl FoodView {
                             .justify_center()
                             .text_xs()
                             .text_color(p.text_secondary)
-                            .child("Drop images or food-log JSON here"),
+                            .child("Use Add with AI, or Import JSON for a food-log file"),
                     )
                     .child(Self::summary_card(
                         "Today",
@@ -1718,10 +1775,7 @@ impl FoodView {
                                 .ghost()
                                 .label(macros_label)
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.status = format!(
-                                        "{macros_label} for {day_for_btn} still runs in the Python Food window"
-                                    );
-                                    cx.notify();
+                                    this.analyze_day_macros(day_for_btn.clone(), cx);
                                 })),
                         ),
                 );
@@ -2372,6 +2426,585 @@ impl FoodView {
             .shadow_lg()
             .child(grid)
     }
+
+    fn apply_log_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_log else {
+            self.status = "Select a food log row".into();
+            cx.notify();
+            return;
+        };
+        let name = Self::capitalize_name(&self.name_input.read(cx).value());
+        let weight = Self::parse_f64(&self.weight_input.read(cx).value());
+        let kcal = Self::parse_f64(&self.kcal_input.read(cx).value());
+        let date = CivilDate::parse(&self.date_input.read(cx).value())
+            .unwrap_or(self.entry_date)
+            .format();
+        if name.is_empty() || weight <= 0.0 {
+            self.status = "Name and weight are required".into();
+            cx.notify();
+            return;
+        }
+        if let Some(db) = self.db.as_ref() {
+            match db.update_log(id, &date, &name, weight, kcal, self.is_drink) {
+                Ok(()) => self.status = "Food log row updated".into(),
+                Err(err) => self.status = format!("Update failed: {err:#}"),
+            }
+        }
+        self.reload_all(cx);
+    }
+
+    fn save_selected_item(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_item else {
+            self.status = "Select a catalog item".into();
+            cx.notify();
+            return;
+        };
+        let name = Self::capitalize_name(&self.name_input.read(cx).value());
+        let kcal = Self::parse_f64(&self.kcal_input.read(cx).value());
+        let weight = Self::parse_f64(&self.weight_input.read(cx).value());
+        if let Some(db) = self.db.as_ref() {
+            let _ = db.update_item(
+                id,
+                &name,
+                None,
+                self.is_drink,
+                (kcal > 0.0).then_some(kcal),
+                (weight > 0.0).then_some(weight),
+            );
+        }
+        self.reload_all(cx);
+        self.status = "Catalog item saved".into();
+        cx.notify();
+    }
+
+    fn toggle_check(&mut self, cx: &mut Context<Self>) {
+        self.check_mode = !self.check_mode;
+        self.reload_log(cx);
+        self.status = if self.check_mode {
+            format!("Problematic records: {}", self.log.len())
+        } else {
+            "Showing food log".into()
+        };
+        cx.notify();
+    }
+
+    fn export_log_csv(&mut self, cx: &mut Context<Self>) {
+        let mut text = String::from("id;date;name;weight;kcal100;drink\n");
+        for row in &self.log {
+            text.push_str(&format!(
+                "{};{};{};{};{};{}\n",
+                row.id,
+                row.date,
+                row.name,
+                row.weight.unwrap_or(0.0),
+                row.calories_per_100g.unwrap_or(0.0),
+                i64::from(row.is_drink)
+            ));
+        }
+        let path = self.project_root.join("temp").join("food-log.csv");
+        let _ = std::fs::create_dir_all(path.parent().unwrap());
+        match std::fs::write(&path, text) {
+            Ok(()) => self.status = format!("Exported {}", path.display()),
+            Err(err) => self.status = format!("Export failed: {err}"),
+        }
+        cx.notify();
+    }
+
+    fn export_log_json(&mut self, cx: &mut Context<Self>) {
+        let day = self.entry_date.format();
+        let mut items = Vec::new();
+        for row in &self.log {
+            if row.date != day {
+                continue;
+            }
+            let Some(weight) = row.weight.filter(|value| *value > 0.0) else {
+                continue;
+            };
+            let Some(calories) = row.calories_per_100g.filter(|value| *value >= 0.0) else {
+                continue;
+            };
+            items.push(serde_json::json!({
+                "name": row.name,
+                "name_en": row.name_en,
+                "is_drink": row.is_drink,
+                "weight": weight,
+                "calorie_mode": "weight",
+                "calories_per_100g": calories,
+                "portion_calories": null,
+                "date": row.date,
+            }));
+        }
+        let payload = serde_json::json!({
+            "format": "harrix-food-log",
+            "version": 1,
+            "exported_at": day,
+            "default_date": day,
+            "items": items,
+        });
+        let path = self
+            .project_root
+            .join("temp")
+            .join(format!("food-log-{day}.json"));
+        let _ = std::fs::create_dir_all(path.parent().unwrap());
+        match serde_json::to_string_pretty(&payload)
+            .map_err(|err| err.to_string())
+            .and_then(|text| std::fs::write(&path, format!("{text}\n")).map_err(|err| err.to_string()))
+        {
+            Ok(()) => self.status = format!("Exported {}", path.display()),
+            Err(err) => self.status = format!("Export failed: {err}"),
+        }
+        cx.notify();
+    }
+
+    fn import_log_json(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Food log JSON".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                match this.apply_food_log_json(&path) {
+                    Ok(added) => {
+                        this.status = format!("Imported {added} food rows");
+                        this.reload_all(cx);
+                    }
+                    Err(err) => this.status = format!("Import failed: {err}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn apply_food_log_json(&mut self, path: &std::path::Path) -> Result<usize, String> {
+        let text = std::fs::read_to_string(path).map_err(|err| err.to_string())?;
+        let payload: serde_json::Value =
+            serde_json::from_str(&text).map_err(|err| err.to_string())?;
+        if payload.get("format").and_then(|value| value.as_str()) != Some("harrix-food-log") {
+            return Err("Unsupported food log format".into());
+        }
+        let default_date = payload
+            .get("default_date")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        let items = payload
+            .get("items")
+            .and_then(|value| value.as_array())
+            .ok_or_else(|| "items must be a list".to_string())?;
+        let Some(db) = self.db.as_ref() else {
+            return Err("Food database is not open".into());
+        };
+        let mut added = 0usize;
+        for item in items {
+            let name = item
+                .get("name")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .trim();
+            if name.is_empty() {
+                continue;
+            }
+            let date = item
+                .get("date")
+                .and_then(|value| value.as_str())
+                .filter(|value| !value.is_empty())
+                .unwrap_or(&default_date);
+            let weight = item.get("weight").and_then(|value| value.as_f64()).unwrap_or(0.0);
+            let calories = item
+                .get("calories_per_100g")
+                .and_then(|value| value.as_f64())
+                .unwrap_or(0.0);
+            let drink = item
+                .get("is_drink")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            let name_en = item.get("name_en").and_then(|value| value.as_str());
+            if weight <= 0.0 {
+                continue;
+            }
+            if db
+                .add_log(date, name, name_en, weight, calories, drink)
+                .is_ok()
+            {
+                added += 1;
+            }
+        }
+        Ok(added)
+    }
+
+    fn open_photos(&mut self, cx: &mut Context<Self>) {
+        let config = crate::config::load_app_config(&self.project_root);
+        let viewer = config
+            .as_ref()
+            .and_then(|value| value.get("path_image_viewer"))
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        let photos = config
+            .as_ref()
+            .and_then(|value| value.get("path_photos"))
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        if viewer.is_empty() || photos.is_empty() {
+            self.status = "path_image_viewer or path_photos is not configured".into();
+        } else if std::process::Command::new(viewer).arg(photos).spawn().is_ok() {
+            self.status = format!("Opened {photos}");
+        } else {
+            self.status = "Could not open photos".into();
+        }
+        cx.notify();
+    }
+
+    fn kcal_with_ai(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.name_input.read(cx).value().to_string();
+        if name.trim().is_empty() {
+            self.status = "Enter food name".into();
+            cx.notify();
+            return;
+        }
+        let root = self.project_root.clone();
+        self.status = "Looking up calories…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let prompt =
+                        crate::ai::build_prompt(&root, "food_kcal_lookup", &[("FOOD_NAME", &name)])?;
+                    crate::ai::ask(&root, &prompt, &[], None)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match outcome {
+                    Ok(text) => {
+                        if let Some(row) = crate::ai::tsv_rows(&text).into_iter().next() {
+                            if row.len() >= 2 {
+                                let calories = row[0].replace(',', ".").parse::<f64>().unwrap_or(0.0);
+                                let mode = row.get(1).map(String::as_str).unwrap_or("weight");
+                                let weight = row
+                                    .get(3)
+                                    .and_then(|value| value.replace(',', ".").parse::<f64>().ok())
+                                    .unwrap_or(0.0);
+                                let kcal = if mode.eq_ignore_ascii_case("portion") && weight > 0.0 {
+                                    calories * 100.0 / weight
+                                } else {
+                                    calories
+                                };
+                                this.kcal_input.update(cx, |input, cx| {
+                                    input.set_value(format!("{kcal:.1}"), window, cx);
+                                });
+                                if weight > 0.0 {
+                                    this.weight_input.update(cx, |input, cx| {
+                                        input.set_value(format!("{weight:.0}"), window, cx);
+                                    });
+                                }
+                                if row.get(2).is_some_and(|value| {
+                                    matches!(value.to_ascii_lowercase().as_str(), "yes" | "true" | "1")
+                                }) {
+                                    this.is_drink = true;
+                                }
+                                this.status = format!("kcal/100g = {kcal:.1}");
+                            }
+                        }
+                    }
+                    Err(err) => this.status = format!("kcal AI failed: {err:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn analyze_day_macros(&mut self, day: String, cx: &mut Context<Self>) {
+        if let Some(db) = self.db.as_ref() {
+            if let Ok(Some(text)) = db.day_macros_text(&day) {
+                crate::text_result::show_text(cx, self.dark, &format!("Macros {day}"), &text);
+                return;
+            }
+        }
+        let rows = self
+            .db
+            .as_ref()
+            .and_then(|db| db.log_for_day(&day).ok())
+            .unwrap_or_default();
+        if rows.is_empty() {
+            self.status = format!("No food on {day}");
+            cx.notify();
+            return;
+        }
+        let mut menu = String::new();
+        let mut total = 0.0;
+        for row in &rows {
+            let kcal = row.kcal();
+            total += kcal;
+            menu.push_str(&format!(
+                "- {} / {}: {} g, {kcal:.1} kcal ({})\n",
+                row.name,
+                row.name_en.clone().unwrap_or_default(),
+                row.weight.unwrap_or(0.0),
+                if row.is_drink { "drink" } else { "food" }
+            ));
+        }
+        menu.push_str(&format!("Total kcal (from log): {total:.1}"));
+        let root = self.project_root.clone();
+        let thresholds = self.thresholds;
+        let code = crate::ai::local_language_code(&root);
+        let language = crate::ai::local_language_name(&code).to_string();
+        let low = thresholds.low.to_string();
+        let mid = thresholds.medium_low.to_string();
+        let high = thresholds.medium_high.to_string();
+        self.status = format!("Analyzing macros for {day}…");
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let day_for_job = day.clone();
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let prompt = crate::ai::build_prompt(
+                        &root,
+                        "food_day_macros",
+                        &[
+                            ("DATE", &day_for_job),
+                            ("DAY_MENU", &menu),
+                            ("LOCAL_LANGUAGE", &language),
+                            ("KCAL_LOW", &low),
+                            ("KCAL_MEDIUM_LOW", &mid),
+                            ("KCAL_MEDIUM_HIGH", &high),
+                        ],
+                    )?;
+                    crate::ai::ask(&root, &prompt, &[], None)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match outcome {
+                    Ok(text) => {
+                        let nums = parse_macro_numbers(&text);
+                        if let Some(db) = this.db.as_ref() {
+                            let _ = db.save_day_macros(
+                                &day,
+                                nums[0],
+                                nums[1],
+                                nums[2],
+                                nums[4],
+                                nums[5],
+                                nums[6],
+                                nums[7],
+                                nums[9],
+                                &text,
+                                "",
+                            );
+                        }
+                        crate::text_result::show_text(cx, this.dark, &format!("Macros {day}"), &text);
+                        this.reload_log_macros();
+                        this.status = format!("Macros saved for {day}");
+                    }
+                    Err(err) => this.status = format!("Macros failed: {err:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn analyze_week_macros(&mut self, cx: &mut Context<Self>) {
+        let today = CivilDate::today();
+        let mut lines = vec!["Last 7 days".to_string()];
+        for offset in (0..7).rev() {
+            let day = today.add_days(-(offset as i32)).format();
+            let saved = self
+                .db
+                .as_ref()
+                .and_then(|db| db.day_macros_text(&day).ok().flatten());
+            match saved {
+                Some(text) => lines.push(format!("{day}\n{text}")),
+                None => lines.push(format!("{day}: not analyzed")),
+            }
+        }
+        crate::text_result::show_text(cx, self.dark, "Week macros", &lines.join("\n\n"));
+        if self
+            .db
+            .as_ref()
+            .and_then(|db| db.day_macros_text(&today.format()).ok().flatten())
+            .is_none()
+        {
+            self.analyze_day_macros(today.format(), cx);
+        }
+    }
+
+    fn add_food_with_ai(&mut self, voice: bool, cx: &mut Context<Self>) {
+        let root = self.project_root.clone();
+        let date = self.entry_date.format();
+        self.status = if voice {
+            "Recording voice…".into()
+        } else {
+            "Add with AI…".into()
+        };
+        cx.notify();
+        let clipboard = if voice {
+            None
+        } else {
+            crate::clipboard_image::read_image(cx)
+        };
+        let rx = if voice || clipboard.is_some() {
+            None
+        } else {
+            Some(cx.prompt_for_paths(PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: true,
+                prompt: Some("Food images".into()),
+            }))
+        };
+        cx.spawn(async move |this, cx| {
+            let paths = if let Some(rx) = rx {
+                rx.await.ok().and_then(Result::ok).flatten().unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let clipboard_image = clipboard.clone();
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let raw = if voice {
+                        let wav = crate::speech::record_wav(&root, 6)?;
+                        crate::ai::transcribe(&root, &wav, "audio/wav")?
+                    } else {
+                        String::new()
+                    };
+                    let mut images = Vec::new();
+                    if let Some(image) = clipboard_image {
+                        images.push(image);
+                    }
+                    for path in paths {
+                        if let Ok(bytes) = std::fs::read(path) {
+                            images.push((bytes, "image/png".into()));
+                        }
+                    }
+                    let key = if voice {
+                        "food_voice_log_to_tsv"
+                    } else {
+                        "food_log_to_tsv"
+                    };
+                    let prompt = crate::ai::build_prompt(&root, key, &[("RAW_DATA", &raw)])?;
+                    crate::ai::ask(&root, &prompt, &images, None)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| match outcome {
+                Ok(text) => {
+                    let view = cx.entity();
+                    let dark = this.dark;
+                    crate::text_result::prompt_text(
+                        cx,
+                        dark,
+                        "Review food rows",
+                        &text,
+                        move |cx, edited| {
+                            let _ = view.update(cx, |this, cx| {
+                                let added = this.apply_food_tsv(&date, &edited);
+                                this.status = format!("Added {added} food rows");
+                                this.reload_all(cx);
+                                cx.notify();
+                            });
+                        },
+                    );
+                }
+                Err(err) => {
+                    this.status = format!("Food AI failed: {err:#}");
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn apply_food_tsv(&mut self, date: &str, text: &str) -> usize {
+        let mut added = 0usize;
+        if let Some(db) = self.db.as_ref() {
+            for row in crate::ai::tsv_rows(text) {
+                if row.len() < 3 {
+                    continue;
+                }
+                let weight = row[1].replace(',', ".").parse::<f64>().unwrap_or(0.0);
+                let calories = row[2].replace(',', ".").parse::<f64>().unwrap_or(0.0);
+                let mode = row.get(3).map(String::as_str).unwrap_or("weight");
+                let drink = row.get(4).is_some_and(|value| {
+                    matches!(
+                        value.to_ascii_lowercase().as_str(),
+                        "yes" | "true" | "1" | "y"
+                    )
+                });
+                if weight <= 0.0 {
+                    continue;
+                }
+                let kcal = if mode.eq_ignore_ascii_case("portion") {
+                    (calories / weight) * 100.0
+                } else {
+                    calories
+                };
+                if db.add_log(date, &row[0], None, weight, kcal, drink).is_ok() {
+                    added += 1;
+                }
+            }
+        }
+        added
+    }
+
+    fn translate_food_names(&mut self, cx: &mut Context<Self>) {
+        let names = self
+            .db
+            .as_ref()
+            .and_then(|db| db.names_missing_en(250).ok())
+            .unwrap_or_default();
+        if names.is_empty() {
+            self.status = "No food names to translate".into();
+            cx.notify();
+            return;
+        }
+        let root = self.project_root.clone();
+        let joined = names.join("\n");
+        self.status = "Translating food names…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let prompt = crate::ai::build_prompt(
+                        &root,
+                        "food_log_translate_names",
+                        &[("FOOD_NAMES", &joined)],
+                    )?;
+                    crate::ai::ask(&root, &prompt, &[], None)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match outcome {
+                    Ok(text) => {
+                        if let Some(db) = this.db.as_ref() {
+                            for row in crate::ai::tsv_rows(&text) {
+                                if row.len() == 2 {
+                                    let _ = db.set_name_en(&row[0], &row[1]);
+                                }
+                            }
+                        }
+                        this.status = "Food names translated".into();
+                        this.reload_all(cx);
+                    }
+                    Err(err) => this.status = format!("Translate failed: {err:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
 }
 
 fn group_points(mut daily: Vec<(String, f64)>, period: usize) -> Vec<(String, f64)> {
@@ -2543,6 +3176,21 @@ fn chart_axis_labels(
         }
     }
     labels
+}
+
+fn parse_macro_numbers(text: &str) -> [f64; 10] {
+    let mut nums = [0.0; 10];
+    let mut index = 0usize;
+    for token in text.split(|ch: char| !(ch.is_ascii_digit() || ch == '.' || ch == ',')) {
+        if index >= nums.len() {
+            break;
+        }
+        if let Ok(value) = token.replace(',', ".").parse::<f64>() {
+            nums[index] = value;
+            index += 1;
+        }
+    }
+    nums
 }
 
 impl Render for FoodView {

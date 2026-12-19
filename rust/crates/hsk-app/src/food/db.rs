@@ -372,4 +372,151 @@ impl FoodDb {
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
+
+    pub fn update_log(
+        &self,
+        id: i64,
+        date: &str,
+        name: &str,
+        weight: f64,
+        calories_per_100g: f64,
+        is_drink: bool,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE food_log
+             SET date = ?1, name = ?2, weight = ?3, calories_per_100g = ?4, is_drink = ?5, name_en = NULL
+             WHERE _id = ?6",
+            params![date, name, weight, calories_per_100g, i64::from(is_drink), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_item(
+        &self,
+        id: i64,
+        name: &str,
+        name_en: Option<&str>,
+        is_drink: bool,
+        calories_per_100g: Option<f64>,
+        default_portion_weight: Option<f64>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE food_items
+             SET name = ?1, name_en = ?2, is_drink = ?3, calories_per_100g = ?4, default_portion_weight = ?5
+             WHERE _id = ?6",
+            params![
+                name,
+                name_en,
+                i64::from(is_drink),
+                calories_per_100g,
+                default_portion_weight,
+                id
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn problematic_log(&self) -> Result<Vec<FoodLogRow>> {
+        let sql = "SELECT _id, date, IFNULL(weight, 0), IFNULL(calories_per_100g, 0),
+                          IFNULL(name, ''), name_en, IFNULL(is_drink, 0)
+                   FROM food_log
+                   WHERE weight IS NULL OR weight = 0
+                      OR (IFNULL(is_drink, 0) = 0 AND (calories_per_100g IS NULL OR calories_per_100g = 0))
+                   ORDER BY date DESC, _id DESC";
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map([], map_log)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn log_for_day(&self, day: &str) -> Result<Vec<FoodLogRow>> {
+        let sql = format!(
+            "SELECT _id, date, IFNULL(weight, 0), IFNULL(calories_per_100g, 0),
+                    IFNULL(name, ''), name_en, IFNULL(is_drink, 0)
+             FROM food_log WHERE {DAY} = ?1 ORDER BY _id"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![day], map_log)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn names_missing_en(&self, limit: i64) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT name FROM food_log
+             WHERE name IS NOT NULL AND TRIM(name) != ''
+               AND (name_en IS NULL OR TRIM(name_en) = '')
+             GROUP BY name
+             ORDER BY MAX(_id) DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit], |row| row.get(0))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn set_name_en(&self, name: &str, english: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE food_log SET name_en = ?1
+             WHERE name = ?2 AND (name_en IS NULL OR TRIM(name_en) = '')",
+            params![english, name],
+        )?;
+        Ok(())
+    }
+
+    pub fn save_day_macros(
+        &self,
+        date: &str,
+        protein: f64,
+        fat: f64,
+        carb: f64,
+        kcal: f64,
+        norm_protein: f64,
+        norm_fat: f64,
+        norm_carb: f64,
+        norm_kcal: f64,
+        verdict: &str,
+        notes: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO food_day_nutrition_analysis
+             (date, protein_g, fat_g, carb_g, kcal, norm_protein_g, norm_fat_g, norm_carb_g, norm_kcal,
+              verdict, notes, input_hash, analyzed_at, prompt_key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, '', datetime('now'), 'food_day_macros')
+             ON CONFLICT(date) DO UPDATE SET
+               protein_g = excluded.protein_g, fat_g = excluded.fat_g, carb_g = excluded.carb_g,
+               kcal = excluded.kcal, norm_protein_g = excluded.norm_protein_g,
+               norm_fat_g = excluded.norm_fat_g, norm_carb_g = excluded.norm_carb_g,
+               norm_kcal = excluded.norm_kcal, verdict = excluded.verdict, notes = excluded.notes,
+               analyzed_at = excluded.analyzed_at",
+            params![
+                date,
+                protein,
+                fat,
+                carb,
+                kcal,
+                norm_protein,
+                norm_fat,
+                norm_carb,
+                norm_kcal,
+                verdict,
+                notes
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn day_macros_text(&self, date: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT printf('P %.0f / %.0f  F %.0f / %.0f  C %.0f / %.0f  kcal %.0f / %.0f\n%s\n%s',
+                        IFNULL(protein_g,0), IFNULL(norm_protein_g,0),
+                        IFNULL(fat_g,0), IFNULL(norm_fat_g,0),
+                        IFNULL(carb_g,0), IFNULL(norm_carb_g,0),
+                        IFNULL(kcal,0), IFNULL(norm_kcal,0),
+                        IFNULL(verdict,''), IFNULL(notes,''))
+                 FROM food_day_nutrition_analysis WHERE date = ?1",
+                params![date],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
 }

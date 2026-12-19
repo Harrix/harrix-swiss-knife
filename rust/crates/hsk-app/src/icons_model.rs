@@ -1,4 +1,4 @@
-//! Vector Icons catalog snapshot from the Python worker.
+//! Vector Icons catalog snapshot for the GPUI browser.
 
 use serde::Deserialize;
 

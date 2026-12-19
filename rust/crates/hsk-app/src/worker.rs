@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 
 use crate::ipc::WorkerClient;
 
+#[allow(dead_code)]
 pub struct WorkerProcess {
     pub child: Child,
     pub port: u16,
@@ -41,6 +42,7 @@ pub fn find_project_root() -> Result<PathBuf> {
     bail!("could not find project root (set HSK_ROOT)")
 }
 
+#[allow(dead_code)]
 pub fn find_python(project_root: &Path) -> Result<PathBuf> {
     if let Ok(python) = std::env::var("HSK_PYTHON") {
         let path = PathBuf::from(python);
@@ -68,6 +70,7 @@ fn pick_free_port() -> Result<u16> {
     Ok(listener.local_addr()?.port())
 }
 
+#[allow(dead_code)]
 pub fn spawn_worker(project_root: &Path) -> Result<WorkerProcess> {
     let python = find_python(project_root)?;
     let port = pick_free_port()?;
@@ -106,6 +109,7 @@ pub fn spawn_worker(project_root: &Path) -> Result<WorkerProcess> {
     Ok(WorkerProcess { child, port })
 }
 
+#[allow(dead_code)]
 impl WorkerProcess {
     pub fn shutdown(mut self) {
         if let Ok(mut client) = WorkerClient::connect("127.0.0.1", self.port) {

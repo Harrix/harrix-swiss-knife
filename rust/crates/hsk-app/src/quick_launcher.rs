@@ -286,22 +286,13 @@ impl LauncherView {
 
     fn run_markdown(&mut self, title: &str, ai_screenshot: bool, cx: &mut Context<Self>) {
         hsk_win::hide_gpui_window(WINDOW_TITLE);
-        let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
+        let Some(root) = cx
+            .try_global::<crate::AppGlobals>()
+            .map(crate::AppGlobals::project_root)
+        else {
             return;
         };
-        let worker = Arc::clone(&globals.worker);
-        let title = title.to_string();
-        cx.spawn(async move |_this, cx| {
-            let _ = cx
-                .background_executor()
-                .spawn(async move {
-                    if let Ok(mut client) = worker.lock() {
-                        let _ = client.run_markdown_choice(&title, ai_screenshot);
-                    }
-                })
-                .await;
-        })
-        .detach();
+        crate::markdown_choice::run(cx, root, self.dark, title.to_string(), ai_screenshot);
     }
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {

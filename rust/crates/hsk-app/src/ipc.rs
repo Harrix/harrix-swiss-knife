@@ -28,11 +28,13 @@ struct Response {
     error: String,
 }
 
+#[allow(dead_code)]
 pub struct WorkerClient {
     stream: TcpStream,
     next_id: u64,
 }
 
+#[allow(dead_code)]
 impl WorkerClient {
     pub fn connect(host: &str, port: u16) -> Result<Self> {
         let addr = format!("{host}:{port}");

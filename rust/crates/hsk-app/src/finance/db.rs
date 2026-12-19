@@ -1047,4 +1047,311 @@ impl FinanceDb {
             .optional()?
             .flatten())
     }
+
+    pub fn delete_transaction(&self, id: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM transaction_tags WHERE _id_transactions = ?1",
+            params![id],
+        )?;
+        self.conn
+            .execute("DELETE FROM transactions WHERE _id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn update_transaction(
+        &self,
+        id: i64,
+        amount_major: f64,
+        description: &str,
+        category_id: i64,
+        currency_id: i64,
+        date: &str,
+        tag: &str,
+    ) -> Result<()> {
+        let subdivision = self
+            .currency_by_id(currency_id)?
+            .map(|c| c.subdivision)
+            .unwrap_or(100);
+        let amount = major_to_minor(amount_major, subdivision);
+        self.conn.execute(
+            "UPDATE transactions
+             SET amount = ?1, description = ?2, _id_categories = ?3, _id_currencies = ?4,
+                 date = ?5, description_en = NULL
+             WHERE _id = ?6",
+            params![
+                amount,
+                description.trim(),
+                category_id,
+                currency_id,
+                date,
+                id
+            ],
+        )?;
+        self.set_transaction_tags(id, tag)?;
+        Ok(())
+    }
+
+    pub fn category_id_by_name_and_type(&self, name: &str, category_type: i64) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT _id FROM categories WHERE name = ?1 AND type = ?2",
+                params![name, category_type],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn add_category(&self, name: &str, category_type: i64) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO categories (name, type, icon, name_local, icon_lucide)
+             VALUES (?1, ?2, '', '', '')",
+            params![name, category_type],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn delete_category(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM categories WHERE _id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn add_currency(&self, code: &str, name: &str, symbol: &str, subdivision: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO currencies (code, name, symbol, subdivision) VALUES (?1, ?2, ?3, ?4)",
+            params![code, name, symbol, subdivision],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_currency(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM currencies WHERE _id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn set_default_currency(&self, currency_id: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('default_currency', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![currency_id.to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_account(
+        &self,
+        name: &str,
+        balance_major: f64,
+        currency_id: i64,
+        liquid: bool,
+        cash: bool,
+    ) -> Result<()> {
+        let subdivision = self
+            .currency_by_id(currency_id)?
+            .map(|c| c.subdivision)
+            .unwrap_or(100);
+        self.conn.execute(
+            "INSERT INTO accounts (name, balance, _id_currencies, is_liquid, is_cash)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                name,
+                major_to_minor(balance_major, subdivision),
+                currency_id,
+                i64::from(liquid),
+                i64::from(cash)
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_account(
+        &self,
+        id: i64,
+        name: &str,
+        balance_major: f64,
+        currency_id: i64,
+        liquid: bool,
+        cash: bool,
+    ) -> Result<()> {
+        let subdivision = self
+            .currency_by_id(currency_id)?
+            .map(|c| c.subdivision)
+            .unwrap_or(100);
+        self.conn.execute(
+            "UPDATE accounts SET name = ?1, balance = ?2, _id_currencies = ?3, is_liquid = ?4, is_cash = ?5
+             WHERE _id = ?6",
+            params![
+                name,
+                major_to_minor(balance_major, subdivision),
+                currency_id,
+                i64::from(liquid),
+                i64::from(cash),
+                id
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_account(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM accounts WHERE _id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn delete_exchange(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM currency_exchanges WHERE _id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn standard_items(&self) -> Result<Vec<(i64, String, String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s._id, s.name, IFNULL(s.name_en, ''), IFNULL(c.name, '')
+             FROM standard_items s
+             LEFT JOIN categories c ON c._id = s._id_categories
+             ORDER BY s.name",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn upsert_standard_item(&self, name: &str, name_en: &str, category_id: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO standard_items (name, name_en, _id_categories) VALUES (?1, ?2, ?3)
+             ON CONFLICT(name) DO UPDATE SET name_en = excluded.name_en, _id_categories = excluded._id_categories",
+            params![name, name_en, category_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_standard_item(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM standard_items WHERE _id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn descriptions_missing_en(&self, limit: i64) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT description FROM transactions
+             WHERE description IS NOT NULL AND TRIM(description) != ''
+               AND (description_en IS NULL OR TRIM(description_en) = '')
+             GROUP BY description
+             ORDER BY MAX(_id) DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit], |row| row.get(0))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn set_description_en(&self, description: &str, english: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE transactions SET description_en = ?1
+             WHERE TRIM(description) = TRIM(?2)
+               AND (description_en IS NULL OR TRIM(description_en) = '')",
+            params![english, description],
+        )?;
+        Ok(())
+    }
+
+    pub fn currency_ticker(&self, currency_id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT ticker FROM currencies WHERE _id = ?1",
+                params![currency_id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten()
+            .filter(|value| !value.is_empty()))
+    }
+
+    pub fn set_currency_ticker(&self, currency_id: i64, ticker: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE currencies SET ticker = ?1 WHERE _id = ?2",
+            params![ticker, currency_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn rate_dates(&self, currency_id: i64) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT date FROM exchange_rates WHERE _id_currency = ?1")?;
+        let rows = stmt.query_map(params![currency_id], |row| row.get(0))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn last_rate_before(&self, currency_id: i64, date: &str) -> Result<Option<f64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT rate FROM exchange_rates
+                 WHERE _id_currency = ?1 AND date < ?2 AND rate > 0
+                 ORDER BY date DESC LIMIT 1",
+                params![currency_id, date],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn rate_on_or_before(&self, currency_id: i64, date: &str) -> Result<f64> {
+        let code = self
+            .currency_by_id(currency_id)?
+            .map(|c| c.code)
+            .unwrap_or_default();
+        if code == "USD" {
+            return Ok(1.0);
+        }
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT rate FROM exchange_rates
+                 WHERE _id_currency = ?1 AND date <= ?2 AND rate > 0
+                 ORDER BY date DESC LIMIT 1",
+                params![currency_id, date],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(1.0))
+    }
+
+    pub fn latest_rate(&self, currency_id: i64) -> Result<f64> {
+        self.rate_on_or_before(currency_id, "9999-12-31")
+    }
+
+    pub fn clean_invalid_rates(&self) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM exchange_rates WHERE rate IS NULL OR rate = 0",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub fn all_transactions_raw(&self) -> Result<Vec<(i64, i64, i64, String, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t.amount, t._id_currencies, c.type, t.date, t._id
+             FROM transactions t
+             JOIN categories c ON c._id = t._id_categories",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn revision_expenses(&self, currency_id: i64) -> Result<Vec<(i64, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t._id, t.amount FROM transactions t
+             JOIN categories c ON c._id = t._id_categories
+             WHERE t._id_currencies = ?1 AND c.name = 'Revision Expense'
+             ORDER BY t.date DESC, t._id DESC",
+        )?;
+        let rows = stmt.query_map(params![currency_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
 }

@@ -1,7 +1,6 @@
 //! GPUI Commands window: Python HSK structure + rustyfiles Win11 Mica chrome.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
@@ -22,7 +21,7 @@ struct IdentityPopup {
 }
 
 use crate::catalog::{Catalog, CatalogItem};
-use crate::ipc::{Prefs, WorkerClient};
+use crate::ipc::Prefs;
 
 const SIDEBAR_W: f32 = 280.;
 const CARD_BASE_W: f32 = 320.;
@@ -157,7 +156,6 @@ pub struct CommandsView {
     search: Entity<InputState>,
     query: String,
     focused_section: Option<String>,
-    worker: Arc<Mutex<WorkerClient>>,
     status: String,
     dark: bool,
     newest_first: bool,
@@ -175,7 +173,6 @@ pub struct CommandsView {
 impl CommandsView {
     pub fn new(
         catalog: Catalog,
-        worker: Arc<Mutex<WorkerClient>>,
         prefs: Prefs,
         recent_ids: Vec<String>,
         caption_icon: PathBuf,
@@ -215,7 +212,6 @@ impl CommandsView {
             search,
             query: String::new(),
             focused_section: None,
-            worker,
             status: String::new(),
             dark,
             newest_first: prefs.newest_first(),
@@ -351,60 +347,16 @@ impl CommandsView {
     }
 
     fn run_action(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
-        // Native GPUI windows (About, Fluent gallery, Vector Icons).
-        if matches!(
-            id,
-            "OnIcons"
-                | "OnAboutDialog"
-                | "OnFluentGallery"
-                | "OnScreenshotRegion"
-                | "OnScreenshotRegionClipboard"
-                | "OnScreenshotRegionTranslate"
-                | "OnFood"
-                | "OnFitness"
-                | "OnFinance"
-                | "OnQuickLauncher"
-        ) {
-            self.status = format!("Opening {title}…");
-            let id = id.to_string();
-            let title = title.to_string();
-            cx.notify();
-            cx.spawn(async move |this, cx| {
-                let _ = cx.update(|cx| crate::run_action_id(cx, &id));
-                let _ = this.update(cx, |this, cx| {
-                    this.status = format!("Opened {title}");
-                    cx.notify();
-                });
-            })
-            .detach();
-            return;
-        }
-        // Python actions (dialogs, long I/O) must not block the GPUI UI thread —
-        // otherwise Windows paints "(Not Responding)" until the IPC reply.
         self.status = format!("Running {title}…");
-        cx.notify();
-        let worker = Arc::clone(&self.worker);
         let id = id.to_string();
         let title = title.to_string();
+        cx.notify();
         cx.spawn(async move |this, cx| {
-            let outcome = cx
-                .background_executor()
-                .spawn(async move {
-                    match worker.lock() {
-                        Ok(mut client) => client.run_action(&id).map_err(|err| err.to_string()),
-                        Err(_) => Err("Worker lock poisoned".into()),
-                    }
-                })
-                .await;
+            let _ = cx.update(|cx| crate::run_action_id(cx, &id));
             let _ = this.update(cx, |this, cx| {
-                match outcome {
-                    Ok(result) => {
-                        this.status = format!("Ran {title}");
-                        if !result.recent.is_empty() {
-                            this.recent_ids = result.recent;
-                        }
-                    }
-                    Err(err) => this.status = format!("Error: {err}"),
+                this.status = format!("Ran {title}");
+                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+                    this.recent_ids = crate::native_prefs::recent_ids(&globals.project_root(), 8);
                 }
                 cx.notify();
             });
@@ -414,14 +366,10 @@ impl CommandsView {
 
     fn persist_theme(&mut self, cx: &mut Context<Self>) {
         let theme = if self.dark { "dark" } else { "light" };
-        if let Ok(mut client) = self.worker.lock() {
-            match client.set_ui_theme(theme) {
-                Ok(prefs) => {
-                    self.dark = prefs.dark();
-                    sync_app_prefs(prefs, cx);
-                }
-                Err(err) => self.status = format!("Could not save theme: {err}"),
-            }
+        if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+            let prefs = crate::native_prefs::set_theme(&globals.project_root(), theme);
+            self.dark = prefs.dark();
+            sync_app_prefs(prefs, cx);
         }
         apply_commands_theme(self.dark, cx);
         cx.notify();
@@ -429,33 +377,19 @@ impl CommandsView {
 
     fn persist_sort(&mut self, newest: bool, cx: &mut Context<Self>) {
         let mode = if newest { "newest" } else { "menu" };
-        if let Ok(mut client) = self.worker.lock() {
-            match client.set_sort_mode(mode) {
-                Ok(prefs) => {
-                    self.newest_first = prefs.newest_first();
-                    sync_app_prefs(prefs, cx);
-                }
-                Err(err) => {
-                    self.status = format!("Could not save sort: {err}");
-                    return;
-                }
-            }
+        if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+            let prefs = crate::native_prefs::set_sort_mode(&globals.project_root(), mode);
+            self.newest_first = prefs.newest_first();
+            sync_app_prefs(prefs, cx);
         }
         cx.notify();
     }
 
     fn persist_startup(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        if let Ok(mut client) = self.worker.lock() {
-            match client.set_show_on_startup(enabled) {
-                Ok(prefs) => {
-                    self.show_on_startup = prefs.show_on_startup;
-                    sync_app_prefs(prefs, cx);
-                }
-                Err(err) => {
-                    self.status = format!("Could not save startup: {err}");
-                    return;
-                }
-            }
+        if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+            let prefs = crate::native_prefs::set_show_on_startup(&globals.project_root(), enabled);
+            self.show_on_startup = prefs.show_on_startup;
+            sync_app_prefs(prefs, cx);
         }
         cx.notify();
     }
@@ -827,11 +761,7 @@ impl CommandsView {
             PopupMenuItem::new("Show in Action usage stats")
                 .icon(IconName::ChartPie)
                 .on_click(move |_, _, cx| {
-                    if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                        if let Ok(mut client) = globals.worker.lock() {
-                            let _ = client.show_usage_stats(&sid);
-                        }
-                    }
+                    crate::native_actions::show_usage_stats(cx, &sid);
                 }),
         )
     }
@@ -1153,7 +1083,6 @@ impl Render for CommandsView {
 
 pub fn open_commands_window(
     catalog: Catalog,
-    worker: Arc<Mutex<WorkerClient>>,
     prefs: Prefs,
     recent_ids: Vec<String>,
     icon_path: PathBuf,
@@ -1173,7 +1102,7 @@ pub fn open_commands_window(
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
         let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
-        cx.new(|cx| CommandsView::new(catalog, worker, prefs, recent_ids, caption_icon, window, cx))
+        cx.new(|cx| CommandsView::new(catalog, prefs, recent_ids, caption_icon, window, cx))
     });
     cx.spawn(async move |_| {
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;

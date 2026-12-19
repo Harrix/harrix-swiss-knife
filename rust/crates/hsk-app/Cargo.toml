@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+base64 = "0.22"
 crossbeam-channel.workspace = true
 gpui-kit = { workspace = true, features = ["tree-sitter-python"] }
 harrix-rslib.workspace = true
@@ -22,3 +23,13 @@ serde.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
 thiserror.workspace = true
+ureq = { version = "3", features = ["json"] }
+windows = { workspace = true, features = [
+    "Media_Ocr",
+    "Graphics_Imaging",
+    "Storage_Streams",
+    "Globalization",
+    "Foundation",
+    "Win32_Media",
+    "Win32_Media_Multimedia",
+] }

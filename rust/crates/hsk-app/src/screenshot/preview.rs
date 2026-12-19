@@ -217,6 +217,10 @@ impl PreviewView {
     }
 
     fn save_desktop(&mut self, jpeg: bool) {
+        self.save_desktop_format(if jpeg { "jpg" } else { "png" }, false);
+    }
+
+    fn save_desktop_format(&mut self, ext: &str, avif_quality: bool) {
         let Some(image) = self.flat() else {
             return;
         };
@@ -226,16 +230,10 @@ impl PreviewView {
             .join("Desktop")
             .join("Screenshots");
         let _ = std::fs::create_dir_all(&desktop);
-        let ext = if jpeg { "jpg" } else { "png" };
         let path = next_dated_path(&desktop, ext);
-        let bytes = if jpeg {
-            encode_jpeg(&image)
-        } else {
-            encode_png(&image)
-        };
-        match bytes.and_then(|data| std::fs::write(&path, data).ok()) {
-            Some(()) => self.status = format!("Saved {}", path.display()).into(),
-            None => self.status = "Save failed".into(),
+        match write_shot(&image, &path, &self.project_root, avif_quality) {
+            Ok(()) => self.status = format!("Saved {}", path.display()).into(),
+            Err(err) => self.status = format!("Save failed: {err}").into(),
         }
     }
 
@@ -244,26 +242,16 @@ impl PreviewView {
             return;
         };
         let dir = self.project_root.join("temp").join("images");
+        let root = self.project_root.clone();
         let rx = cx.prompt_for_new_path(&dir, Some("screenshot.png"));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = rx.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                let jpeg = path
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| {
-                        ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg")
-                    });
-                let bytes = if jpeg {
-                    encode_jpeg(&image)
-                } else {
-                    encode_png(&image)
-                };
-                match bytes.and_then(|data| std::fs::write(&path, data).ok()) {
-                    Some(()) => this.status = format!("Saved {}", path.display()).into(),
-                    None => this.status = "Save failed".into(),
+                match write_shot(&image, &path, &root, false) {
+                    Ok(()) => this.status = format!("Saved {}", path.display()).into(),
+                    Err(err) => this.status = format!("Save failed: {err}").into(),
                 }
                 cx.notify();
             });
@@ -785,7 +773,15 @@ impl PreviewView {
             self.status = "Could not save screenshot".into();
             return;
         }
-        super::run_python_image_action(cx, action_id, path, None, ask_note);
+        crate::image_actions::run(
+            cx,
+            self.project_root.clone(),
+            self.dark,
+            action_id,
+            path,
+            None,
+            ask_note,
+        );
         self.close_tab(window, cx);
     }
 
@@ -975,6 +971,36 @@ fn save_split(
                         });
                     }),
             )
+            .item({
+                let avif = view.clone();
+                PopupMenuItem::new("AVIF high quality")
+                    .icon(LucideIcon::FileImage)
+                    .on_click(move |_, _, cx| {
+                        let _ = avif.update(cx, |this, cx| {
+                            if save_as {
+                                this.save_as(cx);
+                            } else {
+                                this.save_desktop_format("avif", true);
+                            }
+                            cx.notify();
+                        });
+                    })
+            })
+            .item({
+                let avif = view.clone();
+                PopupMenuItem::new("AVIF optimized")
+                    .icon(LucideIcon::FileImage)
+                    .on_click(move |_, _, cx| {
+                        let _ = avif.update(cx, |this, cx| {
+                            if save_as {
+                                this.save_as(cx);
+                            } else {
+                                this.save_desktop_format("avif", false);
+                            }
+                            cx.notify();
+                        });
+                    })
+            })
         })
 }
 
@@ -1061,6 +1087,53 @@ fn snap_point(tool: Tool, start: (i32, i32), point: (i32, i32), square: bool) ->
 fn refresh_preview(tab: &mut TabShot) {
     let flat = flatten(&tab.base, &tab.original, &tab.annotations);
     tab.preview = rgba_to_render_image(&flat);
+}
+
+fn write_shot(
+    image: &ShotImage,
+    path: &std::path::Path,
+    project_root: &std::path::Path,
+    avif_quality: bool,
+) -> Result<(), String> {
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+    if ext == "avif" {
+        let png = encode_png(image).ok_or_else(|| "PNG encode failed".to_string())?;
+        let temp = project_root.join("temp").join("images").join("screenshot-avif.png");
+        let _ = std::fs::create_dir_all(temp.parent().unwrap_or(project_root));
+        std::fs::write(&temp, png).map_err(|err| err.to_string())?;
+        let ffmpeg = project_root.join("ffmpeg.exe");
+        let crf = if avif_quality { "18" } else { "28" };
+        let status = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-i",
+                &temp.display().to_string(),
+                "-c:v",
+                "libaom-av1",
+                "-crf",
+                crf,
+                "-cpu-used",
+                "4",
+                &path.display().to_string(),
+            ])
+            .status()
+            .map_err(|err| format!("{}: {err}", ffmpeg.display()))?;
+        if !status.success() || !path.is_file() {
+            return Err("AVIF encode failed".into());
+        }
+        return Ok(());
+    }
+    let bytes = if ext == "jpg" || ext == "jpeg" {
+        encode_jpeg(image)
+    } else {
+        encode_png(image)
+    }
+    .ok_or_else(|| "encode failed".to_string())?;
+    std::fs::write(path, bytes).map_err(|err| err.to_string())
 }
 
 fn next_dated_path(folder: &std::path::Path, ext: &str) -> PathBuf {

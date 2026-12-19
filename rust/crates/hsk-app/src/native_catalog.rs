@@ -1,0 +1,548 @@
+//! Native Commands catalog built from Python action sources (no worker IPC).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use crate::catalog::{Catalog, CatalogItem};
+
+const CLI_SUFFIX: &str = " ꟲᴸᴵ";
+
+struct MenuGroup {
+    title: &'static str,
+    icon: &'static str,
+    ids: &'static [&'static str],
+}
+
+const GROUPS: &[MenuGroup] = &[
+    MenuGroup {
+        title: "Dev",
+        icon: "🛠️",
+        ids: &[
+            "OnAboutDialog",
+            "OnAddToAutostart",
+            "OnCreateDesktopShortcut",
+            "OnUninstall",
+            "OnDownloadOptimizeDependencies",
+            "OnUpdateLucideIcons",
+            "OnBuildInstallZips",
+            "OnUpdateNode",
+            "OnNpmManagePackages",
+            "OnOpenConfigJson",
+            "OnSettingsEditor",
+            "OnSetupDataForHsk",
+            "OnTransferPrivateData",
+            "OnSyncQuickAccessToTotalCommander",
+            "OnUpdateHarrixSwissKnife",
+            "OnViewRecentActionLogs",
+            "OnShowActionUsageStats",
+            "OnClearTempFolder",
+            "OnUpdateUv",
+            "OnUpgradeUvPackages",
+            "OnInstallCli",
+            "OnFluentGallery",
+        ],
+    },
+    MenuGroup {
+        title: "Android",
+        icon: "📱",
+        ids: &[
+            "OnAndroidSetupSdk",
+            "OnAndroidFormat",
+            "OnAndroidCheck",
+            "OnAndroidBuild",
+            "OnBeatSaberSaves",
+            "OnBackupQuestScreenshots",
+        ],
+    },
+    MenuGroup {
+        title: "VS Code",
+        icon: "💻",
+        ids: &[
+            "OnVscodeFormat",
+            "OnVscodeCheck",
+            "OnSyncHarrixNotesExplorer",
+            "OnInstallHarrixNotesExplorerExtension",
+            "OnSyncSaveCommands",
+            "OnBackupCursor",
+        ],
+    },
+    MenuGroup {
+        title: "Images",
+        icon: "🖼️",
+        ids: &[
+            "OnOpenPhotosInViewer",
+            "OnAskScreenshotWithAI",
+            "OnRecognizeTextWithOcr",
+            "OnRecognizeTextWithAI",
+            "OnRecognizeTableWithAI",
+            "OnOptimize",
+            "OnOptimizeDialogReplace",
+            "OnOptimizeQuality",
+            "OnOptimizeResize",
+            "OnOptimizeSingleImage",
+            "OnConvertAvifToJpg",
+            "OnConvertAvifToPng",
+            "OnConvertMp4ToGif",
+            "OnClearImages",
+            "OnOpenImages",
+            "OnOpenOptimizedImages",
+            "OnOptimizeClipboard",
+            "OnOptimizeClipboardDialog",
+            "OnScreenshotRegion",
+            "OnScreenshotRegionClipboard",
+            "OnScreenshotRegionTranslate",
+            "OnRecordRegion",
+        ],
+    },
+    MenuGroup {
+        title: "File operations",
+        icon: "🪟",
+        ids: &[
+            "OnAllFilesToParentFolder",
+            "OnCloseAllAdobe",
+            "OnLockDisks",
+            "OnCheckFeaturedImage",
+            "OnCheckFeaturedImageInFolders",
+            "OnCheckMusicBeePlaylists",
+            "OnSyncChromeYandexBookmarks",
+            "OnCleanTemporary",
+            "OnExtractZipArchives",
+            "OnCombineForAI",
+            "OnFlipSlashes",
+            "OnDiscardGitChanges",
+            "OnListFilesSimple",
+            "OnListFilesSimpleIgnoreHiddenFolders",
+            "OnListFilesCurrentFolder",
+            "OnRemoveEmptyFolders",
+            "OnRenameDateInFilenames",
+            "OnRenameFb2EpubPdfFiles",
+            "OnRenameFilesByMapping",
+            "OnShrinkPdfBottomMargin",
+            "OnGitCommitMessage",
+            "OnNameGitCommitWithAI",
+            "OnRenameLargestImagesToFeaturedImage",
+            "OnTreeViewFolder",
+            "OnTreeViewFolderIgnoreHiddenFolders",
+        ],
+    },
+    MenuGroup {
+        title: "Markdown",
+        icon: "📓",
+        ids: &[
+            "OnNewMarkdown",
+            "OnDecreaseHeadingLevelContent",
+            "OnGetListMoviesBooks",
+            "OnIncreaseHeadingLevelContent",
+            "OnAppendYamlTag",
+            "OnBeautifyMd",
+            "OnRegenerateGMd",
+            "OnBeautifyMdAndRegenerateGMd",
+            "OnCheckMd",
+            "OnMoveMdIntoNamedFolders",
+            "OnDownloadAndReplaceImages",
+            "OnFixMdWithQuotes",
+            "OnGenerateShortNoteTocWithLinks",
+            "OnGetSetVariablesFromYaml",
+            "OnOptimizeImagesInMd",
+            "OnOptimizeSelectedImages",
+            "OnSortSections",
+        ],
+    },
+    MenuGroup {
+        title: "Site",
+        icon: "🌐",
+        ids: &[
+            "OnAddSiteContentSubmodule",
+            "OnCheckSiteBlocking",
+            "OnFixSiteArticleLinkTitles",
+            "OnGenerateStaticSite",
+            "OnPullSiteSubmodules",
+            "OnSliceHtmlTemplate",
+        ],
+    },
+    MenuGroup {
+        title: "Text",
+        icon: "✍️",
+        ids: &[
+            "OnFixTextWithAI",
+            "OnRewriteTextWithAI",
+            "OnSpeechToTextWithAI",
+            "OnFixTextWithAIFromClipboard",
+            "OnAddRussianWordFormsWithAI",
+        ],
+    },
+    MenuGroup {
+        title: "Python",
+        icon: "py.svg",
+        ids: &[
+            "OnHarrixCheckPython",
+            "OnCheckPythonProject",
+            "OnCheckPythonProjects",
+            "OnNewUvLibrary",
+            "OnNewUvProject",
+            "OnNewUvNotebook",
+            "OnPublishPythonLibrary",
+            "OnSortRuffFmtDocsPythonCode",
+            "OnSortRuffFmtPythonCode",
+        ],
+    },
+    MenuGroup {
+        title: "Icons",
+        icon: "🎨",
+        ids: &["OnCheckImages", "OnBeautifyAndOptimizeIcons"],
+    },
+];
+
+const ROOT: &[&str] = &[
+    "OnBeatSaber",
+    "OnCommands",
+    "OnFinance",
+    "OnFitness",
+    "OnFood",
+    "OnGitCommit",
+    "OnHabits",
+    "OnIcons",
+    "OnRunMaintenanceChecklist",
+    "OnQuickLauncher",
+    "OnSnippets",
+];
+
+#[derive(Clone, Default)]
+struct ParsedAction {
+    title: String,
+    description: String,
+    identity_name: String,
+    icon: String,
+    icon_svg: String,
+    bold_title: bool,
+    cli_available: bool,
+    cli_hint: String,
+    quick_launcher: bool,
+    explicit_description: String,
+    source: PathBuf,
+}
+
+/// Build the same catalog the Python worker used to send over IPC.
+pub fn load(project_root: &Path) -> Catalog {
+    let sources = index_action_sources(project_root);
+    let added = load_added_at(project_root);
+    let mut items = Vec::new();
+    for group in GROUPS {
+        let (group_icon, group_icon_path) = resolve_group_icon(project_root, group.icon);
+        for id in group.ids {
+            items.push(build_item(
+                project_root,
+                id,
+                group.title,
+                &group_icon,
+                &group_icon_path,
+                sources.get(*id),
+                added.get(*id),
+            ));
+        }
+    }
+    for id in ROOT {
+        items.push(build_item(
+            project_root,
+            id,
+            "",
+            "",
+            "",
+            sources.get(*id),
+            added.get(*id),
+        ));
+    }
+    Catalog { items }
+}
+
+fn build_item(
+    project_root: &Path,
+    id: &str,
+    group: &str,
+    group_icon: &str,
+    group_icon_path: &str,
+    parsed: Option<&ParsedAction>,
+    added: Option<&String>,
+) -> CatalogItem {
+    let parsed = parsed.cloned().unwrap_or_else(|| ParsedAction {
+        title: id.to_string(),
+        source: PathBuf::new(),
+        ..ParsedAction::default()
+    });
+    let plain = parsed.title.replace('`', "");
+    let mut display = plain.clone();
+    if parsed.bold_title {
+        display = format!("★ {display}");
+    }
+    if parsed.cli_available {
+        display.push_str(CLI_SUFFIX);
+    }
+    let description = if !parsed.explicit_description.is_empty() {
+        parsed.explicit_description.clone()
+    } else {
+        parsed.description.clone()
+    };
+    let svg_path = resolve_action_svg(project_root, &parsed.icon_svg);
+    let (tray_icon_path, tray_icon_emoji) = if !svg_path.is_empty() {
+        (svg_path.clone(), String::new())
+    } else {
+        (String::new(), parsed.icon.clone())
+    };
+    let stamp = added.cloned().unwrap_or_default();
+    let added_date = stamp.get(..10).unwrap_or("").to_string();
+    let rel = relative_source(project_root, &parsed.source);
+    CatalogItem {
+        id: id.to_string(),
+        title: display.clone(),
+        title_plain: plain,
+        description,
+        icon: parsed.icon,
+        icon_svg: svg_path,
+        tray_icon_path,
+        tray_icon_emoji,
+        group: group.to_string(),
+        group_icon: group_icon.to_string(),
+        group_icon_path: group_icon_path.to_string(),
+        added_at: stamp.clone(),
+        added_date,
+        missing_added_at: stamp.is_empty(),
+        cli_available: parsed.cli_available,
+        cli_copy: if parsed.cli_available {
+            if parsed.cli_hint.trim().is_empty() {
+                "hsk".into()
+            } else {
+                format!("hsk {}", parsed.cli_hint.trim())
+            }
+        } else {
+            String::new()
+        },
+        bold_title: parsed.bold_title,
+        identity_name: parsed.identity_name,
+        identity_class: id.to_string(),
+        identity_path: rel,
+        search_haystack: display.replace('`', "").trim_start_matches("★ ").trim_end_matches(CLI_SUFFIX).trim().to_lowercase(),
+        quick_launcher: parsed.quick_launcher,
+    }
+}
+
+fn index_action_sources(project_root: &Path) -> HashMap<String, ParsedAction> {
+    let mut map = HashMap::new();
+    let root = project_root.join("src/harrix_swiss_knife/actions");
+    walk_py(&root, &mut map);
+    map
+}
+
+fn walk_py(dir: &Path, map: &mut HashMap<String, ParsedAction>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            walk_py(&path, map);
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("py") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for (name, parsed) in parse_actions(&text, &path) {
+            map.insert(name, parsed);
+        }
+    }
+}
+
+fn parse_actions(text: &str, path: &Path) -> Vec<(String, ParsedAction)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        if let Some(name) = class_name(line) {
+            let (parsed, next) = parse_class(&lines, i, path);
+            out.push((name, parsed));
+            i = next;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+fn class_name(line: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    if !trimmed.starts_with("class On") {
+        return None;
+    }
+    let rest = trimmed.trim_start_matches("class ");
+    let name: String = rest
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+        .collect();
+    if name.starts_with("On") {
+        Some(name)
+    } else {
+        None
+    }
+}
+
+fn parse_class(lines: &[&str], start: usize, path: &Path) -> (ParsedAction, usize) {
+    let mut parsed = ParsedAction {
+        source: path.to_path_buf(),
+        title: String::new(),
+        ..ParsedAction::default()
+    };
+    let mut i = start + 1;
+    let mut doc = String::new();
+    let mut in_doc = false;
+    while i < lines.len() {
+        let line = lines[i];
+        if class_name(line).is_some() {
+            break;
+        }
+        let trimmed = line.trim();
+        if doc.is_empty() && !in_doc && (trimmed.starts_with("\"\"\"") || trimmed.starts_with("'''")) {
+            let quote = if trimmed.starts_with("\"\"\"") { "\"\"\"" } else { "'''" };
+            let rest = trimmed.trim_start_matches(quote);
+            if rest.contains(quote) {
+                doc = rest.split(quote).next().unwrap_or("").trim().to_string();
+            } else {
+                in_doc = true;
+                if !rest.trim().is_empty() {
+                    doc = rest.trim().to_string();
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if in_doc {
+            if trimmed.contains("\"\"\"") || trimmed.contains("'''") {
+                in_doc = false;
+            } else if doc.is_empty() && !trimmed.is_empty() {
+                doc = trimmed.to_string();
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(value) = attr_str(trimmed, "title") {
+            parsed.title = value;
+        } else if let Some(value) = attr_str(trimmed, "icon") {
+            parsed.icon = value;
+        } else if let Some(value) = attr_str(trimmed, "icon_svg") {
+            parsed.icon_svg = value;
+        } else if let Some(value) = attr_str(trimmed, "cli_hint") {
+            parsed.cli_hint = value;
+        } else if let Some(value) = attr_str(trimmed, "description") {
+            parsed.explicit_description = value;
+        } else if attr_bool(trimmed, "bold_title") == Some(true) {
+            parsed.bold_title = true;
+        } else if attr_bool(trimmed, "cli_available") == Some(true) {
+            parsed.cli_available = true;
+        } else if attr_bool(trimmed, "quick_launcher") == Some(true) {
+            parsed.quick_launcher = true;
+        }
+        i += 1;
+    }
+    parsed.description = doc.clone();
+    parsed.identity_name = doc.trim_end_matches('.').to_string();
+    if parsed.title.is_empty() {
+        parsed.title = parsed.identity_name.clone();
+    }
+    if parsed.identity_name.is_empty() {
+        parsed.identity_name = parsed.title.replace('`', "");
+    }
+    (parsed, i)
+}
+
+fn attr_str(line: &str, key: &str) -> Option<String> {
+    let prefix = format!("{key} = ");
+    let rest = line.strip_prefix(&prefix)?;
+    let rest = rest.trim();
+    if rest.starts_with('"') {
+        Some(unquote(rest, '"'))
+    } else if rest.starts_with('\'') {
+        Some(unquote(rest, '\''))
+    } else if rest.starts_with("r\"") || rest.starts_with("r'") {
+        Some(unquote(&rest[1..], rest.as_bytes()[1] as char))
+    } else {
+        None
+    }
+}
+
+fn unquote(text: &str, quote: char) -> String {
+    let inner = text.trim().trim_start_matches(quote);
+    inner
+        .split(quote)
+        .next()
+        .unwrap_or("")
+        .replace("\\\"", "\"")
+        .replace("\\'", "'")
+}
+
+fn attr_bool(line: &str, key: &str) -> Option<bool> {
+    let prefix = format!("{key} = ");
+    let rest = line.strip_prefix(&prefix)?.trim();
+    if rest.starts_with("True") {
+        Some(true)
+    } else if rest.starts_with("False") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn resolve_action_svg(project_root: &Path, name: &str) -> String {
+    let raw = name.trim();
+    if raw.is_empty() || raw.contains("..") || raw.contains('/') || raw.contains('\\') {
+        return String::new();
+    }
+    let filename = if raw.to_ascii_lowercase().ends_with(".svg") {
+        raw.to_string()
+    } else {
+        format!("{raw}.svg")
+    };
+    let path = project_root
+        .join("src/harrix_swiss_knife/assets/actions")
+        .join(filename);
+    if path.is_file() {
+        path.to_string_lossy().into_owned()
+    } else {
+        String::new()
+    }
+}
+
+fn resolve_group_icon(project_root: &Path, spec: &str) -> (String, String) {
+    let svg = resolve_action_svg(project_root, spec);
+    if !svg.is_empty() {
+        return (String::new(), svg);
+    }
+    let name = if spec.to_ascii_lowercase().ends_with(".svg") {
+        spec.to_string()
+    } else {
+        format!("{spec}.svg")
+    };
+    let path = project_root.join("src/harrix_swiss_knife/assets").join(&name);
+    if path.is_file() {
+        (String::new(), path.to_string_lossy().into_owned())
+    } else {
+        (spec.to_string(), String::new())
+    }
+}
+
+fn load_added_at(project_root: &Path) -> HashMap<String, String> {
+    let path = project_root.join("config/action_added_at.json");
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return HashMap::new();
+    };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+fn relative_source(project_root: &Path, source: &Path) -> String {
+    source
+        .strip_prefix(project_root)
+        .unwrap_or(source)
+        .to_string_lossy()
+        .replace('\\', "/")
+}

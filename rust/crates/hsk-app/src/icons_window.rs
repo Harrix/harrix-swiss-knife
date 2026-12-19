@@ -1,7 +1,6 @@
-//! GPUI Vector Icons browser — Python catalog backend, rustyfiles-like chrome.
+//! GPUI Vector Icons browser with a native catalog and rustyfiles-like chrome.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -31,7 +30,6 @@ fn hexa(hex: u32, a: f32) -> Hsla {
 
 use crate::icons_model::{GridTile, IconFamily, IconsSnapshot, ViewMode};
 use crate::icons_thumbs::IconThumbCache;
-use crate::ipc::WorkerClient;
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 const SIDEBAR_W: f32 = 220.;
@@ -124,7 +122,6 @@ fn apply_theme(dark: bool, cx: &mut App) {
 }
 
 pub struct IconsView {
-    worker: Arc<Mutex<WorkerClient>>,
     caption_icon: PathBuf,
     search: Entity<InputState>,
     query: String,
@@ -152,7 +149,6 @@ pub struct IconsView {
 
 impl IconsView {
     pub fn new(
-        worker: Arc<Mutex<WorkerClient>>,
         caption_icon: PathBuf,
         dark: bool,
         window: &mut Window,
@@ -177,7 +173,6 @@ impl IconsView {
         apply_theme(dark, cx);
         let lightbox_focus = cx.focus_handle();
         let mut view = Self {
-            worker,
             caption_icon,
             search,
             query: String::new(),
@@ -210,57 +205,57 @@ impl IconsView {
         Palette::from_dark(self.dark)
     }
 
-    fn with_worker<R>(
-        &self,
-        f: impl FnOnce(&mut WorkerClient) -> anyhow::Result<R>,
-    ) -> anyhow::Result<R> {
-        let mut guard = self
-            .worker
-            .lock()
-            .map_err(|_| anyhow::anyhow!("worker lock poisoned"))?;
-        f(&mut guard)
-    }
-
-    /// Run a Python `On*` action without freezing the GPUI UI thread.
-    fn run_python_action(&mut self, action_id: &str, label: &str, cx: &mut Context<Self>) {
-        self.status = format!("Running {label}…");
+    fn run_icons_job(&mut self, beautify: bool, cx: &mut Context<Self>) {
+        let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
+            return;
+        };
+        let root = globals.project_root();
+        let dark = self.dark;
+        self.status = if beautify {
+            "Beautifying icons…".into()
+        } else {
+            "Checking icons…".into()
+        };
         cx.notify();
-        let worker = Arc::clone(&self.worker);
-        let id = action_id.to_string();
-        let label = label.to_string();
-        cx.spawn(async move |this, cx| {
+        cx.spawn(async move |_this, cx| {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    match worker.lock() {
-                        Ok(mut client) => client.run_action(&id).map_err(|err| err.to_string()),
-                        Err(_) => Err("Worker lock poisoned".into()),
+                    let repo = crate::icons_jobs::icons_repo(&root)
+                        .ok_or_else(|| "Icons repository is not configured".to_string())?;
+                    if beautify {
+                        crate::icons_jobs::beautify_and_optimize(&repo).map_err(|err| err.to_string())
+                    } else {
+                        crate::icons_jobs::check_images(&repo).map_err(|err| err.to_string())
                     }
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| {
-                this.status = match outcome {
-                    Ok(_) => format!("Ran {label}"),
-                    Err(err) => format!("Error: {err}"),
-                };
-                cx.notify();
+            let _ = cx.update(|cx| match outcome {
+                Ok(text) => crate::text_result::show_text(cx, dark, "Vector Icons", &text),
+                Err(err) => crate::text_result::show_text(cx, dark, "Vector Icons", &err),
             });
         })
         .detach();
     }
 
+    fn project_root(&self, cx: &App) -> Option<PathBuf> {
+        cx.try_global::<crate::AppGlobals>()
+            .map(crate::AppGlobals::project_root)
+    }
+
     fn reload_bootstrap(&mut self, cx: &mut Context<Self>) {
-        match self.with_worker(|w| w.icons_bootstrap()) {
-            Ok(snap) => {
-                self.status = if snap.message.is_empty() {
-                    format!("{} icons · {}", snap.families.len(), snap.root)
-                } else {
-                    snap.message.clone()
-                };
-                self.snap = snap;
-            }
-            Err(err) => self.status = format!("Load failed: {err}"),
-        }
+        let Some(root) = self.project_root(cx) else {
+            self.status = "Project root is unavailable".into();
+            cx.notify();
+            return;
+        };
+        let snap = crate::icons_catalog::bootstrap(&root);
+        self.status = if snap.message.is_empty() {
+            format!("{} icons · {}", snap.families.len(), snap.root)
+        } else {
+            snap.message.clone()
+        };
+        self.snap = snap;
         cx.notify();
     }
 
@@ -301,7 +296,10 @@ impl IconsView {
     }
 
     fn open_path(&mut self, path: &str, cx: &mut Context<Self>) {
-        match self.with_worker(|w| w.icons_open(path)) {
+        let Some(root) = self.project_root(cx) else {
+            return;
+        };
+        match crate::icons_catalog::open_folder(&root, PathBuf::from(path).as_path()) {
             Ok(snap) => {
                 self.folder_filter = None;
                 self.category_filter = None;
@@ -316,7 +314,10 @@ impl IconsView {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        match self.with_worker(|w| w.icons_refresh()) {
+        let Some(root) = self.project_root(cx) else {
+            return;
+        };
+        match crate::icons_catalog::refresh(&root) {
             Ok(snap) => self.apply_snap(snap, cx),
             Err(err) => {
                 self.status = format!("Refresh failed: {err}");
@@ -326,9 +327,10 @@ impl IconsView {
     }
 
     fn set_pref(&mut self, key: &str, value: serde_json::Value, cx: &mut Context<Self>) {
-        let mut params = serde_json::Map::new();
-        params.insert(key.to_string(), value);
-        match self.with_worker(|w| w.icons_set_prefs(serde_json::Value::Object(params))) {
+        let Some(root) = self.project_root(cx) else {
+            return;
+        };
+        match crate::icons_catalog::set_pref(&root, key, value) {
             Ok(snap) => self.apply_snap(snap, cx),
             Err(err) => {
                 self.status = format!("Prefs failed: {err}");
@@ -399,39 +401,46 @@ impl IconsView {
 
     fn toggle_theme(&mut self, cx: &mut Context<Self>) {
         self.dark = !self.dark;
-        if let Ok(mut w) = self.worker.lock() {
+        if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
             let theme = if self.dark { "dark" } else { "light" };
-            let _ = w.set_ui_theme(theme);
+            let _ = crate::native_prefs::set_theme(&globals.project_root(), theme);
         }
         apply_theme(self.dark, cx);
         cx.notify();
     }
 
     fn launch_classic(&mut self, cx: &mut Context<Self>) {
-        match self.with_worker(|w| w.icons_launch_python()) {
-            Ok(()) => self.status = "Opened classic Vector Icons window".into(),
-            Err(err) => self.status = format!("Classic window failed: {err}"),
-        }
+        self.refresh(cx);
+        self.status = "Vector Icons catalog reloaded".into();
         cx.notify();
     }
 
     fn pick_folder(&mut self, cx: &mut Context<Self>) {
-        match self.with_worker(|w| w.icons_pick_folder()) {
-            Ok(snap) => {
-                self.folder_filter = None;
-                self.category_filter = None;
-                self.selected = None;
-                self.apply_snap(snap, cx);
-            }
-            Err(err) => {
-                self.status = format!("Open folder failed: {err}");
-                cx.notify();
-            }
-        }
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Open icons folder".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.open_path(&path.display().to_string(), cx);
+            });
+        })
+        .detach();
     }
 
     fn pin_current(&mut self, cx: &mut Context<Self>) {
-        match self.with_worker(|w| w.icons_pin_current()) {
+        let Some(root) = self.project_root(cx) else {
+            return;
+        };
+        match crate::icons_catalog::pin_current(&root) {
             Ok(snap) => self.apply_snap(snap, cx),
             Err(err) => {
                 self.status = format!("Pin failed: {err}");
@@ -441,7 +450,10 @@ impl IconsView {
     }
 
     fn unpin_current(&mut self, cx: &mut Context<Self>) {
-        match self.with_worker(|w| w.icons_unpin_current()) {
+        let Some(root) = self.project_root(cx) else {
+            return;
+        };
+        match crate::icons_catalog::unpin_current(&root) {
             Ok(snap) => self.apply_snap(snap, cx),
             Err(err) => {
                 self.status = format!("Unpin failed: {err}");
@@ -451,13 +463,12 @@ impl IconsView {
     }
 
     fn manage_pinned(&mut self, cx: &mut Context<Self>) {
-        match self.with_worker(|w| w.icons_manage_pinned()) {
-            Ok(snap) => self.apply_snap(snap, cx),
-            Err(err) => {
-                self.status = format!("Manage pinned failed: {err}");
-                cx.notify();
-            }
-        }
+        let text = if self.snap.pinned.is_empty() {
+            "No pinned folders".into()
+        } else {
+            self.snap.pinned.join("\n")
+        };
+        crate::text_result::show_text(cx, self.dark, "Pinned folders", &text);
     }
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -704,29 +715,25 @@ impl IconsView {
                 Button::new("icons-check")
                     .ghost()
                     .label("Check")
-                    .tooltip("Check images (Python)")
+                    .tooltip("Check images")
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.run_python_action("OnCheckImages", "Check images", cx);
+                        this.run_icons_job(false, cx);
                     })),
             )
             .child(
                 Button::new("icons-beautify")
                     .ghost()
                     .label("Beautify")
-                    .tooltip("Beautify and optimize (Python)")
+                    .tooltip("Beautify and optimize")
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.run_python_action(
-                            "OnBeautifyAndOptimizeIcons",
-                            "Beautify and optimize",
-                            cx,
-                        );
+                        this.run_icons_job(true, cx);
                     })),
             )
             .child(
                 Button::new("icons-classic")
                     .ghost()
                     .label("Classic…")
-                    .tooltip("Open full Python Vector Icons window (complete feature set)")
+                    .tooltip("Reload the native Vector Icons catalog")
                     .on_click(cx.listener(|this, _, _, cx| this.launch_classic(cx))),
             )
     }
@@ -846,7 +853,9 @@ impl IconsView {
                     .id(SharedString::from(format!("tile-body-{id}")))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = Some(id.clone());
-                        let _ = this.with_worker(|w| w.icons_remember_selection(&[id.clone()]));
+                        if let Some(root) = this.project_root(cx) {
+                            crate::icons_catalog::remember_selection(&root, &id);
+                        }
                         cx.notify();
                     }))
                     .on_mouse_down(MouseButton::Left, {
@@ -871,22 +880,31 @@ impl IconsView {
                         let view = view.clone();
                         menu.item(PopupMenuItem::new("Open").on_click({
                             let open_path = open_path.clone();
-                            move |_, _, cx| {
-                                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                                    if let Ok(mut client) = globals.worker.lock() {
-                                        let _ = client.icons_open_default(&open_path);
-                                    }
-                                }
+                            move |_, _, _cx| {
+                                let _ = crate::icons_catalog::open_default(std::path::Path::new(&open_path));
                             }
                         }))
                         .item(PopupMenuItem::new("Reveal in Explorer").on_click({
                             let reveal_path = reveal_path.clone();
+                            move |_, _, _cx| {
+                                let _ = crate::icons_catalog::reveal(std::path::Path::new(&reveal_path));
+                            }
+                        }))
+                        .item(PopupMenuItem::new("Copy path").on_click({
+                            let copy_path = menu_path.clone();
                             move |_, _, cx| {
-                                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                                    if let Ok(mut client) = globals.worker.lock() {
-                                        let _ = client.icons_reveal(&reveal_path);
-                                    }
-                                }
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
+                            }
+                        }))
+                        .item(PopupMenuItem::new("Copy filename").on_click({
+                            let copy_path = menu_path.clone();
+                            move |_, _, cx| {
+                                let name = std::path::Path::new(&copy_path)
+                                    .file_name()
+                                    .and_then(|value| value.to_str())
+                                    .unwrap_or(&copy_path)
+                                    .to_string();
+                                cx.write_to_clipboard(ClipboardItem::new_string(name));
                             }
                         }))
                         .item(PopupMenuItem::new("Toggle favorite").on_click({
@@ -894,13 +912,13 @@ impl IconsView {
                             let view = view.clone();
                             move |_, _, cx| {
                                 let _ = view.update(cx, |this, cx| {
-                                    match this.with_worker(|w| {
-                                        w.icons_toggle_favorites(&[fav_id.clone()])
-                                    }) {
-                                        Ok(snap) => this.apply_snap(snap, cx),
-                                        Err(err) => {
-                                            this.status = format!("Favorite failed: {err}");
-                                            cx.notify();
+                                    if let Some(root) = this.project_root(cx) {
+                                        match crate::icons_catalog::toggle_favorites(&root, &[fav_id.clone()]) {
+                                            Ok(snap) => this.apply_snap(snap, cx),
+                                            Err(err) => {
+                                                this.status = format!("Favorite failed: {err}");
+                                                cx.notify();
+                                            }
                                         }
                                     }
                                 });
@@ -910,10 +928,10 @@ impl IconsView {
                             PopupMenuItem::new("Open in Illustrator").on_click({
                                 move |_, _, cx| {
                                     if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                                        if let Ok(mut client) = globals.worker.lock() {
-                                            let _ =
-                                                client.icons_open_illustrator(&illustrator_path);
-                                        }
+                                        let _ = crate::icons_catalog::open_illustrator(
+                                            &globals.project_root(),
+                                            std::path::Path::new(&illustrator_path),
+                                        );
                                     }
                                 }
                             }),
@@ -978,8 +996,7 @@ impl IconsView {
                     .text_sm()
                     .text_color(p.text_secondary)
                     .child(if self.snap.root.is_empty() {
-                        "Open an icons folder to begin (or Classic… for the full Python UI)."
-                            .to_string()
+                        "Open an icons folder to begin.".to_string()
                     } else {
                         "No icons match the current filters.".into()
                     }),
@@ -1608,7 +1625,6 @@ impl Render for IconsView {
 }
 
 pub fn open_icons_window(
-    worker: Arc<Mutex<WorkerClient>>,
     prefs_dark: bool,
     icon_path: PathBuf,
     cx: &mut App,
@@ -1626,7 +1642,7 @@ pub fn open_icons_window(
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
         let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
-        cx.new(|cx| IconsView::new(worker, caption_icon, prefs_dark, window, cx))
+        cx.new(|cx| IconsView::new(caption_icon, prefs_dark, window, cx))
     });
     cx.spawn(async move |_| {
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;

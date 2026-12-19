@@ -179,7 +179,23 @@ fn handle_overlay(cx: &mut App, result: OverlayResult) {
                 .is_some_and(|opts| !opts.clipboard_only && !opts.ocr_translate);
             if ocr {
                 if let Some(path) = write_temp_png(cx, &image) {
-                    run_python_image_action(cx, "OnScreenshotRegionTranslate", path, None, false);
+                    let dark = cx
+                        .try_global::<crate::AppGlobals>()
+                        .map(|globals| globals.dark())
+                        .unwrap_or(false);
+                    let root = cx
+                        .try_global::<crate::AppGlobals>()
+                        .map(|globals| globals.project_root())
+                        .unwrap_or_default();
+                    crate::image_actions::run(
+                        cx,
+                        root,
+                        dark,
+                        "OnScreenshotRegionTranslate",
+                        path,
+                        None,
+                        false,
+                    );
                 }
             }
             finish_session(cx, if show_preview { Some(image) } else { None });
@@ -302,32 +318,6 @@ fn write_temp_png(cx: &App, image: &ShotImage) -> Option<std::path::PathBuf> {
     let bytes = raster::encode_png(image)?;
     std::fs::write(&path, bytes).ok()?;
     Some(path)
-}
-
-pub(crate) fn run_python_image_action(
-    cx: &mut App,
-    action_id: &str,
-    path: std::path::PathBuf,
-    note: Option<String>,
-    ask_note: bool,
-) {
-    let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
-        return;
-    };
-    let worker = std::sync::Arc::clone(&globals.worker);
-    let action_id = action_id.to_string();
-    cx.spawn(async move |cx| {
-        let _ = cx
-            .background_executor()
-            .spawn(async move {
-                if let Ok(mut client) = worker.lock() {
-                    let paths = [path.display().to_string()];
-                    let _ = client.run_action_with(&action_id, &paths, note.as_deref(), ask_note);
-                }
-            })
-            .await;
-    })
-    .detach();
 }
 
 fn stitch(

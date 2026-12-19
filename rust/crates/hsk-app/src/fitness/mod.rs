@@ -328,7 +328,10 @@ fn decorate_record_date(date: &str, today: CivilDate) -> String {
 
 struct FitnessView {
     caption_icon: PathBuf,
+    project_root: PathBuf,
     dark: bool,
+    session_active: bool,
+    lightbox: Option<String>,
     page: Page,
     db: Option<FitnessDb>,
     img_dir: PathBuf,
@@ -544,7 +547,10 @@ impl FitnessView {
 
         let mut view = Self {
             caption_icon,
+            project_root,
             dark,
+            session_active: false,
+            lightbox: None,
             page: Page::Sets,
             db,
             img_dir,
@@ -1981,10 +1987,8 @@ impl FitnessView {
                                 Button::new("fit-add-voice")
                                     .icon(LucideIcon::Mic)
                                     .label("Add by voice")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.status =
-                                            "Add by voice uses the Python speech pipeline".into();
-                                        cx.notify();
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.add_sets_by_voice(window, cx);
                                     })),
                             ),
                     ))
@@ -2142,11 +2146,48 @@ impl FitnessView {
                     .when(self.process_has_more, |el| {
                         el.child(Button::new("fit-load-more").label("Load more").on_click(
                             cx.listener(|this, _, _, cx| {
-                                this.process_limit += LOAD_MORE;
+                                    this.process_limit += LOAD_MORE;
                                 this.reload_process(cx);
                             }),
                         ))
-                    }),
+                    })
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("fit-del-set")
+                                    .label("Delete set")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.delete_process_now(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("fit-fav")
+                                    .label("Favorite")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.toggle_favorite(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("fit-sync-db")
+                                    .label("Sync dumbbells")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.sync_dumbbells(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("fit-img-folder")
+                                    .label("Images folder")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_images_folder(cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("fit-export")
+                                    .label("Export CSV")
+                                    .on_click(cx.listener(|this, _, _, cx| this.export_sets_csv(cx))),
+                            ),
+                    ),
             )
     }
 
@@ -2238,10 +2279,19 @@ impl FitnessView {
                         .child(self.thumb(&item.exercise_name, false, 28.))
                         .child(
                             div()
+                                .id(("fit-wpreview", index))
                                 .flex_1()
                                 .text_sm()
                                 .text_color(p.text)
-                                .child(item.exercise_name.clone()),
+                                .cursor_pointer()
+                                .child(item.exercise_name.clone())
+                                .on_click({
+                                    let name = item.exercise_name.clone();
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.lightbox = Some(name.clone());
+                                        cx.notify();
+                                    })
+                                }),
                         )
                         .child(
                             div()
@@ -2300,11 +2350,8 @@ impl FitnessView {
                                     .primary()
                                     .icon(LucideIcon::Sparkles)
                                     .label("New")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.status =
-                                            "AI workout generation stays on the Python pipeline"
-                                                .into();
-                                        cx.notify();
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.generate_workout(window, cx);
                                     })),
                             )
                             .child(
@@ -2347,18 +2394,18 @@ impl FitnessView {
                             .child(
                                 Button::new("fit-workout-add-ex")
                                     .icon(LucideIcon::Dumbbell)
-                                    .label("Add exercise"),
+                                    .label("Add exercise")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.add_exercise_to_workout(cx);
+                                    })),
                             )
                             .child(
                                 Button::new("fit-workout-start")
                                     .primary()
                                     .icon(LucideIcon::Play)
                                     .label("Start")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.status =
-                                            "Workout session timers stay on the Python lightbox"
-                                                .into();
-                                        cx.notify();
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.start_workout_session(window, cx);
                                     })),
                             ),
                     )
@@ -3800,6 +3847,330 @@ impl FitnessView {
             .shadow_lg()
             .child(grid)
     }
+
+    fn add_sets_by_voice(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let root = self.project_root.clone();
+        let selected = self.selected_exercise.clone().unwrap_or_default();
+        let selected_type = Self::selected_text(&self.type_select, cx);
+        let catalog = self
+            .exercises
+            .iter()
+            .map(|exercise| format!("{} ({})", exercise.name, exercise.name_local))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let date = CivilDate::parse(&self.date_input.read(cx).value())
+            .unwrap_or(CivilDate::today())
+            .format();
+        self.status = "Recording voice…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let wav = crate::speech::record_wav(&root, 6)?;
+                    let transcript = crate::ai::transcribe(&root, &wav, "audio/wav")?;
+                    let prompt = crate::ai::build_prompt(
+                        &root,
+                        "fitness_voice_sets_to_tsv",
+                        &[
+                            ("RAW_DATA", &transcript),
+                            ("EXERCISES", &catalog),
+                            ("SELECTED_EXERCISE", &selected),
+                            (
+                                "SELECTED_TYPE",
+                                if selected_type.is_empty() {
+                                    "(none)"
+                                } else {
+                                    &selected_type
+                                },
+                            ),
+                        ],
+                    )?;
+                    crate::ai::ask(&root, &prompt, &[], None)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match outcome {
+                    Ok(text) => {
+                        let mut added = 0usize;
+                        if let Some(db) = this.db.as_ref() {
+                            for row in crate::ai::tsv_rows(&text) {
+                                if row.len() < 3 {
+                                    continue;
+                                }
+                                let Some(exercise) = db.exercise_by_name(&row[0]).ok().flatten() else {
+                                    continue;
+                                };
+                                let type_id = db.type_id(exercise.id, &row[1]).unwrap_or(-1);
+                                if db.add_process(exercise.id, type_id, &row[2], &date).is_ok() {
+                                    added += 1;
+                                }
+                            }
+                        }
+                        this.status = format!("Added {added} sets");
+                        this.reload_all(window, cx);
+                    }
+                    Err(err) => this.status = format!("Voice failed: {err:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn generate_workout(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        let dark = self.dark;
+        crate::text_result::prompt_text(
+            cx,
+            dark,
+            "Workout settings",
+            "male\n28\nStrength",
+            move |cx, settings| {
+                let mut lines = settings.lines();
+                let gender = lines.next().unwrap_or("male").trim().to_string();
+                let duration = lines
+                    .next()
+                    .and_then(|value| value.trim().parse::<i64>().ok())
+                    .unwrap_or(28);
+                let preferences = lines.collect::<Vec<_>>().join("\n");
+                let preferences = if preferences.trim().is_empty() {
+                    "Strength".to_string()
+                } else {
+                    preferences
+                };
+                let _ = view.update(cx, |this, cx| {
+                    this.generate_workout_with(gender, duration, preferences, cx);
+                });
+            },
+        );
+    }
+
+    fn generate_workout_with(
+        &mut self,
+        gender: String,
+        duration: i64,
+        preferences: String,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.project_root.clone();
+        let catalog = self
+            .exercises
+            .iter()
+            .map(|exercise| {
+                format!(
+                    "{} ({}) | unit {}",
+                    exercise.name, exercise.name_local, exercise.unit
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let recent = self
+            .db
+            .as_ref()
+            .and_then(|db| db.recent_sets(100).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|row| format!("{} {} {} {}", row.exercise_name, row.type_name, row.value, row.date))
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.status = "Generating workout…".into();
+        cx.notify();
+        let gender_save = gender.clone();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let prompt = crate::ai::build_prompt(
+                        &root,
+                        "fitness_workout_generate",
+                        &[
+                            ("GENDER", &gender),
+                            ("DURATION_MIN", &duration.to_string()),
+                            ("WORKOUT_PREFERENCES", &preferences),
+                            ("EXERCISES", &catalog),
+                            ("RECENT_SETS", &recent),
+                        ],
+                    )?;
+                    crate::ai::ask(&root, &prompt, &[], None)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match outcome {
+                    Ok(text) => {
+                        let mut title = format!("Workout {}", CivilDate::today().format());
+                        let mut items = Vec::new();
+                        for row in crate::ai::tsv_rows(&text) {
+                            if row.len() >= 2 && row[0].eq_ignore_ascii_case("Title") {
+                                title = row[1].clone();
+                            } else if row.len() >= 3 && !row[0].eq_ignore_ascii_case("Exercise") {
+                                items.push(row);
+                            }
+                        }
+                        if let Some(db) = this.db.as_ref() {
+                            if let Ok(id) = db.save_workout(
+                                &title,
+                                &gender_save,
+                                duration,
+                                &CivilDate::today().format(),
+                            ) {
+                                for (index, row) in items.iter().enumerate() {
+                                    if let Some(exercise) = db.exercise_by_name(&row[0]).ok().flatten()
+                                    {
+                                        let type_id = db.type_id(exercise.id, &row[1]).unwrap_or(-1);
+                                        let _ = db.add_workout_item(
+                                            id,
+                                            &exercise,
+                                            type_id,
+                                            &row[1],
+                                            &row[2],
+                                            index as i64,
+                                        );
+                                    }
+                                }
+                                this.selected_workout = Some(id);
+                            }
+                        }
+                        this.status = format!("Saved {title}");
+                        this.reload_all(window, cx);
+                    }
+                    Err(err) => this.status = format!("Workout AI failed: {err:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn add_exercise_to_workout(&mut self, cx: &mut Context<Self>) {
+        let Some(workout_id) = self.selected_workout else {
+            self.status = "Select a workout".into();
+            cx.notify();
+            return;
+        };
+        let Some(name) = self.selected_exercise.clone() else {
+            self.status = "Select an exercise".into();
+            cx.notify();
+            return;
+        };
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let Some(exercise) = db.exercise_by_name(&name).ok().flatten() else {
+            return;
+        };
+        let (type_id, value) = db
+            .last_process_for(exercise.id)
+            .ok()
+            .flatten()
+            .unwrap_or((-1, String::new()));
+        let type_name = db
+            .types_for(exercise.id)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|item| item.id == type_id)
+            .map(|item| item.name)
+            .unwrap_or_default();
+        let order = self.workout_items.len() as i64;
+        let _ = db.add_workout_item(workout_id, &exercise, type_id, &type_name, &value, order);
+        self.reload_workout_items();
+        self.status = format!("Added {name}");
+        cx.notify();
+    }
+
+    fn start_workout_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self
+            .workout_items
+            .iter()
+            .find(|item| !item.is_done)
+            .cloned()
+        else {
+            self.status = "No incomplete workout items".into();
+            cx.notify();
+            return;
+        };
+        self.session_active = true;
+        self.complete_workout_item(item.id, window, cx);
+        if let Some(next) = self.workout_items.iter().find(|row| !row.is_done) {
+            self.status = format!("Next: {}", next.exercise_name);
+        } else {
+            self.session_active = false;
+            self.status = "Workout session finished".into();
+        }
+        cx.notify();
+    }
+
+    fn complete_workout_item(&mut self, item_id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.workout_items.iter().find(|row| row.id == item_id).cloned() else {
+            return;
+        };
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let Some(exercise) = db.exercise_by_name(&item.exercise_name).ok().flatten() else {
+            return;
+        };
+        let type_id = db.type_id(exercise.id, &item.type_name).unwrap_or(-1);
+        if let Ok(process_id) = db.add_process_id(
+            exercise.id,
+            type_id,
+            &item.target_value,
+            &CivilDate::today().format(),
+        ) {
+            let _ = db.mark_workout_item(item_id, Some(process_id), true);
+        }
+        self.reload_workout_items();
+        self.reload_all(window, cx);
+    }
+
+    fn delete_process_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.delete_selected_process(window, cx);
+    }
+
+    fn toggle_favorite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.selected_exercise.clone() else {
+            return;
+        };
+        let favorite = !self.favorites.contains(&name);
+        if let Some(db) = self.db.as_ref() {
+            let _ = db.set_favorite(&name, favorite);
+        }
+        self.reload_all(window, cx);
+    }
+
+    fn sync_dumbbells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(db) = self.db.as_ref() {
+            match db.sync_dumbbell_types() {
+                Ok(count) => self.status = format!("Synced {count} dumbbell types"),
+                Err(err) => self.status = format!("Sync failed: {err:#}"),
+            }
+        }
+        self.reload_all(window, cx);
+    }
+
+    fn open_images_folder(&mut self, cx: &mut Context<Self>) {
+        let _ = std::fs::create_dir_all(&self.img_dir);
+        let _ = std::process::Command::new("explorer").arg(&self.img_dir).spawn();
+        self.status = format!("Opened {}", self.img_dir.display());
+        cx.notify();
+    }
+
+    fn export_sets_csv(&mut self, cx: &mut Context<Self>) {
+        let mut text = String::from("id;exercise;type;value;date\n");
+        for row in &self.process {
+            text.push_str(&format!(
+                "{};{};{};{};{}\n",
+                row.id, row.exercise_name, row.type_name, row.value, row.date
+            ));
+        }
+        let path = self.project_root.join("temp").join("fitness-sets.csv");
+        let _ = std::fs::create_dir_all(path.parent().unwrap());
+        match std::fs::write(&path, text) {
+            Ok(()) => self.status = format!("Exported {}", path.display()),
+            Err(err) => self.status = format!("Export failed: {err}"),
+        }
+        cx.notify();
+    }
 }
 
 impl Render for FitnessView {
@@ -3846,6 +4217,31 @@ impl Render for FitnessView {
                 ),
             )
             .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+            .when_some(self.lightbox.clone(), |el, name| {
+                el.child(
+                    div()
+                        .id("fit-lightbox")
+                        .absolute()
+                        .inset_0()
+                        .bg(gpui_kit::hsla(0., 0., 0., 0.55))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.lightbox = None;
+                            cx.notify();
+                        }))
+                        .child(
+                            v_flex()
+                                .gap_2()
+                                .p_4()
+                                .rounded_lg()
+                                .bg(p.content_bg)
+                                .child(self.thumb(&name, true, 280.))
+                                .child(div().text_sm().text_color(p.text).child(name)),
+                        ),
+                )
+            })
             .child(
                 div()
                     .w_full()

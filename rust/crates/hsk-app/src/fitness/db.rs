@@ -268,11 +268,22 @@ impl FitnessDb {
         value: &str,
         date: &str,
     ) -> Result<()> {
+        self.add_process_id(exercise_id, type_id, value, date)?;
+        Ok(())
+    }
+
+    pub fn add_process_id(
+        &self,
+        exercise_id: i64,
+        type_id: i64,
+        value: &str,
+        date: &str,
+    ) -> Result<i64> {
         self.conn.execute(
             "INSERT INTO process (_id_exercises, _id_types, value, date) VALUES (?1, ?2, ?3, ?4)",
             params![exercise_id, type_id, value, date],
         )?;
-        Ok(())
+        Ok(self.conn.last_insert_rowid())
     }
 
     #[allow(dead_code)]
@@ -770,6 +781,162 @@ impl FitnessDb {
             params![exercise_id, name],
         )?;
         Ok(())
+    }
+
+    pub fn update_process(
+        &self,
+        id: i64,
+        exercise_id: i64,
+        type_id: i64,
+        value: &str,
+        date: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE process SET _id_exercises = ?1, _id_types = ?2, value = ?3, date = ?4 WHERE _id = ?5",
+            params![exercise_id, type_id, value, date, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_favorite(&self, name: &str, favorite: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE exercises SET is_favorite = ?1 WHERE name = ?2",
+            params![i64::from(favorite), name],
+        )?;
+        Ok(())
+    }
+
+    pub fn exercise_by_name(&self, name: &str) -> Result<Option<Exercise>> {
+        Ok(self
+            .exercises()?
+            .into_iter()
+            .find(|item| item.name.eq_ignore_ascii_case(name) || item.name_local.eq_ignore_ascii_case(name)))
+    }
+
+    pub fn type_id(&self, exercise_id: i64, type_name: &str) -> Result<i64> {
+        if type_name.trim().is_empty() {
+            return Ok(-1);
+        }
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT _id FROM types WHERE _id_exercises = ?1 AND (type = ?2 OR IFNULL(name_local, '') = ?2)",
+                params![exercise_id, type_name],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(-1))
+    }
+
+    pub fn recent_sets(&self, limit: i64) -> Result<Vec<ProcessRow>> {
+        self.process_page(None, None, "", None, None, limit)
+    }
+
+    pub fn add_workout_item(
+        &self,
+        workout_id: i64,
+        exercise: &Exercise,
+        type_id: i64,
+        type_name: &str,
+        value: &str,
+        sort_order: i64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO workout_items
+             (workout_id, _id_exercises, _id_types, exercise_name, type_name, target_value, sort_order, is_done, process_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, NULL)",
+            params![
+                workout_id,
+                exercise.id,
+                type_id,
+                exercise.name,
+                type_name,
+                value,
+                sort_order
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn mark_workout_item(&self, item_id: i64, process_id: Option<i64>, done: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE workout_items SET is_done = ?1, process_id = ?2 WHERE _id = ?3",
+            params![i64::from(done), process_id, item_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn workout_item_process(&self, item_id: i64) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT process_id FROM workout_items WHERE _id = ?1",
+                params![item_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    pub fn last_process_for(&self, exercise_id: i64) -> Result<Option<(i64, String)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT _id_types, value FROM process WHERE _id_exercises = ?1 ORDER BY date DESC, _id DESC LIMIT 1",
+                params![exercise_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn save_workout(
+        &self,
+        name: &str,
+        gender: &str,
+        duration_min: i64,
+        date: &str,
+    ) -> Result<i64> {
+        self.save_empty_workout(name, gender, duration_min, date)
+    }
+
+    pub fn dumbbell_types(&self) -> Result<Vec<(i64, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT t._id, t.type FROM types t
+             JOIN exercises e ON e._id = t._id_exercises
+             WHERE e.name = 'Dumbbell bicep curls standing'
+             ORDER BY t._id",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn sync_dumbbell_types(&self) -> Result<usize> {
+        let template = self.dumbbell_types()?;
+        if template.is_empty() {
+            return Ok(0);
+        }
+        let names: Vec<String> = template.iter().map(|(_, name)| name.clone()).collect();
+        let mut added = 0usize;
+        for exercise in self.exercises()? {
+            if exercise.name == "Dumbbell bicep curls standing" {
+                continue;
+            }
+            let existing: Vec<String> = self
+                .types_for(exercise.id)?
+                .into_iter()
+                .map(|item| item.name)
+                .collect();
+            if !existing.iter().any(|name| names.iter().any(|weight| weight == name)) {
+                continue;
+            }
+            for weight in &names {
+                if !existing.iter().any(|name| name == weight) {
+                    self.add_type(exercise.id, weight)?;
+                    added += 1;
+                }
+            }
+        }
+        Ok(added)
     }
 }
 

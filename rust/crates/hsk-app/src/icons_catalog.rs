@@ -1,0 +1,864 @@
+//! Native Vector Icons catalog — replaces the Python icons IPC session.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde_json::{json, Value};
+
+use crate::icons_model::{GridTile, IconFamily, IconVariant, IconsSnapshot, ViewMode};
+
+const ICON_SIZE_DEFAULT: u32 = 160;
+const VIEW_MODES: &[(&str, &str)] = &[
+    ("featured", "Featured (default)"),
+    ("color", "Color (all ordinary versions)"),
+    ("white", "White"),
+    ("black", "Black"),
+    ("gray", "Gray"),
+    ("line-8", "Line 8"),
+    ("line-16", "Line 16"),
+    ("line-32", "Line 32"),
+    ("all", "All variants"),
+];
+
+/// Load the startup icons library and return a GPUI snapshot.
+pub fn bootstrap(project_root: &Path) -> IconsSnapshot {
+    match resolve_startup(project_root) {
+        Some(path) => open_folder(project_root, &path).unwrap_or_else(|err| empty_snapshot(project_root, &err.to_string())),
+        None => empty_snapshot(project_root, "No icons folder configured. Use Open folder…"),
+    }
+}
+
+/// Open `path` as a note or flat icons library.
+pub fn open_folder(project_root: &Path, path: &Path) -> Result<IconsSnapshot> {
+    let root = resolve_icons_root(path)?;
+    remember_folder(project_root, &root);
+    snapshot(project_root, &root)
+}
+
+/// Reload the currently remembered library.
+pub fn refresh(project_root: &Path) -> Result<IconsSnapshot> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    snapshot(project_root, &root)
+}
+
+/// Persist one UI preference and return an updated snapshot.
+pub fn set_pref(project_root: &Path, key: &str, value: Value) -> Result<IconsSnapshot> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    let config_path = config_path(project_root);
+    match key {
+        "icon_size" => {
+            let size = value.as_u64().unwrap_or(ICON_SIZE_DEFAULT as u64).clamp(64, 256);
+            let mut sizes = temp_object(project_root, "vector_icons_icon_sizes");
+            sizes.insert(folder_key(&root), json!(size));
+            let _ = harrix_rslib::dev::config_update_value(
+                "vector_icons_icon_sizes",
+                Value::Object(sizes),
+                &config_path,
+                true,
+            );
+            let _ = harrix_rslib::dev::config_update_value(
+                "vector_icons_icon_size",
+                json!(size),
+                &config_path,
+                true,
+            );
+        }
+        "view_mode" => {
+            let mode = value.as_str().unwrap_or("featured");
+            let _ = harrix_rslib::dev::config_update_value(
+                "vector_icons_variant_view_mode",
+                json!(mode),
+                &config_path,
+                true,
+            );
+        }
+        "sort" => {
+            let sort = value.as_str().unwrap_or("default");
+            let _ = harrix_rslib::dev::config_update_value(
+                "vector_icons_grid_sort",
+                json!(sort),
+                &config_path,
+                true,
+            );
+        }
+        "sort_reverse" => {
+            let flag = value.as_bool().unwrap_or(false);
+            let _ = harrix_rslib::dev::config_update_value(
+                "vector_icons_grid_sort_reverse",
+                json!(flag),
+                &config_path,
+                true,
+            );
+        }
+        "show_numbers" => {
+            let flag = value.as_bool().unwrap_or(false);
+            let _ = harrix_rslib::dev::config_update_value(
+                "vector_icons_show_numbers",
+                json!(flag),
+                &config_path,
+                true,
+            );
+        }
+        _ => {}
+    }
+    snapshot(project_root, &root)
+}
+
+/// Toggle favorites for family IDs in the current library.
+pub fn toggle_favorites(project_root: &Path, ids: &[String]) -> Result<IconsSnapshot> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    let key = folder_key(&root);
+    let mut map = temp_object(project_root, "vector_icons_favorites");
+    let mut current: Vec<String> = map
+        .get(&key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    for id in ids {
+        if let Some(index) = current.iter().position(|item| item == id) {
+            current.remove(index);
+        } else {
+            current.push(id.clone());
+        }
+    }
+    map.insert(key, json!(current));
+    let _ = harrix_rslib::dev::config_update_value(
+        "vector_icons_favorites",
+        Value::Object(map),
+        &config_path(project_root),
+        true,
+    );
+    snapshot(project_root, &root)
+}
+
+/// Remember the last selected family.
+pub fn remember_selection(project_root: &Path, family_id: &str) {
+    let Some(root) = last_folder(project_root) else {
+        return;
+    };
+    let mut map = temp_object(project_root, "vector_icons_last_icons");
+    map.insert(folder_key(&root), json!(family_id));
+    let _ = harrix_rslib::dev::config_update_value(
+        "vector_icons_last_icons",
+        Value::Object(map),
+        &config_path(project_root),
+        true,
+    );
+}
+
+/// Pin the current library in `config.json`.
+pub fn pin_current(project_root: &Path) -> Result<IconsSnapshot> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    let mut pinned = pinned_paths(project_root);
+    let key = folder_key(&root);
+    if !pinned.iter().any(|path| folder_key(path) == key) {
+        pinned.push(root.clone());
+        save_pinned(project_root, &pinned);
+    }
+    snapshot(project_root, &root)
+}
+
+/// Unpin the current library.
+pub fn unpin_current(project_root: &Path) -> Result<IconsSnapshot> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    let key = folder_key(&root);
+    let pinned: Vec<PathBuf> = pinned_paths(project_root)
+        .into_iter()
+        .filter(|path| folder_key(path) != key)
+        .collect();
+    save_pinned(project_root, &pinned);
+    snapshot(project_root, &root)
+}
+
+/// Open a file with the OS default application.
+pub fn open_default(path: &Path) -> Result<()> {
+    if !path.is_file() {
+        anyhow::bail!("File not found: {}", path.display());
+    }
+    harrix_rslib::file::open_file_or_folder(path).map_err(|err| anyhow::anyhow!("{err}"))
+}
+
+/// Reveal a path in Explorer.
+pub fn reveal(path: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        if path.is_file() {
+            std::process::Command::new("explorer")
+                .args(["/select,", &path.display().to_string()])
+                .spawn()?;
+        } else {
+            std::process::Command::new("explorer").arg(path).spawn()?;
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        harrix_rslib::file::open_file_or_folder(path).map_err(|err| anyhow::anyhow!("{err}"))
+    }
+}
+
+/// Open the vector source in the configured Illustrator app, falling back to the SVG.
+pub fn open_illustrator(project_root: &Path, svg: &Path) -> Result<()> {
+    let config = crate::config::load_app_config(project_root).unwrap_or(Value::Null);
+    let app = config
+        .get("path_vector_icons_source_app")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if app.is_empty() {
+        anyhow::bail!("Set path_vector_icons_source_app in config.json");
+    }
+    let app_path = PathBuf::from(app);
+    if !app_path.is_file() {
+        anyhow::bail!("Illustrator not found: {}", app_path.display());
+    }
+    let source = find_source(svg).unwrap_or_else(|| svg.to_path_buf());
+    std::process::Command::new(app_path).arg(source).spawn()?;
+    Ok(())
+}
+
+fn snapshot(project_root: &Path, root: &Path) -> Result<IconsSnapshot> {
+    let catalog = load_catalog(root)?;
+    let view_mode = temp_string(project_root, "vector_icons_variant_view_mode", "featured");
+    let favorites = favorites_for(project_root, root);
+    let pinned = pinned_paths(project_root);
+    let root_key = folder_key(root);
+    let families: Vec<IconFamily> = catalog.iter().map(|family| family_payload(family, root)).collect();
+    let grid = build_grid(&catalog, root, &view_mode);
+    let mut categories = BTreeSet::new();
+    let mut folders = BTreeSet::new();
+    for family in &catalog {
+        for category in &family.categories {
+            categories.insert(category.clone());
+        }
+        let parts: Vec<&str> = family
+            .folder
+            .split(['/', '\\'])
+            .filter(|part| !part.is_empty())
+            .collect();
+        for index in 1..=parts.len() {
+            folders.insert(parts[..index].join("/"));
+        }
+    }
+    let kinds = available_modes(&catalog);
+    Ok(IconsSnapshot {
+        root: root_key.clone(),
+        kind: if root.join("catalog.json").is_file() {
+            "note".into()
+        } else {
+            "flat".into()
+        },
+        message: String::new(),
+        icon_size: icon_size(project_root, root),
+        view_mode,
+        sort: temp_string(project_root, "vector_icons_grid_sort", "default"),
+        sort_reverse: temp_bool(project_root, "vector_icons_grid_sort_reverse"),
+        show_numbers: temp_bool(project_root, "vector_icons_show_numbers"),
+        categories: categories.into_iter().collect(),
+        folders: folders.into_iter().collect(),
+        favorites,
+        pinned: pinned.iter().map(|path| folder_key(path)).collect(),
+        recent: recent_folders(project_root),
+        root_pinned: pinned.iter().any(|path| folder_key(path) == root_key),
+        view_modes: VIEW_MODES
+            .iter()
+            .filter(|(id, _)| kinds.iter().any(|mode| mode == id) || *id == "featured")
+            .map(|(id, label)| ViewMode {
+                id: (*id).into(),
+                label: (*label).into(),
+            })
+            .collect(),
+        families,
+        grid,
+    })
+}
+
+struct RawFamily {
+    id: String,
+    title: String,
+    categories: Vec<String>,
+    tags: Vec<String>,
+    folder: String,
+    featured: String,
+    date: String,
+    license: String,
+    license_url: String,
+    trademark: bool,
+    variants: Vec<(String, String)>,
+}
+
+fn load_catalog(root: &Path) -> Result<Vec<RawFamily>> {
+    let catalog_path = root.join("catalog.json");
+    if catalog_path.is_file() && root.join("icons").is_dir() {
+        let text = std::fs::read_to_string(&catalog_path)?;
+        let value: Value = serde_json::from_str(&text)?;
+        let mut families = Vec::new();
+        if let Some(icons) = value.get("icons").and_then(Value::as_array) {
+            for item in icons {
+                families.push(family_from_json(item));
+            }
+        }
+        return Ok(families);
+    }
+    scan_flat(root)
+}
+
+fn family_from_json(item: &Value) -> RawFamily {
+    let variants = item
+        .get("variants")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| {
+                    Some((
+                        row.get("file")?.as_str()?.to_string(),
+                        row.get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    RawFamily {
+        id: item.get("id").and_then(Value::as_str).unwrap_or("").into(),
+        title: item.get("title").and_then(Value::as_str).unwrap_or("").into(),
+        categories: string_list(item.get("categories")),
+        tags: string_list(item.get("tags")),
+        folder: item.get("folder").and_then(Value::as_str).unwrap_or("").into(),
+        featured: item.get("featured").and_then(Value::as_str).unwrap_or("").into(),
+        date: item.get("date").and_then(Value::as_str).unwrap_or("").into(),
+        license: item.get("license").and_then(Value::as_str).unwrap_or("").into(),
+        license_url: item
+            .get("license-url")
+            .or_else(|| item.get("license_url"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .into(),
+        trademark: item.get("trademark").and_then(Value::as_bool).unwrap_or(false),
+        variants,
+    }
+}
+
+fn scan_flat(root: &Path) -> Result<Vec<RawFamily>> {
+    let mut files = Vec::new();
+    collect_flat(root, &mut files);
+    if files.is_empty() {
+        anyhow::bail!("No SVG/AI/PDF/EPS icons found in {}", root.display());
+    }
+    let mut groups: std::collections::BTreeMap<String, Vec<PathBuf>> = std::collections::BTreeMap::new();
+    for path in files {
+        let rel = path.strip_prefix(root).unwrap_or(&path);
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let family = if path.extension().and_then(|e| e.to_str()) == Some("svg") {
+            family_id_from_stem(stem)
+        } else {
+            stem.to_string()
+        };
+        let parent = rel.parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        let id = if parent.is_empty() || parent == "." {
+            family
+        } else {
+            format!("{parent}/{family}")
+        };
+        groups.entry(id).or_default().push(path);
+    }
+    let mut families = Vec::new();
+    for (id, members) in groups {
+        let featured = members
+            .iter()
+            .find(|path| path.extension().and_then(|e| e.to_str()) == Some("svg"))
+            .cloned()
+            .unwrap_or_else(|| members[0].clone());
+        let rel = featured.strip_prefix(root).unwrap_or(&featured);
+        let folder = rel
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .filter(|p| p != "." && !p.is_empty())
+            .unwrap_or_default();
+        let featured_name = featured
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        let stem = id.rsplit('/').next().unwrap_or(&id);
+        families.push(RawFamily {
+            id: id.clone(),
+            title: stem.replace('_', " ").replace('-', " "),
+            categories: vec![if folder.is_empty() {
+                stem.split("__").next().unwrap_or(stem).to_string()
+            } else {
+                folder.split('/').next().unwrap_or(&folder).to_string()
+            }],
+            tags: Vec::new(),
+            folder: folder.clone(),
+            featured: featured_name,
+            date: String::new(),
+            license: String::new(),
+            license_url: String::new(),
+            trademark: false,
+            variants: members
+                .iter()
+                .map(|path| {
+                    let rel = path.strip_prefix(root).unwrap_or(path);
+                    let file = if folder.is_empty() {
+                        rel.file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("")
+                            .to_string()
+                    } else {
+                        rel.strip_prefix(&folder)
+                            .unwrap_or(rel)
+                            .to_string_lossy()
+                            .replace('\\', "/")
+                    };
+                    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+                    (file, name)
+                })
+                .collect(),
+        });
+    }
+    Ok(families)
+}
+
+fn collect_flat(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if path.is_dir() {
+            if matches!(
+                name.as_str(),
+                ".git" | ".hg" | ".svn" | "__pycache__" | "node_modules" | ".venv" | "venv"
+            ) {
+                continue;
+            }
+            collect_flat(&path, out);
+            continue;
+        }
+        if matches!(
+            path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
+            Some("svg" | "ai" | "pdf" | "eps")
+        ) {
+            out.push(path);
+        }
+    }
+}
+
+fn family_payload(family: &RawFamily, root: &Path) -> IconFamily {
+    let featured = join_repo(root, &family.folder, &family.featured);
+    let note = join_repo(root, &family.folder, &format!("{}.md", family.id));
+    IconFamily {
+        id: family.id.clone(),
+        title: if family.title.is_empty() {
+            family.id.clone()
+        } else {
+            family.title.clone()
+        },
+        categories: family.categories.clone(),
+        tags: family.tags.clone(),
+        folder: family.folder.clone(),
+        date: family.date.clone(),
+        license: family.license.clone(),
+        license_url: family.license_url.clone(),
+        trademark: family.trademark,
+        featured_path: if featured.is_file() {
+            featured.display().to_string()
+        } else {
+            String::new()
+        },
+        note_path: if note.is_file() {
+            note.display().to_string()
+        } else {
+            String::new()
+        },
+        variants: family
+            .variants
+            .iter()
+            .map(|(file, name)| IconVariant {
+                file: file.clone(),
+                name: name.clone(),
+                path: join_repo(root, &family.folder, file).display().to_string(),
+            })
+            .collect(),
+    }
+}
+
+fn build_grid(families: &[RawFamily], root: &Path, mode: &str) -> Vec<GridTile> {
+    let mut tiles = Vec::new();
+    if mode == "featured" || mode.is_empty() {
+        for family in families {
+            if let Some(tile) = featured_tile(family, root, false) {
+                tiles.push(tile);
+            }
+        }
+        return tiles;
+    }
+    if mode == "all" {
+        for family in families {
+            if family.variants.is_empty() {
+                if let Some(tile) = featured_tile(family, root, false) {
+                    tiles.push(tile);
+                }
+            } else {
+                tiles.extend(variant_tiles(family, root, |_| true));
+            }
+        }
+        return tiles;
+    }
+    let mut matched = Vec::new();
+    let mut fallback = Vec::new();
+    for family in families {
+        let hits = variant_tiles(family, root, |name| classify(name) == mode);
+        if hits.is_empty() {
+            if let Some(tile) = featured_tile(family, root, true) {
+                fallback.push(tile);
+            }
+        } else {
+            matched.extend(hits);
+        }
+    }
+    matched.extend(fallback);
+    matched
+}
+
+fn featured_tile(family: &RawFamily, root: &Path, fallback: bool) -> Option<GridTile> {
+    let path = join_repo(root, &family.folder, &family.featured);
+    path.is_file().then(|| GridTile {
+        family_id: family.id.clone(),
+        path: path.display().to_string(),
+        is_fallback: fallback,
+    })
+}
+
+fn variant_tiles(family: &RawFamily, root: &Path, keep: impl Fn(&str) -> bool) -> Vec<GridTile> {
+    family
+        .variants
+        .iter()
+        .filter(|(_, name)| keep(name))
+        .filter_map(|(file, _)| {
+            let path = join_repo(root, &family.folder, file);
+            path.is_file().then(|| GridTile {
+                family_id: family.id.clone(),
+                path: path.display().to_string(),
+                is_fallback: false,
+            })
+        })
+        .collect()
+}
+
+fn available_modes(families: &[RawFamily]) -> Vec<String> {
+    let mut kinds = BTreeSet::new();
+    let mut has_variants = false;
+    for family in families {
+        if !family.variants.is_empty() {
+            has_variants = true;
+        }
+        for (_, name) in &family.variants {
+            kinds.insert(classify(name));
+        }
+    }
+    let mut modes = vec!["featured".to_string()];
+    for (id, _) in VIEW_MODES {
+        if *id == "featured" {
+            continue;
+        }
+        if *id == "all" {
+            if has_variants {
+                modes.push((*id).into());
+            }
+            continue;
+        }
+        if kinds.contains(*id) {
+            modes.push((*id).into());
+        }
+    }
+    modes
+}
+
+fn classify(stem: &str) -> String {
+    let text = stem.to_ascii_lowercase();
+    if let Some(rest) = text.split("_line-").nth(1).or_else(|| text.split("-line-").nth(1)) {
+        let digits: String = rest.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            return format!("line-{digits}");
+        }
+    }
+    for color in ["white", "black", "gray", "grey"] {
+        if text.split(['_', '-']).any(|part| part == color) {
+            return if color == "grey" { "gray".into() } else { color.into() };
+        }
+    }
+    "color".into()
+}
+
+fn family_id_from_stem(stem: &str) -> String {
+    let mut text = stem.to_string();
+    loop {
+        let next = strip_variant(&text);
+        if next == text {
+            return text;
+        }
+        text = next;
+    }
+}
+
+fn strip_variant(stem: &str) -> String {
+    let lower = stem.to_ascii_lowercase();
+    for suffix in [
+        "_improbable",
+        "_line-8",
+        "_line-16",
+        "_line-32",
+        "-line-8",
+        "-line-16",
+        "-line-32",
+        "_black",
+        "_white",
+        "_gray",
+        "_grey",
+    ] {
+        if lower.ends_with(suffix) {
+            return stem[..stem.len() - suffix.len()].to_string();
+        }
+    }
+    if let Some((head, tail)) = stem.rsplit_once('_') {
+        if tail.chars().all(|ch| ch.is_ascii_digit()) && !tail.is_empty() && tail.len() <= 2 {
+            return head.to_string();
+        }
+    }
+    stem.to_string()
+}
+
+fn join_repo(root: &Path, folder: &str, file: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    for part in folder.split(['/', '\\']).filter(|part| !part.is_empty()) {
+        path.push(part);
+    }
+    for part in file.split(['/', '\\']).filter(|part| !part.is_empty()) {
+        path.push(part);
+    }
+    path
+}
+
+fn resolve_icons_root(path: &Path) -> Result<PathBuf> {
+    let root = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if !root.is_dir() {
+        anyhow::bail!("Not a folder: {}", root.display());
+    }
+    if root.join("catalog.json").is_file() || root.join("icons").is_dir() {
+        return Ok(root);
+    }
+    let mut files = Vec::new();
+    collect_flat(&root, &mut files);
+    if !files.is_empty() {
+        return Ok(root);
+    }
+    let src = root.join("src");
+    if src.is_dir() {
+        let mut nested = Vec::new();
+        collect_flat(&src, &mut nested);
+        if !nested.is_empty() {
+            return Ok(src);
+        }
+    }
+    Ok(root)
+}
+
+fn resolve_startup(project_root: &Path) -> Option<PathBuf> {
+    if let Some(last) = last_folder(project_root) {
+        return Some(last);
+    }
+    let config = crate::config::load_app_config(project_root)?;
+    if let Some(path) = config.get("path_vector_icons").and_then(Value::as_str) {
+        let candidate = PathBuf::from(path);
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    pinned_paths(project_root).into_iter().find(|path| path.is_dir())
+}
+
+fn last_folder(project_root: &Path) -> Option<PathBuf> {
+    let raw = temp_string(project_root, "vector_icons_last_folder", "");
+    let path = PathBuf::from(raw);
+    path.is_dir().then_some(path)
+}
+
+fn remember_folder(project_root: &Path, root: &Path) {
+    let config = config_path(project_root);
+    let key = folder_key(root);
+    let _ = harrix_rslib::dev::config_update_value("vector_icons_last_folder", json!(key), &config, true);
+    let mut recent = recent_folders(project_root);
+    recent.retain(|item| item != &key);
+    recent.insert(0, key);
+    recent.truncate(12);
+    let _ = harrix_rslib::dev::config_update_value(
+        "vector_icons_recent_folders",
+        json!(recent),
+        &config,
+        true,
+    );
+}
+
+fn recent_folders(project_root: &Path) -> Vec<String> {
+    temp_config(project_root)
+        .and_then(|config| config.get("vector_icons_recent_folders").cloned())
+        .and_then(|value| value.as_array().cloned())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn favorites_for(project_root: &Path, root: &Path) -> Vec<String> {
+    temp_object(project_root, "vector_icons_favorites")
+        .get(&folder_key(root))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn pinned_paths(project_root: &Path) -> Vec<PathBuf> {
+    let Some(config) = crate::config::load_app_config(project_root) else {
+        return Vec::new();
+    };
+    if let Some(list) = config.get("path_vector_icons_pinned").and_then(Value::as_array) {
+        return list
+            .iter()
+            .filter_map(Value::as_str)
+            .map(PathBuf::from)
+            .collect();
+    }
+    ["path_vector_icons", "path_vector_icons_ai"]
+        .into_iter()
+        .filter_map(|key| config.get(key).and_then(Value::as_str))
+        .map(PathBuf::from)
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+fn save_pinned(project_root: &Path, pinned: &[PathBuf]) {
+    let values: Vec<String> = pinned.iter().map(|path| folder_key(path)).collect();
+    let _ = harrix_rslib::dev::config_update_value(
+        "path_vector_icons_pinned",
+        json!(values),
+        &config_path(project_root),
+        false,
+    );
+}
+
+fn icon_size(project_root: &Path, root: &Path) -> u32 {
+    let map = temp_object(project_root, "vector_icons_icon_sizes");
+    if let Some(size) = map.get(&folder_key(root)).and_then(Value::as_u64) {
+        return size.clamp(64, 256) as u32;
+    }
+    temp_config(project_root)
+        .and_then(|config| config.get("vector_icons_icon_size").and_then(Value::as_u64))
+        .unwrap_or(ICON_SIZE_DEFAULT as u64)
+        .clamp(64, 256) as u32
+}
+
+fn find_source(svg: &Path) -> Option<PathBuf> {
+    let dir = svg.parent()?;
+    let stem = svg.file_stem()?.to_str()?;
+    for folder in [dir.to_path_buf(), dir.join("files")] {
+        for ext in ["ai", "eps", "pdf", "afdesign", "sketch"] {
+            let candidate = folder.join(format!("{stem}.{ext}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn empty_snapshot(project_root: &Path, message: &str) -> IconsSnapshot {
+    IconsSnapshot {
+        message: message.into(),
+        icon_size: ICON_SIZE_DEFAULT,
+        view_mode: "featured".into(),
+        sort: "default".into(),
+        pinned: pinned_paths(project_root)
+            .iter()
+            .map(|path| folder_key(path))
+            .collect(),
+        recent: recent_folders(project_root),
+        view_modes: VIEW_MODES
+            .iter()
+            .map(|(id, label)| ViewMode {
+                id: (*id).into(),
+                label: (*label).into(),
+            })
+            .collect(),
+        ..IconsSnapshot::default()
+    }
+}
+
+fn config_path(project_root: &Path) -> PathBuf {
+    project_root.join("config").join("config.json")
+}
+
+fn temp_config(project_root: &Path) -> Option<Value> {
+    harrix_rslib::dev::config_load(config_path(project_root), true, false).ok()
+}
+
+fn temp_object(project_root: &Path, key: &str) -> serde_json::Map<String, Value> {
+    temp_config(project_root)
+        .and_then(|config| config.get(key).cloned())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn temp_string(project_root: &Path, key: &str, fallback: &str) -> String {
+    temp_config(project_root)
+        .and_then(|config| config.get(key).and_then(Value::as_str).map(ToOwned::to_owned))
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn temp_bool(project_root: &Path, key: &str) -> bool {
+    temp_config(project_root)
+        .and_then(|config| config.get(key).and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
+fn folder_key(path: &Path) -> String {
+    path.canonicalize()
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+fn string_list(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}

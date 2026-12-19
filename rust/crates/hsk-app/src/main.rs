@@ -1,6 +1,7 @@
-//! Rust tray shell + GPUI Commands window; Python worker runs On* actions.
+//! Rust tray shell + GPUI windows; catalog actions run natively.
 
 mod about_window;
+mod ai;
 mod caption_chrome;
 mod catalog;
 mod commands_window;
@@ -11,18 +12,29 @@ mod fitness;
 mod fonts;
 mod food;
 mod gallery_window;
+mod clipboard_image;
+mod icons_catalog;
+mod icons_jobs;
 mod icons_model;
 mod icons_thumbs;
 mod icons_window;
+mod image_actions;
 mod ipc;
+mod markdown_choice;
+mod native_actions;
+mod native_catalog;
+mod native_prefs;
+mod ocr;
 mod quick_launcher;
 mod screenshot;
 mod soft_calendar;
+mod speech;
 mod system_blur;
+mod text_result;
+mod tracker_apps;
 mod window_placement;
 mod worker;
 
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use about_window::open_about_window;
@@ -33,12 +45,11 @@ use gallery_window::open_gallery_window;
 use gpui_kit::*;
 use hsk_win::{claim_instance, set_handler, show_tray, InstanceRole, Labels, TrayEvent};
 use icons_window::open_icons_window;
-use ipc::{Prefs, WorkerClient};
+use ipc::Prefs;
 use parking_lot::Mutex as ParkingMutex;
-use worker::{app_icon_path, find_project_root, spawn_worker};
+use worker::{app_icon_path, find_project_root};
 
 pub struct AppGlobals {
-    pub worker: Arc<Mutex<WorkerClient>>,
     catalog: Catalog,
     prefs: ParkingMutex<Prefs>,
     icon_path: std::path::PathBuf,
@@ -90,7 +101,7 @@ fn mutex_name() -> String {
     format!("Local\\harrix-swiss-knife-rust-tray-{safe}")
 }
 
-fn show_or_open_window(cx: &mut App) {
+pub(crate) fn show_or_open_window(cx: &mut App) {
     let existing = cx
         .try_global::<AppGlobals>()
         .and_then(|g| g.window.lock().clone());
@@ -113,16 +124,10 @@ fn show_or_open_window(cx: &mut App) {
         return;
     };
     let catalog = globals.catalog.clone();
-    let worker = Arc::clone(&globals.worker);
     let prefs = globals.prefs.lock().clone();
     let icon_path = globals.icon_path.clone();
-    let recent = {
-        match worker.lock() {
-            Ok(mut client) => client.list_recent(8).unwrap_or_default(),
-            Err(_) => Vec::new(),
-        }
-    };
-    let open = open_commands_window(catalog, worker, prefs, recent, icon_path, cx);
+    let recent = native_prefs::recent_ids(&globals.project_root(), 8);
+    let open = open_commands_window(catalog, prefs, recent, icon_path, cx);
     cx.spawn(async move |cx| match open.await {
         Ok(handle) => {
             let _ = cx.update(|cx| {
@@ -160,10 +165,9 @@ fn show_or_open_icons_window(cx: &mut App) {
     let Some(globals) = cx.try_global::<AppGlobals>() else {
         return;
     };
-    let worker = Arc::clone(&globals.worker);
     let prefs = globals.prefs.lock().clone();
     let icon_path = globals.icon_path.clone();
-    let open = open_icons_window(worker, prefs.dark(), icon_path, cx);
+    let open = open_icons_window(prefs.dark(), icon_path, cx);
     cx.spawn(async move |cx| match open.await {
         Ok(handle) => {
             let _ = cx.update(|cx| {
@@ -424,7 +428,36 @@ fn toggle_quick_launcher(cx: &mut App) {
     .detach();
 }
 
+fn run_native_image_action(cx: &mut App, action_id: &str) {
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let root = globals.project_root();
+    let dark = globals.dark();
+    let action = action_id.to_string();
+    let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some("Select images".into()),
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(paths))) = rx.await else {
+            return;
+        };
+        let _ = cx.update(|cx| {
+            for path in paths {
+                crate::image_actions::run(cx, root.clone(), dark, &action, path, None, false);
+            }
+        });
+    })
+    .detach();
+}
+
 pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
+    if let Some(globals) = cx.try_global::<AppGlobals>() {
+        native_prefs::record_gui(&globals.project_root(), action_id);
+    }
     // Native GPUI windows for apps already ported off the Python UI.
     if action_id == "OnIcons" {
         show_or_open_icons_window(cx);
@@ -484,27 +517,28 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
         );
         return;
     }
-    let Some(globals) = cx.try_global::<AppGlobals>() else {
+    if matches!(
+        action_id,
+        "OnAskScreenshotWithAI"
+            | "OnRecognizeTextWithAI"
+            | "OnRecognizeTableWithAI"
+            | "OnRecognizeTextWithOcr"
+    ) {
+        run_native_image_action(cx, action_id);
         return;
-    };
-    // Keep the GPUI / tray message loop free while Python runs (dialogs, long jobs).
-    let worker = Arc::clone(&globals.worker);
-    let id = action_id.to_string();
-    cx.spawn(async move |cx| {
-        let result = cx
-            .background_executor()
-            .spawn(async move {
-                match worker.lock() {
-                    Ok(mut client) => client.run_action(&id),
-                    Err(err) => Err(anyhow::anyhow!("worker lock poisoned: {err}")),
-                }
-            })
-            .await;
-        if let Err(err) = result {
-            eprintln!("run_action failed: {err:#}");
-        }
-    })
-    .detach();
+    }
+    if action_id == "OnNewMarkdown" {
+        toggle_quick_launcher(cx);
+        return;
+    }
+    if action_id == "OnExit" {
+        cx.quit();
+        return;
+    }
+    if native_actions::run(cx, action_id) {
+        return;
+    }
+    eprintln!("unknown action: {action_id}");
 }
 
 fn main() {
@@ -526,16 +560,8 @@ fn run() -> Result<()> {
     std::mem::forget(_mutex);
 
     let project_root = find_project_root()?;
-    let worker_proc = spawn_worker(&project_root)?;
-    let port = worker_proc.port;
-    let (catalog, prefs) = {
-        let mut client = WorkerClient::connect("127.0.0.1", port)?;
-        client.ping()?;
-        let catalog = client.list_catalog().context("list_catalog")?;
-        let prefs = client.get_prefs().unwrap_or_default();
-        (catalog, prefs)
-    };
-    let worker_client = Arc::new(Mutex::new(WorkerClient::connect("127.0.0.1", port)?));
+    let catalog = native_catalog::load(&project_root);
+    let prefs = native_prefs::load(&project_root);
 
     let icon = app_icon_path(&project_root);
     hsk_win::tray::set_icon_file(Some(&icon));
@@ -561,8 +587,6 @@ fn run() -> Result<()> {
         items: catalog.to_tray_menu(),
     });
 
-    let child_killer = Arc::new(ParkingMutex::new(Some(worker_proc)));
-    let child_killer_for_app = Arc::clone(&child_killer);
     let open_on_startup = prefs.show_on_startup;
 
     gpui_kit::application()
@@ -574,7 +598,6 @@ fn run() -> Result<()> {
             cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
 
             cx.set_global(AppGlobals {
-                worker: Arc::clone(&worker_client),
                 catalog: catalog.clone(),
                 prefs: ParkingMutex::new(prefs),
                 icon_path: icon,
@@ -597,7 +620,6 @@ fn run() -> Result<()> {
                 show_or_open_window(cx);
             }
 
-            let killer = child_killer_for_app;
             cx.spawn(async move |cx| loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(50))
@@ -616,9 +638,6 @@ fn run() -> Result<()> {
                     open = true;
                 }
                 if quit {
-                    if let Some(proc) = killer.lock().take() {
-                        proc.shutdown();
-                    }
                     let _ = cx.update(|cx| cx.quit());
                     break;
                 }
@@ -632,8 +651,5 @@ fn run() -> Result<()> {
             .detach();
         });
 
-    if let Some(proc) = child_killer.lock().take() {
-        proc.shutdown();
-    }
     Ok(())
 }

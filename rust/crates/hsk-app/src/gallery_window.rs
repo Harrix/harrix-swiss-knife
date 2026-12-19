@@ -6,8 +6,6 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
-use gpui_kit::component::Selectable as _;
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::breadcrumb::{Breadcrumb, BreadcrumbItem};
@@ -45,10 +43,12 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::tree::{TreeItem, TreeState, tree as tree_view};
+use gpui_kit::component::tree::{tree as tree_view, TreeItem, TreeState};
+use gpui_kit::component::Selectable as _;
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::{
-    Disableable as _, Icon, IconName, IndexPath, Placement, TitleBar, WindowExt as _, h_flex,
-    v_flex,
+    h_flex, v_flex, Disableable as _, Icon, IconName, IndexPath, Placement, TitleBar,
+    WindowExt as _,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -56,7 +56,7 @@ use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
 use crate::soft_calendar::{
-    CivilDate, POPUP_WIDTH, SoftCalPanel, SoftCalendarModel, WEEKDAYS, days_in_month, month_labels,
+    days_in_month, month_labels, CivilDate, SoftCalPanel, SoftCalendarModel, POPUP_WIDTH, WEEKDAYS,
 };
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
@@ -417,11 +417,9 @@ fn gallery_tree_items(filter: &str) -> Vec<TreeItem> {
     if children.is_empty() {
         Vec::new()
     } else {
-        vec![
-            TreeItem::new("Documents", "Documents")
-                .expanded(true)
-                .children(children),
-        ]
+        vec![TreeItem::new("Documents", "Documents")
+            .expanded(true)
+            .children(children)]
     }
 }
 
@@ -858,7 +856,7 @@ impl GalleryView {
             dialog_tip_bounds: Bounds::default(),
             sidebar_scroll: ScrollHandle::new(),
             page_scroll: ScrollHandle::new(),
-            status: "GPUI gallery · Classic… opens the Python Fluent showcase".into(),
+            status: "GPUI Fluent gallery".into(),
             date_field_date: today,
             date_popup_open: false,
             date_popup_cal: SoftCalendarModel::from_date(today),
@@ -917,30 +915,7 @@ impl GalleryView {
     }
 
     fn launch_classic(&mut self, cx: &mut Context<Self>) {
-        match crate::worker::find_python(&self.project_root) {
-            Ok(python) => {
-                let mut cmd = Command::new(python);
-                cmd.arg("-m")
-                    .arg("harrix_swiss_knife.fluent.gallery")
-                    .current_dir(&self.project_root);
-                let src = self.project_root.join("src");
-                if src.is_dir() {
-                    let existing = std::env::var_os("PYTHONPATH").unwrap_or_default();
-                    let mut parts = vec![src.as_os_str().to_os_string()];
-                    if !existing.is_empty() {
-                        parts.push(existing);
-                    }
-                    if let Ok(joined) = std::env::join_paths(parts) {
-                        cmd.env("PYTHONPATH", joined);
-                    }
-                }
-                match cmd.spawn() {
-                    Ok(_) => self.status = "Opened Classic Python Fluent gallery".into(),
-                    Err(err) => self.status = format!("Classic launch failed: {err}"),
-                }
-            }
-            Err(err) => self.status = format!("Python not found: {err}"),
-        }
+        self.status = "GPUI gallery is the current Fluent showcase".into();
         cx.notify();
     }
 
@@ -980,7 +955,7 @@ impl GalleryView {
                                 Button::new("gallery-classic")
                                     .ghost()
                                     .label("Classic…")
-                                    .tooltip("Open the full Python Fluent gallery")
+                                    .tooltip("GPUI gallery is the current Fluent showcase")
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.launch_classic(cx)),
                                     ),
@@ -1323,7 +1298,11 @@ impl GalleryView {
                         // `FluentRatingControl` clears when the current star is clicked.
                         this.rating = if *value < this.rating {
                             let star = *value + 1;
-                            if star == this.rating { 0 } else { star }
+                            if star == this.rating {
+                                0
+                            } else {
+                                star
+                            }
                         } else {
                             *value
                         };
