@@ -36,7 +36,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             true
         }
         "OnRunMaintenanceChecklist" => {
-            crate::tracker_apps::open_maintenance(cx, root, dark);
+            crate::show_or_open_maintenance_window(cx);
             true
         }
         "OnSettingsEditor" => {

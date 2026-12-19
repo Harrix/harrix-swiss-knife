@@ -22,6 +22,7 @@ mod icons_thumbs;
 mod icons_window;
 mod image_actions;
 mod ipc;
+mod maintenance;
 mod markdown_choice;
 mod native_actions;
 mod native_catalog;
@@ -66,6 +67,7 @@ pub struct AppGlobals {
     finance_window: ParkingMutex<Option<AnyWindowHandle>>,
     git_commit_window: ParkingMutex<Option<AnyWindowHandle>>,
     beat_saber_window: ParkingMutex<Option<AnyWindowHandle>>,
+    maintenance_window: ParkingMutex<Option<AnyWindowHandle>>,
     quick_paste_window: ParkingMutex<Option<AnyWindowHandle>>,
     quick_paste_view: ParkingMutex<Option<Entity<quick_paste::QuickPasteView>>>,
     launcher_window: ParkingMutex<Option<AnyWindowHandle>>,
@@ -422,6 +424,45 @@ pub(crate) fn show_or_open_beat_saber_window(cx: &mut App) {
     .detach();
 }
 
+pub(crate) fn show_or_open_maintenance_window(cx: &mut App) {
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| g.maintenance_window.lock().clone());
+    if let Some(handle) = existing {
+        let _ = hsk_win::show_gpui_window(maintenance::WINDOW_TITLE);
+        let activated = handle
+            .update(cx, |_, window, _| {
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.maintenance_window.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let project_root = globals.project_root.clone();
+    let open = maintenance::open_maintenance_window(prefs.dark(), icon_path, project_root, cx);
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.maintenance_window.lock() = Some(handle);
+                }
+            });
+        }
+        Err(err) => eprintln!("failed to open Maintenance checklist: {err:#}"),
+    })
+    .detach();
+}
+
 pub(crate) fn toggle_quick_paste(cx: &mut App) {
     if hsk_win::gpui_window_visible(quick_paste::WINDOW_TITLE) {
         let _ = hsk_win::hide_gpui_window(quick_paste::WINDOW_TITLE);
@@ -629,6 +670,10 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
         toggle_quick_paste(cx);
         return;
     }
+    if action_id == "OnRunMaintenanceChecklist" {
+        show_or_open_maintenance_window(cx);
+        return;
+    }
     if action_id == "OnQuickLauncher" {
         toggle_quick_launcher(cx);
         return;
@@ -757,6 +802,7 @@ fn run() -> Result<()> {
                 finance_window: ParkingMutex::new(None),
                 git_commit_window: ParkingMutex::new(None),
                 beat_saber_window: ParkingMutex::new(None),
+                maintenance_window: ParkingMutex::new(None),
                 quick_paste_window: ParkingMutex::new(None),
                 quick_paste_view: ParkingMutex::new(None),
                 launcher_window: ParkingMutex::new(None),
