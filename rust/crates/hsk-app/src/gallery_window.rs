@@ -11,21 +11,30 @@ use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::clipboard::Clipboard;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::combobox::{Combobox, ComboboxState};
+use gpui_kit::component::input::{
+    Input, InputContentType, InputEvent, InputState, NumberInput, OtpInput, OtpState, Textarea,
+    TextareaState,
+};
+use gpui_kit::component::list::ListItem;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::rating::Rating;
 use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::searchable_list::SearchableVec;
+use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, TitleBar, h_flex, v_flex};
+use gpui_kit::component::tree::{TreeItem, TreeState, tree as tree_view};
+use gpui_kit::component::{Disableable as _, Icon, IconName, IndexPath, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -48,6 +57,10 @@ const NAV_ICON: f32 = 16.;
 const NAV_INDICATOR_W: f32 = 3.;
 const NAV_INDICATOR_H: f32 = 16.;
 pub const WINDOW_TITLE: &str = "Fluent widget gallery - Harrix Swiss Knife";
+const TEXT_FIELD_W: f32 = 200.;
+
+type GallerySelect = SelectState<SearchableVec<&'static str>>;
+type GalleryCombo = ComboboxState<SearchableVec<&'static str>>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -180,6 +193,66 @@ fn px_f32(v: Pixels) -> f32 {
     f32::from(v)
 }
 
+fn gallery_tree_items(filter: &str) -> Vec<TreeItem> {
+    let folded = filter.trim().to_lowercase();
+    let matches = |label: &str| folded.is_empty() || label.to_lowercase().contains(&folded);
+    let report = matches("Report.md") || matches("Work") || matches("Documents");
+    let list = matches("List.md") || matches("Home") || matches("Documents");
+    let mut children = Vec::new();
+    if report {
+        children.push(
+            TreeItem::new("Documents/Work", "Work")
+                .expanded(true)
+                .child(TreeItem::new("Documents/Work/Report.md", "Report.md")),
+        );
+    }
+    if list {
+        children.push(
+            TreeItem::new("Documents/Home", "Home")
+                .expanded(true)
+                .child(TreeItem::new("Documents/Home/List.md", "List.md")),
+        );
+    }
+    if children.is_empty() {
+        Vec::new()
+    } else {
+        vec![
+            TreeItem::new("Documents", "Documents")
+                .expanded(true)
+                .children(children),
+        ]
+    }
+}
+
+fn format_key_binding(keystroke: &Keystroke) -> String {
+    let mut parts = Vec::new();
+    if keystroke.modifiers.control {
+        parts.push("Ctrl".to_string());
+    }
+    if keystroke.modifiers.alt {
+        parts.push("Alt".to_string());
+    }
+    if keystroke.modifiers.shift {
+        parts.push("Shift".to_string());
+    }
+    if keystroke.modifiers.platform {
+        parts.push("Win".to_string());
+    }
+    let key = if keystroke.key.len() == 1 {
+        keystroke.key.to_uppercase()
+    } else {
+        let mut chars = keystroke.key.chars();
+        match chars.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            None => String::new(),
+        }
+    };
+    if !key.is_empty() {
+        parts.push(key);
+    }
+    parts.join("+")
+}
+
 fn apply_theme(dark: bool, cx: &mut App) {
     Theme::change(
         if dark {
@@ -215,10 +288,37 @@ pub struct GalleryView {
     emoji_open: bool,
     slider: Entity<SliderState>,
     name_input: Entity<InputState>,
-    search_input: Entity<InputState>,
     date_input: Entity<InputState>,
     apps_date_input: Entity<InputState>,
     editor_input: Entity<InputState>,
+    text_line: Entity<InputState>,
+    text_search: Entity<InputState>,
+    text_password: Entity<InputState>,
+    text_suggest: Entity<GalleryCombo>,
+    text_auto: Entity<GalleryCombo>,
+    text_spin: Entity<InputState>,
+    text_dspin: Entity<InputState>,
+    text_number: f64,
+    text_combo: Entity<GallerySelect>,
+    text_edit_combo: Entity<GalleryCombo>,
+    text_multi: Entity<GalleryCombo>,
+    text_tree: Entity<TreeState>,
+    text_tree_filter: Entity<InputState>,
+    text_tree_open: bool,
+    text_tree_label: SharedString,
+    text_key: SharedString,
+    text_key_recording: bool,
+    text_key_focus: FocusHandle,
+    text_selector: usize,
+    text_otp: Entity<OtpState>,
+    text_plain: Entity<TextareaState>,
+    text_rich: Entity<TextareaState>,
+    transfer_left: Vec<SharedString>,
+    transfer_right: Vec<SharedString>,
+    transfer_left_sel: Vec<usize>,
+    transfer_right_sel: Vec<usize>,
+    transfer_left_filter: Entity<InputState>,
+    transfer_right_filter: Entity<InputState>,
     sidebar_scroll: ScrollHandle,
     page_scroll: ScrollHandle,
     status: String,
@@ -228,6 +328,10 @@ pub struct GalleryView {
     inline_cal: SoftCalendarModel,
     date_field_bounds: Bounds<Pixels>,
     _apps_date_sub: Subscription,
+    _text_tree_sub: Subscription,
+    _text_tree_filter_sub: Subscription,
+    _transfer_left_filter_sub: Subscription,
+    _transfer_right_filter_sub: Subscription,
 }
 
 impl GalleryView {
@@ -260,6 +364,45 @@ impl GalleryView {
                     }
                 }
             });
+        let text_tree = cx.new(|cx| TreeState::new(cx).items(gallery_tree_items("")));
+        let text_tree_sub = cx.observe(&text_tree, |this, tree, cx| {
+            if let Some(item) = tree.read(cx).selected_item().cloned() {
+                if !item.is_folder() {
+                    this.text_tree_label = item.id.replace('/', " / ").into();
+                    this.text_tree_open = false;
+                    cx.notify();
+                }
+            }
+        });
+        let text_tree_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
+        let text_tree_filter_sub =
+            cx.subscribe(&text_tree_filter, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let filter = input.read(cx).value().to_string();
+                    this.text_tree.update(cx, |tree, cx| {
+                        tree.set_items(gallery_tree_items(&filter), cx);
+                    });
+                    cx.notify();
+                }
+            });
+        let transfer_left_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
+        let transfer_right_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
+        let transfer_left_filter_sub = cx.subscribe(
+            &transfer_left_filter,
+            |_this, _input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        );
+        let transfer_right_filter_sub = cx.subscribe(
+            &transfer_right_filter,
+            |_this, _input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        );
         Self {
             caption_icon,
             project_root,
@@ -278,10 +421,88 @@ impl GalleryView {
             emoji_open: false,
             slider: cx.new(|_| SliderState::new().default_value(0.)),
             name_input: cx.new(|cx| InputState::new(window, cx).placeholder("Name / amount peer")),
-            search_input: cx.new(|cx| InputState::new(window, cx).placeholder("Search…")),
             date_input: cx.new(|cx| InputState::new(window, cx).placeholder("yyyy-MM-dd")),
             apps_date_input,
             editor_input: cx.new(|cx| InputState::new(window, cx).placeholder("Editor text…")),
+            text_line: cx.new(|cx| InputState::new(window, cx).placeholder("Text")),
+            text_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search")),
+            text_password: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Password")
+                    .masked(true)
+            }),
+            text_suggest: cx.new(|cx| {
+                ComboboxState::new(
+                    SearchableVec::new(vec!["Apple", "Banana", "Cherry"]),
+                    vec![],
+                    window,
+                    cx,
+                )
+                .searchable(true)
+            }),
+            text_auto: cx.new(|cx| {
+                ComboboxState::new(
+                    SearchableVec::new(vec!["Python", "PySide6", "Qt"]),
+                    vec![],
+                    window,
+                    cx,
+                )
+                .searchable(true)
+            }),
+            text_spin: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value("0")
+                    .step(1.)
+                    .min(0.)
+                    .max(99.)
+            }),
+            text_dspin: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value("0.00")
+                    .step(1.)
+                    .min(0.)
+                    .max(99.99)
+            }),
+            text_number: 0.,
+            text_combo: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(vec!["One", "Two", "Three"]),
+                    Some(IndexPath::new(0)),
+                    window,
+                    cx,
+                )
+            }),
+            text_edit_combo: cx.new(|cx| {
+                ComboboxState::new(
+                    SearchableVec::new(vec!["Red", "Green"]),
+                    vec![IndexPath::new(0)],
+                    window,
+                    cx,
+                )
+                .searchable(true)
+            }),
+            text_multi: cx.new(|cx| {
+                ComboboxState::new(SearchableVec::new(vec!["A", "B", "C"]), vec![], window, cx)
+                    .multiple(true)
+                    .searchable(true)
+            }),
+            text_tree: text_tree.clone(),
+            text_tree_filter: text_tree_filter.clone(),
+            text_tree_open: false,
+            text_tree_label: "Select item".into(),
+            text_key: "Ctrl+K".into(),
+            text_key_recording: false,
+            text_key_focus: cx.focus_handle(),
+            text_selector: 0,
+            text_otp: cx.new(|cx| OtpState::new(6, window, cx)),
+            text_plain: cx.new(|cx| TextareaState::new(window, cx).placeholder("Plain text")),
+            text_rich: cx.new(|cx| TextareaState::new(window, cx).placeholder("Rich text")),
+            transfer_left: vec!["One".into(), "Two".into(), "Three".into()],
+            transfer_right: Vec::new(),
+            transfer_left_sel: Vec::new(),
+            transfer_right_sel: Vec::new(),
+            transfer_left_filter: transfer_left_filter.clone(),
+            transfer_right_filter: transfer_right_filter.clone(),
             sidebar_scroll: ScrollHandle::new(),
             page_scroll: ScrollHandle::new(),
             status: "GPUI gallery · Classic… opens the Python Fluent showcase".into(),
@@ -291,6 +512,10 @@ impl GalleryView {
             inline_cal: SoftCalendarModel::today(),
             date_field_bounds: Bounds::default(),
             _apps_date_sub: apps_date_sub,
+            _text_tree_sub: text_tree_sub,
+            _text_tree_filter_sub: text_tree_filter_sub,
+            _transfer_left_filter_sub: transfer_left_filter_sub,
+            _transfer_right_filter_sub: transfer_right_filter_sub,
         }
     }
 
@@ -746,6 +971,427 @@ impl GalleryView {
             .into_any_element()
     }
 
+    fn text_flow(children: impl IntoIterator<Item = AnyElement>) -> AnyElement {
+        h_flex()
+            .gap_3()
+            .flex_wrap()
+            .items_center()
+            .children(children)
+            .into_any_element()
+    }
+
+    fn sized_control(width: f32, child: impl IntoElement) -> AnyElement {
+        div()
+            .w(px(width))
+            .h(px(32.))
+            .flex_none()
+            .child(child)
+            .into_any_element()
+    }
+
+    fn render_text_page(&self, window: &Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        v_flex()
+            .w_full()
+            .gap_4()
+            .children([
+                Self::section_title("Text boxes", p).into_any_element(),
+                self.render_text_boxes(window, cx),
+                Self::section_title("Numbers", p).into_any_element(),
+                self.render_text_numbers(p, cx),
+                Self::section_title("Choices", p).into_any_element(),
+                self.render_text_choices(cx),
+                Self::section_title("Code input", p).into_any_element(),
+                h_flex()
+                    .child(OtpInput::new(&self.text_otp).groups(1))
+                    .into_any_element(),
+                Self::section_title("Multi-line", p).into_any_element(),
+                self.render_text_multiline(),
+                Self::section_title("Transfer", p).into_any_element(),
+                self.render_text_transfer(window, p, cx),
+            ])
+            .into_any_element()
+    }
+
+    fn render_text_boxes(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let search_icon = Icon::new(LucideIcon::Search)
+            .with_size(px(14.))
+            .text_color(self.palette().text_secondary);
+        Self::text_flow([
+            crate::field_chrome::wrap(
+                &self.text_line,
+                window,
+                cx,
+                Input::new(&self.text_line)
+                    .w(px(TEXT_FIELD_W))
+                    .cleanable(true),
+            )
+            .into_any_element(),
+            crate::field_chrome::wrap(
+                &self.text_search,
+                window,
+                cx,
+                Input::new(&self.text_search)
+                    .w(px(TEXT_FIELD_W))
+                    .prefix(search_icon)
+                    .cleanable(true),
+            )
+            .into_any_element(),
+            crate::field_chrome::wrap(
+                &self.text_password,
+                window,
+                cx,
+                Input::new(&self.text_password)
+                    .w(px(TEXT_FIELD_W))
+                    .content_type(InputContentType::Password)
+                    .mask_toggle(),
+            )
+            .into_any_element(),
+            Self::sized_control(
+                TEXT_FIELD_W,
+                Combobox::new(&self.text_suggest).placeholder("Search"),
+            ),
+            Self::sized_control(TEXT_FIELD_W, Combobox::new(&self.text_auto).placeholder("")),
+        ])
+    }
+
+    fn render_text_numbers(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let minus_enabled = self.text_number > 0.;
+        let plus_enabled = self.text_number < 100.;
+        Self::text_flow([
+            Self::sized_control(160., NumberInput::new(&self.text_spin)),
+            Self::sized_control(160., NumberInput::new(&self.text_dspin)),
+            h_flex()
+                .gap_1()
+                .items_center()
+                .child(
+                    Button::new("t-num-minus")
+                        .ghost()
+                        .icon(LucideIcon::Minus)
+                        .disabled(!minus_enabled)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.text_number = (this.text_number - 1.).clamp(0., 100.);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .w(px(72.))
+                        .h(px(32.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(p.border)
+                        .child(format!("{:.0}", self.text_number)),
+                )
+                .child(
+                    Button::new("t-num-plus")
+                        .ghost()
+                        .icon(LucideIcon::Plus)
+                        .disabled(!plus_enabled)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.text_number = (this.text_number + 1.).clamp(0., 100.);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        ])
+    }
+
+    fn render_text_choices(&self, cx: &mut Context<Self>) -> AnyElement {
+        let tree_state = self.text_tree.clone();
+        let filter = self.text_tree_filter.clone();
+        let key_label = if self.text_key_recording {
+            "Press a key…".to_string()
+        } else if self.text_key.is_empty() {
+            "Click to bind".to_string()
+        } else {
+            self.text_key.to_string()
+        };
+        Self::text_flow([
+            Self::sized_control(TEXT_FIELD_W, Select::new(&self.text_combo)),
+            Self::sized_control(TEXT_FIELD_W, Combobox::new(&self.text_edit_combo)),
+            Self::sized_control(
+                TEXT_FIELD_W,
+                Combobox::new(&self.text_multi).placeholder("Select"),
+            ),
+            Popover::new("t-tree")
+                .open(self.text_tree_open)
+                .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                    this.text_tree_open = *open;
+                    cx.notify();
+                }))
+                .trigger(
+                    Button::new("t-tree-btn")
+                        .label(self.text_tree_label.clone())
+                        .icon(LucideIcon::ListTree),
+                )
+                .content(move |_, _, _| {
+                    v_flex()
+                        .w(px(240.))
+                        .gap_2()
+                        .child(Input::new(&filter).cleanable(true))
+                        .child(div().h(px(220.)).child(tree_view(
+                            &tree_state,
+                            |ix, entry, selected, _, _| {
+                                ListItem::new(("t-tree-row", ix))
+                                    .selected(selected)
+                                    .pl(px(entry.depth() as f32 * 12. + 4.))
+                                    .child(entry.item().label.clone())
+                            },
+                        )))
+                        .into_any_element()
+                })
+                .into_any_element(),
+            div()
+                .id("t-key")
+                .track_focus(&self.text_key_focus)
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    if !this.text_key_recording {
+                        return;
+                    }
+                    let key = event.keystroke.key.as_str();
+                    if matches!(key, "control" | "shift" | "alt" | "platform" | "function") {
+                        return;
+                    }
+                    this.text_key_recording = false;
+                    if key == "escape" {
+                        cx.notify();
+                        return;
+                    }
+                    if key == "backspace" {
+                        this.text_key = SharedString::default();
+                        cx.notify();
+                        return;
+                    }
+                    this.text_key = format_key_binding(&event.keystroke).into();
+                    cx.notify();
+                }))
+                .child(
+                    Button::new("t-key-btn")
+                        .label(key_label)
+                        .icon(LucideIcon::Keyboard)
+                        .when(self.text_key_recording, |button| button.primary())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.text_key_recording = true;
+                            window.focus(&this.text_key_focus, cx);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+            div()
+                .w(px(220.))
+                .flex_none()
+                .child(
+                    TabBar::new("t-selector")
+                        .underline()
+                        .selected_index(self.text_selector)
+                        .children([
+                            Tab::new().label("Day"),
+                            Tab::new().label("Week"),
+                            Tab::new().label("Month"),
+                        ])
+                        .on_click(cx.listener(|this, index: &usize, _, cx| {
+                            this.text_selector = *index;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        ])
+    }
+
+    fn render_text_multiline(&self) -> AnyElement {
+        h_flex()
+            .w_full()
+            .gap_3()
+            .flex_wrap()
+            .children([
+                Textarea::new(&self.text_plain)
+                    .w(px(360.))
+                    .h(px(88.))
+                    .into_any_element(),
+                Textarea::new(&self.text_rich)
+                    .w(px(360.))
+                    .h(px(88.))
+                    .into_any_element(),
+            ])
+            .into_any_element()
+    }
+
+    fn render_text_transfer(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        h_flex()
+            .w_full()
+            .gap_3()
+            .items_center()
+            .child(self.render_transfer_column(true, window, p, cx))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("t-move-right")
+                            .ghost()
+                            .icon(LucideIcon::ChevronRight)
+                            .tooltip("Move to selected")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.move_transfer(true);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("t-move-left")
+                            .ghost()
+                            .icon(LucideIcon::ChevronLeft)
+                            .tooltip("Move to available")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.move_transfer(false);
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(self.render_transfer_column(false, window, p, cx))
+            .into_any_element()
+    }
+
+    fn render_transfer_column(
+        &self,
+        left: bool,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (title, items, selected, filter) = if left {
+            (
+                "Available",
+                &self.transfer_left,
+                &self.transfer_left_sel,
+                &self.transfer_left_filter,
+            )
+        } else {
+            (
+                "Selected",
+                &self.transfer_right,
+                &self.transfer_right_sel,
+                &self.transfer_right_filter,
+            )
+        };
+        let needle = filter.read(cx).value().to_lowercase();
+        let mut rows = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            if !needle.is_empty() && !item.to_lowercase().contains(&needle) {
+                continue;
+            }
+            let is_selected = selected.contains(&index);
+            rows.push(
+                div()
+                    .id(("t-xfer", left as usize * 100 + index))
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .bg(if is_selected { p.selection } else { p.tile_bg })
+                    .hover(|el| el.bg(p.hover))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                        if event.click_count() >= 2 {
+                            this.toggle_transfer_sel(left, index, false);
+                            this.move_transfer(left);
+                        } else {
+                            let additive = event.modifiers().control || event.modifiers().shift;
+                            this.toggle_transfer_sel(left, index, additive);
+                        }
+                        cx.notify();
+                    }))
+                    .child(item.clone())
+                    .into_any_element(),
+            );
+        }
+        v_flex()
+            .flex_1()
+            .min_w(px(180.))
+            .gap_1()
+            .child(div().text_sm().child(title))
+            .child(crate::field_chrome::wrap(
+                filter,
+                window,
+                cx,
+                Input::new(filter).cleanable(true),
+            ))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(140.))
+                    .p_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(p.border)
+                    .overflow_hidden()
+                    .child(v_flex().gap_1().children(rows)),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(format!("{} items", items.len())),
+            )
+            .into_any_element()
+    }
+
+    fn toggle_transfer_sel(&mut self, left: bool, index: usize, additive: bool) {
+        let selected = if left {
+            &mut self.transfer_left_sel
+        } else {
+            &mut self.transfer_right_sel
+        };
+        if additive {
+            if let Some(pos) = selected.iter().position(|ix| *ix == index) {
+                selected.remove(pos);
+            } else {
+                selected.push(index);
+            }
+        } else {
+            selected.clear();
+            selected.push(index);
+        }
+    }
+
+    fn move_transfer(&mut self, to_right: bool) {
+        let (from, to, selected) = if to_right {
+            (
+                &mut self.transfer_left,
+                &mut self.transfer_right,
+                &mut self.transfer_left_sel,
+            )
+        } else {
+            (
+                &mut self.transfer_right,
+                &mut self.transfer_left,
+                &mut self.transfer_right_sel,
+            )
+        };
+        selected.sort_unstable();
+        selected.dedup();
+        let mut moved = Vec::new();
+        for ix in selected.iter().rev() {
+            if *ix < from.len() {
+                moved.push(from.remove(*ix));
+            }
+        }
+        moved.reverse();
+        to.extend(moved);
+        selected.clear();
+        if to_right {
+            self.transfer_right_sel.clear();
+        } else {
+            self.transfer_left_sel.clear();
+        }
+    }
+
     fn render_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette();
         let title = self.page.title();
@@ -850,25 +1496,7 @@ impl GalleryView {
                 body = body.child(self.render_basic_page(&p, cx));
             }
             Page::Text => {
-                body = body
-                    .child(Self::section_title("Text boxes", &p))
-                    .child(Self::card(
-                        &p,
-                        v_flex()
-                            .gap_2()
-                            .child(crate::field_chrome::wrap_fill(
-                                &self.name_input,
-                                window,
-                                cx,
-                                Input::new(&self.name_input),
-                            ))
-                            .child(crate::field_chrome::wrap_fill(
-                                &self.search_input,
-                                window,
-                                cx,
-                                Input::new(&self.search_input),
-                            )),
-                    ));
+                body = body.child(self.render_text_page(window, &p, cx));
             }
             Page::Display => {
                 body = body
