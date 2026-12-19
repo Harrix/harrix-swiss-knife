@@ -1,0 +1,602 @@
+//! GPUI dialogs for Android tray actions.
+
+use std::sync::mpsc::Sender;
+
+use gpui_kit::component::button::Button;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+const SELECT_FOLDER: &str = "📁 Select folder …";
+
+#[derive(Clone)]
+pub struct ChoiceItem {
+    pub label: String,
+    pub description: String,
+}
+
+pub enum DialogResult {
+    Cancel,
+    Choice(usize),
+    Checkbox(bool),
+    Yes,
+    No,
+    Build(BuildChoice),
+}
+
+#[derive(Clone)]
+pub struct BuildChoice {
+    pub folder_index: usize,
+    pub build_all: bool,
+    pub release: bool,
+    pub device_index: usize,
+}
+
+struct ListView {
+    title: String,
+    prompt: String,
+    items: Vec<ChoiceItem>,
+    selected: usize,
+    tx: Sender<DialogResult>,
+}
+
+impl Render for ListView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut list = v_flex()
+            .id("android-choice-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap_1();
+        for (index, item) in self.items.iter().enumerate() {
+            let selected = index == self.selected;
+            let tx = self.tx.clone();
+            list = list.child(
+                v_flex()
+                    .id(SharedString::from(format!("android-choice-{index}")))
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .when(selected, |el| {
+                        el.bg(rgb(0xEA_F1_F8))
+                            .border_1()
+                            .border_color(rgb(0x3A_78_BC))
+                    })
+                    .when(!selected, |el| el.hover(|style| style.bg(rgb(0xF3_F7_FB))))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        this.selected = index;
+                        if event.click_count() >= 2 {
+                            let _ = tx.send(DialogResult::Choice(index));
+                            window.remove_window();
+                        } else {
+                            cx.notify();
+                        }
+                    }))
+                    .child(div().text_sm().child(item.label.clone()))
+                    .when(!item.description.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(0x5C_63_70))
+                                .child(item.description.clone()),
+                        )
+                    }),
+            );
+        }
+        dialog_shell(
+            &self.title,
+            v_flex()
+                .size_full()
+                .p_3()
+                .gap_2()
+                .child(div().text_sm().child(self.prompt.clone()))
+                .child(list)
+                .child(footer(self.tx.clone(), DialogResult::Choice(self.selected))),
+        )
+    }
+}
+
+struct CheckboxView {
+    title: String,
+    prompt: String,
+    choice: String,
+    checked: bool,
+    tx: Sender<DialogResult>,
+}
+
+impl Render for CheckboxView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        dialog_shell(
+            &self.title,
+            v_flex()
+                .size_full()
+                .p_3()
+                .gap_3()
+                .child(div().text_sm().child(self.prompt.clone()))
+                .child(
+                    Checkbox::new("android-studio")
+                        .label(self.choice.clone())
+                        .checked(self.checked)
+                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                            this.checked = *checked;
+                            cx.notify();
+                        })),
+                )
+                .child(div().flex_1())
+                .child(footer(
+                    self.tx.clone(),
+                    DialogResult::Checkbox(self.checked),
+                )),
+        )
+    }
+}
+
+struct YesNoView {
+    title: String,
+    message: String,
+    tx: Sender<DialogResult>,
+}
+
+impl Render for YesNoView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let tx_no = self.tx.clone();
+        let tx_yes = self.tx.clone();
+        dialog_shell(
+            &self.title,
+            v_flex()
+                .size_full()
+                .p_3()
+                .gap_3()
+                .child(div().text_sm().child(self.message.clone()))
+                .child(div().flex_1())
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .justify_end()
+                        .child(Button::new("android-no").label("No").on_click(
+                            move |_, window, _| {
+                                let _ = tx_no.send(DialogResult::No);
+                                window.remove_window();
+                            },
+                        ))
+                        .child(primary_ok("Yes", move |window| {
+                            let _ = tx_yes.send(DialogResult::Yes);
+                            window.remove_window();
+                        })),
+                ),
+        )
+    }
+}
+
+pub struct BuildView {
+    title: String,
+    folders: Vec<String>,
+    folder_index: usize,
+    devices: Vec<(String, String)>,
+    device_index: usize,
+    build_all: bool,
+    release: bool,
+    refreshing: bool,
+    root: std::path::PathBuf,
+    tx: Sender<DialogResult>,
+}
+
+impl BuildView {
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.refreshing = true;
+        cx.notify();
+        let root = self.root.clone();
+        cx.spawn(async move |this, cx| {
+            let devices = cx
+                .background_executor()
+                .spawn(async move { super::collect_install_targets(&root) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                let prefer = view
+                    .devices
+                    .get(view.device_index)
+                    .map(|item| item.1.clone());
+                view.devices = devices;
+                view.device_index = prefer
+                    .and_then(|id| view.devices.iter().position(|item| item.1 == id))
+                    .unwrap_or(0);
+                view.refreshing = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+impl Render for BuildView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut folders = v_flex()
+            .id("android-folders")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap_1();
+        for (index, folder) in self.folders.iter().enumerate() {
+            let selected = index == self.folder_index;
+            let tx = self.tx.clone();
+            let choice = self.current_choice();
+            folders = folders.child(select_row(
+                format!("android-folder-{index}"),
+                folder,
+                selected,
+                cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    this.folder_index = index;
+                    if event.click_count() >= 2 {
+                        let mut accepted = choice.clone();
+                        accepted.folder_index = index;
+                        let _ = tx.send(DialogResult::Build(accepted));
+                        window.remove_window();
+                    } else {
+                        cx.notify();
+                    }
+                }),
+            ));
+        }
+        let mut devices = v_flex()
+            .id("android-devices")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap_1();
+        if self.devices.is_empty() {
+            devices = devices.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(0x5C_63_70))
+                    .child("No adb devices or AVDs found"),
+            );
+        }
+        for (index, (label, _)) in self.devices.iter().enumerate() {
+            let selected = index == self.device_index;
+            let tx = self.tx.clone();
+            let choice = self.current_choice();
+            devices = devices.child(select_row(
+                format!("android-device-{index}"),
+                label,
+                selected,
+                cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    this.device_index = index;
+                    if event.click_count() >= 2 {
+                        let mut accepted = choice.clone();
+                        accepted.device_index = index;
+                        let _ = tx.send(DialogResult::Build(accepted));
+                        window.remove_window();
+                    } else {
+                        cx.notify();
+                    }
+                }),
+            ));
+        }
+        dialog_shell(
+            &self.title,
+            v_flex()
+                .size_full()
+                .p_3()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .gap_3()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_h_0()
+                                .gap_2()
+                                .child(div().text_sm().child("Folders"))
+                                .child(folders)
+                                .child(
+                                    Checkbox::new("android-build-all")
+                                        .label("Build and install all projects sequentially")
+                                        .checked(self.build_all)
+                                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                            this.build_all = *checked;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Checkbox::new("android-release")
+                                        .label("Release")
+                                        .checked(self.release)
+                                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                            this.release = *checked;
+                                            persist_variant(&this.root, *checked);
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_h_0()
+                                .gap_2()
+                                .child(
+                                    h_flex()
+                                        .child(div().text_sm().child("Install device"))
+                                        .child(div().flex_1())
+                                        .child(
+                                            Button::new("android-refresh")
+                                                .label(if self.refreshing {
+                                                    "Refreshing…"
+                                                } else {
+                                                    "Refresh devices"
+                                                })
+                                                .on_click(
+                                                    cx.listener(|this, _, _, cx| this.refresh(cx)),
+                                                ),
+                                        ),
+                                )
+                                .child(devices),
+                        ),
+                )
+                .child(footer(
+                    self.tx.clone(),
+                    DialogResult::Build(self.current_choice()),
+                )),
+        )
+    }
+}
+
+impl BuildView {
+    fn current_choice(&self) -> BuildChoice {
+        BuildChoice {
+            folder_index: self.folder_index,
+            build_all: self.build_all,
+            release: self.release,
+            device_index: self.device_index,
+        }
+    }
+}
+
+fn persist_variant(root: &std::path::Path, release: bool) {
+    let key = if release { "release" } else { "debug" };
+    let path = root.join("config").join("config.json");
+    let _ = harrix_rslib::dev::config_update_value(
+        "android_build_variant",
+        serde_json::json!(key),
+        path,
+        false,
+    );
+}
+
+fn select_row(
+    id: String,
+    label: &str,
+    selected: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(SharedString::from(id))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .text_sm()
+        .when(selected, |el| {
+            el.bg(rgb(0xEA_F1_F8))
+                .border_1()
+                .border_color(rgb(0x3A_78_BC))
+        })
+        .when(!selected, |el| el.hover(|style| style.bg(rgb(0xF3_F7_FB))))
+        .cursor_pointer()
+        .on_click(on_click)
+        .child(label.to_string())
+}
+
+fn dialog_shell(title: &str, body: impl IntoElement) -> impl IntoElement {
+    v_flex()
+        .size_full()
+        .child(TitleBar::new().child(format!("{title} - Harrix Swiss Knife")))
+        .child(body)
+}
+
+fn footer(tx: Sender<DialogResult>, accept: DialogResult) -> impl IntoElement {
+    let tx_cancel = tx.clone();
+    h_flex()
+        .gap_2()
+        .child(
+            Button::new("android-cancel")
+                .label("Cancel")
+                .on_click(move |_, window, _| {
+                    let _ = tx_cancel.send(DialogResult::Cancel);
+                    window.remove_window();
+                }),
+        )
+        .child(primary_ok("OK", move |window| {
+            let payload = match &accept {
+                DialogResult::Choice(index) => DialogResult::Choice(*index),
+                DialogResult::Checkbox(checked) => DialogResult::Checkbox(*checked),
+                DialogResult::Build(choice) => DialogResult::Build(choice.clone()),
+                DialogResult::Yes => DialogResult::Yes,
+                DialogResult::No => DialogResult::No,
+                DialogResult::Cancel => DialogResult::Cancel,
+            };
+            let _ = tx.send(payload);
+            window.remove_window();
+        }))
+}
+
+fn primary_ok(label: &'static str, on_click: impl Fn(&mut Window) + 'static) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!("android-ok-{label}")))
+        .h(px(32.))
+        .px_3()
+        .flex()
+        .items_center()
+        .rounded_md()
+        .bg(rgb(0x3A_78_BC))
+        .text_sm()
+        .text_color(rgb(0xFF_FF_FF))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(0x2A_56_87)))
+        .on_click(move |_, window, _| on_click(window))
+        .child(label)
+}
+
+pub fn folder_choices(folders: &[String]) -> Vec<ChoiceItem> {
+    let mut items = vec![ChoiceItem {
+        label: SELECT_FOLDER.into(),
+        description: String::new(),
+    }];
+    items.extend(folders.iter().map(|folder| ChoiceItem {
+        label: format!("📁 {folder}"),
+        description: String::new(),
+    }));
+    items
+}
+
+pub fn is_select_folder(label: &str) -> bool {
+    label == SELECT_FOLDER
+}
+
+pub fn strip_folder_prefix(label: &str) -> String {
+    label.strip_prefix("📁 ").unwrap_or(label).to_string()
+}
+
+pub fn open_choice(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    prompt: &str,
+    items: Vec<ChoiceItem>,
+    selected: usize,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    open_dialog(cx, dark, 720., 420., {
+        let title = title.to_string();
+        let prompt = prompt.to_string();
+        move |_window, _cx| ListView {
+            title,
+            prompt,
+            items,
+            selected,
+            tx,
+        }
+    });
+    wait_result(cx, rx, then);
+}
+
+pub fn open_checkbox(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    prompt: &str,
+    choice: &str,
+    checked: bool,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    open_dialog(cx, dark, 720., 360., {
+        let title = title.to_string();
+        let prompt = prompt.to_string();
+        let choice = choice.to_string();
+        move |_window, _cx| CheckboxView {
+            title,
+            prompt,
+            choice,
+            checked,
+            tx,
+        }
+    });
+    wait_result(cx, rx, then);
+}
+
+pub fn open_yes_no(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    message: &str,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    open_dialog(cx, dark, 640., 280., {
+        let title = title.to_string();
+        let message = message.to_string();
+        move |_window, _cx| YesNoView { title, message, tx }
+    });
+    wait_result(cx, rx, then);
+}
+
+pub fn open_build(
+    cx: &mut App,
+    dark: bool,
+    root: std::path::PathBuf,
+    folders: Vec<String>,
+    devices: Vec<(String, String)>,
+    release: bool,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let folder_index = if folders.len() > 1 { 1 } else { 0 };
+    let device_index = devices
+        .iter()
+        .position(|item| !item.1.starts_with("apk_folder:"))
+        .unwrap_or(0);
+    open_dialog(cx, dark, 1024., 768., move |_window, _cx| BuildView {
+        title: "📁 Select folder …".into(),
+        folders,
+        folder_index,
+        devices,
+        device_index,
+        build_all: false,
+        release,
+        refreshing: false,
+        root,
+        tx,
+    });
+    wait_result(cx, rx, then);
+}
+
+fn open_dialog<V: Render>(
+    cx: &mut App,
+    dark: bool,
+    width: f32,
+    height: f32,
+    build: impl FnOnce(&mut Window, &mut App) -> V + 'static,
+) {
+    let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+    let _ = gpui_kit::open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitleBar::title_bar_options()),
+            ..Default::default()
+        },
+        cx,
+        move |window, cx| {
+            Theme::change(
+                if dark {
+                    ThemeMode::Dark
+                } else {
+                    ThemeMode::Light
+                },
+                None,
+                cx,
+            );
+            cx.new(|cx| build(window, cx))
+        },
+    );
+}
+
+fn wait_result(
+    cx: &mut App,
+    rx: std::sync::mpsc::Receiver<DialogResult>,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    cx.spawn(async move |cx| {
+        let received = cx
+            .background_executor()
+            .spawn(async move { rx.recv() })
+            .await;
+        let result = received.unwrap_or(DialogResult::Cancel);
+        let _ = cx.update(|cx| then(cx, result));
+    })
+    .detach();
+}

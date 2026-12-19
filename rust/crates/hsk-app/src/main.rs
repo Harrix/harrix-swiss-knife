@@ -2,6 +2,7 @@
 
 mod about_window;
 mod ai;
+mod android;
 mod caption_chrome;
 mod catalog;
 mod commands_window;

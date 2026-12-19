@@ -14,6 +14,9 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
     };
     let root = globals.project_root();
     let dark = globals.dark();
+    if crate::android::run(cx, action_id) {
+        return true;
+    }
     match action_id {
         "OnCommands" => {
             crate::show_or_open_window(cx);
@@ -128,7 +131,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
         | "OnAppendYamlTag" | "OnCheckPythonProject" | "OnHarrixCheckPython"
         | "OnSortRuffFmtPythonCode" | "OnSortRuffFmtDocsPythonCode" | "OnNewUvLibrary"
         | "OnNewUvProject" | "OnNewUvNotebook" | "OnPublishPythonLibrary"
-        | "OnAndroidFormat" | "OnAndroidCheck" | "OnAndroidBuild" | "OnOptimizeDialogReplace"
+        | "OnOptimizeDialogReplace"
         | "OnCombineForAI" | "OnRenameFilesByMapping" | "OnShrinkPdfBottomMargin"
         | "OnOptimizeSelectedImages" | "OnCleanTemporary" | "OnCheckFeaturedImageInFolders" => {
             run_folder_action(cx, root, dark, action_id);
@@ -194,8 +197,8 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
         }
         "OnUpdateUv" | "OnUpdateNode" | "OnNpmManagePackages" | "OnUpdateLucideIcons"
         | "OnInstallCli" | "OnSetupDataForHsk" | "OnDownloadOptimizeDependencies"
-        | "OnUpgradeUvPackages" | "OnUpdateHarrixSwissKnife" | "OnAndroidSetupSdk"
-        | "OnBackupQuestScreenshots" | "OnBeatSaberSaves" | "OnSyncHarrixNotesExplorer"
+        | "OnUpgradeUvPackages" | "OnUpdateHarrixSwissKnife"
+        | "OnSyncHarrixNotesExplorer"
         | "OnInstallHarrixNotesExplorerExtension" | "OnSyncSaveCommands" | "OnBackupCursor"
         | "OnAddToAutostart" | "OnCreateDesktopShortcut" | "OnUninstall"
         | "OnBuildInstallZips" | "OnTransferPrivateData" | "OnSyncQuickAccessToTotalCommander"
@@ -606,9 +609,6 @@ fn folder_job(root: &Path, id: &str, folder: &Path) -> String {
             harrix_rslib::py::create_uv_new_notebook("new-notebook", folder, "cursor", "")
         }
         "OnPublishPythonLibrary" => run_cmd(Some(folder), "uv", &["publish"]),
-        "OnAndroidFormat" => gradle(folder, "spotlessApply"),
-        "OnAndroidCheck" => gradle(folder, "qualityCheck"),
-        "OnAndroidBuild" => gradle(folder, "assembleDebug"),
         "OnOptimizeDialogReplace" => optimize_tree(root, folder, false, None),
         "OnCombineForAI" => combine_for_ai(root, folder),
         "OnRenameFilesByMapping" => {
@@ -820,15 +820,6 @@ fn list_movies_books(folder: &Path) -> String {
         String::new()
     });
     lines.join("\n")
-}
-
-fn gradle(folder: &Path, task: &str) -> String {
-    let wrapper = if cfg!(windows) { "gradlew.bat" } else { "gradlew" };
-    let exe = folder.join(wrapper);
-    if !exe.is_file() {
-        return format!("❌ {wrapper} not found in {}", folder.display());
-    }
-    run_cmd(Some(folder), &exe.to_string_lossy(), &[task])
 }
 
 fn combine_for_ai(root: &Path, folder: &Path) -> String {
@@ -1284,9 +1275,6 @@ fn tool_job(root: &Path, id: &str) -> String {
         }
         "OnUpgradeUvPackages" => run_cmd(Some(root), "uv", &["sync", "--upgrade"]),
         "OnUpdateHarrixSwissKnife" => run_cmd(Some(root), "git", &["pull"]),
-        "OnAndroidSetupSdk" => run_cmd(Some(root), "hsk", &["android", "setup"]),
-        "OnBackupQuestScreenshots" => run_cmd(Some(root), "hsk", &["android", "backup-quest-screenshots"]),
-        "OnBeatSaberSaves" => run_cmd(Some(root), "hsk", &["android", "beat-saber-saves", "export", "pc"]),
         "OnSyncHarrixNotesExplorer" => run_cmd(Some(root), "hsk", &["vscode", "sync-notes-explorer"]),
         "OnInstallHarrixNotesExplorerExtension" => {
             run_cmd(Some(root), "hsk", &["dev", "install-harrix-notes-explorer-hsk", "vscode"])
