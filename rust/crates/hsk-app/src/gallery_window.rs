@@ -52,7 +52,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::soft_calendar::{
-    CivilDate, POPUP_WIDTH, SoftCalPanel, SoftCalendarModel, WEEKDAYS, month_labels,
+    CivilDate, POPUP_WIDTH, SoftCalPanel, SoftCalendarModel, WEEKDAYS, days_in_month, month_labels,
 };
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
@@ -73,6 +73,23 @@ pub const WINDOW_TITLE: &str = "Fluent widget gallery - Harrix Swiss Knife";
 const TEXT_FIELD_W: f32 = 200.;
 const STATUS_CRITICAL: u32 = 0x00C4_2B1C;
 const STATUS_SUCCESS: u32 = 0x000F_7B0F;
+const ROLLER_ROW_H: f32 = 40.;
+const ROLLER_VISIBLE: i32 = 7;
+const ROLLER_W: f32 = 80.;
+const MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 const QR_HARRIX: [[bool; 25]; 25] = [
     [
         true, true, true, true, true, true, true, false, true, true, false, false, true, false,
@@ -198,6 +215,20 @@ enum Page {
 enum CalTarget {
     Popup,
     Inline,
+    Fluent,
+    FluentPicker,
+}
+
+#[derive(Clone, Copy)]
+enum RollerId {
+    Standalone,
+    DateDay,
+    DateMonth,
+    DateYear,
+    TimeHour,
+    TimeMinute,
+    PairLeft,
+    PairRight,
 }
 
 impl Page {
@@ -405,7 +436,6 @@ pub struct GalleryView {
     emoji_open: bool,
     slider: Entity<SliderState>,
     name_input: Entity<InputState>,
-    date_input: Entity<InputState>,
     apps_date_input: Entity<InputState>,
     editor_input: Entity<InputState>,
     text_line: Entity<InputState>,
@@ -476,6 +506,25 @@ pub struct GalleryView {
     date_popup_cal: SoftCalendarModel,
     inline_cal: SoftCalendarModel,
     date_field_bounds: Bounds<Pixels>,
+    fluent_cal: SoftCalendarModel,
+    fluent_picker_date: CivilDate,
+    fluent_picker_cal: SoftCalendarModel,
+    fluent_picker_open: bool,
+    fluent_picker_bounds: Bounds<Pixels>,
+    roller_day: usize,
+    roller_date: CivilDate,
+    roller_date_open: bool,
+    roller_date_draft: [usize; 3],
+    roller_date_bounds: Bounds<Pixels>,
+    roller_hour: usize,
+    roller_minute: usize,
+    roller_time_open: bool,
+    roller_time_draft: [usize; 2],
+    roller_time_bounds: Bounds<Pixels>,
+    roller_pair: Option<(usize, usize)>,
+    roller_pair_open: bool,
+    roller_pair_draft: [usize; 2],
+    roller_pair_bounds: Bounds<Pixels>,
     _apps_date_sub: Subscription,
     _text_tree_sub: Subscription,
     _text_tree_filter_sub: Subscription,
@@ -570,7 +619,6 @@ impl GalleryView {
             emoji_open: false,
             slider: cx.new(|_| SliderState::new().default_value(0.)),
             name_input: cx.new(|cx| InputState::new(window, cx).placeholder("Name / amount peer")),
-            date_input: cx.new(|cx| InputState::new(window, cx).placeholder("yyyy-MM-dd")),
             apps_date_input,
             editor_input: cx.new(|cx| InputState::new(window, cx).placeholder("Editor text…")),
             text_line: cx.new(|cx| InputState::new(window, cx).placeholder("Text")),
@@ -696,6 +744,25 @@ impl GalleryView {
             date_popup_cal: SoftCalendarModel::from_date(today),
             inline_cal: SoftCalendarModel::today(),
             date_field_bounds: Bounds::default(),
+            fluent_cal: SoftCalendarModel::today(),
+            fluent_picker_date: today,
+            fluent_picker_cal: SoftCalendarModel::from_date(today),
+            fluent_picker_open: false,
+            fluent_picker_bounds: Bounds::default(),
+            roller_day: 0,
+            roller_date: today,
+            roller_date_open: false,
+            roller_date_draft: [0; 3],
+            roller_date_bounds: Bounds::default(),
+            roller_hour: 9,
+            roller_minute: 30,
+            roller_time_open: false,
+            roller_time_draft: [9, 30],
+            roller_time_bounds: Bounds::default(),
+            roller_pair: None,
+            roller_pair_open: false,
+            roller_pair_draft: [0; 2],
+            roller_pair_bounds: Bounds::default(),
             _apps_date_sub: apps_date_sub,
             _text_tree_sub: text_tree_sub,
             _text_tree_filter_sub: text_tree_filter_sub,
@@ -880,7 +947,7 @@ impl GalleryView {
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.page = page;
-                        this.date_popup_open = false;
+                        this.close_picker_popups();
                         this.page_scroll.set_offset(point(px(0.), px(0.)));
                         cx.notify();
                     })),
@@ -3888,17 +3955,7 @@ impl GalleryView {
                 body = body.child(self.render_dialogs_page(&p, cx));
             }
             Page::Pickers => {
-                body = body
-                    .child(Self::section_title("Date field", &p))
-                    .child(Self::card(
-                        &p,
-                        crate::field_chrome::wrap(
-                            &self.date_input,
-                            window,
-                            cx,
-                            Input::new(&self.date_input).w(px(160.)),
-                        ),
-                    ));
+                body = body.child(self.render_pickers_page(window, &p, cx));
             }
             Page::Editors => {
                 body = body
@@ -3965,6 +4022,8 @@ impl GalleryView {
         match target {
             CalTarget::Popup => self.date_popup_cal,
             CalTarget::Inline => self.inline_cal,
+            CalTarget::Fluent => self.fluent_cal,
+            CalTarget::FluentPicker => self.fluent_picker_cal,
         }
     }
 
@@ -3972,6 +4031,51 @@ impl GalleryView {
         match target {
             CalTarget::Popup => &mut self.date_popup_cal,
             CalTarget::Inline => &mut self.inline_cal,
+            CalTarget::Fluent => &mut self.fluent_cal,
+            CalTarget::FluentPicker => &mut self.fluent_picker_cal,
+        }
+    }
+
+    fn close_picker_popups(&mut self) {
+        self.date_popup_open = false;
+        self.fluent_picker_open = false;
+        self.roller_date_open = false;
+        self.roller_time_open = false;
+        self.roller_pair_open = false;
+    }
+
+    fn apply_calendar_date(
+        &mut self,
+        target: CalTarget,
+        date: CivilDate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            CalTarget::Popup => self.apply_popup_date(date, window, cx),
+            CalTarget::FluentPicker => self.apply_fluent_picker_date(date, cx),
+            CalTarget::Inline | CalTarget::Fluent => {
+                self.cal_model_mut(target).select(date);
+                cx.notify();
+            }
+        }
+    }
+
+    fn apply_calendar_preset(
+        &mut self,
+        target: CalTarget,
+        date: CivilDate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        inline: impl FnOnce(&mut SoftCalendarModel),
+    ) {
+        match target {
+            CalTarget::Popup => self.apply_popup_date(date, window, cx),
+            CalTarget::FluentPicker => self.apply_fluent_picker_date(date, cx),
+            CalTarget::Inline | CalTarget::Fluent => {
+                inline(self.cal_model_mut(target));
+                cx.notify();
+            }
         }
     }
 
@@ -3979,6 +4083,7 @@ impl GalleryView {
         if self.date_popup_open {
             self.date_popup_open = false;
         } else {
+            self.close_picker_popups();
             if let Some(date) = CivilDate::parse(&self.apps_date_input.read(cx).value()) {
                 self.date_field_date = date;
             }
@@ -4068,6 +4173,474 @@ impl GalleryView {
         .with_priority(gpui_kit::base::POPUP_PRIORITY)
     }
 
+    fn apply_fluent_picker_date(&mut self, date: CivilDate, cx: &mut Context<Self>) {
+        self.fluent_picker_date = date;
+        self.fluent_picker_cal.select(date);
+        self.fluent_picker_open = false;
+        cx.notify();
+    }
+
+    fn render_pickers_page(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let entity = cx.entity();
+        let pair_label = match self.roller_pair {
+            Some((left, right)) => format!(
+                "{} {}",
+                ["A", "B", "C"][left.min(2)],
+                ["1", "2", "3"][right.min(2)]
+            ),
+            None => "Pick pair".into(),
+        };
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(Self::section_title(
+                "Apps date field (SoftCalendar popup)",
+                p,
+            ))
+            .child(self.render_date_field(p, window, cx))
+            .child(Self::section_title("Apps SoftCalendar (inline)", p))
+            .child(self.render_soft_calendar(CalTarget::Inline, p, cx))
+            .child(Self::section_title(
+                "Fluent calendar picker (also SoftCalendar)",
+                p,
+            ))
+            .child(
+                h_flex()
+                    .gap_3()
+                    .items_start()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .id("fluent-cal-picker-btn")
+                            .on_prepaint({
+                                let entity = entity.clone();
+                                move |bounds, _, cx| {
+                                    entity.update(cx, |this, _| this.fluent_picker_bounds = bounds);
+                                }
+                            })
+                            .child(
+                                Button::new("fluent-cal-picker")
+                                    .icon(LucideIcon::Calendar)
+                                    .label(self.fluent_picker_date.format())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if this.fluent_picker_open {
+                                            this.fluent_picker_open = false;
+                                        } else {
+                                            this.close_picker_popups();
+                                            this.fluent_picker_cal = SoftCalendarModel::from_date(
+                                                this.fluent_picker_date,
+                                            );
+                                            this.fluent_picker_open = true;
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(self.render_soft_calendar(CalTarget::Fluent, p, cx)),
+            )
+            .child(Self::section_title("Fluent rollers (catalog only)", p))
+            .child(
+                h_flex()
+                    .gap_3()
+                    .items_start()
+                    .flex_wrap()
+                    .child(self.render_roller_trigger(
+                        "roller-date-btn",
+                        self.roller_date.format(),
+                        p,
+                        cx,
+                        |this| this.roller_date_bounds,
+                        |this, bounds| this.roller_date_bounds = bounds,
+                        |this| {
+                            if this.roller_date_open {
+                                this.roller_date_open = false;
+                            } else {
+                                this.close_picker_popups();
+                                this.roller_date_draft = this.date_draft_from(this.roller_date);
+                                this.roller_date_open = true;
+                            }
+                        },
+                    ))
+                    .child(self.render_roller_trigger(
+                        "roller-time-btn",
+                        format!("{:02}:{:02}", self.roller_hour, self.roller_minute),
+                        p,
+                        cx,
+                        |this| this.roller_time_bounds,
+                        |this, bounds| this.roller_time_bounds = bounds,
+                        |this| {
+                            if this.roller_time_open {
+                                this.roller_time_open = false;
+                            } else {
+                                this.close_picker_popups();
+                                this.roller_time_draft = [this.roller_hour, this.roller_minute];
+                                this.roller_time_open = true;
+                            }
+                        },
+                    ))
+                    .child(self.render_roller(RollerId::Standalone, ROLLER_W, true, p, cx))
+                    .child(self.render_roller_trigger(
+                        "roller-pair-btn",
+                        pair_label,
+                        p,
+                        cx,
+                        |this| this.roller_pair_bounds,
+                        |this, bounds| this.roller_pair_bounds = bounds,
+                        |this| {
+                            if this.roller_pair_open {
+                                this.roller_pair_open = false;
+                            } else {
+                                this.close_picker_popups();
+                                let (left, right) = this.roller_pair.unwrap_or((0, 0));
+                                this.roller_pair_draft = [left, right];
+                                this.roller_pair_open = true;
+                            }
+                        },
+                    )),
+            )
+            .into_any_element()
+    }
+
+    fn date_draft_from(&self, date: CivilDate) -> [usize; 3] {
+        let year_start = CivilDate::today().year - 100;
+        let year_index = (date.year - year_start).clamp(0, 110) as usize;
+        [
+            date.day.saturating_sub(1) as usize,
+            date.month.saturating_sub(1) as usize,
+            year_index,
+        ]
+    }
+
+    fn render_roller_trigger(
+        &self,
+        id: &'static str,
+        label: impl Into<SharedString>,
+        _p: &Palette,
+        cx: &mut Context<Self>,
+        _bounds: impl Fn(&Self) -> Bounds<Pixels> + 'static,
+        set_bounds: impl Fn(&mut Self, Bounds<Pixels>) + 'static,
+        toggle: impl Fn(&mut Self) + 'static,
+    ) -> impl IntoElement {
+        let entity = cx.entity();
+        div()
+            .id(format!("{id}-wrap"))
+            .on_prepaint(move |bounds, _, cx| {
+                entity.update(cx, |this, _| set_bounds(this, bounds));
+            })
+            .child(
+                Button::new(id)
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        toggle(this);
+                        cx.notify();
+                    })),
+            )
+    }
+
+    fn roller_items(&self, id: RollerId) -> Vec<String> {
+        match id {
+            RollerId::Standalone => (1..=30).map(|day| day.to_string()).collect(),
+            RollerId::DateDay => (1..=31).map(|day| format!("{day:02}")).collect(),
+            RollerId::DateMonth => MONTH_NAMES.iter().map(|name| (*name).to_string()).collect(),
+            RollerId::DateYear => {
+                let start = CivilDate::today().year - 100;
+                (0..111)
+                    .map(|offset| (start + offset).to_string())
+                    .collect()
+            }
+            RollerId::TimeHour => (0..24).map(|hour| format!("{hour:02}")).collect(),
+            RollerId::TimeMinute => (0..60).map(|minute| format!("{minute:02}")).collect(),
+            RollerId::PairLeft => ["A", "B", "C"].into_iter().map(str::to_string).collect(),
+            RollerId::PairRight => ["1", "2", "3"].into_iter().map(str::to_string).collect(),
+        }
+    }
+
+    fn roller_index(&self, id: RollerId) -> usize {
+        match id {
+            RollerId::Standalone => self.roller_day,
+            RollerId::DateDay => self.roller_date_draft[0],
+            RollerId::DateMonth => self.roller_date_draft[1],
+            RollerId::DateYear => self.roller_date_draft[2],
+            RollerId::TimeHour => self.roller_time_draft[0],
+            RollerId::TimeMinute => self.roller_time_draft[1],
+            RollerId::PairLeft => self.roller_pair_draft[0],
+            RollerId::PairRight => self.roller_pair_draft[1],
+        }
+    }
+
+    fn set_roller_index(&mut self, id: RollerId, index: usize) {
+        match id {
+            RollerId::Standalone => self.roller_day = index,
+            RollerId::DateDay => self.roller_date_draft[0] = index,
+            RollerId::DateMonth => self.roller_date_draft[1] = index,
+            RollerId::DateYear => self.roller_date_draft[2] = index,
+            RollerId::TimeHour => self.roller_time_draft[0] = index,
+            RollerId::TimeMinute => self.roller_time_draft[1] = index,
+            RollerId::PairLeft => self.roller_pair_draft[0] = index,
+            RollerId::PairRight => self.roller_pair_draft[1] = index,
+        }
+    }
+
+    fn step_roller(&mut self, id: RollerId, delta: i32, looping: bool) {
+        let len = self.roller_items(id).len();
+        if len == 0 {
+            return;
+        }
+        let current = self.roller_index(id) as i32;
+        let next = if looping {
+            (current + delta).rem_euclid(len as i32) as usize
+        } else {
+            (current + delta).clamp(0, len as i32 - 1) as usize
+        };
+        self.set_roller_index(id, next);
+    }
+
+    fn render_roller(
+        &self,
+        id: RollerId,
+        width: f32,
+        looping: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let items = self.roller_items(id);
+        let current = self.roller_index(id);
+        let len = items.len().max(1);
+        let half = ROLLER_VISIBLE / 2;
+        let mut col = v_flex()
+            .id(match id {
+                RollerId::Standalone => "roller-standalone",
+                RollerId::DateDay => "roller-date-day",
+                RollerId::DateMonth => "roller-date-month",
+                RollerId::DateYear => "roller-date-year",
+                RollerId::TimeHour => "roller-time-hour",
+                RollerId::TimeMinute => "roller-time-minute",
+                RollerId::PairLeft => "roller-pair-left",
+                RollerId::PairRight => "roller-pair-right",
+            })
+            .w(px(width))
+            .h(px(ROLLER_ROW_H * ROLLER_VISIBLE as f32))
+            .overflow_hidden()
+            .rounded_md()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _, cx| {
+                let dy = match ev.delta {
+                    ScrollDelta::Lines(point) => point.y,
+                    ScrollDelta::Pixels(point) => px_f32(point.y),
+                };
+                if dy > 0. {
+                    this.step_roller(id, -1, looping);
+                } else if dy < 0. {
+                    this.step_roller(id, 1, looping);
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        for row in -half..=half {
+            let raw = current as i32 + row;
+            let index = if looping {
+                raw.rem_euclid(len as i32) as usize
+            } else if (0..len as i32).contains(&raw) {
+                raw as usize
+            } else {
+                usize::MAX
+            };
+            let label = items.get(index).cloned().unwrap_or_default();
+            let selected = row == 0;
+            col = col.child(
+                div()
+                    .id((
+                        match id {
+                            RollerId::Standalone => "rs",
+                            RollerId::DateDay => "rd",
+                            RollerId::DateMonth => "rm",
+                            RollerId::DateYear => "ry",
+                            RollerId::TimeHour => "rh",
+                            RollerId::TimeMinute => "rn",
+                            RollerId::PairLeft => "pl",
+                            RollerId::PairRight => "pr",
+                        },
+                        (row + half) as usize,
+                    ))
+                    .h(px(ROLLER_ROW_H))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(if selected {
+                        hexa(0xFF_FF_FF, 1.0)
+                    } else {
+                        p.text
+                    })
+                    .when(selected, |el| el.bg(p.accent).rounded_sm())
+                    .when(!selected, |el| el.hover(|el| el.bg(p.hover)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if index != usize::MAX {
+                            this.set_roller_index(id, index);
+                            cx.notify();
+                        }
+                    }))
+                    .child(label),
+            );
+        }
+        col
+    }
+
+    fn roller_popup_shell(
+        &self,
+        id: &'static str,
+        bounds: Bounds<Pixels>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+        body: impl IntoElement,
+        accept: impl Fn(&mut Self) + Clone + 'static,
+        cancel: impl Fn(&mut Self) + Clone + 'static,
+    ) -> impl IntoElement {
+        let position = point(bounds.origin.x, bounds.bottom() + px(4.));
+        let cancel_out = cancel.clone();
+        deferred(
+            anchored()
+                .position(position)
+                .snap_to_window_with_margin(px(8.))
+                .child(
+                    v_flex()
+                        .id(id)
+                        .occlude()
+                        .gap_2()
+                        .p_2()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(p.border)
+                        .bg(p.tile_bg)
+                        .on_mouse_down_out(cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            if !bounds.contains(&ev.position) {
+                                cancel_out(this);
+                                cx.notify();
+                            }
+                        }))
+                        .child(body)
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    Button::new(format!("{id}-cancel"))
+                                        .label("Cancel")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cancel(this);
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new(format!("{id}-ok"))
+                                        .primary()
+                                        .label("OK")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            accept(this);
+                                            cx.notify();
+                                        })),
+                                ),
+                        ),
+                ),
+        )
+        .with_priority(gpui_kit::base::POPUP_PRIORITY)
+    }
+
+    fn render_fluent_picker_popup(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let position = point(
+            self.fluent_picker_bounds.origin.x,
+            self.fluent_picker_bounds.bottom() + px(4.),
+        );
+        deferred(
+            anchored()
+                .position(position)
+                .snap_to_window_with_margin(px(8.))
+                .child(
+                    div()
+                        .id("fluent-cal-picker-popup")
+                        .occlude()
+                        .on_mouse_down_out(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                            if !this.fluent_picker_bounds.contains(&ev.position) {
+                                this.fluent_picker_open = false;
+                                cx.notify();
+                            }
+                        }))
+                        .child(self.render_soft_calendar(CalTarget::FluentPicker, p, cx)),
+                ),
+        )
+        .with_priority(gpui_kit::base::POPUP_PRIORITY)
+    }
+
+    fn render_roller_date_popup(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = h_flex()
+            .gap_0()
+            .child(self.render_roller(RollerId::DateDay, ROLLER_W, true, p, cx))
+            .child(self.render_roller(RollerId::DateMonth, ROLLER_W * 2., true, p, cx))
+            .child(self.render_roller(RollerId::DateYear, ROLLER_W, true, p, cx));
+        self.roller_popup_shell(
+            "roller-date-popup",
+            self.roller_date_bounds,
+            p,
+            cx,
+            body,
+            |this| {
+                let year = CivilDate::today().year - 100 + this.roller_date_draft[2] as i32;
+                let month = this.roller_date_draft[1] as u32 + 1;
+                let day = (this.roller_date_draft[0] as u32 + 1).min(days_in_month(year, month));
+                this.roller_date = CivilDate::new(year, month, day);
+                this.roller_date_open = false;
+            },
+            |this| this.roller_date_open = false,
+        )
+    }
+
+    fn render_roller_time_popup(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = h_flex()
+            .gap_0()
+            .child(self.render_roller(RollerId::TimeHour, ROLLER_W, true, p, cx))
+            .child(self.render_roller(RollerId::TimeMinute, ROLLER_W, true, p, cx));
+        self.roller_popup_shell(
+            "roller-time-popup",
+            self.roller_time_bounds,
+            p,
+            cx,
+            body,
+            |this| {
+                this.roller_hour = this.roller_time_draft[0];
+                this.roller_minute = this.roller_time_draft[1];
+                this.roller_time_open = false;
+            },
+            |this| this.roller_time_open = false,
+        )
+    }
+
+    fn render_roller_pair_popup(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = h_flex()
+            .gap_0()
+            .child(self.render_roller(RollerId::PairLeft, ROLLER_W, true, p, cx))
+            .child(self.render_roller(RollerId::PairRight, ROLLER_W, true, p, cx));
+        self.roller_popup_shell(
+            "roller-pair-popup",
+            self.roller_pair_bounds,
+            p,
+            cx,
+            body,
+            |this| {
+                this.roller_pair = Some((this.roller_pair_draft[0], this.roller_pair_draft[1]));
+                this.roller_pair_open = false;
+            },
+            |this| this.roller_pair_open = false,
+        )
+    }
+
     fn render_soft_calendar(
         &self,
         target: CalTarget,
@@ -4101,6 +4674,8 @@ impl GalleryView {
         let kind = match target {
             CalTarget::Popup => "popup",
             CalTarget::Inline => "inline",
+            CalTarget::Fluent => "fluent",
+            CalTarget::FluentPicker => "fluent-picker",
         };
 
         let mut header = h_flex()
@@ -4220,12 +4795,7 @@ impl GalleryView {
                                 .p(px(3.))
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, window, cx| {
-                                    if target == CalTarget::Popup {
-                                        this.apply_popup_date(date, window, cx);
-                                    } else {
-                                        this.cal_model_mut(target).select(date);
-                                        cx.notify();
-                                    }
+                                    this.apply_calendar_date(target, date, window, cx);
                                 }))
                                 .child(
                                     div()
@@ -4369,12 +4939,9 @@ impl GalleryView {
                         p,
                         cx.listener(move |this, _, window, cx| {
                             let date = CivilDate::today().add_days(-1);
-                            if target == CalTarget::Popup {
-                                this.apply_popup_date(date, window, cx);
-                            } else {
-                                this.cal_model_mut(target).select_yesterday();
-                                cx.notify();
-                            }
+                            this.apply_calendar_preset(target, date, window, cx, |model| {
+                                model.select_yesterday();
+                            });
                         }),
                     ))
                     .child(Self::cal_footer_button(
@@ -4383,12 +4950,9 @@ impl GalleryView {
                         p,
                         cx.listener(move |this, _, window, cx| {
                             let date = CivilDate::today();
-                            if target == CalTarget::Popup {
-                                this.apply_popup_date(date, window, cx);
-                            } else {
-                                this.cal_model_mut(target).select_today();
-                                cx.notify();
-                            }
+                            this.apply_calendar_preset(target, date, window, cx, |model| {
+                                model.select_today();
+                            });
                         }),
                     ))
                     .child(Self::cal_footer_button(
@@ -4397,12 +4961,9 @@ impl GalleryView {
                         p,
                         cx.listener(move |this, _, window, cx| {
                             let date = this.cal_model(target).selected.add_days(1);
-                            if target == CalTarget::Popup {
-                                this.apply_popup_date(date, window, cx);
-                            } else {
-                                this.cal_model_mut(target).shift_selected(1);
-                                cx.notify();
-                            }
+                            this.apply_calendar_preset(target, date, window, cx, |model| {
+                                model.shift_selected(1);
+                            });
                         }),
                     ))
                     .child(Self::cal_footer_button(
@@ -4411,12 +4972,9 @@ impl GalleryView {
                         p,
                         cx.listener(move |this, _, window, cx| {
                             let date = this.cal_model(target).selected.add_days(-1);
-                            if target == CalTarget::Popup {
-                                this.apply_popup_date(date, window, cx);
-                            } else {
-                                this.cal_model_mut(target).shift_selected(-1);
-                                cx.notify();
-                            }
+                            this.apply_calendar_preset(target, date, window, cx, |model| {
+                                model.shift_selected(-1);
+                            });
                         }),
                     )),
             )
@@ -4519,8 +5077,22 @@ impl Render for GalleryView {
                     .bg(p.titlebar_bg)
                     .child(div().text_xs().text_color(p.text_secondary).child(status)),
             )
-            .when(self.date_popup_open && self.page == Page::Apps, |el| {
-                el.child(self.render_date_popup(&p, cx))
+            .when(
+                self.date_popup_open && matches!(self.page, Page::Apps | Page::Pickers),
+                |el| el.child(self.render_date_popup(&p, cx)),
+            )
+            .when(
+                self.fluent_picker_open && self.page == Page::Pickers,
+                |el| el.child(self.render_fluent_picker_popup(&p, cx)),
+            )
+            .when(self.roller_date_open && self.page == Page::Pickers, |el| {
+                el.child(self.render_roller_date_popup(&p, cx))
+            })
+            .when(self.roller_time_open && self.page == Page::Pickers, |el| {
+                el.child(self.render_roller_time_popup(&p, cx))
+            })
+            .when(self.roller_pair_open && self.page == Page::Pickers, |el| {
+                el.child(self.render_roller_pair_popup(&p, cx))
             })
             .children(self.render_dialog_overlays(&p, cx))
     }
