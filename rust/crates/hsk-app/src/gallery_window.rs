@@ -428,6 +428,12 @@ pub struct GalleryView {
     display_tag_closed: bool,
     display_tag_checked: bool,
     display_step: usize,
+    card_theme_on: bool,
+    card_expander_open: bool,
+    card_expander_on: bool,
+    card_expander_content_on: bool,
+    card_reminder_dismissed: bool,
+    card_popular_hover: bool,
     sidebar_scroll: ScrollHandle,
     page_scroll: ScrollHandle,
     status: String,
@@ -615,6 +621,12 @@ impl GalleryView {
             display_tag_closed: false,
             display_tag_checked: false,
             display_step: 0,
+            card_theme_on: false,
+            card_expander_open: false,
+            card_expander_on: false,
+            card_expander_content_on: false,
+            card_reminder_dismissed: false,
+            card_popular_hover: false,
             sidebar_scroll: ScrollHandle::new(),
             page_scroll: ScrollHandle::new(),
             status: "GPUI gallery · Classic… opens the Python Fluent showcase".into(),
@@ -1925,6 +1937,494 @@ impl GalleryView {
             .into_any_element()
     }
 
+    fn command_card(index: usize, p: &Palette) -> AnyElement {
+        h_flex()
+            .id(("c-cmd", index))
+            .w(px(320.))
+            .h(px(88.))
+            .px_4()
+            .gap_3()
+            .items_center()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .hover(|el| el.bg(p.hover))
+            .cursor_pointer()
+            .child(
+                Icon::new(LucideIcon::Terminal)
+                    .with_size(px(20.))
+                    .text_color(p.text),
+            )
+            .child(
+                v_flex()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!("Command {index}")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child("Short description of what it does"),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn setting_nav_card(
+        id: &'static str,
+        icon: LucideIcon,
+        title: &'static str,
+        content: &'static str,
+        trailing: LucideIcon,
+        p: &Palette,
+    ) -> AnyElement {
+        h_flex()
+            .id(id)
+            .w_full()
+            .h(px(64.))
+            .px_4()
+            .gap_3()
+            .items_center()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .hover(|el| el.bg(p.hover))
+            .cursor_pointer()
+            .child(Icon::new(icon).with_size(px(20.)).text_color(p.text))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .gap_0p5()
+                    .child(div().text_sm().child(title))
+                    .child(div().text_xs().text_color(p.text_secondary).child(content)),
+            )
+            .child(
+                Icon::new(trailing)
+                    .with_size(px(16.))
+                    .text_color(p.text_secondary),
+            )
+            .into_any_element()
+    }
+
+    fn render_cards_page(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let mut commands = Vec::with_capacity(6);
+        for index in 1..=6 {
+            commands.push(Self::command_card(index, p));
+        }
+
+        let setting_group = v_flex()
+            .w_full()
+            .gap_1()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("System"),
+            )
+            .child(Self::setting_nav_card(
+                "c-display",
+                LucideIcon::Monitor,
+                "Display",
+                "Monitors, brightness, night light, display profile",
+                LucideIcon::ChevronRight,
+                p,
+            ))
+            .child(Self::setting_nav_card(
+                "c-sound",
+                LucideIcon::Volume2,
+                "Sound",
+                "Volume levels, output, input, sound devices",
+                LucideIcon::ChevronRight,
+                p,
+            ))
+            .child(Self::setting_nav_card(
+                "c-notify",
+                LucideIcon::Bell,
+                "Notifications",
+                "Alerts from apps and system",
+                LucideIcon::ChevronRight,
+                p,
+            ))
+            .child(
+                div()
+                    .id("c-docs")
+                    .w_full()
+                    .cursor_pointer()
+                    .on_click(|_, _, cx| {
+                        cx.open_url("https://github.com/Harrix/harrix-swiss-knife");
+                    })
+                    .child(Self::setting_nav_card(
+                        "c-docs-row",
+                        LucideIcon::BookOpen,
+                        "Documentation",
+                        "Open project docs on GitHub",
+                        LucideIcon::ExternalLink,
+                        p,
+                    )),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .h(px(64.))
+                    .px_4()
+                    .gap_3()
+                    .items_center()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.tile_bg)
+                    .child(
+                        Icon::new(LucideIcon::Palette)
+                            .with_size(px(20.))
+                            .text_color(p.text),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap_0p5()
+                            .child(div().text_sm().child("Theme"))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child("Choose light or dark"),
+                            ),
+                    )
+                    .child(Switch::new("c-theme").checked(self.card_theme_on).on_click(
+                        cx.listener(|this, checked: &bool, _, cx| {
+                            this.card_theme_on = *checked;
+                            cx.notify();
+                        }),
+                    )),
+            );
+
+        let popular = {
+            let hovered = self.card_popular_hover;
+            div()
+                .id("c-popular")
+                .w(px(200.))
+                .h(px(160.))
+                .p_4()
+                .rounded_lg()
+                .border_1()
+                .border_color(p.border)
+                .bg(p.tile_bg)
+                .hover(|el| el.bg(p.hover))
+                .cursor_pointer()
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    this.card_popular_hover = *hovered;
+                    cx.notify();
+                }))
+                .child(if hovered {
+                    div()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child("Details shown on hover")
+                        .into_any_element()
+                } else {
+                    v_flex()
+                        .gap_2()
+                        .child(
+                            Icon::new(LucideIcon::Star)
+                                .with_size(px(20.))
+                                .text_color(p.text),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Popular"),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(p.text_secondary)
+                                .child("Hover for details"),
+                        )
+                        .into_any_element()
+                })
+                .into_any_element()
+        };
+
+        let image_card = v_flex()
+            .w(px(240.))
+            .h(px(200.))
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .overflow_hidden()
+            .child(
+                div()
+                    .w_full()
+                    .h(px(120.))
+                    .bg(p.hover)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        Icon::new(LucideIcon::Image)
+                            .with_size(px(28.))
+                            .text_color(p.text_secondary),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .px_3()
+                    .py_2()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Image card"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child("Caption"),
+                    ),
+            )
+            .into_any_element();
+
+        let url_card = v_flex()
+            .id("c-url")
+            .w(px(198.))
+            .h(px(220.))
+            .p_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.accent.opacity(0.10))
+            .cursor_pointer()
+            .on_click(|_, _, cx| cx.open_url("https://github.com/Harrix"))
+            .child(
+                Icon::new(LucideIcon::Globe)
+                    .with_size(px(40.))
+                    .text_color(p.accent),
+            )
+            .child(
+                div()
+                    .mt_3()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Harrix"),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child("https://github.com/Harrix"),
+            )
+            .child(div().flex_1())
+            .child(
+                h_flex().w_full().justify_end().child(
+                    Icon::new(LucideIcon::ExternalLink)
+                        .with_size(px(16.))
+                        .text_color(p.text_secondary),
+                ),
+            )
+            .into_any_element();
+
+        let promotion = v_flex()
+            .w_full()
+            .min_h(px(180.))
+            .p_5()
+            .gap_2()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.accent.opacity(0.12))
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Harrix Swiss Knife"),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child("Fluent widgets"),
+            )
+            .child(div().flex_1())
+            .child(h_flex().child(Button::new("c-promo").primary().label("Open")))
+            .into_any_element();
+
+        let reminder = if self.card_reminder_dismissed {
+            div().into_any_element()
+        } else {
+            h_flex()
+                .w_full()
+                .px_4()
+                .py_3()
+                .gap_3()
+                .items_start()
+                .rounded_lg()
+                .border_1()
+                .border_color(p.border)
+                .bg(p.tile_bg)
+                .child(
+                    Icon::new(LucideIcon::Bell)
+                        .with_size(px(18.))
+                        .text_color(p.text),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Standup"),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(p.text_secondary)
+                                .child("Daily sync"),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(p.text_secondary)
+                                .child("Today 10:00"),
+                        ),
+                )
+                .child(
+                    Button::new("c-remind-x")
+                        .ghost()
+                        .icon(LucideIcon::X)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.card_reminder_dismissed = true;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element()
+        };
+
+        let expander = v_flex()
+            .w_full()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(
+                h_flex()
+                    .w_full()
+                    .px_4()
+                    .py_3()
+                    .gap_3()
+                    .items_center()
+                    .child(
+                        h_flex()
+                            .id("c-exp-head")
+                            .flex_1()
+                            .gap_3()
+                            .items_center()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.card_expander_open = !this.card_expander_open;
+                                cx.notify();
+                            }))
+                            .child(
+                                Icon::new(LucideIcon::SlidersHorizontal)
+                                    .with_size(px(18.))
+                                    .text_color(p.text),
+                            )
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child("Advanced"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(p.text_secondary)
+                                            .child("More options"),
+                                    ),
+                            )
+                            .child(
+                                Icon::new(if self.card_expander_open {
+                                    LucideIcon::ChevronDown
+                                } else {
+                                    LucideIcon::ChevronRight
+                                })
+                                .with_size(px(16.))
+                                .text_color(p.text_secondary),
+                            ),
+                    )
+                    .child(
+                        Switch::new("c-exp-trail")
+                            .checked(self.card_expander_on)
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                this.card_expander_on = *checked;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .when(self.card_expander_open, |el| {
+                el.child(
+                    div()
+                        .w_full()
+                        .px_4()
+                        .py_3()
+                        .border_t_1()
+                        .border_color(p.border)
+                        .child(
+                            Switch::new("c-exp-body")
+                                .checked(self.card_expander_content_on)
+                                .label(if self.card_expander_content_on {
+                                    "On"
+                                } else {
+                                    "Off"
+                                })
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.card_expander_content_on = *checked;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
+            .into_any_element();
+
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(Self::section_title("Command cards", p))
+            .child(Self::text_flow(commands))
+            .child(Self::section_title("Setting cards", p))
+            .child(setting_group)
+            .child(Self::section_title("Other cards", p))
+            .child(
+                h_flex()
+                    .gap_3()
+                    .flex_wrap()
+                    .items_start()
+                    .children([popular, image_card, url_card]),
+            )
+            .child(Self::section_title("Promotion", p))
+            .child(promotion)
+            .child(Self::section_title("Reminder", p))
+            .child(reminder)
+            .child(Self::section_title("Expander", p))
+            .child(expander)
+            .into_any_element()
+    }
+
     fn render_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette();
         let title = self.page.title();
@@ -2035,26 +2535,7 @@ impl GalleryView {
                 body = body.child(self.render_display_page(&p, cx));
             }
             Page::Cards => {
-                body = body.child(Self::section_title("Command cards", &p));
-                for i in 1..=4 {
-                    body = body.child(Self::card(
-                        &p,
-                        v_flex()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(format!("Command {i}")),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(p.text_secondary)
-                                    .child("Short description of what it does"),
-                            ),
-                    ));
-                }
+                body = body.child(self.render_cards_page(&p, cx));
             }
             Page::Navigation => {
                 body = body
