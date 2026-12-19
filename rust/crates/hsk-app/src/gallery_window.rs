@@ -17,8 +17,8 @@ use gpui_kit::component::color_picker::{ColorPicker, ColorPickerState};
 use gpui_kit::component::combobox::{Combobox, ComboboxState};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{
-    Input, InputContentType, InputEvent, InputState, NumberInput, OtpInput, OtpState, Textarea,
-    TextareaState,
+    Editor, EditorState, Input, InputContentType, InputEvent, InputState, NumberInput, OtpInput,
+    OtpState, Textarea, TextareaState,
 };
 use gpui_kit::component::link::Link;
 use gpui_kit::component::list::ListItem;
@@ -41,6 +41,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
 use gpui_kit::component::tag::Tag;
+use gpui_kit::component::text::TextView;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::tree::{TreeItem, TreeState, tree as tree_view};
@@ -76,6 +77,13 @@ const STATUS_SUCCESS: u32 = 0x000F_7B0F;
 const ROLLER_ROW_H: f32 = 40.;
 const ROLLER_VISIBLE: i32 = 7;
 const ROLLER_W: f32 = 80.;
+const CODE_SAMPLE: &str = "def hello(name: str) -> str:\n    \"\"\"Greet.\"\"\"\n    return f\"Hello, {name}!\"  # comment\n";
+const MARKDOWN_SAMPLE: &str = "# Title\n\nSome **bold** text and `code`.\n\n- One\n- Two\n";
+const LOG_LEVELS: [(&str, i32); 4] = [("Debug", 10), ("Info", 20), ("Warning", 30), ("Error", 40)];
+const LOG_RECORDS: [(i32, &str); 2] = [
+    (20, "12:00:00  INFO     Started"),
+    (30, "12:00:05  WARNING  Slow response"),
+];
 const MONTH_NAMES: [&str; 12] = [
     "January",
     "February",
@@ -331,6 +339,36 @@ impl Palette {
     }
 }
 
+fn run_shell_command(command: &str) -> (String, i32) {
+    let mut process = if cfg!(windows) {
+        let mut command_line = Command::new("cmd.exe");
+        command_line.args(["/c", command]);
+        command_line
+    } else {
+        let mut command_line = Command::new("/bin/sh");
+        command_line.args(["-c", command]);
+        command_line
+    };
+    match process.output() {
+        Ok(output) => {
+            let mut text = decode_shell_bytes(&output.stdout);
+            let err = decode_shell_bytes(&output.stderr);
+            if !err.is_empty() {
+                if !text.is_empty() && !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push_str(&err);
+            }
+            (text, output.status.code().unwrap_or(-1))
+        }
+        Err(err) => (err.to_string(), -1),
+    }
+}
+
+fn decode_shell_bytes(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 fn hexa(hex: u32, a: f32) -> Hsla {
     let mut c = rgb(hex);
     c.a = a;
@@ -437,7 +475,12 @@ pub struct GalleryView {
     slider: Entity<SliderState>,
     name_input: Entity<InputState>,
     apps_date_input: Entity<InputState>,
-    editor_input: Entity<InputState>,
+    code_editor: Entity<EditorState>,
+    terminal_input: Entity<InputState>,
+    terminal_lines: Vec<SharedString>,
+    terminal_running: bool,
+    terminal_clear: bool,
+    log_level: Entity<GallerySelect>,
     text_line: Entity<InputState>,
     text_search: Entity<InputState>,
     text_password: Entity<InputState>,
@@ -530,6 +573,7 @@ pub struct GalleryView {
     _text_tree_filter_sub: Subscription,
     _transfer_left_filter_sub: Subscription,
     _transfer_right_filter_sub: Subscription,
+    _terminal_sub: Subscription,
 }
 
 impl GalleryView {
@@ -562,6 +606,12 @@ impl GalleryView {
                     }
                 }
             });
+        let terminal_input = cx.new(|cx| InputState::new(window, cx).placeholder("Command"));
+        let terminal_sub = cx.subscribe(&terminal_input, |this, _input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.run_terminal_command(cx);
+            }
+        });
         let text_tree = cx.new(|cx| TreeState::new(cx).items(gallery_tree_items("")));
         let text_tree_sub = cx.observe(&text_tree, |this, tree, cx| {
             if let Some(item) = tree.read(cx).selected_item().cloned() {
@@ -620,7 +670,25 @@ impl GalleryView {
             slider: cx.new(|_| SliderState::new().default_value(0.)),
             name_input: cx.new(|cx| InputState::new(window, cx).placeholder("Name / amount peer")),
             apps_date_input,
-            editor_input: cx.new(|cx| InputState::new(window, cx).placeholder("Editor text…")),
+            code_editor: cx.new(|cx| {
+                EditorState::new(window, cx)
+                    .language("python")
+                    .default_value(CODE_SAMPLE)
+            }),
+            terminal_input: terminal_input.clone(),
+            terminal_lines: Vec::new(),
+            terminal_running: false,
+            terminal_clear: false,
+            log_level: cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(
+                        LOG_LEVELS.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+                    ),
+                    Some(IndexPath::new(1)),
+                    window,
+                    cx,
+                )
+            }),
             text_line: cx.new(|cx| InputState::new(window, cx).placeholder("Text")),
             text_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search")),
             text_password: cx.new(|cx| {
@@ -768,6 +836,7 @@ impl GalleryView {
             _text_tree_filter_sub: text_tree_filter_sub,
             _transfer_left_filter_sub: transfer_left_filter_sub,
             _transfer_right_filter_sub: transfer_right_filter_sub,
+            _terminal_sub: terminal_sub,
         }
     }
 
@@ -3958,17 +4027,7 @@ impl GalleryView {
                 body = body.child(self.render_pickers_page(window, &p, cx));
             }
             Page::Editors => {
-                body = body
-                    .child(Self::section_title("Plain text", &p))
-                    .child(Self::card(
-                        &p,
-                        crate::field_chrome::wrap_fill(
-                            &self.editor_input,
-                            window,
-                            cx,
-                            Input::new(&self.editor_input).h(px(120.)),
-                        ),
-                    ));
+                body = body.child(self.render_editors_page(window, &p, cx));
             }
             Page::System => {
                 body = body
@@ -4034,6 +4093,205 @@ impl GalleryView {
             CalTarget::Fluent => &mut self.fluent_cal,
             CalTarget::FluentPicker => &mut self.fluent_picker_cal,
         }
+    }
+
+    fn run_terminal_command(&mut self, cx: &mut Context<Self>) {
+        if self.terminal_running {
+            return;
+        }
+        let command = self.terminal_input.read(cx).value().trim().to_string();
+        if command.is_empty() {
+            return;
+        }
+        self.terminal_clear = true;
+        self.terminal_lines.push(format!("> {command}").into());
+        self.terminal_running = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let command_for_shell = command.clone();
+            let outcome = cx
+                .background_executor()
+                .spawn(async move { run_shell_command(&command_for_shell) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if !outcome.0.is_empty() {
+                    for line in outcome.0.lines() {
+                        this.terminal_lines.push(line.to_string().into());
+                    }
+                }
+                this.terminal_lines
+                    .push(format!("[exit {}]", outcome.1).into());
+                this.terminal_running = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn render_editors_page(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let log_row = self
+            .log_level
+            .read(cx)
+            .selected_index(cx)
+            .map(|path| path.row)
+            .unwrap_or(1);
+        let min_level = LOG_LEVELS
+            .get(log_row)
+            .map(|(_, level)| *level)
+            .unwrap_or(20);
+        let log_color = |level: i32| {
+            if level >= 40 {
+                hexa(STATUS_CRITICAL, 1.)
+            } else if level >= 30 {
+                hexa(0x009A_6700, 1.)
+            } else if level <= 10 {
+                p.text_secondary
+            } else {
+                p.text
+            }
+        };
+        let terminal_bg = if self.dark {
+            hexa(0x1E_1E_1E, 1.)
+        } else {
+            hexa(0xFB_FB_FB, 1.)
+        };
+
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(Self::section_title("Code editor", p))
+            .child(Editor::new(&self.code_editor).h(px(160.)).w_full())
+            .child(Self::section_title("Markdown", p))
+            .child(
+                div()
+                    .id("gallery-markdown")
+                    .w_full()
+                    .h(px(160.))
+                    .overflow_y_scroll()
+                    .child(TextView::markdown("gallery-markdown-view", MARKDOWN_SAMPLE)),
+            )
+            .child(Self::section_title("Chat", p))
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_1()
+                    .child(Self::chat_bubble(
+                        "Hi! How are you?",
+                        Some("Anna"),
+                        "10:01",
+                        false,
+                        p,
+                    ))
+                    .child(Self::chat_bubble("Great, thanks!", None, "10:02", true, p)),
+            )
+            .child(Self::section_title("Terminal", p))
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id("gallery-terminal-out")
+                            .w_full()
+                            .h(px(140.))
+                            .overflow_y_scroll()
+                            .p_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(terminal_bg)
+                            .font_family("Consolas")
+                            .text_sm()
+                            .children(self.terminal_lines.iter().enumerate().map(|(ix, line)| {
+                                div().id(("gallery-terminal-line", ix)).child(line.clone())
+                            })),
+                    )
+                    .child(crate::field_chrome::wrap(
+                        &self.terminal_input,
+                        window,
+                        cx,
+                        Input::new(&self.terminal_input).w_full(),
+                    )),
+            )
+            .child(Self::section_title("Log", p))
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(div().text_xs().text_color(p.text_secondary).child("Level"))
+                            .child(Select::new(&self.log_level).w(px(140.))),
+                    )
+                    .child(
+                        div()
+                            .id("gallery-log")
+                            .w_full()
+                            .h(px(100.))
+                            .overflow_y_scroll()
+                            .p_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .font_family("Consolas")
+                            .text_sm()
+                            .children(LOG_RECORDS.iter().enumerate().filter_map(
+                                |(ix, (level, text))| {
+                                    (*level >= min_level).then(|| {
+                                        div()
+                                            .id(("gallery-log-line", ix))
+                                            .text_color(log_color(*level))
+                                            .child(*text)
+                                    })
+                                },
+                            )),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn chat_bubble(
+        text: &'static str,
+        sender: Option<&'static str>,
+        time: &'static str,
+        outgoing: bool,
+        p: &Palette,
+    ) -> impl IntoElement {
+        let bubble = div()
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .max_w(px(420.))
+            .text_sm()
+            .when(outgoing, |el| {
+                el.bg(p.accent).text_color(hexa(0xFF_FF_FF, 1.))
+            })
+            .when(!outgoing, |el| {
+                el.bg(p.tile_bg)
+                    .border_1()
+                    .border_color(p.border)
+                    .text_color(p.text)
+            })
+            .child(text);
+        let mut column = v_flex().gap_1().when(outgoing, |el| el.items_end());
+        if let Some(sender) = sender {
+            column = column.child(div().text_xs().text_color(p.text_secondary).child(sender));
+        }
+        column = column
+            .child(bubble)
+            .child(div().text_xs().text_color(p.text_secondary).child(time));
+        h_flex()
+            .w_full()
+            .when(outgoing, |el| el.justify_end())
+            .child(column)
     }
 
     fn close_picker_popups(&mut self) {
@@ -5049,6 +5307,12 @@ impl GalleryView {
 
 impl Render for GalleryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.terminal_clear {
+            self.terminal_input.update(cx, |state, cx| {
+                state.set_value("", window, cx);
+            });
+            self.terminal_clear = false;
+        }
         let p = self.palette();
         let status = self.status.clone();
         v_flex()
