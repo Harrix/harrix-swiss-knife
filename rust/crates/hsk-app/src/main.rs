@@ -12,6 +12,7 @@ mod fitness;
 mod fonts;
 mod food;
 mod gallery_window;
+mod beat_saber;
 mod git_commit;
 mod clipboard_image;
 mod icons_catalog;
@@ -63,6 +64,7 @@ pub struct AppGlobals {
     fitness_window: ParkingMutex<Option<AnyWindowHandle>>,
     finance_window: ParkingMutex<Option<AnyWindowHandle>>,
     git_commit_window: ParkingMutex<Option<AnyWindowHandle>>,
+    beat_saber_window: ParkingMutex<Option<AnyWindowHandle>>,
     launcher_window: ParkingMutex<Option<AnyWindowHandle>>,
 }
 
@@ -183,7 +185,7 @@ fn show_or_open_icons_window(cx: &mut App) {
     .detach();
 }
 
-fn show_or_open_about_window(cx: &mut App) {
+pub(crate) fn show_or_open_about_window(cx: &mut App) {
     let existing = cx
         .try_global::<AppGlobals>()
         .and_then(|g| g.about_window.lock().clone());
@@ -378,6 +380,45 @@ pub(crate) fn show_or_open_git_commit_window(cx: &mut App) {
     .detach();
 }
 
+pub(crate) fn show_or_open_beat_saber_window(cx: &mut App) {
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| g.beat_saber_window.lock().clone());
+    if let Some(handle) = existing {
+        let _ = hsk_win::show_gpui_window(beat_saber::WINDOW_TITLE);
+        let activated = handle
+            .update(cx, |_, window, _| {
+                window.activate_window();
+            })
+            .is_ok();
+        if activated {
+            return;
+        }
+        if let Some(globals) = cx.try_global::<AppGlobals>() {
+            *globals.beat_saber_window.lock() = None;
+        }
+    }
+
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return;
+    };
+    let prefs = globals.prefs.lock().clone();
+    let icon_path = globals.icon_path.clone();
+    let project_root = globals.project_root.clone();
+    let open = beat_saber::open_beat_saber_window(prefs.dark(), icon_path, project_root, cx);
+    cx.spawn(async move |cx| match open.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Some(globals) = cx.try_global::<AppGlobals>() {
+                    *globals.beat_saber_window.lock() = Some(handle);
+                }
+            });
+        }
+        Err(err) => eprintln!("failed to open Beat Saber tracker: {err:#}"),
+    })
+    .detach();
+}
+
 fn show_or_open_finance_window(cx: &mut App) {
     let existing = cx
         .try_global::<AppGlobals>()
@@ -528,6 +569,10 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
         show_or_open_git_commit_window(cx);
         return;
     }
+    if action_id == "OnBeatSaber" {
+        show_or_open_beat_saber_window(cx);
+        return;
+    }
     if action_id == "OnQuickLauncher" {
         toggle_quick_launcher(cx);
         return;
@@ -655,6 +700,7 @@ fn run() -> Result<()> {
                 fitness_window: ParkingMutex::new(None),
                 finance_window: ParkingMutex::new(None),
                 git_commit_window: ParkingMutex::new(None),
+                beat_saber_window: ParkingMutex::new(None),
                 launcher_window: ParkingMutex::new(None),
             });
 

@@ -1,0 +1,1512 @@
+//! Beat Saber tracker SQLite queries — Python `apps/beat_saber/database_manager.py`.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use rusqlite::{params, Connection};
+use serde_json::Value;
+
+pub const DIFFICULTY_NAMES: [&str; 5] = ["Easy", "Normal", "Hard", "Expert", "Expert+"];
+const STANDARD_DIFFICULTIES: [i32; 5] = [0, 1, 2, 3, 4];
+const PACK_ORDER: &[&str] = &[
+    "Original Soundtrack 1",
+    "Original Soundtrack 2",
+    "Original Soundtrack 3",
+    "Original Soundtrack 4",
+    "Original Soundtrack 5",
+    "Original Soundtrack 6",
+    "Original Soundtrack 7",
+    "Original Soundtrack 8",
+    "Original Soundtrack 9",
+    "Extras",
+    "Shock Drops",
+    "Camellia",
+    "Monstercat vol. 1",
+    "Imagine Dragons",
+    "Panic! At The Disco",
+    "Rocket League x Monstercat",
+    "Green Day",
+    "Timbaland",
+    "Linkin Park",
+    "BTS",
+    "Interscope Mixtape",
+    "Skrillex",
+    "Billie Eilish",
+    "Lady Gaga",
+    "Fall Out Boy",
+    "Electronic Mixtape",
+    "Lizzo",
+    "Rock Mixtape",
+    "Queen",
+    "The Weeknd",
+    "Linkin Park x Mike Shinoda",
+    "The Rolling Stones",
+    "Daft Punk",
+    "Hip Hop Mixtape",
+    "Britney Spears",
+    "Monstercat Mixtape 2",
+    "Metallica",
+    "Coldplay",
+    "The Prodigy",
+    "Hip Hop Mixtape 2",
+];
+const CHARACTERISTIC_ORDER: &[&str] = &[
+    "Standard",
+    "OneSaber",
+    "NoArrows",
+    "90Degree",
+    "360Degree",
+    "Lightshow",
+    "Lawless",
+    "Legacy",
+];
+
+#[derive(Clone)]
+pub struct PackSummary {
+    pub pack: String,
+    pub song_count: usize,
+    pub clears_count: usize,
+    pub total_charts: usize,
+    pub is_new: bool,
+    pub song_level_ids: Vec<String>,
+}
+
+#[derive(Clone)]
+pub struct ScoreRow {
+    pub level_id: String,
+    pub cells: Vec<String>,
+    pub is_pale: bool,
+    pub is_new: bool,
+    pub screenshot_relpath: String,
+}
+
+#[derive(Clone)]
+pub struct SummaryStats {
+    pub official_songs: i64,
+    pub clears_pc: i64,
+    pub clears_quest: i64,
+    pub fc_pc: i64,
+    pub fc_quest: i64,
+    pub missing_standard: usize,
+    pub sync_runs: i64,
+}
+
+#[derive(Clone)]
+pub struct SourceClear {
+    pub rank_name: String,
+    pub full_combo: bool,
+    pub high_score: i32,
+    pub is_new: bool,
+}
+
+#[derive(Clone)]
+pub struct ChartProgress {
+    pub label: String,
+    pub characteristic: String,
+    pub difficulty: i32,
+    pub pc: Option<SourceClear>,
+    pub quest: Option<SourceClear>,
+}
+
+#[derive(Clone)]
+pub struct PackSong {
+    pub level_id: String,
+    pub title: String,
+    pub is_new: bool,
+    pub charts: Vec<ChartProgress>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct SourceStat {
+    pub done: i64,
+    pub total: i64,
+}
+
+impl SourceStat {
+    pub fn percent(self) -> f64 {
+        if self.total <= 0 {
+            0.0
+        } else {
+            100.0 * self.done as f64 / self.total as f64
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ClearGoalReport {
+    pub songs: [SourceStat; 3],
+    pub standard_charts: [SourceStat; 3],
+    pub full_combo: [SourceStat; 3],
+    pub ss_full_combo: [SourceStat; 3],
+    pub by_difficulty: Vec<(String, [SourceStat; 3])>,
+    pub by_characteristic: Vec<(String, [SourceStat; 3])>,
+}
+
+pub struct BeatSaberDb {
+    pub path: PathBuf,
+    pub new_clear_sync_window: i64,
+}
+
+impl BeatSaberDb {
+    pub fn open(path: PathBuf, window: i64) -> Self {
+        Self {
+            path,
+            new_clear_sync_window: window.max(1),
+        }
+    }
+
+    fn conn(&self) -> rusqlite::Result<Connection> {
+        Connection::open(&self.path)
+    }
+
+    pub fn summary_stats(&self, clear_goal: &str) -> SummaryStats {
+        let conn = match self.conn() {
+            Ok(conn) => conn,
+            Err(_) => {
+                return SummaryStats {
+                    official_songs: 0,
+                    clears_pc: 0,
+                    clears_quest: 0,
+                    fc_pc: 0,
+                    fc_quest: 0,
+                    missing_standard: 0,
+                    sync_runs: 0,
+                };
+            }
+        };
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap_or(0) };
+        let missing = self
+            .score_rows("missing", "best", None, false, "", clear_goal)
+            .1
+            .into_iter()
+            .filter(|row| !row.is_pale)
+            .count();
+        SummaryStats {
+            official_songs: count("SELECT COUNT(*) FROM songs WHERE is_official = 1"),
+            clears_pc: count(
+                "SELECT COUNT(*) FROM clears_current WHERE source = 'pc' AND level_id NOT LIKE 'custom_level_%'",
+            ),
+            clears_quest: count(
+                "SELECT COUNT(*) FROM clears_current WHERE source = 'quest' AND level_id NOT LIKE 'custom_level_%'",
+            ),
+            fc_pc: count(
+                "SELECT COUNT(*) FROM clears_current WHERE source = 'pc' AND full_combo = 1 AND level_id NOT LIKE 'custom_level_%'",
+            ),
+            fc_quest: count(
+                "SELECT COUNT(*) FROM clears_current WHERE source = 'quest' AND full_combo = 1 AND level_id NOT LIKE 'custom_level_%'",
+            ),
+            missing_standard: missing,
+            sync_runs: count("SELECT COUNT(*) FROM sync_runs"),
+        }
+    }
+
+    pub fn list_packs(&self) -> Vec<PackSummary> {
+        let Ok(conn) = self.conn() else {
+            return Vec::new();
+        };
+        let latest = self.recent_sync_ids(&conn);
+        let mut songs_stmt = match conn.prepare(
+            "SELECT pack, level_id, title FROM songs WHERE is_official = 1 AND pack != '' ORDER BY pack COLLATE NOCASE, title COLLATE NOCASE",
+        ) {
+            Ok(stmt) => stmt,
+            Err(_) => return Vec::new(),
+        };
+        let songs: Vec<(String, String, String)> = songs_stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .collect();
+        let clears: Vec<(String, i32, String, Option<i64>, String)> = conn
+            .prepare(
+                "SELECT level_id, difficulty, source, sync_run_id, characteristic FROM clears_current WHERE level_id NOT LIKE 'custom_level_%'",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+                })
+                .ok()
+                .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+
+        let mut cleared = HashSet::new();
+        let mut new_levels = HashSet::new();
+        for (level_id, difficulty, source, sync_run_id, characteristic) in clears {
+            if characteristic == "Standard" {
+                cleared.insert((level_id.clone(), difficulty));
+            }
+            if is_new_for_source(&source, sync_run_id, &latest) {
+                new_levels.insert(level_id);
+            }
+        }
+
+        let mut by_pack: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (pack, level_id, _title) in songs {
+            if is_hidden_pack(&pack) {
+                continue;
+            }
+            by_pack.entry(pack).or_default().push(level_id);
+        }
+        let mut rows: Vec<PackSummary> = by_pack
+            .into_iter()
+            .map(|(pack, level_ids)| {
+                let total_charts = level_ids.len() * STANDARD_DIFFICULTIES.len();
+                let clears_count = level_ids
+                    .iter()
+                    .flat_map(|level_id| {
+                        STANDARD_DIFFICULTIES
+                            .iter()
+                            .map(move |diff| (level_id.clone(), *diff))
+                    })
+                    .filter(|key| cleared.contains(key))
+                    .count();
+                let is_new = level_ids.iter().any(|level_id| new_levels.contains(level_id));
+                PackSummary {
+                    song_count: level_ids.len(),
+                    pack,
+                    clears_count,
+                    total_charts,
+                    is_new,
+                    song_level_ids: level_ids,
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| pack_sort_key(&a.pack).cmp(&pack_sort_key(&b.pack)));
+        rows
+    }
+
+    pub fn list_pack_songs(&self, pack: &str) -> Vec<PackSong> {
+        let Ok(conn) = self.conn() else {
+            return Vec::new();
+        };
+        let latest = self.recent_sync_ids(&conn);
+        let songs: Vec<(String, String)> = conn
+            .prepare("SELECT level_id, title FROM songs WHERE is_official = 1 AND pack = ? ORDER BY title COLLATE NOCASE")
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([pack], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .ok()
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let modes: Vec<(String, String, i32)> = conn
+            .prepare(
+                "SELECT level_id, characteristic, difficulty FROM song_modes WHERE level_id IN (SELECT level_id FROM songs WHERE pack = ?)",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([pack], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                    .ok()
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let clears: Vec<(String, String, i32, String, String, i32, i32, Option<i64>)> = conn
+            .prepare(
+                "SELECT level_id, characteristic, difficulty, source, rank_name, full_combo, high_score, sync_run_id
+                 FROM clears_current
+                 WHERE level_id NOT LIKE 'custom_level_%'
+                   AND level_id IN (SELECT level_id FROM songs WHERE pack = ?)",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([pack], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                    ))
+                })
+                .ok()
+                .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+
+        let mut modes_by_level: HashMap<String, HashSet<(String, i32)>> = HashMap::new();
+        for (level_id, characteristic, difficulty) in modes {
+            modes_by_level
+                .entry(level_id)
+                .or_default()
+                .insert((characteristic, difficulty));
+        }
+        let mut clears_by_level: HashMap<String, HashMap<(String, i32, String), SourceClear>> = HashMap::new();
+        for (level_id, characteristic, difficulty, source, rank_name, full_combo, high_score, sync_run_id) in clears {
+            let is_new = is_new_for_source(&source, sync_run_id, &latest);
+            clears_by_level.entry(level_id).or_default().insert(
+                (characteristic, difficulty, source),
+                SourceClear {
+                    rank_name,
+                    full_combo: full_combo != 0,
+                    high_score,
+                    is_new,
+                },
+            );
+        }
+
+        songs
+            .into_iter()
+            .map(|(level_id, title)| {
+                let level_clears = clears_by_level.get(&level_id).cloned().unwrap_or_default();
+                let mut chart_keys = modes_by_level.get(&level_id).cloned().unwrap_or_default();
+                if chart_keys.is_empty() {
+                    for diff in STANDARD_DIFFICULTIES {
+                        chart_keys.insert(("Standard".into(), diff));
+                    }
+                }
+                for (characteristic, difficulty, _) in level_clears.keys() {
+                    chart_keys.insert((characteristic.clone(), *difficulty));
+                }
+                let mut keys: Vec<(String, i32)> = chart_keys.into_iter().collect();
+                keys.sort_by(|a, b| chart_sort_key(&a.0, a.1).cmp(&chart_sort_key(&b.0, b.1)));
+                let charts: Vec<ChartProgress> = keys
+                    .into_iter()
+                    .map(|(characteristic, difficulty)| {
+                        let pc = level_clears
+                            .get(&(characteristic.clone(), difficulty, "pc".into()))
+                            .cloned();
+                        let quest = level_clears
+                            .get(&(characteristic.clone(), difficulty, "quest".into()))
+                            .cloned();
+                        ChartProgress {
+                            label: chart_label(&characteristic, difficulty),
+                            characteristic,
+                            difficulty,
+                            pc,
+                            quest,
+                        }
+                    })
+                    .collect();
+                let is_new = charts.iter().any(|row| {
+                    row.pc.as_ref().is_some_and(|state| state.is_new)
+                        || row.quest.as_ref().is_some_and(|state| state.is_new)
+                });
+                PackSong {
+                    level_id,
+                    title,
+                    is_new,
+                    charts,
+                }
+            })
+            .collect()
+    }
+
+    pub fn score_rows(
+        &self,
+        mode: &str,
+        source: &str,
+        difficulty: Option<i32>,
+        require_fc: bool,
+        search: &str,
+        clear_goal: &str,
+    ) -> (Vec<String>, Vec<ScoreRow>) {
+        match mode {
+            "history" => self.score_history(search),
+            "compare" => self.score_compare(difficulty, search),
+            "places" => self.score_places(source, difficulty, search, "best_place"),
+            _ => self.score_missing(source, difficulty, require_fc, search, clear_goal),
+        }
+    }
+
+    pub fn score_places(
+        &self,
+        source: &str,
+        difficulty: Option<i32>,
+        search: &str,
+        sort_by: &str,
+    ) -> (Vec<String>, Vec<ScoreRow>) {
+        let headers = vec![
+            "Song".into(),
+            "Pack".into(),
+            "Diff".into(),
+            "Source".into(),
+            "Place".into(),
+            "Best place".into(),
+            "LB Score".into(),
+            "Dat Score".into(),
+            "Date".into(),
+            "Status".into(),
+        ];
+        let Ok(conn) = self.conn() else {
+            return (headers, Vec::new());
+        };
+        let raw: Vec<(
+            String,
+            String,
+            String,
+            String,
+            i32,
+            String,
+            i32,
+            i32,
+            i32,
+            i32,
+            String,
+            String,
+        )> = conn
+            .prepare(
+                "WITH ranked AS (
+                    SELECT
+                        lp.level_id,
+                        lp.characteristic,
+                        lp.difficulty,
+                        lp.source,
+                        lp.place,
+                        lp.score,
+                        lp.observed_at,
+                        lp.screenshot_relpath,
+                        COALESCE(s.title, lp.level_id) AS title,
+                        COALESCE(s.pack, '') AS pack,
+                        COALESCE(c.high_score, 0) AS dat_score,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY lp.level_id, lp.characteristic, lp.difficulty, lp.source
+                            ORDER BY lp.observed_at DESC, lp._id DESC
+                        ) AS latest_rank,
+                        MIN(lp.place) OVER (
+                            PARTITION BY lp.level_id, lp.characteristic, lp.difficulty, lp.source
+                        ) AS best_place
+                    FROM leaderboard_places lp
+                    LEFT JOIN songs s ON s.level_id = lp.level_id
+                    LEFT JOIN clears_current c
+                      ON c.level_id = lp.level_id
+                     AND c.characteristic = lp.characteristic
+                     AND c.difficulty = lp.difficulty
+                     AND c.source = lp.source
+                )
+                SELECT level_id, title, pack, characteristic, difficulty, source,
+                       place, best_place, score, dat_score, observed_at, screenshot_relpath
+                FROM ranked
+                WHERE latest_rank = 1",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                        row.get(8)?,
+                        row.get(9)?,
+                        row.get(10)?,
+                        row.get(11)?,
+                    ))
+                })
+                .ok()
+                .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let needle = search.trim().to_lowercase();
+        let mut items: Vec<(i32, i32, i32, String, ScoreRow)> = Vec::new();
+        for (
+            level_id,
+            title,
+            pack,
+            characteristic,
+            diff,
+            row_source,
+            place,
+            best_place,
+            score,
+            dat_score,
+            observed_at,
+            screenshot_relpath,
+        ) in raw
+        {
+            if (source == "pc" || source == "quest") && row_source != source {
+                continue;
+            }
+            if difficulty.is_some_and(|wanted| wanted != diff) {
+                continue;
+            }
+            if !needle.is_empty()
+                && !title.to_lowercase().contains(&needle)
+                && !pack.to_lowercase().contains(&needle)
+            {
+                continue;
+            }
+            let status = if dat_score == score {
+                "Actual"
+            } else if dat_score > score {
+                "Stale (Dat higher)"
+            } else {
+                "LB higher than Dat"
+            };
+            items.push((
+                best_place,
+                place,
+                score,
+                observed_at.clone(),
+                ScoreRow {
+                    level_id,
+                    cells: vec![
+                        title,
+                        pack,
+                        chart_label(&characteristic, diff),
+                        row_source,
+                        format!("#{place}"),
+                        format!("#{best_place}"),
+                        score.to_string(),
+                        if dat_score > 0 {
+                            dat_score.to_string()
+                        } else {
+                            "—".into()
+                        },
+                        format_observed_at(&observed_at),
+                        status.into(),
+                    ],
+                    is_pale: false,
+                    is_new: false,
+                    screenshot_relpath,
+                },
+            ));
+        }
+        items.sort_by(|a, b| match sort_by {
+            "newest" => b.3.cmp(&a.3).then(b.2.cmp(&a.2)),
+            "stale_first" => {
+                let stale_a = a.4.cells.get(9).is_some_and(|text| text == "Stale (Dat higher)");
+                let stale_b = b.4.cells.get(9).is_some_and(|text| text == "Stale (Dat higher)");
+                (!stale_a)
+                    .cmp(&(!stale_b))
+                    .then(a.1.cmp(&b.1))
+                    .then(b.2.cmp(&a.2))
+                    .then(a.3.cmp(&b.3))
+            }
+            _ => a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(b.2.cmp(&a.2)).then(a.3.cmp(&b.3)),
+        });
+        (headers, items.into_iter().map(|item| item.4).collect())
+    }
+
+    fn score_history(&self, search: &str) -> (Vec<String>, Vec<ScoreRow>) {
+        let headers = vec![
+            "Observed".into(),
+            "Song".into(),
+            "Pack".into(),
+            "Source".into(),
+            "Mode".into(),
+            "Diff".into(),
+            "Rank".into(),
+            "Full Combo".into(),
+            "Score".into(),
+        ];
+        let Ok(conn) = self.conn() else {
+            return (headers, Vec::new());
+        };
+        let latest = self.recent_sync_ids(&conn);
+        let needle = search.trim().to_lowercase();
+        let raw: Vec<(
+            String,
+            String,
+            String,
+            String,
+            i32,
+            String,
+            i32,
+            i32,
+            String,
+            String,
+            Option<i64>,
+        )> = conn
+            .prepare(
+                "SELECT COALESCE(s.title, h.level_id), COALESCE(s.pack, ''), h.source, h.characteristic,
+                        h.difficulty, h.rank_name, h.full_combo, h.high_score, h.observed_at, h.level_id, h.sync_run_id
+                 FROM clears_history h
+                 LEFT JOIN songs s ON s.level_id = h.level_id
+                 WHERE h.level_id NOT LIKE 'custom_level_%'
+                 ORDER BY h.observed_at DESC, h._id DESC
+                 LIMIT 500",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                        row.get(8)?,
+                        row.get(9)?,
+                        row.get(10)?,
+                    ))
+                })
+                .ok()
+                .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let rows = raw
+            .into_iter()
+            .filter(|(title, pack, ..)| {
+                needle.is_empty()
+                    || title.to_lowercase().contains(&needle)
+                    || pack.to_lowercase().contains(&needle)
+            })
+            .map(
+                |(title, pack, source, characteristic, difficulty, rank_name, full_combo, high_score, observed, level_id, sync_run_id)| {
+                    ScoreRow {
+                        is_new: is_new_for_source(&source, sync_run_id, &latest),
+                        level_id,
+                        cells: vec![
+                            format_observed_at(&observed),
+                            title,
+                            pack,
+                            source,
+                            characteristic_display(&characteristic),
+                            difficulty_name(difficulty),
+                            rank_name,
+                            if full_combo != 0 {
+                                "Full Combo".into()
+                            } else {
+                                "—".into()
+                            },
+                            high_score.to_string(),
+                        ],
+                        is_pale: false,
+                        screenshot_relpath: String::new(),
+                    }
+                },
+            )
+            .collect();
+        (headers, rows)
+    }
+
+    fn score_compare(&self, difficulty: Option<i32>, search: &str) -> (Vec<String>, Vec<ScoreRow>) {
+        let headers = vec![
+            "Song".into(),
+            "Pack".into(),
+            "Diff".into(),
+            "PC / Quest".into(),
+            "PC / Quest Full Combo".into(),
+            "PC / Quest Score".into(),
+            "Verdict".into(),
+        ];
+        let Ok(conn) = self.conn() else {
+            return (headers, Vec::new());
+        };
+        let latest = self.recent_sync_ids(&conn);
+        let songs = load_official_songs(&conn);
+        let clears: Vec<(String, i32, String, i32, String, i32, i32, Option<i64>)> = conn
+            .prepare(
+                "SELECT level_id, difficulty, source, full_combo, rank_name, max_rank, high_score, sync_run_id
+                 FROM clears_current
+                 WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                    ))
+                })
+                .ok()
+                .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let mut lookup = HashMap::new();
+        for (level_id, diff, source, full_combo, rank_name, max_rank, high_score, sync_run_id) in clears {
+            lookup.insert(
+                (level_id, diff, source),
+                (rank_name, full_combo, max_rank, high_score, sync_run_id),
+            );
+        }
+        let diffs: Vec<i32> = difficulty.map(|d| vec![d]).unwrap_or_else(|| STANDARD_DIFFICULTIES.to_vec());
+        let needle = search.trim().to_lowercase();
+        let mut rows = Vec::new();
+        for (level_id, title, pack) in songs {
+            if !needle.is_empty()
+                && !title.to_lowercase().contains(&needle)
+                && !pack.to_lowercase().contains(&needle)
+            {
+                continue;
+            }
+            for diff in &diffs {
+                let pc = lookup.get(&(level_id.clone(), *diff, "pc".into()));
+                let quest = lookup.get(&(level_id.clone(), *diff, "quest".into()));
+                let pale = pc.is_none() && quest.is_none();
+                let pc_rank = pc.map(|row| row.0.clone()).unwrap_or_else(|| "—".into());
+                let quest_rank = quest.map(|row| row.0.clone()).unwrap_or_else(|| "—".into());
+                let pc_fc = if pc.is_some_and(|row| row.1 != 0) {
+                    "Full Combo"
+                } else {
+                    "—"
+                };
+                let quest_fc = if quest.is_some_and(|row| row.1 != 0) {
+                    "Full Combo"
+                } else {
+                    "—"
+                };
+                let pc_score = pc.map(|row| row.3.to_string()).unwrap_or_else(|| "—".into());
+                let quest_score = quest.map(|row| row.3.to_string()).unwrap_or_else(|| "—".into());
+                let verdict = compare_verdict(
+                    pc.map(|row| (row.0.as_str(), row.1, row.2)),
+                    quest.map(|row| (row.0.as_str(), row.1, row.2)),
+                );
+                let is_new = pc.is_some_and(|row| is_new_for_source("pc", row.4, &latest))
+                    || quest.is_some_and(|row| is_new_for_source("quest", row.4, &latest));
+                rows.push(ScoreRow {
+                    level_id: level_id.clone(),
+                    cells: vec![
+                        title.clone(),
+                        pack.clone(),
+                        difficulty_name(*diff),
+                        format!("{pc_rank}/{quest_rank}"),
+                        format!("{pc_fc}/{quest_fc}"),
+                        format!("{pc_score}/{quest_score}"),
+                        verdict,
+                    ],
+                    is_pale: pale,
+                    is_new,
+                    screenshot_relpath: String::new(),
+                });
+            }
+        }
+        (headers, rows)
+    }
+
+    fn score_missing(
+        &self,
+        source: &str,
+        difficulty: Option<i32>,
+        require_fc: bool,
+        search: &str,
+        clear_goal: &str,
+    ) -> (Vec<String>, Vec<ScoreRow>) {
+        let headers = vec!["Song".into(), "Pack".into(), "Difficulty".into(), "Status".into()];
+        let Ok(conn) = self.conn() else {
+            return (headers, Vec::new());
+        };
+        let latest = self.recent_sync_ids(&conn);
+        let songs = load_official_songs(&conn);
+        let goal = if require_fc { "ss_full_combo" } else { clear_goal };
+        let clears: Vec<(String, i32, String, i32, String, Option<i64>)> = conn
+            .prepare(
+                "SELECT level_id, difficulty, source, full_combo, rank_name, sync_run_id
+                 FROM clears_current
+                 WHERE characteristic = 'Standard' AND level_id NOT LIKE 'custom_level_%'",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                })
+                .ok()
+                .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let mut by_key: HashMap<(String, i32), Vec<(String, i32, String, Option<i64>)>> = HashMap::new();
+        for (level_id, diff, src, full_combo, rank_name, sync_run_id) in clears {
+            by_key
+                .entry((level_id, diff))
+                .or_default()
+                .push((src, full_combo, rank_name, sync_run_id));
+        }
+        let diffs: Vec<i32> = difficulty.map(|d| vec![d]).unwrap_or_else(|| STANDARD_DIFFICULTIES.to_vec());
+        let needle = search.trim().to_lowercase();
+        let mut rows = Vec::new();
+        for (level_id, title, pack) in songs {
+            if !needle.is_empty()
+                && !title.to_lowercase().contains(&needle)
+                && !pack.to_lowercase().contains(&needle)
+            {
+                continue;
+            }
+            for diff in &diffs {
+                let entries = by_key.get(&(level_id.clone(), *diff)).cloned().unwrap_or_default();
+                let status = missing_status(&entries, source, *diff, goal);
+                let is_new = entries.iter().any(|entry| is_new_for_source(&entry.0, entry.3, &latest));
+                rows.push(ScoreRow {
+                    level_id: level_id.clone(),
+                    cells: vec![title.clone(), pack.clone(), difficulty_name(*diff), status.clone()],
+                    is_pale: status == "cleared",
+                    is_new,
+                    screenshot_relpath: String::new(),
+                });
+            }
+        }
+        (headers, rows)
+    }
+
+    pub fn clear_goal_report(&self, clear_goal: &str) -> ClearGoalReport {
+        let empty = ClearGoalReport {
+            songs: [SourceStat::default(); 3],
+            standard_charts: [SourceStat::default(); 3],
+            full_combo: [SourceStat::default(); 3],
+            ss_full_combo: [SourceStat::default(); 3],
+            by_difficulty: Vec::new(),
+            by_characteristic: Vec::new(),
+        };
+        let Ok(conn) = self.conn() else {
+            return empty;
+        };
+        let songs = load_official_songs(&conn);
+        let level_ids: Vec<String> = songs.iter().map(|row| row.0.clone()).collect();
+        let clears: Vec<(String, String, i32, String, String, i32)> = conn
+            .prepare(
+                "SELECT level_id, characteristic, difficulty, source, rank_name, full_combo
+                 FROM clears_current WHERE level_id NOT LIKE 'custom_level_%'",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                })
+                .ok()
+                .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let mut clear_lookup = HashMap::new();
+        for (level_id, characteristic, difficulty, source, rank_name, full_combo) in &clears {
+            clear_lookup.insert(
+                (
+                    level_id.clone(),
+                    characteristic.clone(),
+                    *difficulty,
+                    source.clone(),
+                ),
+                (rank_name.clone(), *full_combo != 0),
+            );
+        }
+        let mode_rows: Vec<(String, String, i32)> = conn
+            .prepare(
+                "SELECT level_id, characteristic, difficulty FROM song_modes WHERE level_id NOT LIKE 'custom_level_%'",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                    .ok()
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let mut standard_modes = Vec::new();
+        let mut modes_by_char: HashMap<String, HashSet<(String, i32)>> = HashMap::new();
+        for (level_id, characteristic, difficulty) in mode_rows {
+            modes_by_char
+                .entry(characteristic.clone())
+                .or_default()
+                .insert((level_id.clone(), difficulty));
+            if characteristic == "Standard" {
+                standard_modes.push((level_id, difficulty));
+            }
+        }
+        if standard_modes.is_empty() {
+            for level_id in &level_ids {
+                for diff in STANDARD_DIFFICULTIES {
+                    standard_modes.push((level_id.clone(), diff));
+                }
+            }
+            modes_by_char.insert("Standard".into(), standard_modes.iter().cloned().collect());
+        }
+        for (level_id, characteristic, difficulty, _, _, _) in &clears {
+            if characteristic != "Standard" {
+                modes_by_char
+                    .entry(characteristic.clone())
+                    .or_default()
+                    .insert((level_id.clone(), *difficulty));
+            }
+        }
+        let songs_stats = song_stats(&level_ids, &clear_lookup, clear_goal);
+        let standard_stats = chart_stats(&standard_modes, "Standard", &clear_lookup, clear_goal);
+        let fc_stats = flag_stats(&standard_modes, "Standard", &clear_lookup, |_, fc| fc);
+        let ss_stats = flag_stats(&standard_modes, "Standard", &clear_lookup, |rank, fc| {
+            is_ss_rank(rank) && fc
+        });
+        let mut by_difficulty = Vec::new();
+        for diff in STANDARD_DIFFICULTIES {
+            let charts: Vec<(String, i32)> = level_ids.iter().map(|id| (id.clone(), diff)).collect();
+            by_difficulty.push((
+                difficulty_name(diff),
+                chart_stats(&charts, "Standard", &clear_lookup, clear_goal),
+            ));
+        }
+        let mut by_characteristic = Vec::new();
+        let mut seen = HashSet::new();
+        let mut names: Vec<String> = CHARACTERISTIC_ORDER.iter().map(|name| (*name).to_string()).collect();
+        let mut extra: Vec<String> = modes_by_char.keys().cloned().collect();
+        extra.sort();
+        names.extend(extra);
+        for char_name in names {
+            if !seen.insert(char_name.clone()) {
+                continue;
+            }
+            let Some(charts) = modes_by_char.get(&char_name) else {
+                continue;
+            };
+            let mut charts: Vec<(String, i32)> = charts.iter().cloned().collect();
+            charts.sort();
+            let label = {
+                let display = characteristic_display(&char_name);
+                if display.is_empty() {
+                    "Standard".into()
+                } else {
+                    display
+                }
+            };
+            by_characteristic.push((
+                label,
+                chart_stats(&charts, &char_name, &clear_lookup, clear_goal),
+            ));
+        }
+        ClearGoalReport {
+            songs: songs_stats,
+            standard_charts: standard_stats,
+            full_combo: fc_stats,
+            ss_full_combo: ss_stats,
+            by_difficulty,
+            by_characteristic,
+        }
+    }
+
+    pub fn clear_activity_by_day(&self) -> BTreeMap<String, i64> {
+        let Ok(conn) = self.conn() else {
+            return BTreeMap::new();
+        };
+        let rows: Vec<String> = conn
+            .prepare(
+                "SELECT MIN(observed_at) FROM (
+                    SELECT level_id, characteristic, difficulty, source, observed_at FROM clears_history
+                    WHERE level_id NOT LIKE 'custom_level_%'
+                    UNION ALL
+                    SELECT level_id, characteristic, difficulty, source, observed_at FROM clears_current
+                    WHERE level_id NOT LIKE 'custom_level_%'
+                 )
+                 GROUP BY level_id, characteristic, difficulty, source",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get::<_, String>(0))
+                    .ok()
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let mut counts = BTreeMap::new();
+        for observed in rows {
+            if let Some(day) = observed.get(..10) {
+                *counts.entry(day.to_string()).or_insert(0) += 1;
+            }
+        }
+        counts
+    }
+
+    pub fn kcal_by_day(fitness_db: &Path) -> BTreeMap<String, i64> {
+        let Ok(conn) = Connection::open(fitness_db) else {
+            return BTreeMap::new();
+        };
+        let rows: Vec<(String, f64)> = conn
+            .prepare(
+                "SELECT p.date, SUM(p.value * e.calories_per_unit * COALESCE(t.calories_modifier, 1.0))
+                 FROM process p
+                 JOIN exercises e ON p._id_exercises = e._id
+                 LEFT JOIN types t ON p._id_types = t._id AND t._id_exercises = e._id
+                 WHERE LOWER(e.name) = LOWER('Oculus Move')
+                   AND e.calories_per_unit > 0
+                   AND p.date IS NOT NULL
+                 GROUP BY p.date
+                 ORDER BY p.date ASC",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .ok()
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        rows.into_iter()
+            .filter_map(|(day, kcal)| {
+                let rounded = kcal.round() as i64;
+                if rounded > 0 {
+                    Some((day.chars().take(10).collect(), rounded))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    pub fn official_catalog(&self) -> Vec<(String, String, String)> {
+        let Ok(conn) = self.conn() else {
+            return Vec::new();
+        };
+        load_official_songs(&conn)
+    }
+
+    pub fn insert_place(
+        &self,
+        level_id: &str,
+        characteristic: &str,
+        difficulty: i32,
+        source: &str,
+        place: i32,
+        score: i32,
+        observed_at: &str,
+        screenshot_relpath: &str,
+    ) -> rusqlite::Result<i64> {
+        let conn = self.conn()?;
+        conn.execute(
+            "INSERT INTO leaderboard_places (
+                level_id, characteristic, difficulty, source, place, score,
+                observed_at, screenshot_relpath, parse_mode
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'ai')",
+            params![
+                level_id,
+                characteristic,
+                difficulty,
+                source,
+                place,
+                score,
+                observed_at,
+                screenshot_relpath
+            ],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn seen_place_names(&self) -> HashSet<String> {
+        let Ok(conn) = self.conn() else {
+            return HashSet::new();
+        };
+        conn.prepare("SELECT remote_name FROM place_screenshot_seen")
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get::<_, String>(0))
+                    .ok()
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn mark_place_seen(&self, remote_name: &str, remote_size: i64, imported_at: &str, place_id: Option<i64>) {
+        if let Ok(conn) = self.conn() {
+            let _ = conn.execute(
+                "INSERT INTO place_screenshot_seen (remote_name, remote_size, imported_at, place_id)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(remote_name) DO UPDATE SET
+                    remote_size = excluded.remote_size,
+                    imported_at = excluded.imported_at,
+                    place_id = excluded.place_id",
+                params![remote_name, remote_size, imported_at, place_id],
+            );
+        }
+    }
+
+    fn recent_sync_ids(&self, conn: &Connection) -> HashMap<String, HashSet<i64>> {
+        let window = self.new_clear_sync_window.max(1) as usize;
+        let rows: Vec<(String, i64)> = conn
+            .prepare("SELECT source, _id FROM sync_runs ORDER BY source ASC, _id DESC")
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .ok()
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let mut by_source: HashMap<String, HashSet<i64>> = HashMap::new();
+        for (source, id) in rows {
+            let bucket = by_source.entry(source).or_default();
+            if bucket.len() >= window {
+                continue;
+            }
+            bucket.insert(id);
+        }
+        by_source
+    }
+}
+
+pub fn resolve_db_path(config: &Value) -> PathBuf {
+    config
+        .get("sqlite_beat_saber")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("D:/Dropbox/Databases/beat_saber.db"))
+}
+
+pub fn clear_goal_from_config(config: &Value) -> String {
+    let raw = config
+        .get("beat_saber_clear_goal")
+        .and_then(Value::as_str)
+        .unwrap_or("relaxed_expert");
+    normalize_goal(raw)
+}
+
+pub fn new_clear_window(config: &Value) -> i64 {
+    config
+        .get("beat_saber_new_clear_sync_window")
+        .and_then(|value| value.as_i64().or_else(|| value.as_str().and_then(|text| text.parse().ok())))
+        .unwrap_or(3)
+        .clamp(1, 30)
+}
+
+pub fn goal_label(goal: &str) -> &'static str {
+    match normalize_goal(goal).as_str() {
+        "ss_full_combo" => "All charts: SS Full Combo",
+        "any_clear" => "All charts: any clear",
+        _ => "Easy-Hard: SS Full Combo · Expert / Expert+: any clear",
+    }
+}
+
+pub fn covers_root(db_path: &Path) -> PathBuf {
+    db_path
+        .parent()
+        .unwrap_or(db_path)
+        .join("beat_saber_img")
+}
+
+pub fn safe_cover_stem(value: &str) -> String {
+    let cleaned: String = value
+        .trim()
+        .chars()
+        .map(|ch| {
+            if ch.is_alphanumeric() || ch == '.' || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches(|ch| ch == '.' || ch == '_');
+    let stem = if trimmed.is_empty() { "unknown" } else { trimmed };
+    stem.chars().take(160).collect()
+}
+
+pub fn song_cover_path(db_path: &Path, level_id: &str) -> PathBuf {
+    covers_root(db_path)
+        .join("songs")
+        .join(format!("{}.jpg", safe_cover_stem(level_id)))
+}
+
+pub fn pack_cover_path(db_path: &Path, pack: &str) -> PathBuf {
+    covers_root(db_path)
+        .join("packs")
+        .join(format!("{}.jpg", safe_cover_stem(pack)))
+}
+
+pub fn resolve_pack_cover(db_path: &Path, pack: &str, song_level_ids: &[String]) -> Option<PathBuf> {
+    let pack_path = pack_cover_path(db_path, pack);
+    if pack_path.is_file() {
+        return Some(pack_path);
+    }
+    song_level_ids.iter().find_map(|level_id| {
+        let path = song_cover_path(db_path, level_id);
+        path.is_file().then_some(path)
+    })
+}
+
+pub fn resolve_song_cover(db_path: &Path, level_id: &str) -> Option<PathBuf> {
+    let path = song_cover_path(db_path, level_id);
+    path.is_file().then_some(path)
+}
+
+pub fn resolve_place_screenshot(db_path: &Path, relpath: &str) -> Option<PathBuf> {
+    let rel = relpath.trim();
+    if rel.is_empty() {
+        return None;
+    }
+    let path = db_path.parent().unwrap_or(db_path).join(rel);
+    path.is_file().then_some(path)
+}
+
+pub fn clear_status_kind(rank_name: Option<&str>, full_combo: bool, difficulty: i32, goal: &str) -> &'static str {
+    let Some(rank) = rank_name else {
+        return "missing";
+    };
+    if !clear_meets_goal(difficulty, rank, full_combo, goal) {
+        return "short";
+    }
+    if is_ss_rank(rank) && full_combo {
+        "perfect"
+    } else {
+        "done"
+    }
+}
+
+pub fn source_summary(state: Option<&SourceClear>) -> String {
+    match state {
+        None => "—".into(),
+        Some(state) if state.full_combo => format!("{} Full Combo", state.rank_name),
+        Some(state) => state.rank_name.clone(),
+    }
+}
+
+fn load_official_songs(conn: &Connection) -> Vec<(String, String, String)> {
+    let mut rows: Vec<(String, String, String)> = conn
+        .prepare("SELECT level_id, title, pack FROM songs WHERE is_official = 1")
+        .ok()
+        .and_then(|mut stmt| {
+            stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                .ok()
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    rows.sort_by(|a, b| {
+        pack_sort_key(&a.2)
+            .cmp(&pack_sort_key(&b.2))
+            .then(a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+    });
+    rows
+}
+
+fn is_hidden_pack(pack: &str) -> bool {
+    matches!(pack.trim(), "Official (from saves)" | "Unassigned" | "")
+}
+
+fn pack_sort_key(pack: &str) -> (usize, String) {
+    PACK_ORDER
+        .iter()
+        .position(|name| *name == pack)
+        .map(|index| (index, String::new()))
+        .unwrap_or((PACK_ORDER.len(), pack.to_lowercase()))
+}
+
+fn is_new_for_source(source: &str, sync_run_id: Option<i64>, recent: &HashMap<String, HashSet<i64>>) -> bool {
+    let Some(id) = sync_run_id else {
+        return false;
+    };
+    recent.get(source).is_some_and(|ids| ids.contains(&id))
+}
+
+pub fn difficulty_name(difficulty: i32) -> String {
+    DIFFICULTY_NAMES
+        .get(difficulty as usize)
+        .map(|name| (*name).to_string())
+        .unwrap_or_else(|| format!("Diff{difficulty}"))
+}
+
+pub fn characteristic_display(characteristic: &str) -> String {
+    match characteristic {
+        "Standard" => String::new(),
+        "OneSaber" => "One Saber".into(),
+        "NoArrows" => "No Arrows".into(),
+        "90Degree" => "90 Degree".into(),
+        "360Degree" => "360 Degree".into(),
+        other => other.to_string(),
+    }
+}
+
+pub fn chart_label(characteristic: &str, difficulty: i32) -> String {
+    let diff = difficulty_name(difficulty);
+    let mode = characteristic_display(characteristic);
+    if mode.is_empty() {
+        diff
+    } else {
+        format!("{mode} {diff}")
+    }
+}
+
+fn chart_sort_key(characteristic: &str, difficulty: i32) -> (usize, String, i32) {
+    let index = CHARACTERISTIC_ORDER
+        .iter()
+        .position(|name| *name == characteristic)
+        .unwrap_or(CHARACTERISTIC_ORDER.len());
+    let fallback = if index == CHARACTERISTIC_ORDER.len() {
+        characteristic.to_lowercase()
+    } else {
+        String::new()
+    };
+    (index, fallback, difficulty)
+}
+
+fn is_ss_rank(rank_name: &str) -> bool {
+    matches!(rank_name, "SS" | "SSS")
+}
+
+fn normalize_goal(goal: &str) -> String {
+    let text = goal.trim().to_lowercase().replace('-', "_");
+    match text.as_str() {
+        "ss_full_combo" | "any_clear" | "relaxed_expert" => text,
+        _ => "relaxed_expert".into(),
+    }
+}
+
+fn clear_meets_goal(difficulty: i32, rank_name: &str, full_combo: bool, goal: &str) -> bool {
+    let goal = normalize_goal(goal);
+    if goal == "any_clear" {
+        return true;
+    }
+    let needs_ss = if goal == "relaxed_expert" {
+        difficulty < 3
+    } else {
+        true
+    };
+    if needs_ss {
+        is_ss_rank(rank_name) && full_combo
+    } else {
+        true
+    }
+}
+
+fn missing_status(entries: &[(String, i32, String, Option<i64>)], source: &str, difficulty: i32, goal: &str) -> String {
+    let relevant: Vec<&(String, i32, String, Option<i64>)> = if source == "pc" || source == "quest" {
+        entries.iter().filter(|entry| entry.0 == source).collect()
+    } else {
+        entries.iter().collect()
+    };
+    if relevant.is_empty() {
+        return "not played".into();
+    }
+    if relevant
+        .iter()
+        .any(|entry| clear_meets_goal(difficulty, &entry.2, entry.1 != 0, goal))
+    {
+        return "cleared".into();
+    }
+    let mut ranks: Vec<String> = relevant
+        .iter()
+        .map(|entry| format!("{}:{}", entry.0, entry.2))
+        .collect();
+    ranks.sort();
+    ranks.dedup();
+    format!("goal not met ({})", ranks.join(", "))
+}
+
+fn compare_verdict(pc: Option<(&str, i32, i32)>, quest: Option<(&str, i32, i32)>) -> String {
+    match (pc, quest) {
+        (None, None) => "missing".into(),
+        (None, Some(_)) => "Quest only".into(),
+        (Some(_), None) => "PC only".into(),
+        (Some(pc), Some(quest)) => {
+            if pc.2 == quest.2 && pc.1 == quest.1 {
+                "equal".into()
+            } else if pc.2 > quest.2 || (pc.2 == quest.2 && pc.1 > quest.1) {
+                "PC better".into()
+            } else if quest.2 > pc.2 || (quest.2 == pc.2 && quest.1 > pc.1) {
+                "Quest better".into()
+            } else {
+                "different".into()
+            }
+        }
+    }
+}
+
+fn format_observed_at(value: &str) -> String {
+    let text = value.trim();
+    if text.len() >= 16 && text.as_bytes().get(4) == Some(&b'-') {
+        let year = &text[0..4];
+        let month = &text[5..7];
+        let day = &text[8..10];
+        let time = &text[11..16];
+        return format!("{day}.{month}.{year} {time}");
+    }
+    if text.is_empty() {
+        "—".into()
+    } else {
+        text.to_string()
+    }
+}
+
+fn chart_stats(
+    charts: &[(String, i32)],
+    characteristic: &str,
+    lookup: &HashMap<(String, String, i32, String), (String, bool)>,
+    goal: &str,
+) -> [SourceStat; 3] {
+    let total = charts.len() as i64;
+    let mut out = [SourceStat { done: 0, total }; 3];
+    for (index, source) in ["pc", "quest"].iter().enumerate() {
+        let done = charts
+            .iter()
+            .filter(|(level_id, difficulty)| {
+                lookup
+                    .get(&(level_id.clone(), characteristic.to_string(), *difficulty, (*source).into()))
+                    .is_some_and(|(rank, fc)| clear_meets_goal(*difficulty, rank, *fc, goal))
+            })
+            .count() as i64;
+        out[index] = SourceStat { done, total };
+    }
+    out[2] = SourceStat {
+        done: out[0].done + out[1].done,
+        total: out[0].total + out[1].total,
+    };
+    out
+}
+
+fn flag_stats(
+    charts: &[(String, i32)],
+    characteristic: &str,
+    lookup: &HashMap<(String, String, i32, String), (String, bool)>,
+    predicate: impl Fn(&str, bool) -> bool,
+) -> [SourceStat; 3] {
+    let total = charts.len() as i64;
+    let mut out = [SourceStat { done: 0, total }; 3];
+    for (index, source) in ["pc", "quest"].iter().enumerate() {
+        let done = charts
+            .iter()
+            .filter(|(level_id, difficulty)| {
+                lookup
+                    .get(&(level_id.clone(), characteristic.to_string(), *difficulty, (*source).into()))
+                    .is_some_and(|(rank, fc)| predicate(rank, *fc))
+            })
+            .count() as i64;
+        out[index] = SourceStat { done, total };
+    }
+    out[2] = SourceStat {
+        done: out[0].done + out[1].done,
+        total: out[0].total + out[1].total,
+    };
+    out
+}
+
+fn song_stats(
+    level_ids: &[String],
+    lookup: &HashMap<(String, String, i32, String), (String, bool)>,
+    goal: &str,
+) -> [SourceStat; 3] {
+    let total = level_ids.len() as i64;
+    let mut out = [SourceStat { done: 0, total }; 3];
+    for (index, source) in ["pc", "quest"].iter().enumerate() {
+        let done = level_ids
+            .iter()
+            .filter(|level_id| {
+                STANDARD_DIFFICULTIES.iter().all(|difficulty| {
+                    lookup
+                        .get(&(
+                            (*level_id).clone(),
+                            "Standard".into(),
+                            *difficulty,
+                            (*source).into(),
+                        ))
+                        .is_some_and(|(rank, fc)| clear_meets_goal(*difficulty, rank, *fc, goal))
+                })
+            })
+            .count() as i64;
+        out[index] = SourceStat { done, total };
+    }
+    out[2] = SourceStat {
+        done: out[0].done + out[1].done,
+        total: out[0].total + out[1].total,
+    };
+    out
+}

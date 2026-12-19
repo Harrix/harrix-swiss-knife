@@ -24,7 +24,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             true
         }
         "OnBeatSaber" => {
-            crate::tracker_apps::open_beat_saber(cx, root, dark);
+            crate::show_or_open_beat_saber_window(cx);
             true
         }
         "OnSnippets" => {

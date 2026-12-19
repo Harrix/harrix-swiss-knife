@@ -16,7 +16,7 @@ crossbeam-channel.workspace = true
 gpui-kit = { workspace = true, features = ["tree-sitter-python"] }
 harrix-rslib.workspace = true
 hsk-win.workspace = true
-image = { workspace = true, features = ["png", "jpeg", "webp"] }
+image = { workspace = true, features = ["png", "jpeg", "webp", "avif"] }
 parking_lot.workspace = true
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde.workspace = true
