@@ -554,13 +554,13 @@ impl GalleryView {
                         &p,
                         v_flex()
                             .gap_2()
-                            .child(crate::field_chrome::wrap(
+                            .child(crate::field_chrome::wrap_fill(
                                 &self.name_input,
                                 window,
                                 cx,
                                 Input::new(&self.name_input),
                             ))
-                            .child(crate::field_chrome::wrap(
+                            .child(crate::field_chrome::wrap_fill(
                                 &self.search_input,
                                 window,
                                 cx,
@@ -693,7 +693,7 @@ impl GalleryView {
                     .child(Self::section_title("Plain text", &p))
                     .child(Self::card(
                         &p,
-                        crate::field_chrome::wrap(
+                        crate::field_chrome::wrap_fill(
                             &self.editor_input,
                             window,
                             cx,

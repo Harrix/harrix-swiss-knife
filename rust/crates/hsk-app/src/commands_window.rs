@@ -485,7 +485,7 @@ impl CommandsView {
                             .max_h(px(24.))
                             .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(crate::field_chrome::wrap(
+                            .child(crate::field_chrome::wrap_fill(
                                 &self.search,
                                 window,
                                 cx,

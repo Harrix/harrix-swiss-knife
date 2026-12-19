@@ -7,6 +7,7 @@
 
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::theme::Theme;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 /// Brand accent (`SELECTION_BORDER` / Fluent light `palette.accent`).
@@ -52,11 +53,34 @@ pub fn apply_to_theme(cx: &mut App) {
 }
 
 /// Wrap a configured [`Input`] with Fluent focus underline (all text fields).
+///
+/// The underline matches the input width and stops short of the rounded
+/// corners, so it stays inside the field outline.
 pub fn wrap(
     state: &Entity<InputState>,
     window: &Window,
     cx: &App,
     field: Input,
+) -> impl IntoElement {
+    wrap_sized(state, window, cx, field, false)
+}
+
+/// Same as [`wrap`], stretched to the parent width (caption search, full-width forms).
+pub fn wrap_fill(
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+    field: Input,
+) -> impl IntoElement {
+    wrap_sized(state, window, cx, field, true)
+}
+
+fn wrap_sized(
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+    field: Input,
+    fill: bool,
 ) -> impl IntoElement {
     let focused = state.read(cx).focus_handle(cx).is_focused(window);
     let dark = Theme::global(cx).is_dark();
@@ -67,21 +91,23 @@ pub fn wrap(
         hexa(IDLE_BOTTOM, 0.85)
     };
     let radius = Theme::global(cx).radius;
+    let field = if fill { field.w_full() } else { field };
 
     div()
         .id(("fluent-field", state.entity_id()))
         .relative()
-        .w_full()
-        .min_w_0()
+        .overflow_hidden()
+        .rounded(radius)
+        .when(fill, |el| el.w_full().min_w_0())
+        .when(!fill, |el| el.flex_shrink_0())
         .child(field.focus_bordered(false))
         .child(
             div()
                 .absolute()
-                .left_0()
-                .right_0()
+                .left(radius)
+                .right(radius)
                 .bottom_0()
                 .h(if focused { px(2.) } else { px(1.) })
-                .bg(if focused { accent } else { idle_bottom })
-                .rounded_b(radius),
+                .bg(if focused { accent } else { idle_bottom }),
         )
 }
