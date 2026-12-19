@@ -1,34 +1,54 @@
 //! GPUI Food tracker — Python `apps/food` parity, using gallery Fluent components.
 
 mod db;
+mod icons;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
-use db::{resolve_food_db_path, DayCalories, FoodDb, FoodItem, FoodLogRow};
+use db::{
+    resolve_calorie_thresholds, resolve_food_db_path, CalorieThresholds, DayCalories, DayMacros,
+    FoodDb, FoodItem, FoodLogRow,
+};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
+use gpui_kit::component::radio::Radio;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, Icon, IndexPath, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use icons::{ensure_icon, lucide_dir, normalize_icon, IconCache};
 
 use crate::soft_calendar::{CivilDate, SoftCalendarModel, WEEKDAYS};
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Food tracker";
 const LOG_PAGE: i64 = 1000;
+const MONTHS_FULL: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Food,
-    Stats,
+    Charts,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -38,6 +58,57 @@ enum DateTarget {
     FilterTo,
     StatsFrom,
     StatsTo,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChartMetric {
+    Calories,
+    FoodWeight,
+    Drinks,
+    Protein,
+    Fat,
+    Carb,
+    Heatmap,
+    CompareLast,
+    CompareSame,
+}
+
+impl ChartMetric {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Calories => "Calories",
+            Self::FoodWeight => "Food weight",
+            Self::Drinks => "Drinks",
+            Self::Protein => "Protein",
+            Self::Fat => "Fat",
+            Self::Carb => "Carbohydrates",
+            Self::Heatmap => "Heatmap",
+            Self::CompareLast => "Compare last months",
+            Self::CompareSame => "Compare same months",
+        }
+    }
+
+    fn unit(self) -> &'static str {
+        match self {
+            Self::Calories | Self::Heatmap | Self::CompareLast | Self::CompareSame => "kcal",
+            Self::FoodWeight | Self::Drinks => "kg",
+            Self::Protein | Self::Fat | Self::Carb => "g",
+        }
+    }
+
+    fn all() -> [Self; 9] {
+        [
+            Self::Calories,
+            Self::FoodWeight,
+            Self::Drinks,
+            Self::Protein,
+            Self::Fat,
+            Self::Carb,
+            Self::Heatmap,
+            Self::CompareLast,
+            Self::CompareSame,
+        ]
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -52,6 +123,8 @@ struct Palette {
     accent: Hsla,
     selection: Hsla,
     hover: Hsla,
+    band_even: Hsla,
+    band_odd: Hsla,
 }
 
 impl Palette {
@@ -68,6 +141,8 @@ impl Palette {
                 accent: hexa(0x8F_BB_E0, 1.0),
                 selection: hexa(0x3A_78_BC, 0.28),
                 hover: hexa(0xFF_FF_FF, 0.06),
+                band_even: hexa(0x2A_2A_2A, 0.55),
+                band_odd: hexa(0x33_33_33, 0.55),
             }
         } else {
             Self {
@@ -81,6 +156,8 @@ impl Palette {
                 accent: hexa(0x3A_78_BC, 1.0),
                 selection: hexa(0xEA_F1_F8, 1.0),
                 hover: hexa(0xF3_F7_FB, 1.0),
+                band_even: hexa(0xFF_FF_FF, 0.92),
+                band_odd: hexa(0xF3_F7_FB, 1.0),
             }
         }
     }
@@ -96,8 +173,54 @@ fn px_f32(value: Pixels) -> f32 {
     value.into()
 }
 
+fn calorie_band_fill(kcal: f64, thresholds: CalorieThresholds) -> Hsla {
+    if kcal <= thresholds.low {
+        hexa(0x90_EE_90, 0.85)
+    } else if kcal <= thresholds.medium_low {
+        hexa(0xFF_FF_E0, 0.95)
+    } else if kcal <= thresholds.medium_high {
+        hexa(0xFF_E4_C4, 0.95)
+    } else {
+        hexa(0xFF_C0_CB, 0.9)
+    }
+}
+
+fn macro_fill(value: f64, norm: f64) -> Option<Hsla> {
+    if norm <= 0.0 {
+        return None;
+    }
+    let pct = value / norm * 100.0;
+    if (75.0..=125.0).contains(&pct) {
+        Some(hexa(0x90_EE_90, 0.8))
+    } else if (60.0..=150.0).contains(&pct) {
+        Some(hexa(0xFF_FF_E0, 0.95))
+    } else {
+        Some(hexa(0xFF_C0_CB, 0.9))
+    }
+}
+
+fn month_label(month_key: &str, current_month: &str) -> String {
+    let mut parts = month_key.split('-');
+    let year = parts.next().unwrap_or("");
+    let month = parts
+        .next()
+        .and_then(|m| m.parse::<usize>().ok())
+        .unwrap_or(0);
+    let label = if (1..=12).contains(&month) {
+        format!("{} {year}", MONTHS_FULL[month - 1])
+    } else {
+        month_key.to_string()
+    };
+    if month_key == current_month {
+        format!("Current month · {label}")
+    } else {
+        label
+    }
+}
+
 struct FoodView {
     caption_icon: PathBuf,
+    lucide_dir: PathBuf,
     dark: bool,
     page: Page,
     db: Option<FoodDb>,
@@ -105,27 +228,37 @@ struct FoodView {
     items: Vec<FoodItem>,
     log: Vec<FoodLogRow>,
     stats: Vec<DayCalories>,
+    macros: HashMap<String, DayMacros>,
+    chart_points: Vec<(String, f64)>,
     recipes: Vec<(i64, String, Option<f64>)>,
+    icon_cache: IconCache,
+    thresholds: CalorieThresholds,
     show_recipes: bool,
     show_all: bool,
     is_drink: bool,
     use_date_filter: bool,
+    filter_open: bool,
+    filter_kind: usize,
     selected_log: Option<i64>,
     selected_item: Option<i64>,
     today_kcal: f64,
     today_drinks: i64,
     yesterday_kcal: f64,
     yesterday_drinks: i64,
+    chart_metric: ChartMetric,
+    stats_period_kind: usize,
     name_input: Entity<InputState>,
     weight_input: Entity<InputState>,
     kcal_input: Entity<InputState>,
     date_input: Entity<InputState>,
+    catalog_search: Entity<InputState>,
     filter_name: Entity<InputState>,
     filter_from: Entity<InputState>,
     filter_to: Entity<InputState>,
     filter_type: Entity<SelectState<SearchableVec<String>>>,
     stats_from: Entity<InputState>,
     stats_to: Entity<InputState>,
+    stats_period: Entity<SelectState<SearchableVec<String>>>,
     portion_weight: Entity<InputState>,
     portion_kcal: Entity<InputState>,
     portion_open: bool,
@@ -164,7 +297,7 @@ impl FoodView {
 
         let today = CivilDate::today();
         let month_ago = today.add_months(-1);
-        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("Enter food name"));
+        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("What did you eat?"));
         let weight_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value("100")
@@ -180,7 +313,9 @@ impl FoodView {
                 .max(10000.)
         });
         let date_input = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
-        let filter_name = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
+        let catalog_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search catalog…"));
+        let filter_name = cx.new(|cx| InputState::new(window, cx).placeholder("Search by name…"));
         let filter_from =
             cx.new(|cx| InputState::new(window, cx).default_value(month_ago.format()));
         let filter_to = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
@@ -201,7 +336,7 @@ impl FoodView {
         let filter_type = cx.new(|cx| {
             SelectState::new(
                 SearchableVec::new(vec![
-                    "All".to_string(),
+                    "All types".to_string(),
                     "Food".to_string(),
                     "Drink".to_string(),
                 ]),
@@ -210,12 +345,23 @@ impl FoodView {
                 cx,
             )
         });
+        let stats_period = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec![
+                    "Days".to_string(),
+                    "Months".to_string(),
+                    "Years".to_string(),
+                ]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
 
-        cx.subscribe(&name_input, |this, _, event: &InputEvent, cx| {
+        cx.subscribe(&name_input, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
             }
-            let _ = this;
         })
         .detach();
         cx.subscribe(&weight_input, |_, _, event: &InputEvent, cx| {
@@ -230,6 +376,12 @@ impl FoodView {
             }
         })
         .detach();
+        cx.subscribe(&catalog_search, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
         cx.subscribe(&filter_name, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.reload_log(cx);
@@ -238,6 +390,8 @@ impl FoodView {
         .detach();
 
         let db_path = resolve_food_db_path(&project_root);
+        let thresholds = resolve_calorie_thresholds(&project_root);
+        let lucide = lucide_dir(&project_root);
         let (db, status) = match FoodDb::open(db_path, &project_root) {
             Ok(db) => {
                 let status = format!("Opened {}", db.path.display());
@@ -248,6 +402,7 @@ impl FoodView {
 
         let mut view = Self {
             caption_icon,
+            lucide_dir: lucide,
             dark,
             page: Page::Food,
             db,
@@ -255,27 +410,37 @@ impl FoodView {
             items: Vec::new(),
             log: Vec::new(),
             stats: Vec::new(),
+            macros: HashMap::new(),
+            chart_points: Vec::new(),
             recipes: Vec::new(),
+            icon_cache: HashMap::new(),
+            thresholds,
             show_recipes: false,
             show_all: false,
             is_drink: false,
             use_date_filter: false,
+            filter_open: false,
+            filter_kind: 0,
             selected_log: None,
             selected_item: None,
             today_kcal: 0.0,
             today_drinks: 0,
             yesterday_kcal: 0.0,
             yesterday_drinks: 0,
+            chart_metric: ChartMetric::Calories,
+            stats_period_kind: 0,
             name_input,
             weight_input,
             kcal_input,
             date_input,
+            catalog_search,
             filter_name,
             filter_from,
             filter_to,
             filter_type,
             stats_from,
             stats_to,
+            stats_period,
             portion_weight,
             portion_kcal,
             portion_open: false,
@@ -300,7 +465,7 @@ impl FoodView {
         self.reload_items();
         self.reload_log(cx);
         self.reload_summaries();
-        self.reload_stats();
+        self.reload_stats(cx);
         if let Some(db) = &self.db {
             self.recipes = db.recipes().unwrap_or_default();
         }
@@ -313,12 +478,33 @@ impl FoodView {
             return;
         };
         match db.food_items() {
-            Ok(items) => self.items = items,
+            Ok(items) => {
+                for item in &items {
+                    let id = normalize_icon(item.icon_lucide.as_deref(), item.is_drink);
+                    ensure_icon(&mut self.icon_cache, &self.lucide_dir, id);
+                }
+                ensure_icon(&mut self.icon_cache, &self.lucide_dir, "coffee");
+                ensure_icon(&mut self.icon_cache, &self.lucide_dir, "salad");
+                self.items = items;
+            }
             Err(err) => self.status = format!("Items: {err:#}"),
         }
     }
 
+    fn current_filter_kind(&self, cx: &App) -> usize {
+        self.filter_type
+            .read(cx)
+            .selected_index(cx)
+            .map(|path| path.row)
+            .unwrap_or(0)
+    }
+
     fn reload_log(&mut self, cx: &mut Context<Self>) {
+        self.apply_log_filter(cx);
+        cx.notify();
+    }
+
+    fn apply_log_filter(&mut self, cx: &App) {
         let Some(db) = &self.db else {
             self.log.clear();
             return;
@@ -327,12 +513,8 @@ impl FoodView {
         match db.recent_log(limit) {
             Ok(rows) => {
                 let name = self.filter_name.read(cx).value().to_string();
-                let kind = self
-                    .filter_type
-                    .read(cx)
-                    .selected_index(cx)
-                    .map(|path| path.row)
-                    .unwrap_or(0);
+                let kind = self.current_filter_kind(cx);
+                self.filter_kind = kind;
                 let from = self.filter_from_date.format();
                 let to = self.filter_to_date.format();
                 let use_dates = self.use_date_filter;
@@ -358,16 +540,46 @@ impl FoodView {
                         if kind == 2 && !row.is_drink {
                             return false;
                         }
-                        if use_dates && (row.date < from || row.date > to) {
+                        let day = row.day();
+                        if use_dates && (day < from.as_str() || day > to.as_str()) {
                             return false;
                         }
                         true
                     })
                     .collect();
+                let filtered = !name.trim().is_empty() || kind != 0 || use_dates;
+                let mut parts = Vec::new();
+                if filtered {
+                    parts.push("Filtered".to_string());
+                }
+                if !self.log.is_empty() {
+                    parts.push(format!("{} loaded", self.log.len()));
+                }
+                if !parts.is_empty() {
+                    self.status = parts.join(" · ");
+                }
             }
             Err(err) => self.status = format!("Log: {err:#}"),
         }
-        cx.notify();
+        self.reload_log_macros();
+    }
+
+    fn reload_log_macros(&mut self) {
+        let Some(db) = &self.db else {
+            return;
+        };
+        let days: Vec<&str> = self.log.iter().map(FoodLogRow::day).collect();
+        let Some(from) = days.iter().copied().min() else {
+            return;
+        };
+        let Some(to) = days.iter().copied().max() else {
+            return;
+        };
+        if let Ok(rows) = db.macros_between(from, to) {
+            for row in rows {
+                self.macros.insert(row.date.clone(), row);
+            }
+        }
     }
 
     fn reload_summaries(&mut self) {
@@ -382,14 +594,101 @@ impl FoodView {
         self.yesterday_drinks = db.drinks_on(&yesterday).unwrap_or(0);
     }
 
-    fn reload_stats(&mut self) {
+    fn stats_period_index(&self, cx: &App) -> usize {
+        self.stats_period
+            .read(cx)
+            .selected_index(cx)
+            .map(|path| path.row)
+            .unwrap_or(0)
+    }
+
+    fn reload_stats(&mut self, cx: &App) {
         let Some(db) = &self.db else {
             self.stats.clear();
+            self.macros.clear();
+            self.chart_points.clear();
             return;
         };
         let from = self.stats_from_date.format();
         let to = self.stats_to_date.format();
         self.stats = db.calories_between(&from, &to).unwrap_or_default();
+        for row in db.macros_between(&from, &to).unwrap_or_default() {
+            self.macros.insert(row.date.clone(), row);
+        }
+        let period = self.stats_period_index(cx);
+        self.stats_period_kind = period;
+        self.chart_points = self.build_chart_points(db, &from, &to, period);
+        if self.page == Page::Charts {
+            self.status = self.chart_status();
+        }
+    }
+
+    fn build_chart_points(
+        &self,
+        db: &FoodDb,
+        from: &str,
+        to: &str,
+        period: usize,
+    ) -> Vec<(String, f64)> {
+        let daily: Vec<(String, f64)> = match self.chart_metric {
+            ChartMetric::Calories
+            | ChartMetric::Heatmap
+            | ChartMetric::CompareLast
+            | ChartMetric::CompareSame => self
+                .stats
+                .iter()
+                .map(|day| (day.date.clone(), day.calories))
+                .collect(),
+            ChartMetric::FoodWeight => db
+                .food_weight_between(from, to)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|row| (row.date, row.value / 1000.0))
+                .collect(),
+            ChartMetric::Drinks => db
+                .drinks_weight_between(from, to)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|row| (row.date, row.value / 1000.0))
+                .collect(),
+            ChartMetric::Protein => self
+                .macros
+                .values()
+                .filter(|row| row.date.as_str() >= from && row.date.as_str() <= to)
+                .map(|row| (row.date.clone(), row.protein_g))
+                .collect(),
+            ChartMetric::Fat => self
+                .macros
+                .values()
+                .filter(|row| row.date.as_str() >= from && row.date.as_str() <= to)
+                .map(|row| (row.date.clone(), row.fat_g))
+                .collect(),
+            ChartMetric::Carb => self
+                .macros
+                .values()
+                .filter(|row| row.date.as_str() >= from && row.date.as_str() <= to)
+                .map(|row| (row.date.clone(), row.carb_g))
+                .collect(),
+        };
+        let grouped = group_points(daily, period);
+        grouped
+    }
+
+    fn chart_status(&self) -> String {
+        if self.chart_points.is_empty() {
+            return "No chart data".into();
+        }
+        let mut min_v = f64::MAX;
+        let mut max_v = f64::MIN;
+        let mut sum = 0.0;
+        for (_, value) in &self.chart_points {
+            min_v = min_v.min(*value);
+            max_v = max_v.max(*value);
+            sum += *value;
+        }
+        let avg = sum / self.chart_points.len() as f64;
+        let unit = self.chart_metric.unit();
+        format!("Min: {min_v:.1} {unit} | Max: {max_v:.1} {unit} | Avg: {avg:.1} {unit}")
     }
 
     fn parse_f64(text: &str) -> f64 {
@@ -478,6 +777,7 @@ impl FoodView {
                     input.set_value("0", window, cx);
                 });
                 self.is_drink = false;
+                self.selected_item = None;
                 self.reload_all(cx);
             }
             Err(err) => {
@@ -608,14 +908,14 @@ impl FoodView {
                 self.stats_from.update(cx, |input, cx| {
                     input.set_value(text, window, cx);
                 });
-                self.reload_stats();
+                self.reload_stats(cx);
             }
             DateTarget::StatsTo => {
                 self.stats_to_date = date;
                 self.stats_to.update(cx, |input, cx| {
                     input.set_value(text, window, cx);
                 });
-                self.reload_stats();
+                self.reload_stats(cx);
             }
         }
         self.date_popup = None;
@@ -637,23 +937,8 @@ impl FoodView {
         self.stats_to.update(cx, |input, cx| {
             input.set_value(to.format(), window, cx);
         });
-        self.reload_stats();
+        self.reload_stats(cx);
         cx.notify();
-    }
-
-    fn field(
-        &self,
-        state: &Entity<InputState>,
-        window: &Window,
-        cx: &App,
-        width: f32,
-    ) -> impl IntoElement {
-        div().w(px(width)).child(crate::field_chrome::wrap(
-            state,
-            window,
-            cx,
-            Input::new(state),
-        ))
     }
 
     fn date_field(
@@ -725,10 +1010,11 @@ impl FoodView {
     fn summary_card(
         title: &'static str,
         kcal: f64,
-        drinks: i64,
+        drinks_ml: i64,
         large: bool,
         p: &Palette,
     ) -> impl IntoElement {
+        let liters = drinks_ml as f64 / 1000.0;
         Self::group(
             title,
             p,
@@ -741,15 +1027,27 @@ impl FoodView {
                         .font_weight(FontWeight::BOLD)
                         .when(large, |el| el.text_xl())
                         .when(!large, |el| el.text_lg())
-                        .child(format!("{kcal:.0} kcal")),
+                        .child(format!("{kcal:.1} kcal")),
                 )
                 .child(
                     div()
                         .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text_secondary)
-                        .child(format!("{drinks} g drinks")),
+                        .child(format!("{liters:.1} L drinks")),
                 ),
         )
+    }
+
+    fn icon_image(&self, id: &str, size: f32) -> AnyElement {
+        if let Some(image) = self.icon_cache.get(id) {
+            img(image.clone())
+                .size(px(size))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element()
+        } else {
+            div().size(px(size)).into_any_element()
+        }
     }
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -773,7 +1071,10 @@ impl FoodView {
                         p.text,
                         WINDOW_TITLE,
                     ))
-                    .child(crate::caption_chrome::caption_title("Food tracker", p.text))
+                    .child(crate::caption_chrome::caption_title(
+                        "Food tracker - Harrix Swiss Knife",
+                        p.text,
+                    ))
                     .child(div().flex_1())
                     .child(
                         div()
@@ -797,7 +1098,7 @@ impl FoodView {
                                 Button::new("food-all")
                                     .ghost()
                                     .label(if self.show_all {
-                                        "Recent records"
+                                        "Show last records"
                                     } else {
                                         "Show all records"
                                     })
@@ -840,7 +1141,7 @@ impl FoodView {
     }
 
     fn filtered_items(&self, cx: &App) -> Vec<FoodItem> {
-        let needle = self.name_input.read(cx).value().to_lowercase();
+        let needle = self.catalog_search.read(cx).value().to_lowercase();
         self.items
             .iter()
             .filter(|item| {
@@ -857,6 +1158,21 @@ impl FoodView {
             .collect()
     }
 
+    fn selected_item_caption(&self) -> (String, String) {
+        if let Some(id) = self.selected_item {
+            if let Some(item) = self.items.iter().find(|item| item.id == id) {
+                return (
+                    format!("Item: {}", item.name),
+                    item.name_en.clone().unwrap_or_default(),
+                );
+            }
+        }
+        (
+            "Item: not selected".into(),
+            "Choose a food item in the adjacent panel".into(),
+        )
+    }
+
     fn render_food_page(
         &self,
         window: &Window,
@@ -864,15 +1180,20 @@ impl FoodView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let calc = self.calculated_kcal(cx);
+        let kcal_100 = Self::parse_f64(&self.kcal_input.read(cx).value());
         let items = self.filtered_items(cx);
+        let (item_title, item_hint) = self.selected_item_caption();
         let mut item_rows = v_flex().id("food-items").w_full().gap_0p5();
         for item in items {
             let selected = self.selected_item == Some(item.id);
             let id = item.id;
-            let label = if item.is_drink {
-                format!("{}  · drink", item.name)
+            let icon_id = normalize_icon(item.icon_lucide.as_deref(), item.is_drink);
+            let kcal_label = if let Some(portion) = item.default_portion_calories {
+                format!("{portion:.0} kcal/portion")
+            } else if let Some(kcal) = item.calories_per_100g {
+                format!("{kcal:.0} kcal/100g")
             } else {
-                item.name.clone()
+                String::new()
             };
             item_rows = item_rows.child(
                 div()
@@ -882,8 +1203,6 @@ impl FoodView {
                     .py_1()
                     .rounded_md()
                     .cursor_pointer()
-                    .text_sm()
-                    .text_color(p.text)
                     .when(selected, |el| {
                         el.bg(p.selection).border_1().border_color(p.accent)
                     })
@@ -893,50 +1212,38 @@ impl FoodView {
                             this.fill_from_item(&item, window, cx);
                         }
                     }))
-                    .child(label),
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .child(self.icon_image(icon_id, 22.))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div().text_sm().text_color(p.text).child(item.name.clone()),
+                                    )
+                                    .when(!kcal_label.is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(p.text_secondary)
+                                                .child(kcal_label),
+                                        )
+                                    }),
+                            ),
+                    ),
             );
         }
 
-        let mut log_rows = Vec::new();
-        for row in &self.log {
-            let selected = self.selected_log == Some(row.id);
-            let id = row.id;
-            log_rows.push(
-                TableRow::new()
-                    .id(("food-log-row", id as usize))
-                    .when(selected, |el| el.bg(p.selection))
-                    .child(TableCell::new().child(row.date.clone()))
-                    .child(
-                        TableCell::new().child(
-                            div()
-                                .id(("food-log-name", id as usize))
-                                .w_full()
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.selected_log = Some(id);
-                                    cx.notify();
-                                }))
-                                .child(row.name.clone()),
-                        ),
-                    )
-                    .child(
-                        TableCell::new().child(
-                            row.weight
-                                .map(|value| format!("{value:.0}"))
-                                .unwrap_or_default(),
-                        ),
-                    )
-                    .child(
-                        TableCell::new().child(
-                            row.calories_per_100g
-                                .map(|value| format!("{value:.1}"))
-                                .unwrap_or_default(),
-                        ),
-                    )
-                    .child(TableCell::new().child(format!("{:.0}", row.kcal())))
-                    .child(TableCell::new().child(if row.is_drink { "Drink" } else { "Food" })),
-            );
-        }
+        let advanced_count = usize::from(self.filter_kind != 0) + usize::from(self.use_date_filter);
+        let filter_label = if advanced_count == 0 {
+            "Filter".to_string()
+        } else {
+            format!("Filter ({advanced_count})")
+        };
 
         h_flex()
             .size_full()
@@ -946,16 +1253,39 @@ impl FoodView {
             .p_3()
             .child(
                 v_flex()
-                    .w(px(340.))
+                    .w(px(360.))
                     .h_full()
                     .flex_shrink_0()
                     .gap_3()
                     .child(Self::group(
-                        "Add Food Entry",
+                        "New food entry",
                         p,
                         v_flex()
                             .w_full()
                             .gap_2()
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(if self.selected_item.is_some() {
+                                                p.text
+                                            } else {
+                                                p.text_secondary
+                                            })
+                                            .child(item_title),
+                                    )
+                                    .when(!item_hint.is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(p.text_secondary)
+                                                .child(item_hint),
+                                        )
+                                    }),
+                            )
                             .child(
                                 h_flex()
                                     .w_full()
@@ -990,13 +1320,36 @@ impl FoodView {
                                             .child("Weight:"),
                                     )
                                     .child(
-                                        div()
-                                            .w(px(88.))
-                                            .child(NumberInput::new(&self.weight_input)),
+                                        div().flex_1().child(NumberInput::new(&self.weight_input)),
                                     )
-                                    .child(div().text_sm().text_color(p.text_secondary).child("g"))
+                                    .child(div().text_sm().text_color(p.text_secondary).child("g")),
+                            )
+                            .child(
+                                Checkbox::new("food-drink")
+                                    .label("Drink")
+                                    .checked(self.is_drink)
+                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                        this.is_drink = *checked;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
                                     .child(
-                                        div().w(px(88.)).child(NumberInput::new(&self.kcal_input)),
+                                        div()
+                                            .w(px(90.))
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Calories:"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(120.))
+                                            .child(NumberInput::new(&self.kcal_input)),
                                     )
                                     .child(
                                         div()
@@ -1016,20 +1369,17 @@ impl FoodView {
                                     ),
                             )
                             .child(
-                                Checkbox::new("food-drink")
-                                    .label("Drink")
-                                    .checked(self.is_drink)
-                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                        this.is_drink = *checked;
-                                        cx.notify();
-                                    })),
+                                div()
+                                    .text_sm()
+                                    .text_color(p.text_secondary)
+                                    .child(format!("{kcal_100:.1} kcal / 100g")),
                             )
                             .child(
                                 div()
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
-                                    .child(format!("Calculated calories: {calc:.0}")),
+                                    .child(format!("Total: {calc:.1} kcal")),
                             )
                             .child(
                                 h_flex()
@@ -1050,54 +1400,80 @@ impl FoodView {
                                         window,
                                         p,
                                         cx,
-                                    ))
-                                    .child(
-                                        Button::new("food-add")
-                                            .primary()
-                                            .label("Add Food")
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.add_log(window, cx);
-                                            })),
-                                    ),
+                                    )),
+                            )
+                            .child(
+                                Button::new("food-add")
+                                    .primary()
+                                    .w_full()
+                                    .icon(LucideIcon::Plus)
+                                    .label("Add food")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.add_log(window, cx);
+                                    })),
                             ),
                     ))
-                    .child(Self::group(
-                        "Commands",
-                        p,
-                        h_flex()
+                    .child(
+                        v_flex()
                             .w_full()
                             .gap_2()
                             .child(
-                                Button::new("food-ai")
-                                    .primary()
-                                    .label("Add with AI")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.status =
-                                            "Add with AI still runs in the Python Food window"
-                                                .into();
-                                        cx.notify();
-                                    })),
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("food-ai")
+                                            .flex_1()
+                                            .icon(LucideIcon::Sparkles)
+                                            .label("Add with AI")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.status =
+                                                    "Add with AI still runs in the Python Food window"
+                                                        .into();
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("food-voice")
+                                            .flex_1()
+                                            .icon(LucideIcon::Mic)
+                                            .label("Add by voice")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.status =
+                                                    "Add by voice still runs in the Python Food window"
+                                                        .into();
+                                                cx.notify();
+                                            })),
+                                    ),
                             )
                             .child(
-                                Button::new("food-voice")
-                                    .primary()
-                                    .label("Add by voice")
+                                Button::new("food-macros")
+                                    .w_full()
+                                    .icon(LucideIcon::ChartPie)
+                                    .label("Analyze macros")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.status =
-                                            "Add by voice still runs in the Python Food window"
+                                            "Analyze macros still runs in the Python Food window"
                                                 .into();
                                         cx.notify();
                                     })),
-                            )
-                            .child(Button::new("food-macros").label("Analyze macros").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.status =
-                                        "Analyze macros still runs in the Python Food window"
-                                            .into();
-                                    cx.notify();
-                                }),
-                            )),
-                    ))
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(56.))
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.tile_bg)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child("Drop images or food-log JSON here"),
+                    )
                     .child(Self::summary_card(
                         "Today",
                         self.today_kcal,
@@ -1115,11 +1491,17 @@ impl FoodView {
             )
             .child(
                 v_flex()
-                    .w(px(240.))
+                    .w(px(280.))
                     .h_full()
                     .flex_shrink_0()
                     .gap_1()
-                    .child(div().text_sm().text_color(p.text).child("Food Items:"))
+                    .child(div().text_sm().text_color(p.text).child("Food item"))
+                    .child(crate::field_chrome::wrap(
+                        &self.catalog_search,
+                        window,
+                        cx,
+                        Input::new(&self.catalog_search),
+                    ))
                     .child(
                         div()
                             .id("food-items-scroll")
@@ -1145,98 +1527,324 @@ impl FoodView {
                             .w_full()
                             .gap_2()
                             .items_center()
-                            .child(div().text_sm().text_color(p.text_secondary).child("Name:"))
-                            .child(self.field(&self.filter_name, window, cx, 160.))
-                            .child(div().text_sm().text_color(p.text_secondary).child("Type:"))
-                            .child(Select::new(&self.filter_type).w(px(110.)))
+                            .child(div().flex_1().min_w_0().child(crate::field_chrome::wrap(
+                                &self.filter_name,
+                                window,
+                                cx,
+                                Input::new(&self.filter_name),
+                            )))
                             .child(
-                                Checkbox::new("food-date-filter")
-                                    .label("Date")
-                                    .checked(self.use_date_filter)
-                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                        this.use_date_filter = *checked;
-                                        this.reload_log(cx);
+                                Button::new("food-filter-toggle")
+                                    .icon(LucideIcon::Funnel)
+                                    .label(filter_label)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.filter_open = !this.filter_open;
+                                        cx.notify();
                                     })),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap_2()
-                            .items_center()
-                            .child(self.date_field(
-                                "food-filter-from",
-                                DateTarget::FilterFrom,
-                                &self.filter_from,
-                                window,
-                                p,
-                                cx,
-                            ))
-                            .child(div().text_sm().text_color(p.text_secondary).child("to"))
-                            .child(self.date_field(
-                                "food-filter-to",
-                                DateTarget::FilterTo,
-                                &self.filter_to,
-                                window,
-                                p,
-                                cx,
-                            ))
-                            .child(
-                                Button::new("food-apply-filter")
-                                    .label("Filter")
-                                    .on_click(cx.listener(|this, _, _, cx| this.reload_log(cx))),
                             )
                             .child(
-                                Button::new("food-clear-filter")
+                                Button::new("food-delete")
                                     .ghost()
-                                    .label("Clear")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.use_date_filter = false;
-                                        this.filter_name.update(cx, |input, cx| {
-                                            input.set_value("", window, cx);
-                                        });
-                                        this.filter_type.update(cx, |select, cx| {
-                                            select.set_selected_index(
-                                                Some(IndexPath::new(0)),
-                                                window,
-                                                cx,
-                                            );
-                                        });
-                                        this.reload_log(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("food-delete").ghost().label("Delete").on_click(
-                                    cx.listener(|this, _, _, cx| this.delete_selected(cx)),
-                                ),
+                                    .icon(LucideIcon::Trash)
+                                    .tooltip("Delete")
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.delete_selected(cx)),
+                                    ),
                             ),
                     )
-                    .child(
-                        div()
-                            .id("food-log-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .overflow_hidden()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(p.border)
-                            .child(
-                                Table::new()
-                                    .child(
-                                        TableHeader::new().child(
-                                            TableRow::new()
-                                                .child(TableHead::new().child("Date"))
-                                                .child(TableHead::new().child("Name"))
-                                                .child(TableHead::new().child("Weight"))
-                                                .child(TableHead::new().child("kcal/100g"))
-                                                .child(TableHead::new().child("kcal"))
-                                                .child(TableHead::new().child("Type")),
-                                        ),
-                                    )
-                                    .child(TableBody::new().children(log_rows)),
-                            ),
-                    ),
+                    .when(self.filter_open, |el| {
+                        el.child(
+                            h_flex()
+                                .w_full()
+                                .gap_2()
+                                .items_center()
+                                .child(Select::new(&self.filter_type).w(px(120.)))
+                                .child(self.date_field(
+                                    "food-filter-from",
+                                    DateTarget::FilterFrom,
+                                    &self.filter_from,
+                                    window,
+                                    p,
+                                    cx,
+                                ))
+                                .child(div().text_sm().text_color(p.text_secondary).child("to"))
+                                .child(self.date_field(
+                                    "food-filter-to",
+                                    DateTarget::FilterTo,
+                                    &self.filter_to,
+                                    window,
+                                    p,
+                                    cx,
+                                ))
+                                .child(
+                                    Checkbox::new("food-date-filter")
+                                        .label("Use date")
+                                        .checked(self.use_date_filter)
+                                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                            this.use_date_filter = *checked;
+                                            this.reload_log(cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("food-apply-filter").label("Apply").on_click(
+                                        cx.listener(|this, _, _, cx| this.reload_log(cx)),
+                                    ),
+                                )
+                                .child(
+                                    Button::new("food-clear-filter")
+                                        .ghost()
+                                        .label("Clear filter")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.use_date_filter = false;
+                                            this.filter_name.update(cx, |input, cx| {
+                                                input.set_value("", window, cx);
+                                            });
+                                            this.filter_type.update(cx, |select, cx| {
+                                                select.set_selected_index(
+                                                    Some(IndexPath::new(0)),
+                                                    window,
+                                                    cx,
+                                                );
+                                            });
+                                            this.reload_log(cx);
+                                        })),
+                                ),
+                        )
+                    })
+                    .child(self.render_food_log(p, cx)),
+            )
+    }
+
+    fn render_food_log(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let current_month = {
+            let today = CivilDate::today();
+            format!("{:04}-{:02}", today.year, today.month)
+        };
+        let mut body = v_flex().id("food-log-body").w_full();
+        body = body.child(self.log_header_row(p));
+
+        let mut last_month = String::new();
+        let mut last_day = String::new();
+        let mut day_index = 0usize;
+        let mut month_kcal: HashMap<String, f64> = HashMap::new();
+        let mut day_kcal: HashMap<String, f64> = HashMap::new();
+        let mut day_drinks: HashMap<String, f64> = HashMap::new();
+        for row in &self.log {
+            let day = row.day().to_string();
+            *day_kcal.entry(day.clone()).or_insert(0.0) += row.kcal();
+            if row.is_drink {
+                if let Some(weight) = row.weight {
+                    if weight > 0.0 {
+                        *day_drinks.entry(day.clone()).or_insert(0.0) += weight;
+                    }
+                }
+            }
+            if day.len() >= 7 {
+                *month_kcal.entry(day[..7].to_string()).or_insert(0.0) += row.kcal();
+            }
+        }
+
+        for row in &self.log {
+            let day = row.day().to_string();
+            let month = day.get(..7).unwrap_or("").to_string();
+            if month != last_month {
+                last_month = month.clone();
+                last_day.clear();
+                let total = month_kcal.get(&month).copied().unwrap_or(0.0);
+                body = body.child(
+                    h_flex()
+                        .w_full()
+                        .h(px(32.))
+                        .px_2()
+                        .items_center()
+                        .justify_between()
+                        .bg(p.hover)
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(month_label(&month, &current_month)),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(p.text)
+                                .child(format!("{total:.1} kcal")),
+                        ),
+                );
+            }
+            if day != last_day {
+                if !last_day.is_empty() {
+                    day_index += 1;
+                }
+                last_day = day.clone();
+                let kcal = day_kcal.get(&day).copied().unwrap_or(0.0);
+                let drinks = day_drinks.get(&day).copied().unwrap_or(0.0);
+                let mut summary = format!("{kcal:.1} kcal");
+                if drinks > 0.0 {
+                    summary.push_str(&format!(" · {:.1} L", drinks / 1000.0));
+                }
+                let macros_label = if self.macros.contains_key(&day) {
+                    "View macros"
+                } else {
+                    "Analyze macros"
+                };
+                let chip = calorie_band_fill(kcal, self.thresholds);
+                let day_for_btn = day.clone();
+                body = body.child(
+                    h_flex()
+                        .w_full()
+                        .h(px(30.))
+                        .px_2()
+                        .items_center()
+                        .gap_2()
+                        .bg(if day_index % 2 == 0 {
+                            p.band_even
+                        } else {
+                            p.band_odd
+                        })
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child(day.clone()),
+                        )
+                        .child(div().flex_1())
+                        .child(div().text_sm().text_color(p.text).child(summary))
+                        .child(div().size(px(8.)).rounded(px(2.)).bg(chip))
+                        .child(
+                            Button::new(("food-day-macros", day_index))
+                                .ghost()
+                                .label(macros_label)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.status = format!(
+                                        "{macros_label} for {day_for_btn} still runs in the Python Food window"
+                                    );
+                                    cx.notify();
+                                })),
+                        ),
+                );
+            }
+            body = body.child(self.log_data_row(row, day_index, p, cx));
+        }
+
+        if self.log.is_empty() {
+            body = body.child(
+                div()
+                    .w_full()
+                    .py_6()
+                    .flex()
+                    .justify_center()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child("Nothing found"),
+            );
+        }
+
+        div()
+            .id("food-log-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(body)
+    }
+
+    fn log_header_row(&self, p: &Palette) -> impl IntoElement {
+        h_flex()
+            .w_full()
+            .h(px(28.))
+            .px_2()
+            .items_center()
+            .border_b_1()
+            .border_color(p.border)
+            .bg(p.hover)
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text_secondary)
+            .child(div().w(px(64.)).child("ID"))
+            .child(div().flex_1().min_w_0().child("Name"))
+            .child(div().w(px(72.)).child("Is Drink"))
+            .child(div().w(px(72.)).child("Weight"))
+            .child(div().w(px(88.)).child("kcal/100g"))
+            .child(div().w(px(64.)).child("kcal"))
+            .child(div().flex_1().min_w_0().child("English Name"))
+    }
+
+    fn log_data_row(
+        &self,
+        row: &FoodLogRow,
+        day_index: usize,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let selected = self.selected_log == Some(row.id);
+        let id = row.id;
+        let band = if day_index % 2 == 0 {
+            p.band_even
+        } else {
+            p.band_odd
+        };
+        h_flex()
+            .id(("food-log-row", id as usize))
+            .w_full()
+            .h(px(30.))
+            .px_2()
+            .items_center()
+            .cursor_pointer()
+            .bg(if selected { p.selection } else { band })
+            .when(selected, |el| el.border_1().border_color(p.accent))
+            .hover(|el| el.bg(p.hover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.selected_log = Some(id);
+                cx.notify();
+            }))
+            .text_sm()
+            .text_color(p.text)
+            .child(div().w(px(64.)).child(id.to_string()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(row.name.clone()),
+            )
+            .child(
+                div()
+                    .w(px(72.))
+                    .flex()
+                    .justify_center()
+                    .when(row.is_drink, |el| el.child(self.icon_image("coffee", 18.))),
+            )
+            .child(
+                div().w(px(72.)).child(
+                    row.weight
+                        .map(|value| format!("{value:.0}"))
+                        .unwrap_or_default(),
+                ),
+            )
+            .child(
+                div().w(px(88.)).child(
+                    row.calories_per_100g
+                        .map(|value| format!("{value:.1}"))
+                        .unwrap_or_default(),
+                ),
+            )
+            .child(div().w(px(64.)).child(format!("{:.1}", row.kcal())))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_color(p.text_secondary)
+                    .child(row.name_en.clone().unwrap_or_default()),
             )
     }
 
@@ -1246,35 +1854,78 @@ impl FoodView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let _ = window;
-        let max_kcal = self
-            .stats
-            .iter()
-            .map(|day| day.calories)
-            .fold(1.0_f64, f64::max);
-        let mut table_rows = Vec::new();
+        let mut table_rows = v_flex().w_full();
+        table_rows = table_rows.child(
+            h_flex()
+                .w_full()
+                .h(px(26.))
+                .px_2()
+                .items_center()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text_secondary)
+                .child(div().w(px(96.)).child("Date"))
+                .child(div().w(px(72.)).child("Calories"))
+                .child(div().w(px(48.)).child("P"))
+                .child(div().w(px(48.)).child("F")),
+        );
         for day in &self.stats {
-            table_rows.push(
-                TableRow::new()
-                    .child(TableCell::new().child(day.date.clone()))
-                    .child(TableCell::new().child(format!("{:.0}", day.calories))),
-            );
-        }
-        let mut bars = h_flex().w_full().h(px(180.)).items_end().gap_1();
-        for day in self.stats.iter().rev().take(31) {
-            let height = ((day.calories / max_kcal) * 160.0).max(2.0) as f32;
-            bars = bars.child(
-                v_flex()
-                    .flex_1()
+            let analysis = self.macros.get(&day.date);
+            let (p_text, f_text, p_fill, f_fill) = if let Some(row) = analysis {
+                (
+                    format!("{:.1}", row.protein_g),
+                    format!("{:.1}", row.fat_g),
+                    macro_fill(row.protein_g, row.norm_protein_g),
+                    macro_fill(row.fat_g, row.norm_fat_g),
+                )
+            } else {
+                ("—".into(), "—".into(), None, None)
+            };
+            table_rows = table_rows.child(
+                h_flex()
+                    .w_full()
+                    .h(px(26.))
+                    .px_2()
                     .items_center()
-                    .gap_1()
-                    .child(div().w_full().h(px(height)).rounded_t_md().bg(p.accent))
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(div().w(px(96.)).child(day.date.clone()))
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(p.text_secondary)
-                            .child(day.date.get(5..).unwrap_or("").to_string()),
-                    ),
+                            .w(px(72.))
+                            .rounded_sm()
+                            .bg(calorie_band_fill(day.calories, self.thresholds))
+                            .child(format!("{:.1}", day.calories)),
+                    )
+                    .child({
+                        let mut cell = div().w(px(48.)).child(p_text);
+                        if let Some(fill) = p_fill {
+                            cell = cell.rounded_sm().bg(fill);
+                        }
+                        cell
+                    })
+                    .child({
+                        let mut cell = div().w(px(48.)).child(f_text);
+                        if let Some(fill) = f_fill {
+                            cell = cell.rounded_sm().bg(fill);
+                        }
+                        cell
+                    }),
+            );
+        }
+
+        let mut radios = v_flex().w_full().gap_1();
+        for metric in ChartMetric::all() {
+            let checked = self.chart_metric == metric;
+            radios = radios.child(
+                Radio::new(metric.label())
+                    .label(metric.label())
+                    .checked(checked)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.chart_metric = metric;
+                        this.reload_stats(cx);
+                        cx.notify();
+                    })),
             );
         }
 
@@ -1289,7 +1940,13 @@ impl FoodView {
                     .w(px(280.))
                     .h_full()
                     .gap_2()
-                    .child(div().text_sm().text_color(p.text).child("Calories per day"))
+                    .child(Self::group("Chart", p, radios))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.text)
+                            .child("Daily calories & macros:"),
+                    )
                     .child(
                         div()
                             .id("food-stats-table")
@@ -1298,17 +1955,8 @@ impl FoodView {
                             .rounded_lg()
                             .border_1()
                             .border_color(p.border)
-                            .child(
-                                Table::new()
-                                    .child(
-                                        TableHeader::new().child(
-                                            TableRow::new()
-                                                .child(TableHead::new().child("Date"))
-                                                .child(TableHead::new().child("Calories")),
-                                        ),
-                                    )
-                                    .child(TableBody::new().children(table_rows)),
-                            ),
+                            .bg(p.tile_bg)
+                            .child(table_rows),
                     ),
             )
             .child(
@@ -1318,77 +1966,325 @@ impl FoodView {
                     .min_w_0()
                     .gap_2()
                     .child(
-                        h_flex()
+                        v_flex()
                             .w_full()
                             .gap_2()
-                            .items_center()
-                            .child(self.date_field(
-                                "food-stats-from",
-                                DateTarget::StatsFrom,
-                                &self.stats_from,
-                                window,
-                                p,
-                                cx,
-                            ))
-                            .child(div().text_sm().text_color(p.text_secondary).child("to"))
-                            .child(self.date_field(
-                                "food-stats-to",
-                                DateTarget::StatsTo,
-                                &self.stats_to,
-                                window,
-                                p,
-                                cx,
-                            ))
-                            .child(Button::new("food-week").label("Last week").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    let today = CivilDate::today();
-                                    this.set_stats_range(today.add_days(-6), today, window, cx);
-                                }),
-                            ))
-                            .child(Button::new("food-month").label("Last month").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    let today = CivilDate::today();
-                                    this.set_stats_range(today.add_months(-1), today, window, cx);
-                                }),
-                            ))
-                            .child(Button::new("food-year").label("Last year").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    let today = CivilDate::today();
-                                    this.set_stats_range(today.add_months(-12), today, window, cx);
-                                }),
-                            ))
-                            .child(Button::new("food-all-time").label("All time").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    let today = CivilDate::today();
-                                    let from = this
-                                        .db
-                                        .as_ref()
-                                        .and_then(|db| db.earliest_date().ok().flatten())
-                                        .and_then(|text| CivilDate::parse(&text))
-                                        .unwrap_or(today);
-                                    this.set_stats_range(from, today, window, cx);
-                                }),
-                            ))
                             .child(
-                                Button::new("food-stats-update")
-                                    .primary()
-                                    .label("Update")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reload_stats();
-                                        cx.notify();
-                                    })),
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Period"),
+                                    )
+                                    .child(Select::new(&self.stats_period).w(px(110.)))
+                                    .child(
+                                        div().text_sm().text_color(p.text_secondary).child("From:"),
+                                    )
+                                    .child(self.date_field(
+                                        "food-stats-from",
+                                        DateTarget::StatsFrom,
+                                        &self.stats_from,
+                                        window,
+                                        p,
+                                        cx,
+                                    ))
+                                    .child(
+                                        div().text_sm().text_color(p.text_secondary).child("To:"),
+                                    )
+                                    .child(self.date_field(
+                                        "food-stats-to",
+                                        DateTarget::StatsTo,
+                                        &self.stats_to,
+                                        window,
+                                        p,
+                                        cx,
+                                    )),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(Button::new("food-week").label("Last week").on_click(
+                                        cx.listener(|this, _, window, cx| {
+                                            let today = CivilDate::today();
+                                            this.set_stats_range(
+                                                today.add_days(-6),
+                                                today,
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                    .child(Button::new("food-month").label("Last month").on_click(
+                                        cx.listener(|this, _, window, cx| {
+                                            let today = CivilDate::today();
+                                            this.set_stats_range(
+                                                today.add_months(-1),
+                                                today,
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                    .child(Button::new("food-year").label("Last year").on_click(
+                                        cx.listener(|this, _, window, cx| {
+                                            let today = CivilDate::today();
+                                            this.set_stats_range(
+                                                today.add_months(-12),
+                                                today,
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                                    .child(Button::new("food-all-time").label("All time").on_click(
+                                        cx.listener(|this, _, window, cx| {
+                                            let today = CivilDate::today();
+                                            let from = this
+                                                .db
+                                                .as_ref()
+                                                .and_then(|db| db.earliest_date().ok().flatten())
+                                                .and_then(|text| CivilDate::parse(&text))
+                                                .unwrap_or(today);
+                                            this.set_stats_range(from, today, window, cx);
+                                        }),
+                                    ))
+                                    .child(
+                                        Button::new("food-stats-update")
+                                            .primary()
+                                            .icon(LucideIcon::RefreshCw)
+                                            .label("Refresh")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.reload_stats(cx);
+                                                cx.notify();
+                                            })),
+                                    ),
                             ),
+                    )
+                    .child(self.render_chart_body(p)),
+            )
+    }
+
+    fn render_chart_body(&self, p: &Palette) -> AnyElement {
+        match self.chart_metric {
+            ChartMetric::Heatmap => self.render_heatmap(p).into_any_element(),
+            ChartMetric::CompareLast | ChartMetric::CompareSame => {
+                self.render_compare(p).into_any_element()
+            }
+            _ => self.render_line_chart(p).into_any_element(),
+        }
+    }
+
+    fn render_heatmap(&self, p: &Palette) -> impl IntoElement {
+        let mut grid = h_flex().w_full().flex_wrap().gap_1();
+        let mut days = self.stats.clone();
+        days.sort_by(|a, b| a.date.cmp(&b.date));
+        for day in days {
+            grid = grid.child(
+                v_flex()
+                    .w(px(52.))
+                    .h(px(44.))
+                    .rounded_md()
+                    .bg(calorie_band_fill(day.calories, self.thresholds))
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(hexa(0x1A_1A_1A, 0.9))
+                            .child(day.date.get(8..).unwrap_or("").to_string()),
                     )
                     .child(
                         div()
-                            .w_full()
-                            .p_3()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(p.border)
-                            .bg(p.tile_bg)
-                            .child(bars),
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(hexa(0x1A_1A_1A, 0.94))
+                            .child(format!("{:.0}", day.calories)),
                     ),
+            );
+        }
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child("Calories heatmap"),
+            )
+            .child(
+                div()
+                    .id("food-heatmap-scroll")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .child(grid),
+            )
+    }
+
+    fn render_compare(&self, p: &Palette) -> impl IntoElement {
+        let mut months: HashMap<String, f64> = HashMap::new();
+        for day in &self.stats {
+            if day.date.len() >= 7 {
+                *months.entry(day.date[..7].to_string()).or_insert(0.0) += day.calories;
+            }
+        }
+        let mut keys: Vec<String> = months.keys().cloned().collect();
+        keys.sort();
+        if self.chart_metric == ChartMetric::CompareSame {
+            let current = format!("{:02}", CivilDate::today().month);
+            keys.retain(|key| key.get(5..) == Some(current.as_str()));
+        } else {
+            if keys.len() > 12 {
+                keys = keys.split_off(keys.len() - 12);
+            }
+        }
+        let max_v = keys
+            .iter()
+            .map(|key| months.get(key).copied().unwrap_or(0.0))
+            .fold(1.0_f64, f64::max);
+        let mut bars = h_flex().w_full().h(px(220.)).items_end().gap_2();
+        for key in keys {
+            let value = months.get(&key).copied().unwrap_or(0.0);
+            let height = ((value / max_v) * 180.0).max(2.0) as f32;
+            bars = bars.child(
+                v_flex()
+                    .flex_1()
+                    .items_center()
+                    .gap_1()
+                    .child(div().w_full().h(px(height)).rounded_t_md().bg(p.accent))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(key.get(5..).unwrap_or(&key).to_string()),
+                    ),
+            );
+        }
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(self.chart_metric.label()),
+            )
+            .child(bars)
+    }
+
+    fn render_line_chart(&self, p: &Palette) -> impl IntoElement {
+        let mut points = self.chart_points.clone();
+        points.sort_by(|a, b| a.0.cmp(&b.0));
+        let title = format!("{} ({})", self.chart_metric.label(), "Days");
+        let show_thresholds = self.chart_metric == ChartMetric::Calories;
+        let thresholds = self.thresholds;
+        let line = p.accent;
+        let grid = p.border;
+        let text = p.text_secondary;
+        let mut y_min = points.iter().map(|p| p.1).fold(f64::MAX, f64::min);
+        let mut y_max = points.iter().map(|p| p.1).fold(f64::MIN, f64::max);
+        if points.is_empty() {
+            y_min = 0.0;
+            y_max = 1.0;
+        }
+        if show_thresholds {
+            y_min = y_min.min(thresholds.low);
+            y_max = y_max.max(thresholds.medium_high);
+        }
+        if (y_max - y_min).abs() < 1.0 {
+            y_max = y_min + 1.0;
+        }
+        let pad = (y_max - y_min) * 0.08;
+        y_min = (y_min - pad).max(0.0);
+        y_max += pad;
+        let labels = points.clone();
+        let paint_points = points.clone();
+
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .gap_2()
+            .child(
+                div()
+                    .w_full()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .flex()
+                    .justify_center()
+                    .child(title),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h(px(280.))
+                    .w_full()
+                    .child({
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, _| {
+                                paint_axes(window, bounds, y_min, y_max, grid);
+                                if show_thresholds {
+                                    paint_threshold(
+                                        window,
+                                        bounds,
+                                        y_min,
+                                        y_max,
+                                        thresholds.low,
+                                        hexa(0x4C_AF_50, 0.9),
+                                    );
+                                    paint_threshold(
+                                        window,
+                                        bounds,
+                                        y_min,
+                                        y_max,
+                                        thresholds.medium_low,
+                                        hexa(0xC4_9A_2A, 0.9),
+                                    );
+                                    paint_threshold(
+                                        window,
+                                        bounds,
+                                        y_min,
+                                        y_max,
+                                        thresholds.medium_high,
+                                        hexa(0xCC_58_4C, 0.9),
+                                    );
+                                }
+                                paint_polyline(window, bounds, &paint_points, y_min, y_max, line);
+                            },
+                        )
+                        .absolute()
+                        .inset_0()
+                    })
+                    .child(chart_axis_labels(&labels, y_min, y_max, text, p.text)),
             )
     }
 
@@ -1479,24 +2375,192 @@ impl FoodView {
     }
 }
 
+fn group_points(mut daily: Vec<(String, f64)>, period: usize) -> Vec<(String, f64)> {
+    daily.sort_by(|a, b| a.0.cmp(&b.0));
+    if period == 0 {
+        return daily;
+    }
+    let mut grouped: Vec<(String, f64)> = Vec::new();
+    for (date, value) in daily {
+        let key = if period == 2 {
+            date.get(..4).unwrap_or(&date).to_string()
+        } else {
+            date.get(..7).unwrap_or(&date).to_string()
+        };
+        if let Some(last) = grouped.last_mut() {
+            if last.0 == key {
+                last.1 += value;
+                continue;
+            }
+        }
+        grouped.push((key, value));
+    }
+    grouped
+}
+
+fn chart_plot_rect(bounds: Bounds<Pixels>) -> (f32, f32, f32, f32) {
+    let left = px_f32(bounds.origin.x) + 48.0;
+    let top = px_f32(bounds.origin.y) + 16.0;
+    let right = px_f32(bounds.origin.x) + px_f32(bounds.size.width) - 16.0;
+    let bottom = px_f32(bounds.origin.y) + px_f32(bounds.size.height) - 28.0;
+    (left, top, right, bottom)
+}
+
+fn y_to_px(value: f64, y_min: f64, y_max: f64, top: f32, bottom: f32) -> f32 {
+    let t = ((value - y_min) / (y_max - y_min)).clamp(0.0, 1.0) as f32;
+    bottom - t * (bottom - top)
+}
+
+fn paint_axes(window: &mut Window, bounds: Bounds<Pixels>, y_min: f64, y_max: f64, color: Hsla) {
+    let (left, top, right, bottom) = chart_plot_rect(bounds);
+    let mut builder = PathBuilder::stroke(px(1.));
+    builder.move_to(point(px(left), px(top)));
+    builder.line_to(point(px(left), px(bottom)));
+    builder.line_to(point(px(right), px(bottom)));
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+    for i in 0..=4 {
+        let value = y_min + (y_max - y_min) * (i as f64 / 4.0);
+        let y = y_to_px(value, y_min, y_max, top, bottom);
+        let mut grid = PathBuilder::stroke(px(1.));
+        grid.move_to(point(px(left), px(y)));
+        grid.line_to(point(px(right), px(y)));
+        if let Ok(path) = grid.build() {
+            window.paint_path(path, color);
+        }
+    }
+}
+
+fn paint_threshold(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    y_min: f64,
+    y_max: f64,
+    value: f64,
+    color: Hsla,
+) {
+    let (left, top, right, bottom) = chart_plot_rect(bounds);
+    let y = y_to_px(value, y_min, y_max, top, bottom);
+    let mut x = left;
+    while x < right {
+        let x2 = (x + 8.0).min(right);
+        let mut builder = PathBuilder::stroke(px(1.2));
+        builder.move_to(point(px(x), px(y)));
+        builder.line_to(point(px(x2), px(y)));
+        if let Ok(path) = builder.build() {
+            window.paint_path(path, color);
+        }
+        x += 14.0;
+    }
+}
+
+fn paint_polyline(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    points: &[(String, f64)],
+    y_min: f64,
+    y_max: f64,
+    color: Hsla,
+) {
+    if points.is_empty() {
+        return;
+    }
+    let (left, top, right, bottom) = chart_plot_rect(bounds);
+    let n = points.len().max(1) as f32;
+    let mut builder = PathBuilder::stroke(px(1.8));
+    for (i, (_, value)) in points.iter().enumerate() {
+        let x = if points.len() == 1 {
+            (left + right) / 2.0
+        } else {
+            left + (right - left) * (i as f32 / (n - 1.0))
+        };
+        let y = y_to_px(*value, y_min, y_max, top, bottom);
+        if i == 0 {
+            builder.move_to(point(px(x), px(y)));
+        } else {
+            builder.line_to(point(px(x), px(y)));
+        }
+    }
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+}
+
+fn chart_axis_labels(
+    points: &[(String, f64)],
+    y_min: f64,
+    y_max: f64,
+    muted: Hsla,
+    text: Hsla,
+) -> impl IntoElement {
+    let mut labels = div().absolute().inset_0();
+    for i in 0..=4 {
+        let value = y_min + (y_max - y_min) * (i as f64 / 4.0);
+        let top_pct = 1.0 - (i as f32 / 4.0);
+        labels = labels.child(
+            div()
+                .absolute()
+                .left(px(4.))
+                .top(relative(top_pct * 0.82 + 0.04))
+                .text_xs()
+                .text_color(muted)
+                .child(format!("{value:.0}")),
+        );
+    }
+    if !points.is_empty() {
+        let step = (points.len() / 8).max(1);
+        for (i, (date, value)) in points.iter().enumerate() {
+            if i % step != 0 && i + 1 != points.len() {
+                continue;
+            }
+            let x_pct = if points.len() == 1 {
+                0.5
+            } else {
+                i as f32 / (points.len() - 1) as f32
+            };
+            labels = labels.child(
+                div()
+                    .absolute()
+                    .left(relative(0.08 + x_pct * 0.86))
+                    .bottom(px(4.))
+                    .text_xs()
+                    .text_color(muted)
+                    .child(date.get(5..).unwrap_or(date).to_string()),
+            );
+            if points.len() <= 16 {
+                let t = ((*value - y_min) / (y_max - y_min)).clamp(0.0, 1.0) as f32;
+                let top_pct = 0.06 + (1.0 - t) * 0.78;
+                labels = labels.child(
+                    div()
+                        .absolute()
+                        .left(relative(0.08 + x_pct * 0.86))
+                        .top(relative(top_pct))
+                        .text_xs()
+                        .text_color(text)
+                        .child(format!("{value:.0}")),
+                );
+            }
+        }
+    }
+    labels
+}
+
 impl Render for FoodView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        // Keep the type filter in sync with the visible log.
-        let kind = self
-            .filter_type
-            .read(cx)
-            .selected_index(cx)
-            .map(|path| path.row)
-            .unwrap_or(0);
-        if self.page == Page::Food {
-            // Re-filter when the Select changes; cheap because the page is already loaded.
-            let _ = kind;
+        let kind = self.current_filter_kind(cx);
+        if self.page == Page::Food && kind != self.filter_kind {
+            self.apply_log_filter(cx);
+        }
+        let period = self.stats_period_index(cx);
+        if self.page == Page::Charts && period != self.stats_period_kind {
+            self.reload_stats(cx);
         }
 
         let page = match self.page {
             Page::Food => self.render_food_page(window, &p, cx).into_any_element(),
-            Page::Stats => self.render_stats_page(window, &p, cx).into_any_element(),
+            Page::Charts => self.render_stats_page(window, &p, cx).into_any_element(),
         };
 
         v_flex()
@@ -1508,9 +2572,16 @@ impl Render for FoodView {
                     TabBar::new("food-tabs")
                         .underline()
                         .selected_index(if self.page == Page::Food { 0 } else { 1 })
-                        .children([Tab::new().label("Food"), Tab::new().label("Statistics")])
+                        .children([Tab::new().label("Food"), Tab::new().label("Charts")])
                         .on_click(cx.listener(|this, index: &usize, _, cx| {
-                            this.page = if *index == 0 { Page::Food } else { Page::Stats };
+                            this.page = if *index == 0 {
+                                Page::Food
+                            } else {
+                                Page::Charts
+                            };
+                            if this.page == Page::Charts {
+                                this.reload_stats(cx);
+                            }
                             cx.notify();
                         })),
                 ),
@@ -1598,6 +2669,7 @@ impl Render for FoodView {
                                         .justify_end()
                                         .child(
                                             Button::new("food-portion-cancel")
+                                                .icon(LucideIcon::X)
                                                 .label("Cancel")
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.portion_open = false;
@@ -1607,6 +2679,7 @@ impl Render for FoodView {
                                         .child(
                                             Button::new("food-portion-ok")
                                                 .primary()
+                                                .icon(LucideIcon::CircleCheck)
                                                 .label("OK")
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     this.apply_portion(window, cx);
@@ -1663,12 +2736,17 @@ impl Render for FoodView {
                                         .overflow_y_scroll()
                                         .child(list),
                                 )
-                                .child(Button::new("food-recipes-close").label("Close").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.show_recipes = false;
-                                        cx.notify();
-                                    }),
-                                )),
+                                .child(
+                                    h_flex().justify_end().child(
+                                        Button::new("food-recipes-close")
+                                            .icon(LucideIcon::X)
+                                            .label("Close")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.show_recipes = false;
+                                                cx.notify();
+                                            })),
+                                    ),
+                                ),
                         ),
                 )
             })
@@ -1684,7 +2762,7 @@ pub fn open_food_window(
     let mut options = TitleBar::window_options();
     options.window_bounds = Some(crate::window_placement::app_window_bounds(cx));
     options.window_background = WindowBackgroundAppearance::MicaBackdrop;
-    options.window_min_size = Some(size(px(1100.), px(680.)));
+    options.window_min_size = Some(size(px(1200.), px(760.)));
     if let Some(titlebar) = options.titlebar.as_mut() {
         titlebar.title = Some(WINDOW_TITLE.into());
     }
