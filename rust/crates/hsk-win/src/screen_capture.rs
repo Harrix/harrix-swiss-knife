@@ -1,12 +1,12 @@
 //! Monitor list and GDI screen grab for the Fluent gallery System helpers page.
 
+use windows::core::BOOL;
 use windows::Win32::Foundation::{LPARAM, RECT, TRUE};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, GetMonitorInfoW, HBITMAP,
-    HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, ReleaseDC, SRCCOPY, SelectObject,
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors,
+    GetDC, GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    CAPTUREBLT, DIB_RGB_COLORS, HBITMAP, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, SRCCOPY,
 };
-use windows::core::BOOL;
 
 /// One connected monitor.
 #[derive(Clone, Debug)]
@@ -76,6 +76,33 @@ pub fn capture_screen(index: usize) -> Option<CapturedScreen> {
         return None;
     }
     grab_rect(screen.x, screen.y, screen.width, screen.height)
+}
+
+/// Grab every connected monitor at native resolution.
+pub fn capture_all_screens() -> Vec<(ScreenInfo, CapturedScreen)> {
+    list_screens()
+        .into_iter()
+        .filter_map(|screen| {
+            let image = capture_screen(screen.index)?;
+            Some((screen, image))
+        })
+        .collect()
+}
+
+/// Union of monitor rectangles in virtual-desktop pixels.
+pub fn virtual_screen_bounds(screens: &[ScreenInfo]) -> Option<(i32, i32, i32, i32)> {
+    let first = screens.first()?;
+    let mut left = first.x;
+    let mut top = first.y;
+    let mut right = first.x + first.width;
+    let mut bottom = first.y + first.height;
+    for screen in screens.iter().skip(1) {
+        left = left.min(screen.x);
+        top = top.min(screen.y);
+        right = right.max(screen.x + screen.width);
+        bottom = bottom.max(screen.y + screen.height);
+    }
+    Some((left, top, right - left, bottom - top))
 }
 
 unsafe extern "system" fn enum_monitor(

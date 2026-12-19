@@ -4,11 +4,14 @@
 //! and Vector Icons stay independent.
 
 use windows::core::BOOL;
+use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, ShowWindow, SW_HIDE,
-    SW_SHOW,
+    EnumWindows, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    SetForegroundWindow, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    SW_HIDE, SW_SHOW,
 };
 
 struct FindByTitle {
@@ -126,4 +129,81 @@ pub fn show_gpui_windows() -> usize {
     each_gpui_hwnd(|h| unsafe {
         let _ = ShowWindow(h, SW_SHOW);
     })
+}
+
+/// Hide GPUI windows that are currently visible and return their handles.
+pub fn hide_visible_gpui_windows() -> Vec<isize> {
+    let mut visible = Vec::new();
+    each_gpui_hwnd(|hwnd| {
+        let shown = unsafe { IsWindowVisible(hwnd) }.as_bool();
+        if shown {
+            visible.push(hwnd.0 as isize);
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+    });
+    visible
+}
+
+/// Show GPUI windows previously hidden by [`hide_visible_gpui_windows`].
+pub fn restore_gpui_windows(hwnds: &[isize]) {
+    for raw in hwnds {
+        let hwnd = HWND(*raw as *mut _);
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+    }
+}
+
+/// Bring a titled GPUI window to the foreground so it can receive Escape.
+pub fn activate_gpui_window(title: &str) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        let _ = SetForegroundWindow(hwnd);
+    }
+    true
+}
+
+/// Print an image file with the Windows shell print verb.
+pub fn print_file(path: &std::path::Path) -> bool {
+    let verb: Vec<u16> = "print\0".encode_utf16().collect();
+    let file: Vec<u16> = path
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOW,
+        )
+    };
+    result.0 as isize > 32
+}
+
+/// Move and size a GPUI window in physical screen pixels.
+pub fn place_gpui_window(title: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            width.max(1),
+            height.max(1),
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+        .is_ok()
+    }
 }

@@ -120,7 +120,7 @@ class _JsonLineSession(QObject):
                 self._show_usage_stats(req_id, class_name)
             elif method == "run_action":
                 action_id = str(params.get("id") or "")
-                self._run_action(req_id, action_id)
+                self._run_action(req_id, action_id, params if isinstance(params, dict) else {})
             elif method.startswith("icons_"):
                 self._icons_call(req_id, method, params if isinstance(params, dict) else {})
             elif method == "shutdown":
@@ -208,15 +208,30 @@ class _JsonLineSession(QObject):
         self._socket.write(data)
         self._socket.flush()
 
-    def _run_action(self, req_id: Any, action_id: str) -> None:
+    def _run_action(self, req_id: Any, action_id: str, params: dict[str, Any] | None = None) -> None:
+        """Run `action_id`, forwarding optional `image_paths`, `note`, and `ask_note`."""
         action_cls = self._actions.get(action_id)
         if action_cls is None:
             self._reply(req_id, ok=False, error=f"unknown action: {action_id}")
             return
 
+        kwargs: dict[str, Any] = {}
+        payload = params or {}
+        image_paths = payload.get("image_paths")
+        if image_paths:
+            kwargs["image_paths"] = image_paths
+        note = payload.get("note")
+        if note:
+            kwargs["note"] = note
+        if payload.get("ask_note"):
+            kwargs["ask_note"] = True
+
         def _invoke() -> None:
             try:
-                action_cls()()
+                if kwargs:
+                    action_cls()(**kwargs)
+                else:
+                    action_cls()()
                 self._reply(
                     req_id,
                     ok=True,

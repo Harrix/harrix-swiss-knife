@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -43,10 +43,7 @@ impl WorkerClient {
         .with_context(|| format!("connect to worker at {addr}"))?;
         stream.set_read_timeout(Some(Duration::from_secs(120)))?;
         stream.set_write_timeout(Some(Duration::from_secs(10)))?;
-        Ok(Self {
-            stream,
-            next_id: 1,
-        })
+        Ok(Self { stream, next_id: 1 })
     }
 
     pub fn try_connect_loop(host: &str, port: u16, attempts: u32) -> Result<Self> {
@@ -104,19 +101,40 @@ impl WorkerClient {
     }
 
     pub fn run_action(&mut self, action_id: &str) -> Result<RunActionResult> {
-        let params = serde_json::json!({ "id": action_id });
+        self.run_action_with(action_id, &[], None, false)
+    }
+
+    /// Run a Python action, optionally with screenshot `image_paths` / AI note.
+    pub fn run_action_with(
+        &mut self,
+        action_id: &str,
+        image_paths: &[String],
+        note: Option<&str>,
+        ask_note: bool,
+    ) -> Result<RunActionResult> {
+        let mut params = serde_json::json!({ "id": action_id });
+        if !image_paths.is_empty() {
+            params["image_paths"] = serde_json::json!(image_paths);
+        }
+        if let Some(note) = note {
+            params["note"] = serde_json::json!(note);
+        }
+        if ask_note {
+            params["ask_note"] = serde_json::json!(true);
+        }
         let value = self.call("run_action", Some(params))?;
-        Ok(serde_json::from_value(value).unwrap_or_else(|_| RunActionResult {
-            id: action_id.to_string(),
-            recent: Vec::new(),
-        }))
+        Ok(
+            serde_json::from_value(value).unwrap_or_else(|_| RunActionResult {
+                id: action_id.to_string(),
+                recent: Vec::new(),
+            }),
+        )
     }
 
     pub fn list_recent(&mut self, limit: usize) -> Result<Vec<String>> {
         let params = serde_json::json!({ "limit": limit });
         let value = self.call("list_recent", Some(params))?;
-        let parsed: RecentResult =
-            serde_json::from_value(value).context("decode list_recent")?;
+        let parsed: RecentResult = serde_json::from_value(value).context("decode list_recent")?;
         Ok(parsed.ids)
     }
 
@@ -170,10 +188,7 @@ impl WorkerClient {
         serde_json::from_value(value).context("decode icons_refresh")
     }
 
-    pub fn icons_set_prefs(
-        &mut self,
-        params: Value,
-    ) -> Result<crate::icons_model::IconsSnapshot> {
+    pub fn icons_set_prefs(&mut self, params: Value) -> Result<crate::icons_model::IconsSnapshot> {
         let value = self.call("icons_set_prefs", Some(params))?;
         serde_json::from_value(value).context("decode icons_set_prefs")
     }

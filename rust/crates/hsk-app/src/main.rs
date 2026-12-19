@@ -11,6 +11,7 @@ mod icons_model;
 mod icons_thumbs;
 mod icons_window;
 mod ipc;
+mod screenshot;
 mod soft_calendar;
 mod system_blur;
 mod window_placement;
@@ -25,7 +26,7 @@ use catalog::Catalog;
 use commands_window::open_commands_window;
 use gallery_window::open_gallery_window;
 use gpui_kit::*;
-use hsk_win::{InstanceRole, Labels, TrayEvent, claim_instance, set_handler, show_tray};
+use hsk_win::{claim_instance, set_handler, show_tray, InstanceRole, Labels, TrayEvent};
 use icons_window::open_icons_window;
 use ipc::{Prefs, WorkerClient};
 use parking_lot::Mutex as ParkingMutex;
@@ -41,6 +42,20 @@ pub struct AppGlobals {
     icons_window: ParkingMutex<Option<AnyWindowHandle>>,
     about_window: ParkingMutex<Option<AnyWindowHandle>>,
     gallery_window: ParkingMutex<Option<AnyWindowHandle>>,
+}
+
+impl AppGlobals {
+    pub(crate) fn dark(&self) -> bool {
+        self.prefs.lock().dark()
+    }
+
+    pub(crate) fn icon_path(&self) -> std::path::PathBuf {
+        self.icon_path.clone()
+    }
+
+    pub(crate) fn project_root(&self) -> std::path::PathBuf {
+        self.project_root.clone()
+    }
 }
 
 impl Global for AppGlobals {}
@@ -241,6 +256,36 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
         show_or_open_gallery_window(cx);
         return;
     }
+    if action_id == "OnScreenshotRegion" {
+        screenshot::start_capture(
+            cx,
+            screenshot::CaptureRequest {
+                preview: true,
+                ocr_translate: false,
+            },
+        );
+        return;
+    }
+    if action_id == "OnScreenshotRegionClipboard" {
+        screenshot::start_capture(
+            cx,
+            screenshot::CaptureRequest {
+                preview: false,
+                ocr_translate: false,
+            },
+        );
+        return;
+    }
+    if action_id == "OnScreenshotRegionTranslate" {
+        screenshot::start_capture(
+            cx,
+            screenshot::CaptureRequest {
+                preview: false,
+                ocr_translate: true,
+            },
+        );
+        return;
+    }
     let Some(globals) = cx.try_global::<AppGlobals>() else {
         return;
     };
@@ -327,6 +372,8 @@ fn run() -> Result<()> {
         .run(move |cx| {
             gpui_kit::init(cx);
             fonts::install_app_fonts(cx);
+            // Tray process must survive overlay close; last-window quit would kill capture.
+            cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
 
             cx.set_global(AppGlobals {
                 worker: Arc::clone(&worker_client),
@@ -345,37 +392,35 @@ fn run() -> Result<()> {
             }
 
             let killer = child_killer_for_app;
-            cx.spawn(async move |cx| {
-                loop {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(50))
-                        .await;
-                    let mut open = false;
-                    let mut quit = false;
-                    let mut run_ids = Vec::new();
-                    while let Ok(ev) = tray_rx.try_recv() {
-                        match ev {
-                            TrayEvent::Open => open = true,
-                            TrayEvent::Quit => quit = true,
-                            TrayEvent::RunAction(id) => run_ids.push(id),
-                        }
+            cx.spawn(async move |cx| loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+                let mut open = false;
+                let mut quit = false;
+                let mut run_ids = Vec::new();
+                while let Ok(ev) = tray_rx.try_recv() {
+                    match ev {
+                        TrayEvent::Open => open = true,
+                        TrayEvent::Quit => quit = true,
+                        TrayEvent::RunAction(id) => run_ids.push(id),
                     }
-                    while activate_rx.try_recv().is_ok() {
-                        open = true;
+                }
+                while activate_rx.try_recv().is_ok() {
+                    open = true;
+                }
+                if quit {
+                    if let Some(proc) = killer.lock().take() {
+                        proc.shutdown();
                     }
-                    if quit {
-                        if let Some(proc) = killer.lock().take() {
-                            proc.shutdown();
-                        }
-                        let _ = cx.update(|cx| cx.quit());
-                        break;
-                    }
-                    for id in run_ids {
-                        let _ = cx.update(|cx| run_action_id(cx, &id));
-                    }
-                    if open {
-                        let _ = cx.update(show_or_open_window);
-                    }
+                    let _ = cx.update(|cx| cx.quit());
+                    break;
+                }
+                for id in run_ids {
+                    let _ = cx.update(|cx| run_action_id(cx, &id));
+                }
+                if open {
+                    let _ = cx.update(show_or_open_window);
                 }
             })
             .detach();

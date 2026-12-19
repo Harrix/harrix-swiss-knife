@@ -3,15 +3,15 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use gpui_kit::component::IconName;
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{TitleBar, h_flex, v_flex};
+use gpui_kit::component::IconName;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -92,7 +92,11 @@ impl Palette {
     }
 
     fn from_dark(dark: bool) -> Self {
-        if dark { Self::dark() } else { Self::light() }
+        if dark {
+            Self::dark()
+        } else {
+            Self::light()
+        }
     }
 }
 
@@ -348,7 +352,15 @@ impl CommandsView {
 
     fn run_action(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
         // Native GPUI windows (About, Fluent gallery, Vector Icons).
-        if matches!(id, "OnIcons" | "OnAboutDialog" | "OnFluentGallery") {
+        if matches!(
+            id,
+            "OnIcons"
+                | "OnAboutDialog"
+                | "OnFluentGallery"
+                | "OnScreenshotRegion"
+                | "OnScreenshotRegionClipboard"
+                | "OnScreenshotRegionTranslate"
+        ) {
             self.status = format!("Opening {title}…");
             let id = id.to_string();
             let title = title.to_string();
