@@ -1649,7 +1649,6 @@ impl FoodView {
             let month = day.get(..7).unwrap_or("").to_string();
             if month != last_month {
                 last_month = month.clone();
-                last_day.clear();
                 let total = month_kcal.get(&month).copied().unwrap_or(0.0);
                 body = body.child(
                     h_flex()
@@ -1715,7 +1714,7 @@ impl FoodView {
                         .child(div().text_sm().text_color(p.text).child(summary))
                         .child(div().size(px(8.)).rounded(px(2.)).bg(chip))
                         .child(
-                            Button::new(("food-day-macros", day_index))
+                            Button::new(format!("food-day-macros-{day}"))
                                 .ghost()
                                 .label(macros_label)
                                 .on_click(cx.listener(move |this, _, _, cx| {
