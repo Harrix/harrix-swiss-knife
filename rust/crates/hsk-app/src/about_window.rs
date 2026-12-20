@@ -23,7 +23,6 @@ const DESCRIPTION: &str = "A multifunctional tool for developers.\nIncludes a ri
 struct Palette {
     window_bg: Hsla,
     titlebar_bg: Hsla,
-    content_bg: Hsla,
     border: Hsla,
     text: Hsla,
     text_secondary: Hsla,
@@ -36,7 +35,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0x20_20_20, 0.40),
                 titlebar_bg: hexa(0x1C_1C_1C, 0.0),
-                content_bg: hexa(0x14_14_14, 0.45),
                 border: hexa(0xFF_FF_FF, 0.08),
                 text: hexa(0xFF_FF_FF, 0.94),
                 text_secondary: hexa(0xFF_FF_FF, 0.70),
@@ -46,7 +44,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0xF3_F3_F3, 0.30),
                 titlebar_bg: hexa(0xEB_EB_EB, 0.0),
-                content_bg: hexa(0xFF_FF_FF, 0.50),
                 border: hexa(0x00_00_00, 0.07),
                 text: hexa(0x00_00_00, 0.90),
                 text_secondary: hexa(0x00_00_00, 0.62),
@@ -72,9 +69,11 @@ fn apply_theme(dark: bool, cx: &mut App) {
         None,
         cx,
     );
-    let mut theme = Theme::global(cx).clone();
-    theme.background = gpui_kit::transparent_black();
-    Theme::global_mut(cx).clone_from(&theme);
+    // Root paints theme background under the window; keep it clear for Mica.
+    Theme::update(cx, |theme| {
+        theme.background = gpui_kit::transparent_black();
+    });
+    crate::field_chrome::apply_to_theme(cx);
     crate::fonts::apply_ui_font(cx);
 }
 
@@ -204,7 +203,6 @@ impl Render for AboutView {
                     .pt_5()
                     .pb_3()
                     .gap_2()
-                    .bg(p.content_bg)
                     .child(
                         div()
                             .size(px(LOGO_PX + 8.))
