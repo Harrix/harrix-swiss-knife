@@ -40,6 +40,7 @@ mod quick_launcher;
 mod quick_paste;
 mod screenshot;
 mod site;
+mod text_actions;
 mod soft_calendar;
 mod speech;
 mod system_blur;
@@ -674,6 +675,9 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
         return;
     }
     if site::run(cx, action_id) {
+        return;
+    }
+    if text_actions::run(cx, action_id) {
         return;
     }
     if action_id == "OnExit" {

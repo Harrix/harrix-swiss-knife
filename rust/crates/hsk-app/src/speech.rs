@@ -1,4 +1,4 @@
-//! Record a short WAV clip with the Windows MCI waveaudio device.
+//! Record microphone audio with the Windows MCI waveaudio device.
 
 use std::path::Path;
 use std::time::Duration;
@@ -18,17 +18,60 @@ pub fn record_wav(project_root: &Path, seconds: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Start an open-ended microphone recording.
+pub fn start_record() -> Result<()> {
+    #[cfg(windows)]
+    {
+        let _ = mci("close hskrec");
+        mci("open new type waveaudio alias hskrec")?;
+        mci("record hskrec")?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        bail!("Voice recording is available on Windows")
+    }
+}
+
+/// Stop the current recording, save WAV to `path`, and return the bytes.
+pub fn stop_record(path: &Path) -> Result<Vec<u8>> {
+    #[cfg(windows)]
+    {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        mci("stop hskrec")?;
+        let save = format!("save hskrec \"{}\"", path.display());
+        let saved = mci(&save);
+        let _ = mci("close hskrec");
+        saved?;
+        let bytes = std::fs::read(path).context("read recording")?;
+        if bytes.len() < 512 {
+            bail!("Recording is too short");
+        }
+        Ok(bytes)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        bail!("Voice recording is available on Windows")
+    }
+}
+
+/// Abort the current recording without keeping a file.
+pub fn cancel_record() {
+    #[cfg(windows)]
+    {
+        let _ = mci("stop hskrec");
+        let _ = mci("close hskrec");
+    }
+}
+
 #[cfg(windows)]
 fn record_to(path: &Path, seconds: u64) -> Result<()> {
-    let _ = mci("close hskrec");
-    mci("open new type waveaudio alias hskrec")?;
-    mci("record hskrec")?;
+    start_record()?;
     std::thread::sleep(Duration::from_secs(seconds.max(2)));
-    mci("stop hskrec")?;
-    let save = format!("save hskrec \"{}\"", path.display());
-    let saved = mci(&save);
-    let _ = mci("close hskrec");
-    saved?;
+    stop_record(path)?;
     Ok(())
 }
 

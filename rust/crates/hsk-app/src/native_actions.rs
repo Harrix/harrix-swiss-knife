@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use gpui_kit::*;
-use serde_json::Value;
 
 /// Run a catalog action in Rust. Returns `false` when `main` already handled it
 /// or the id is unknown.
@@ -41,6 +40,9 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
     if crate::site::run(cx, action_id) {
         return true;
     }
+    if crate::text_actions::run(cx, action_id) {
+        return true;
+    }
     match action_id {
         "OnCommands" => {
             crate::show_or_open_window(cx);
@@ -64,14 +66,6 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
         }
         "OnRunMaintenanceChecklist" => {
             crate::show_or_open_maintenance_window(cx);
-            true
-        }
-        "OnFixTextWithAI"
-        | "OnRewriteTextWithAI"
-        | "OnFixTextWithAIFromClipboard"
-        | "OnAddRussianWordFormsWithAI"
-        | "OnSpeechToTextWithAI" => {
-            run_text_ai(cx, root, dark, action_id);
             true
         }
         "OnVscodeFormat" => {
@@ -104,18 +98,6 @@ pub fn show_usage_stats(cx: &mut App, class_name: &str) {
     crate::dev::open_usage_stats(cx, Some(class_name));
 }
 
-fn clipboard_text(cx: &App) -> String {
-    let Some(item) = cx.read_from_clipboard() else {
-        return String::new();
-    };
-    for entry in item.entries() {
-        if let gpui_kit::ClipboardEntry::String(text) = entry {
-            return text.text().to_string();
-        }
-    }
-    String::new()
-}
-
 fn show_bg(cx: &mut App, dark: bool, title: &str, job: impl FnOnce() -> String + Send + 'static) {
     let title = title.to_string();
     cx.spawn(async move |cx| {
@@ -123,10 +105,6 @@ fn show_bg(cx: &mut App, dark: bool, title: &str, job: impl FnOnce() -> String +
         let _ = cx.update(|cx| crate::text_result::show_text(cx, dark, &title, &text));
     })
     .detach();
-}
-
-fn cfg(root: &Path) -> Value {
-    crate::config::load_app_config(root).unwrap_or(Value::Null)
 }
 
 fn run_cmd(cwd: Option<&Path>, program: &str, args: &[&str]) -> String {
@@ -152,61 +130,6 @@ fn run_cmd(cwd: Option<&Path>, program: &str, args: &[&str]) -> String {
             }
         }
         Err(err) => format!("❌ {program}: {err}"),
-    }
-}
-
-fn run_text_ai(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
-    let id = action_id.to_string();
-    if id == "OnFixTextWithAIFromClipboard" {
-        let text = clipboard_text(cx);
-        spawn_text_ai(cx, root, dark, id, text);
-        return;
-    }
-    if id == "OnSpeechToTextWithAI" {
-        show_bg(cx, dark, "Speech to text", move || speech_to_text(&root));
-        return;
-    }
-    let initial = clipboard_text(cx);
-    let prompt_id = id.clone();
-    crate::text_result::prompt_text(cx, dark, &prompt_id, &initial, move |cx, text| {
-        spawn_text_ai(cx, root.clone(), dark, id.clone(), text);
-    });
-}
-
-fn spawn_text_ai(cx: &mut App, root: PathBuf, dark: bool, id: String, text: String) {
-    let job_id = id.clone();
-    show_bg(cx, dark, &id, move || text_ai_job(&root, &job_id, &text));
-}
-
-fn text_ai_job(root: &Path, id: &str, text: &str) -> String {
-    let prompt_key = match id {
-        "OnRewriteTextWithAI" => "speech_answer",
-        "OnAddRussianWordFormsWithAI" => "speech_answer",
-        _ => "speech_answer",
-    };
-    let prompt = cfg(root)
-        .get("ai")
-        .and_then(|ai| ai.get("prompts"))
-        .and_then(|p| p.get(prompt_key))
-        .and_then(Value::as_str)
-        .unwrap_or("Return only the corrected text.")
-        .to_string();
-    let full = format!("{prompt}\n\n{text}");
-    match crate::ai::connection(root, false)
-        .and_then(|conn| crate::ai::chat(&conn, &full, &[], None, None))
-    {
-        Ok(out) => out,
-        Err(err) => format!("❌ {err:#}"),
-    }
-}
-
-fn speech_to_text(root: &Path) -> String {
-    match crate::speech::record_wav(root, 6) {
-        Ok(bytes) => match crate::ai::transcribe(root, &bytes, "audio/wav") {
-            Ok(text) => text,
-            Err(err) => format!("❌ {err:#}"),
-        },
-        Err(err) => format!("❌ {err:#}"),
     }
 }
 
