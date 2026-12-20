@@ -165,6 +165,12 @@ impl MenuPlacement {
     }
 }
 
+/// Snap a logical coordinate to the nearest physical pixel.
+pub(crate) fn snap_logical(value: f32, scale: f32) -> f32 {
+    let scale = scale.max(0.5);
+    (value * scale).round() / scale
+}
+
 pub(crate) fn panel_rect(rect: MenuRect, bounds: MenuRect, scale: f32) -> (i32, i32, i32, i32) {
     let origin_x = (bounds.x * scale).floor() as i32;
     let origin_y = (bounds.y * scale).floor() as i32;
@@ -209,8 +215,38 @@ mod tests {
         layout.include_submenu(MenuRect::new(-234., 100., 240., 180.));
         let local = layout.local(main);
         let (window_x, window_y, _, _) = placement.window_bounds(layout.bounds);
-        assert_eq!(window_x + local.x as i32, placement.main_x);
-        assert_eq!(window_y + local.y as i32, placement.main_y);
+        assert_eq!(
+            window_x + (local.x * placement.scale).round() as i32,
+            placement.main_x
+        );
+        assert_eq!(
+            window_y + (local.y * placement.scale).round() as i32,
+            placement.main_y
+        );
+    }
+
+    #[test]
+    fn left_submenu_preserves_main_screen_position_at_150_percent() {
+        let placement = MenuPlacement::new(1900, 1040, 220., 480., 1.5, (0, 0, 1920, 1040));
+        let main = MenuRect::new(0., 0., 220., 480.);
+        let mut layout = MenuLayout::new(main);
+        layout.include_submenu(MenuRect::new(-234., 100., 240., 180.));
+        let local = layout.local(main);
+        let (window_x, window_y, _, _) = placement.window_bounds(layout.bounds);
+        assert_eq!(
+            window_x + (local.x * placement.scale).round() as i32,
+            placement.main_x
+        );
+        assert_eq!(
+            window_y + (local.y * placement.scale).round() as i32,
+            placement.main_y
+        );
+    }
+
+    #[test]
+    fn snap_logical_aligns_to_physical_pixel() {
+        assert_eq!(snap_logical(-234.2, 1.5), -234.0);
+        assert_eq!(snap_logical(10.4, 1.25), 10.4);
     }
 
     #[test]
@@ -241,7 +277,10 @@ mod tests {
         layout.include_tooltip(MenuRect::new(-308., 200., 300., 24.));
         let local = layout.local(main);
         let (window_x, _, _, _) = placement.window_bounds(layout.bounds);
-        assert_eq!(window_x + local.x as i32, placement.main_x);
+        assert_eq!(
+            window_x + (local.x * placement.scale).round() as i32,
+            placement.main_x
+        );
     }
 
     #[test]
