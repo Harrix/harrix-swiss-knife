@@ -48,6 +48,7 @@ mod speech;
 mod system_blur;
 mod text_result;
 mod tray_menu;
+mod tray_menu_geom;
 mod window_placement;
 mod worker;
 

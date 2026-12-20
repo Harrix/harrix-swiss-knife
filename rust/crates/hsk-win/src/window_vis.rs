@@ -5,16 +5,24 @@
 
 use windows::core::BOOL;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT};
+use windows::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND,
+};
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, MonitorFromPoint, SetWindowRgn,
+    HMONITOR, MONITOR_DEFAULTTONEAREST, RGN_OR,
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
-    SetForegroundWindow, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SW_HIDE, SW_SHOW,
+    EnumWindows, GetClassNameW, GetCursorPos, GetWindowLongW, GetWindowTextW,
+    GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, SetWindowLongW, SetWindowPos,
+    ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
+    WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
 };
 
 struct FindByTitle {
@@ -251,5 +259,168 @@ pub fn place_gpui_window(title: &str, x: i32, y: i32, width: i32, height: i32) -
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         )
         .is_ok()
+    }
+}
+
+/// Effective DPI scale of the monitor nearest `(x, y)`.
+pub fn scale_factor_at(x: i32, y: i32) -> f32 {
+    let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+    monitor_scale(monitor).unwrap_or(1.)
+}
+
+/// GPUI [`DisplayId`] value for the monitor nearest `(x, y)`.
+pub fn monitor_id_at(x: i32, y: i32) -> u64 {
+    let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+    monitor.0 as u64
+}
+
+/// DPI scale of a titled GPUI popup after it has been moved onto a monitor.
+pub fn gpui_popup_scale(title: &str) -> Option<f32> {
+    let hwnd = gpui_hwnd_for_title(title)?;
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    if dpi == 0 {
+        None
+    } else {
+        Some((dpi as f32 / 96.).max(0.5))
+    }
+}
+
+fn monitor_scale(monitor: HMONITOR) -> Option<f32> {
+    let mut dpi_x = 0u32;
+    let mut dpi_y = 0u32;
+    unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }.ok()?;
+    if dpi_x == 0 {
+        None
+    } else {
+        Some((dpi_x as f32 / 96.).max(0.5))
+    }
+}
+
+/// Current cursor position in physical screen pixels.
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    let mut point = POINT::default();
+    unsafe { GetCursorPos(&mut point) }.ok()?;
+    Some((point.x, point.y))
+}
+
+/// Position a GPUI popup without changing its visibility.
+pub fn position_gpui_popup(title: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            width.max(1),
+            height.max(1),
+            SWP_NOACTIVATE,
+        )
+        .is_ok()
+    }
+}
+
+/// Remove native decorations from a dedicated GPUI tray popup.
+///
+/// Call before the window becomes visible.
+pub fn prepare_gpui_popup(title: &str) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        let remove_style = WS_CAPTION.0 | WS_THICKFRAME.0 | WS_BORDER.0 | WS_DLGFRAME.0;
+        let new_style = (style & !remove_style) | WS_POPUP.0;
+        if new_style != style {
+            SetWindowLongW(hwnd, GWL_STYLE, new_style as i32);
+        }
+
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let remove_ex_style = WS_EX_CLIENTEDGE.0 | WS_EX_WINDOWEDGE.0 | WS_EX_DLGMODALFRAME.0;
+        let new_ex_style = ex_style & !remove_ex_style;
+        if new_ex_style != ex_style {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, new_ex_style as i32);
+        }
+
+        let border = DWMWA_COLOR_NONE;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            (&border as *const u32).cast(),
+            std::mem::size_of_val(&border) as u32,
+        );
+        let corner = DWMWCP_DONOTROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&corner as *const windows::Win32::Graphics::Dwm::DWM_WINDOW_CORNER_PREFERENCE).cast(),
+            std::mem::size_of_val(&corner) as u32,
+        );
+
+        SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+        .is_ok()
+    }
+}
+
+/// Restrict a popup to its actually visible rounded panels.
+///
+/// Each tuple contains physical window coordinates:
+/// `(left, top, right, bottom, radius)`.
+pub fn set_gpui_popup_regions(title: &str, rects: &[(i32, i32, i32, i32, i32)]) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        let Some(&(left, top, right, bottom, radius)) = rects.first() else {
+            return SetWindowRgn(hwnd, None, true) != 0;
+        };
+        let diameter = (radius * 2).max(1);
+        let region = CreateRoundRectRgn(
+            left,
+            top,
+            right.max(left + 1),
+            bottom.max(top + 1),
+            diameter,
+            diameter,
+        );
+        if region.is_invalid() {
+            return false;
+        }
+        for &(left, top, right, bottom, radius) in &rects[1..] {
+            let diameter = (radius * 2).max(1);
+            let extra = CreateRoundRectRgn(
+                left,
+                top,
+                right.max(left + 1),
+                bottom.max(top + 1),
+                diameter,
+                diameter,
+            );
+            if extra.is_invalid() {
+                let _ = DeleteObject(region.into());
+                return false;
+            }
+            let result = CombineRgn(Some(region), Some(region), Some(extra), RGN_OR);
+            let _ = DeleteObject(extra.into());
+            if result.0 == 0 {
+                let _ = DeleteObject(region.into());
+                return false;
+            }
+        }
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+            return false;
+        }
+        true
     }
 }
