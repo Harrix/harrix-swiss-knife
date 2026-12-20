@@ -1,0 +1,1212 @@
+//! GPUI Habit tracker — Python `apps/habits` parity.
+
+mod comments;
+mod db;
+mod ops;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use comments::HabitCommentsStore;
+use db::{
+    last_seven_days, month_bounds, resolve_habits_db_path, Habit, HabitStats, HabitsDb, ProcessRow,
+};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use ops::{load_ticktick_stats, sync_sport_habit, write_habits_backup, TickTickStats};
+
+use crate::soft_calendar::{days_in_month, CivilDate, WEEKDAYS};
+
+const TITLEBAR_CONTROLS_W: f32 = 138.;
+pub const WINDOW_TITLE: &str = "Habit tracker";
+const MONTHS_FULL: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Dashboard,
+    Habits,
+    Charts,
+    TickTick,
+}
+
+impl Page {
+    fn index(self) -> usize {
+        match self {
+            Self::Dashboard => 0,
+            Self::Habits => 1,
+            Self::Charts => 2,
+            Self::TickTick => 3,
+        }
+    }
+
+    fn from_index(index: usize) -> Self {
+        match index {
+            1 => Self::Habits,
+            2 => Self::Charts,
+            3 => Self::TickTick,
+            _ => Self::Dashboard,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Palette {
+    window_bg: Hsla,
+    titlebar_bg: Hsla,
+    content_bg: Hsla,
+    tile_bg: Hsla,
+    border: Hsla,
+    text: Hsla,
+    text_secondary: Hsla,
+    accent: Hsla,
+    selection: Hsla,
+    hover: Hsla,
+    done: Hsla,
+    missed: Hsla,
+}
+
+impl Palette {
+    fn from_dark(dark: bool) -> Self {
+        if dark {
+            Self {
+                window_bg: hexa(0x20_20_20, 0.30),
+                titlebar_bg: hexa(0x2A_2A_2A, 0.0),
+                content_bg: hexa(0x1A_1A_1A, 0.45),
+                tile_bg: hexa(0x2A_2A_2A, 0.72),
+                border: hexa(0xFF_FF_FF, 0.08),
+                text: hexa(0xFF_FF_FF, 0.94),
+                text_secondary: hexa(0xFF_FF_FF, 0.70),
+                accent: hexa(0x8F_BB_E0, 1.0),
+                selection: hexa(0x3A_78_BC, 0.28),
+                hover: hexa(0xFF_FF_FF, 0.06),
+                done: hexa(0x4C_AF_50, 0.85),
+                missed: hexa(0xCC_58_4C, 0.55),
+            }
+        } else {
+            Self {
+                window_bg: hexa(0xF3_F3_F3, 0.30),
+                titlebar_bg: hexa(0xEB_EB_EB, 0.0),
+                content_bg: hexa(0xFF_FF_FF, 0.50),
+                tile_bg: hexa(0xFF_FF_FF, 0.78),
+                border: hexa(0x00_00_00, 0.07),
+                text: hexa(0x1A_1A_1A, 0.94),
+                text_secondary: hexa(0x5C_63_70, 1.0),
+                accent: hexa(0x3A_78_BC, 1.0),
+                selection: hexa(0xEA_F1_F8, 1.0),
+                hover: hexa(0xF3_F7_FB, 1.0),
+                done: hexa(0x4C_AF_50, 0.80),
+                missed: hexa(0xCC_58_4C, 0.35),
+            }
+        }
+    }
+}
+
+fn hexa(hex: u32, a: f32) -> Hsla {
+    let mut c = rgb(hex);
+    c.a = a;
+    c.into()
+}
+
+fn px_f32(value: Pixels) -> f32 {
+    value.into()
+}
+
+struct HabitsView {
+    caption_icon: PathBuf,
+    project_root: PathBuf,
+    dark: bool,
+    page: Page,
+    db: Option<HabitsDb>,
+    comments: HabitCommentsStore,
+    habits: Vec<Habit>,
+    archived: Vec<Habit>,
+    show_archived: bool,
+    selected: Option<i64>,
+    stats: HashMap<i64, HabitStats>,
+    week_values: HashMap<i64, HashMap<String, i64>>,
+    month_values: HashMap<String, i64>,
+    year_values: HashMap<String, i64>,
+    process_rows: Vec<ProcessRow>,
+    month_comments: Vec<comments::HabitDayComment>,
+    view_year: i32,
+    view_month: u32,
+    chart_year: i32,
+    ticktick: TickTickStats,
+    status: String,
+    name_input: Entity<InputState>,
+    emoji_input: Entity<InputState>,
+}
+
+impl HabitsView {
+    fn new(
+        caption_icon: PathBuf,
+        project_root: PathBuf,
+        dark: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Theme::change(
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            Some(window),
+            cx,
+        );
+        window.on_window_should_close(cx, |_window, _cx| {
+            hsk_win::hide_gpui_window(WINDOW_TITLE);
+            false
+        });
+        crate::field_chrome::apply_to_theme(cx);
+        let today = CivilDate::today();
+        let config =
+            crate::config::load_app_config(&project_root).unwrap_or(serde_json::Value::Null);
+        let mut view = Self {
+            caption_icon,
+            project_root,
+            dark,
+            page: Page::Dashboard,
+            db: None,
+            comments: HabitCommentsStore::from_config(&config),
+            habits: Vec::new(),
+            archived: Vec::new(),
+            show_archived: false,
+            selected: None,
+            stats: HashMap::new(),
+            week_values: HashMap::new(),
+            month_values: HashMap::new(),
+            year_values: HashMap::new(),
+            process_rows: Vec::new(),
+            month_comments: Vec::new(),
+            view_year: today.year,
+            view_month: today.month,
+            chart_year: today.year,
+            ticktick: TickTickStats::default(),
+            status: String::new(),
+            name_input: cx.new(|cx| InputState::new(window, cx).placeholder("Habit name")),
+            emoji_input: cx.new(|cx| InputState::new(window, cx).placeholder("Emoji")),
+        };
+        view.reload(cx);
+        view
+    }
+
+    fn palette(&self) -> Palette {
+        Palette::from_dark(self.dark)
+    }
+
+    fn selected_habit(&self) -> Option<&Habit> {
+        let id = self.selected?;
+        self.habits
+            .iter()
+            .chain(self.archived.iter())
+            .find(|item| item.id == id)
+    }
+
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        let path = resolve_habits_db_path(&self.project_root);
+        match HabitsDb::open(&path) {
+            Ok(db) => {
+                let synced = sync_sport_habit(&db, &self.project_root);
+                self.db = Some(db);
+                self.status = if synced > 0 {
+                    format!("Sport habit synced · {synced} day(s) · {}", path.display())
+                } else {
+                    path.display().to_string()
+                };
+            }
+            Err(err) => {
+                self.db = None;
+                self.status = format!("❌ {err}");
+            }
+        }
+        self.refresh_data();
+        cx.notify();
+    }
+
+    fn refresh_data(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        self.habits = db.habits(false).unwrap_or_default();
+        self.archived = db
+            .habits(true)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|item| item.is_archived)
+            .collect();
+        if self.selected.is_none() {
+            self.selected = self.habits.first().map(|item| item.id);
+        }
+        if let Some(id) = self.selected {
+            let still = self
+                .habits
+                .iter()
+                .chain(self.archived.iter())
+                .any(|item| item.id == id);
+            if !still {
+                self.selected = self.habits.first().map(|item| item.id);
+            }
+        }
+        self.stats = db.stats_map().unwrap_or_default();
+        let today = CivilDate::today();
+        let week = last_seven_days(today);
+        let ids: Vec<i64> = self.habits.iter().map(|item| item.id).collect();
+        self.week_values = db
+            .values_between_map(&ids, &week[0].format(), &week[6].format())
+            .unwrap_or_default();
+        if let Some(id) = self.selected {
+            let (from, to) = month_bounds(self.view_year, self.view_month);
+            self.month_values = db.values_between(id, &from, &to).unwrap_or_default();
+            self.year_values = db
+                .values_between(
+                    id,
+                    &format!("{}-01-01", self.chart_year),
+                    &format!("{}-12-31", self.chart_year),
+                )
+                .unwrap_or_default();
+            self.month_comments =
+                self.comments
+                    .comments_in_month(id, self.view_year, self.view_month);
+        } else {
+            self.month_values.clear();
+            self.year_values.clear();
+            self.month_comments.clear();
+        }
+        self.process_rows = db.process_rows(400).unwrap_or_default();
+        if self.page == Page::TickTick {
+            self.ticktick = load_ticktick_stats();
+        }
+    }
+
+    fn select_habit(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.selected = Some(id);
+        self.refresh_data();
+        cx.notify();
+    }
+
+    fn toggle_day(&mut self, habit_id: i64, date: CivilDate, cx: &mut Context<Self>) {
+        if date.format() > CivilDate::today().format() {
+            return;
+        }
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let is_bool = self
+            .habits
+            .iter()
+            .chain(self.archived.iter())
+            .find(|item| item.id == habit_id)
+            .map(|item| item.is_bool)
+            .unwrap_or(true);
+        if is_bool {
+            let _ = db.toggle_checkin(habit_id, &date.format());
+            self.refresh_data();
+            cx.notify();
+            return;
+        }
+        let current = db.value_on(habit_id, &date.format()).ok().flatten();
+        let initial = current.map(|value| value.to_string()).unwrap_or_default();
+        let view = cx.entity();
+        let dark = self.dark;
+        let date_str = date.format();
+        crate::text_result::prompt_text(cx, dark, "Habit value", &initial, move |cx, text| {
+            let _ = view.update(cx, |this, cx| {
+                let Some(db) = this.db.as_ref() else {
+                    return;
+                };
+                let trimmed = text.trim();
+                if trimmed.is_empty() {
+                    let _ = db.set_checkin(habit_id, &date_str, None);
+                } else if let Ok(value) = trimmed.parse::<i64>() {
+                    let _ = db.set_checkin(habit_id, &date_str, Some(value));
+                }
+                this.refresh_data();
+                cx.notify();
+            });
+        });
+    }
+
+    fn add_habit(&mut self, cx: &mut Context<Self>) {
+        let name = self.name_input.read(cx).value().to_string();
+        if name.trim().is_empty() {
+            self.status = "Enter a habit name.".into();
+            cx.notify();
+            return;
+        }
+        let emoji = self.emoji_input.read(cx).value().to_string();
+        if let Some(db) = self.db.as_ref() {
+            match db.add_habit(&name, true, &emoji) {
+                Ok(id) => {
+                    self.selected = Some(id);
+                    self.status = format!("Added {name}");
+                }
+                Err(err) => self.status = format!("❌ {err}"),
+            }
+        }
+        self.refresh_data();
+        cx.notify();
+    }
+
+    fn save_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(habit) = self.selected_habit().cloned() else {
+            return;
+        };
+        let name = self.name_input.read(cx).value().to_string();
+        let emoji = self.emoji_input.read(cx).value().to_string();
+        if name.trim().is_empty() {
+            return;
+        }
+        if let Some(db) = self.db.as_ref() {
+            let _ = db.update_habit(habit.id, &name, habit.is_bool, habit.is_archived, &emoji);
+        }
+        self.refresh_data();
+        cx.notify();
+    }
+
+    fn archive_selected(&mut self, archived: bool, cx: &mut Context<Self>) {
+        if let (Some(id), Some(db)) = (self.selected, self.db.as_ref()) {
+            let _ = db.set_archived(id, archived);
+        }
+        self.refresh_data();
+        cx.notify();
+    }
+
+    fn delete_selected(&mut self, cx: &mut Context<Self>) {
+        if let (Some(id), Some(db)) = (self.selected, self.db.as_ref()) {
+            let _ = db.delete_habit(id);
+            self.selected = None;
+        }
+        self.refresh_data();
+        cx.notify();
+    }
+
+    fn edit_comment(&mut self, date: String, cx: &mut Context<Self>) {
+        let Some(habit) = self.selected_habit().cloned() else {
+            return;
+        };
+        if !self.comments.is_configured() {
+            self.status =
+                "Habit comments folder is not configured. Set path_habit_comments or path_notes."
+                    .into();
+            cx.notify();
+            return;
+        }
+        let initial = self.comments.comment(habit.id, &date);
+        let dark = self.dark;
+        let view = cx.entity();
+        crate::text_result::prompt_text(
+            cx,
+            dark,
+            &format!("Comment · {} · {date}", habit.name),
+            &initial,
+            move |cx, text| {
+                let _ = view.update(cx, |this, cx| {
+                    match this
+                        .comments
+                        .set_comment(habit.id, &date, &text, &habit.name)
+                    {
+                        Ok(_) => this.status = format!("Comment saved for {date}"),
+                        Err(err) => this.status = format!("❌ {err}"),
+                    }
+                    this.refresh_data();
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn backup(&mut self, cx: &mut Context<Self>) {
+        match write_habits_backup(&self.project_root) {
+            Ok(folder) => self.status = format!("Backup: {}", folder.display()),
+            Err(err) => self.status = format!("❌ {err}"),
+        }
+        cx.notify();
+    }
+
+    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        TitleBar::new()
+            .bg(p.titlebar_bg)
+            .border_color(gpui_kit::transparent_black())
+            .child(
+                h_flex()
+                    .id("hab-caption")
+                    .h_full()
+                    .w(px(content_w))
+                    .min_w_0()
+                    .pr_1()
+                    .gap_2()
+                    .items_center()
+                    .overflow_hidden()
+                    .child(crate::caption_chrome::caption_icon_button(
+                        self.caption_icon.clone(),
+                        p.text,
+                        WINDOW_TITLE,
+                    ))
+                    .child(crate::caption_chrome::caption_title(
+                        "Habit tracker - Harrix Swiss Knife",
+                        p.text,
+                    ))
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .child(
+                                        Button::new("hab-backup").ghost().label("Backup").on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.backup(cx);
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        Button::new("hab-refresh")
+                                            .ghost()
+                                            .icon(LucideIcon::RefreshCw)
+                                            .tooltip("Refresh")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.reload(cx);
+                                            })),
+                                    ),
+                            ),
+                    ),
+            )
+    }
+
+    fn render_dashboard(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let today = CivilDate::today();
+        let week = last_seven_days(today);
+        let habit_count = self.habits.len().max(1);
+        h_flex()
+            .size_full()
+            .child(
+                v_flex()
+                    .w(relative(0.58))
+                    .h_full()
+                    .p_3()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(div().text_sm().child("Habit"))
+                            .child(div().flex_1())
+                            .children(week.iter().map(|day| {
+                                let done = self
+                                    .habits
+                                    .iter()
+                                    .filter(|habit| {
+                                        self.week_values
+                                            .get(&habit.id)
+                                            .and_then(|map| map.get(&day.format()))
+                                            .copied()
+                                            .unwrap_or(0)
+                                            > 0
+                                    })
+                                    .count();
+                                div()
+                                    .w(px(36.))
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child(format!(
+                                        "{}\n{done}/{habit_count}",
+                                        WEEKDAYS[weekday_mon0(*day) as usize]
+                                    ))
+                            })),
+                    )
+                    .child(
+                        v_flex()
+                            .id("hab-list")
+                            .flex_1()
+                            .overflow_y_scroll()
+                            .gap_1()
+                            .children(
+                                self.habits
+                                    .iter()
+                                    .map(|habit| self.render_habit_row(habit, &week, p, cx)),
+                            ),
+                    )
+                    .when(self.show_archived, |el| {
+                        el.child(
+                            v_flex()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child("Archived"),
+                                )
+                                .children(
+                                    self.archived
+                                        .iter()
+                                        .map(|habit| self.render_habit_row(habit, &week, p, cx)),
+                                ),
+                        )
+                    }),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .h_full()
+                    .p_3()
+                    .gap_2()
+                    .border_l_1()
+                    .border_color(p.border)
+                    .child(self.render_detail(p, cx)),
+            )
+    }
+
+    fn render_habit_row(
+        &self,
+        habit: &Habit,
+        week: &[CivilDate],
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let selected = self.selected == Some(habit.id);
+        let stats = self.stats.get(&habit.id).copied().unwrap_or_default();
+        let id = habit.id;
+        h_flex()
+            .id(SharedString::from(format!("hab-row-{id}")))
+            .gap_1()
+            .items_center()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .when(selected, |el| {
+                el.bg(p.selection).border_1().border_color(p.accent)
+            })
+            .when(!selected, |el| el.hover(|style| style.bg(p.hover)))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| this.select_habit(id, cx)))
+            .child(div().w(px(28.)).child(habit.emoji.clone()))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .child(div().text_sm().child(habit.name.clone()))
+                    .child(div().text_xs().text_color(p.text_secondary).child(format!(
+                        "streak {} · {}",
+                        stats.streak, stats.total_checkins
+                    ))),
+            )
+            .children(week.iter().copied().map(|day| {
+                let value = self
+                    .week_values
+                    .get(&habit.id)
+                    .and_then(|map| map.get(&day.format()))
+                    .copied();
+                let fill = match value {
+                    Some(v) if v > 0 => p.done,
+                    Some(_) => p.missed,
+                    None => p.tile_bg,
+                };
+                let label = match value {
+                    Some(v) if v > 1 || (!habit.is_bool && v != 0) => v.to_string(),
+                    Some(v) if v > 0 => "✓".into(),
+                    Some(_) => "·".into(),
+                    None => String::new(),
+                };
+                div()
+                    .id(SharedString::from(format!(
+                        "hab-week-{id}-{}",
+                        day.format()
+                    )))
+                    .w(px(36.))
+                    .h(px(28.))
+                    .rounded_md()
+                    .bg(fill)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_xs()
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_day(id, day, cx);
+                        }),
+                    )
+                    .child(label)
+            }))
+    }
+
+    fn render_detail(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(habit) = self.selected_habit() else {
+            return v_flex()
+                .gap_2()
+                .child(div().text_lg().child("No habits yet"))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child("Add a habit to start tracking."),
+                )
+                .into_any_element();
+        };
+        let stats = self.stats.get(&habit.id).copied().unwrap_or_default();
+        let (from, _) = month_bounds(self.view_year, self.view_month);
+        let month_done = self
+            .month_values
+            .values()
+            .filter(|value| **value > 0)
+            .count();
+        let today = CivilDate::today();
+        let elapsed = if today.year == self.view_year && today.month == self.view_month {
+            today.day
+        } else {
+            days_in_month(self.view_year, self.view_month)
+        };
+        let rate = if elapsed == 0 {
+            0
+        } else {
+            (month_done * 100) / elapsed as usize
+        };
+        v_flex()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().text_2xl().child(habit.emoji.clone()))
+                    .child(div().text_lg().child(habit.name.clone())),
+            )
+            .child(h_flex().gap_2().children([
+                stat_card("Monthly", &month_done.to_string(), p),
+                stat_card("Total", &stats.total_checkins.to_string(), p),
+                stat_card("Rate", &format!("{rate}%"), p),
+                stat_card("Streak", &stats.streak.to_string(), p),
+            ]))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("hab-prev-month")
+                            .ghost()
+                            .label("‹")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let shifted = CivilDate::new(this.view_year, this.view_month, 1)
+                                    .add_months(-1);
+                                this.view_year = shifted.year;
+                                this.view_month = shifted.month;
+                                this.refresh_data();
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().text_sm().child(format!(
+                        "{} {}",
+                        MONTHS_FULL[(self.view_month as usize).saturating_sub(1)],
+                        self.view_year
+                    )))
+                    .child(
+                        Button::new("hab-next-month")
+                            .ghost()
+                            .label("›")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let shifted = CivilDate::new(this.view_year, this.view_month, 1)
+                                    .add_months(1);
+                                this.view_year = shifted.year;
+                                this.view_month = shifted.month;
+                                this.refresh_data();
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(self.render_month_grid(habit.id, p, cx))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(format!("Habit Log on {from}")),
+            )
+            .child(if self.month_comments.is_empty() {
+                div()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child("No comments this month yet.")
+                    .into_any_element()
+            } else {
+                v_flex()
+                    .id("hab-comments")
+                    .max_h(px(160.))
+                    .overflow_y_scroll()
+                    .gap_1()
+                    .children(self.month_comments.iter().map(|item| {
+                        let date = item.date.clone();
+                        div()
+                            .id(SharedString::from(format!("hab-cmt-{date}")))
+                            .text_sm()
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.edit_comment(date.clone(), cx);
+                            }))
+                            .child(format!("{} — {}", item.date, preview(&item.text)))
+                    }))
+                    .into_any_element()
+            })
+            .into_any_element()
+    }
+
+    fn render_month_grid(
+        &self,
+        habit_id: i64,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let first = CivilDate::new(self.view_year, self.view_month, 1);
+        let pad = weekday_mon0(first);
+        let days = days_in_month(self.view_year, self.view_month);
+        let mut cells: Vec<Option<u32>> = vec![None; pad as usize];
+        cells.extend((1..=days).map(Some));
+        while cells.len() % 7 != 0 {
+            cells.push(None);
+        }
+        v_flex()
+            .gap_1()
+            .child(h_flex().gap_1().children(WEEKDAYS.iter().map(|name| {
+                div()
+                    .w(px(36.))
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(*name)
+            })))
+            .children(cells.chunks(7).enumerate().map(|(row, chunk)| {
+                h_flex()
+                    .gap_1()
+                    .children(chunk.iter().enumerate().map(|(col, day)| match day {
+                        None => div().w(px(36.)).h(px(32.)).into_any_element(),
+                        Some(day) => {
+                            let date = CivilDate::new(self.view_year, self.view_month, *day);
+                            let value = self.month_values.get(&date.format()).copied();
+                            let fill = match value {
+                                Some(v) if v > 0 => p.done,
+                                Some(_) => p.missed,
+                                None => p.tile_bg,
+                            };
+                            let has_comment = self
+                                .month_comments
+                                .iter()
+                                .any(|item| item.date == date.format());
+                            div()
+                                .id(SharedString::from(format!("hab-cal-{row}-{col}")))
+                                .w(px(36.))
+                                .h(px(32.))
+                                .rounded_md()
+                                .bg(fill)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_xs()
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                                    if event.modifiers().shift {
+                                        this.edit_comment(date.format(), cx);
+                                    } else {
+                                        this.toggle_day(habit_id, date, cx);
+                                    }
+                                }))
+                                .child(if has_comment {
+                                    format!("{day}·")
+                                } else {
+                                    day.to_string()
+                                })
+                                .into_any_element()
+                        }
+                    }))
+            }))
+    }
+
+    fn render_habits_page(
+        &self,
+        window: &mut Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let _ = window;
+        v_flex()
+            .size_full()
+            .p_3()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(Input::new(&self.name_input).w(px(220.)))
+                    .child(Input::new(&self.emoji_input).w(px(80.)))
+                    .child(
+                        Button::new("hab-add")
+                            .label("Add")
+                            .on_click(cx.listener(|this, _, _, cx| this.add_habit(cx))),
+                    )
+                    .child(
+                        Button::new("hab-save")
+                            .ghost()
+                            .label("Save selected")
+                            .on_click(cx.listener(|this, _, _, cx| this.save_selected(cx))),
+                    )
+                    .child(
+                        Button::new("hab-archive")
+                            .ghost()
+                            .label("Archive")
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.archive_selected(true, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("hab-unarchive")
+                            .ghost()
+                            .label("Unarchive")
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.archive_selected(false, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("hab-delete")
+                            .ghost()
+                            .label("Delete")
+                            .on_click(cx.listener(|this, _, _, cx| this.delete_selected(cx))),
+                    )
+                    .child(
+                        Button::new("hab-show-arch")
+                            .ghost()
+                            .label(if self.show_archived {
+                                "Hide archived"
+                            } else {
+                                "Show archived"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_archived = !this.show_archived;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .gap_3()
+                    .child(
+                        v_flex()
+                            .id("hab-table")
+                            .w(relative(0.42))
+                            .h_full()
+                            .overflow_y_scroll()
+                            .gap_1()
+                            .children(
+                                self.habits
+                                    .iter()
+                                    .chain(self.archived.iter().filter(|_| self.show_archived))
+                                    .map(|habit| {
+                                        let id = habit.id;
+                                        let selected = self.selected == Some(id);
+                                        h_flex()
+                                            .id(SharedString::from(format!("hab-tbl-{id}")))
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .when(selected, |el| el.bg(p.selection))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.select_habit(id, cx);
+                                                if let Some(habit) = this.selected_habit() {
+                                                    this.name_input.update(cx, |input, cx| {
+                                                        input.set_value(
+                                                            habit.name.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    });
+                                                    this.emoji_input.update(cx, |input, cx| {
+                                                        input.set_value(
+                                                            habit.emoji.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    });
+                                                }
+                                            }))
+                                            .child(div().w(px(28.)).child(habit.emoji.clone()))
+                                            .child(div().flex_1().child(habit.name.clone()))
+                                            .child(
+                                                div().text_xs().text_color(p.text_secondary).child(
+                                                    if habit.is_bool { "bool" } else { "count" },
+                                                ),
+                                            )
+                                    }),
+                            ),
+                    )
+                    .child(
+                        v_flex()
+                            .id("hab-process")
+                            .flex_1()
+                            .h_full()
+                            .overflow_y_scroll()
+                            .gap_1()
+                            .children(self.process_rows.iter().map(|row| {
+                                let id = row.id;
+                                h_flex()
+                                    .id(SharedString::from(format!("hab-proc-{id}")))
+                                    .px_2()
+                                    .py_1()
+                                    .gap_2()
+                                    .child(div().w(px(96.)).text_sm().child(row.date.clone()))
+                                    .child(div().flex_1().child(row.habit_name.clone()))
+                                    .child(div().child(row.value.to_string()))
+                                    .child(
+                                        Button::new(("hab-del-proc", id as usize))
+                                            .ghost()
+                                            .label("×")
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if let Some(db) = this.db.as_ref() {
+                                                    let _ = db.delete_process(id);
+                                                }
+                                                this.refresh_data();
+                                                cx.notify();
+                                            })),
+                                    )
+                            })),
+                    ),
+            )
+    }
+
+    fn render_charts(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .size_full()
+            .p_3()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("hab-prev-year")
+                            .ghost()
+                            .label("‹")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.chart_year -= 1;
+                                this.refresh_data();
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().child(self.chart_year.to_string()))
+                    .child(
+                        Button::new("hab-next-year")
+                            .ghost()
+                            .label("›")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.chart_year += 1;
+                                this.refresh_data();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div().text_sm().text_color(p.text_secondary).child(
+                            self.selected_habit()
+                                .map(|habit| habit.name.clone())
+                                .unwrap_or_else(|| "Select a habit".into()),
+                        ),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .id("hab-heat")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .gap_2()
+                    .children((1..=12).map(|month| {
+                        let days = days_in_month(self.chart_year, month);
+                        h_flex()
+                            .gap_1()
+                            .items_center()
+                            .child(
+                                div()
+                                    .w(px(36.))
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child(MONTHS_FULL[(month as usize) - 1][..3].to_string()),
+                            )
+                            .children((1..=days).map(|day| {
+                                let date = CivilDate::new(self.chart_year, month, day).format();
+                                let value = self.year_values.get(&date).copied().unwrap_or(0);
+                                let fill = if value > 0 { p.done } else { p.tile_bg };
+                                div().w(px(10.)).h(px(10.)).rounded_sm().bg(fill)
+                            }))
+                    })),
+            )
+    }
+
+    fn render_ticktick(&self, p: &Palette) -> impl IntoElement {
+        if !self.ticktick.error.is_empty() {
+            return v_flex()
+                .p_3()
+                .child(div().text_sm().child(self.ticktick.error.clone()))
+                .into_any_element();
+        }
+        v_flex()
+            .size_full()
+            .p_3()
+            .gap_2()
+            .child(h_flex().gap_2().children([
+                stat_card("Completed", &self.ticktick.total.to_string(), p),
+                stat_card("Today", &self.ticktick.today.to_string(), p),
+                stat_card("Last 30 days", &self.ticktick.last_30.to_string(), p),
+            ]))
+            .child(
+                v_flex()
+                    .id("hab-tt")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .gap_1()
+                    .children(self.ticktick.by_project.iter().map(|(name, count)| {
+                        h_flex()
+                            .justify_between()
+                            .child(div().text_sm().child(name.clone()))
+                            .child(div().text_sm().child(count.to_string()))
+                    })),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for HabitsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let page = match self.page {
+            Page::Dashboard => self.render_dashboard(&p, cx).into_any_element(),
+            Page::Habits => self.render_habits_page(window, &p, cx).into_any_element(),
+            Page::Charts => self.render_charts(&p, cx).into_any_element(),
+            Page::TickTick => self.render_ticktick(&p).into_any_element(),
+        };
+        v_flex()
+            .size_full()
+            .bg(p.window_bg)
+            .child(self.render_titlebar(window, cx))
+            .child(
+                h_flex().w_full().px_3().pt_2().child(
+                    TabBar::new("hab-tabs")
+                        .underline()
+                        .selected_index(self.page.index())
+                        .children([
+                            Tab::new().label("Dashboard"),
+                            Tab::new().label("Habits"),
+                            Tab::new().label("Charts"),
+                            Tab::new().label("TickTick"),
+                        ])
+                        .on_click(cx.listener(|this, index: &usize, _, cx| {
+                            this.page = Page::from_index(*index);
+                            this.refresh_data();
+                            cx.notify();
+                        })),
+                ),
+            )
+            .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(self.status.clone()),
+            )
+    }
+}
+
+fn stat_card(label: &str, value: &str, p: &Palette) -> impl IntoElement {
+    v_flex()
+        .flex_1()
+        .p_2()
+        .rounded_md()
+        .bg(p.tile_bg)
+        .border_1()
+        .border_color(p.border)
+        .child(
+            div()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(label.to_string()),
+        )
+        .child(div().text_lg().child(value.to_string()))
+}
+
+fn preview(text: &str) -> String {
+    let flat = text.replace('\n', " ");
+    if flat.chars().count() <= 72 {
+        flat
+    } else {
+        flat.chars().take(72).collect::<String>() + "…"
+    }
+}
+
+fn weekday_mon0(date: CivilDate) -> u32 {
+    // 1970-01-01 was Thursday.
+    let mut days = 0_i32;
+    let mut year = 1970;
+    while year < date.year {
+        days += if is_leap(year) { 366 } else { 365 };
+        year += 1;
+    }
+    while year > date.year {
+        year -= 1;
+        days -= if is_leap(year) { 366 } else { 365 };
+    }
+    for month in 1..date.month {
+        days += days_in_month(date.year, month) as i32;
+    }
+    days += date.day as i32 - 1;
+    ((days + 3).rem_euclid(7)) as u32
+}
+
+fn is_leap(year: i32) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+pub fn open_habits_window(
+    dark: bool,
+    icon_path: PathBuf,
+    project_root: PathBuf,
+    cx: &mut App,
+) -> Task<anyhow::Result<AnyWindowHandle>> {
+    let mut options = TitleBar::window_options();
+    options.window_bounds = Some(crate::window_placement::app_window_bounds(cx));
+    options.window_background = WindowBackgroundAppearance::MicaBackdrop;
+    options.window_min_size = Some(size(px(1100.), px(720.)));
+    if let Some(titlebar) = options.titlebar.as_mut() {
+        titlebar.title = Some(WINDOW_TITLE.into());
+    }
+    let open = gpui_kit::open_window(options, cx, move |window, cx| {
+        window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        if icon_path.is_file() {
+            let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
+        }
+        let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
+        cx.new(|cx| HabitsView::new(caption_icon, project_root, dark, window, cx))
+    });
+    cx.spawn(async move |_| {
+        let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        Ok(handle)
+    })
+}

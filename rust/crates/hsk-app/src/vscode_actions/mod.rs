@@ -1,7 +1,7 @@
 //! Native VS Code tray actions — Python `actions/vscode` parity.
 
-mod backup;
-mod editors;
+pub(crate) mod backup;
+pub(crate) mod editors;
 mod notes;
 mod npm;
 mod save_commands;

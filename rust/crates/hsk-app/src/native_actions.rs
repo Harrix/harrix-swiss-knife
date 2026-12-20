@@ -5,11 +5,9 @@ use gpui_kit::*;
 /// Run a catalog action in Rust. Returns `false` when `main` already handled it
 /// or the id is unknown.
 pub fn run(cx: &mut App, action_id: &str) -> bool {
-    let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
+    if cx.try_global::<crate::AppGlobals>().is_none() {
         return false;
-    };
-    let root = globals.project_root();
-    let dark = globals.dark();
+    }
     if crate::android::run(cx, action_id) {
         return true;
     }
@@ -49,7 +47,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             true
         }
         "OnHabits" => {
-            crate::tracker_apps::open_habits(cx, root, dark);
+            crate::show_or_open_habits_window(cx);
             true
         }
         "OnBeatSaber" => {
