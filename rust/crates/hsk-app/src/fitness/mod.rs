@@ -424,6 +424,11 @@ struct FitnessView {
     weight_scroll: ScrollHandle,
     stats_scroll: ScrollHandle,
     chart_types_scroll: ScrollHandle,
+    form_w: f32,
+    exercises_w: f32,
+    charts_w: f32,
+    catalog_w: f32,
+    split_drag: Option<crate::splitter::Drag>,
 }
 
 #[derive(Clone)]
@@ -571,7 +576,7 @@ impl FitnessView {
 
         let mut view = Self {
             caption_icon,
-            project_root,
+            project_root: project_root.clone(),
             dark,
             presentation_mode: false,
             presentation_db: None,
@@ -666,6 +671,27 @@ impl FitnessView {
             weight_scroll: ScrollHandle::new(),
             stats_scroll: ScrollHandle::new(),
             chart_types_scroll: ScrollHandle::new(),
+            form_w: crate::splitter::load_sizes(
+                &project_root,
+                "fitness_sets_splitter_sizes_v1",
+                &[320., 340., 908.],
+            )[0],
+            exercises_w: crate::splitter::load_sizes(
+                &project_root,
+                "fitness_sets_splitter_sizes_v1",
+                &[320., 340., 908.],
+            )[1],
+            charts_w: crate::splitter::load_sizes(
+                &project_root,
+                "fitness_charts_splitter_sizes_v1",
+                &[320., 1248.],
+            )[0],
+            catalog_w: crate::splitter::load_sizes(
+                &project_root,
+                "fitness_exercises_splitter_sizes_v2",
+                &[640., 640.],
+            )[0],
+            split_drag: None,
         };
         view.bind_process_scroll(cx);
         view.reload_all(window, cx);
@@ -674,6 +700,61 @@ impl FitnessView {
 
     fn palette(&self) -> Palette {
         Palette::from_dark(self.dark)
+    }
+
+    fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag else {
+            return;
+        };
+        let Some(x) = crate::splitter::move_x(event) else {
+            self.end_split(window, cx);
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        let next = drag.start_size + (x - drag.start);
+        match (drag.key, drag.handle) {
+            (0, 0) => {
+                let max = viewport - 24. - self.exercises_w - crate::splitter::HANDLE_PX * 2. - 400.;
+                self.form_w = crate::splitter::clamp_size(next, 280., max);
+            }
+            (0, 1) => {
+                let max = viewport - 24. - self.form_w - crate::splitter::HANDLE_PX * 2. - 400.;
+                self.exercises_w = crate::splitter::clamp_size(next, 280., max);
+            }
+            (1, 0) => self.charts_w = crate::splitter::clamp_size(next, 280., viewport - 420.),
+            (2, 0) => self.catalog_w = crate::splitter::clamp_size(next, 280., viewport - 320.),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn end_split(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag.take() else {
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        match drag.key {
+            0 => {
+                let table = (viewport - 24. - self.form_w - self.exercises_w - 16.).max(400.);
+                crate::splitter::save_sizes(
+                    &self.project_root,
+                    "fitness_sets_splitter_sizes_v1",
+                    &[self.form_w, self.exercises_w, table],
+                );
+            }
+            1 => crate::splitter::save_sizes(
+                &self.project_root,
+                "fitness_charts_splitter_sizes_v1",
+                &[self.charts_w, (viewport - self.charts_w - 32.).max(400.)],
+            ),
+            2 => crate::splitter::save_sizes(
+                &self.project_root,
+                "fitness_exercises_splitter_sizes_v2",
+                &[self.catalog_w, (viewport - self.catalog_w - 32.).max(280.)],
+            ),
+            _ => {}
+        }
+        cx.notify();
     }
 
     fn parse_f64(text: &str) -> f64 {
@@ -2095,15 +2176,27 @@ impl FitnessView {
         let names = self.filtered_names(&self.sets_names, cx);
 
 
+        let form_w = self.form_w;
+        let exercises_w = self.exercises_w;
+        let accent = p.accent;
         h_flex()
+            .id("fit-sets-panes")
             .size_full()
             .items_start()
             .overflow_hidden()
-            .gap_3()
             .p_3()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(320.))
+                    .w(px(form_w))
                     .h_full()
                     .flex_shrink_0()
                     .gap_3()
@@ -2231,9 +2324,23 @@ impl FitnessView {
                             .child(self.sets_today.to_string()),
                     )),
             )
+            .child(crate::splitter::handle(
+                "fit-sets-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        0,
+                        0,
+                        this.form_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
-                    .w(px(340.))
+                    .w(px(exercises_w))
                     .h_full()
                     .flex_shrink_0()
                     .gap_2()
@@ -2258,6 +2365,20 @@ impl FitnessView {
                         |this, name, window, cx| this.apply_exercise(&name, window, cx),
                     )),
             )
+            .child(crate::splitter::handle(
+                "fit-sets-h1",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        0,
+                        1,
+                        this.exercises_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -2868,13 +2989,24 @@ impl FitnessView {
             );
         }
 
+        let charts_w = self.charts_w;
+        let accent = p.accent;
         h_flex()
+            .id("fit-charts-panes")
             .size_full()
-            .gap_3()
             .p_3()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(280.))
+                    .w(px(charts_w))
                     .h_full()
                     .flex_shrink_0()
                     .gap_2()
@@ -2911,6 +3043,20 @@ impl FitnessView {
                         )),
                     )),
             )
+            .child(crate::splitter::handle(
+                "fit-charts-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        1,
+                        0,
+                        this.charts_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -3067,14 +3213,26 @@ impl FitnessView {
                     ),
             );
         }
+        let catalog_w = self.catalog_w;
+        let accent = p.accent;
         h_flex()
+            .id("fit-ex-panes")
             .size_full()
-            .gap_3()
             .p_3()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .flex_1()
+                    .w(px(catalog_w))
                     .h_full()
+                    .flex_shrink_0()
                     .min_w_0()
                     .gap_2()
                     .child(
@@ -3130,6 +3288,20 @@ impl FitnessView {
                             )),
                     ),
             )
+            .child(crate::splitter::handle(
+                "fit-ex-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        2,
+                        0,
+                        this.catalog_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -3271,13 +3443,24 @@ impl FitnessView {
                     ),
             );
         }
+        let charts_w = self.charts_w;
+        let accent = p.accent;
         h_flex()
+            .id("fit-weight-panes")
             .size_full()
-            .gap_3()
             .p_3()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(280.))
+                    .w(px(charts_w))
                     .h_full()
                     .flex_shrink_0()
                     .gap_2()
@@ -3352,6 +3535,20 @@ impl FitnessView {
                             )),
                     ),
             )
+            .child(crate::splitter::handle(
+                "fit-weight-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        1,
+                        0,
+                        this.charts_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()

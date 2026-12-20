@@ -148,6 +148,7 @@ pub struct GitCommitView {
     chart_counts: HashMap<CivilDateKey, i32>,
     chart_ready: bool,
     chart_status: String,
+    split_drag: Option<crate::splitter::Drag>,
 }
 
 impl GitCommitView {
@@ -194,6 +195,7 @@ impl GitCommitView {
             chart_counts: HashMap::new(),
             chart_ready: false,
             chart_status: String::new(),
+            split_drag: None,
         };
         view.start_scan(cx);
         view.start_refresh_timer(cx);
@@ -215,6 +217,44 @@ impl GitCommitView {
 
     fn palette(&self) -> Palette {
         Palette::from_dark(self.dark)
+    }
+
+    fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag else {
+            return;
+        };
+        let Some(x) = crate::splitter::move_x(event) else {
+            self.end_split(window, cx);
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        let next = drag.start_size + (x - drag.start);
+        match drag.handle {
+            0 => {
+                let max = viewport - 32. - self.panes[1] - crate::splitter::HANDLE_PX * 2. - 280.;
+                self.panes[0] = crate::splitter::clamp_size(next, 160., max);
+            }
+            1 => {
+                let max = viewport - 32. - self.panes[0] - crate::splitter::HANDLE_PX * 2. - 280.;
+                self.panes[1] = crate::splitter::clamp_size(next, 200., max);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn end_split(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.split_drag.take().is_none() {
+            return;
+        }
+        let viewport = px_f32(window.viewport_size().width);
+        self.panes[2] = (viewport - 32. - self.panes[0] - self.panes[1] - 16.).max(280.);
+        crate::splitter::save_sizes(
+            &self.project_root,
+            "git_dirty_repos_commit_splitter_sizes_v3",
+            &self.panes,
+        );
+        cx.notify();
     }
 
     fn start_scan(&mut self, cx: &mut Context<Self>) {
@@ -857,12 +897,49 @@ impl GitCommitView {
             )
             .child(
                 h_flex()
+                    .id("git-commit-panes")
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .gap_2()
+                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                        this.drag_split(event, window, cx);
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.end_split(window, cx);
+                        }),
+                    )
                     .child(self.render_repos(&p, cx))
+                    .child(crate::splitter::handle(
+                        "git-h0",
+                        p.accent,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            crate::splitter::begin(
+                                &mut this.split_drag,
+                                0,
+                                0,
+                                this.panes[0],
+                                crate::splitter::down_x(event),
+                            );
+                            cx.notify();
+                        }),
+                    ))
                     .child(self.render_middle(&p, cx, is_local, can_commit, can_push, files_empty))
+                    .child(crate::splitter::handle(
+                        "git-h1",
+                        p.accent,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            crate::splitter::begin(
+                                &mut this.split_drag,
+                                0,
+                                1,
+                                this.panes[1],
+                                crate::splitter::down_x(event),
+                            );
+                            cx.notify();
+                        }),
+                    ))
                     .child(self.render_diff(&p, cx, unpushed_note, can_push)),
             )
     }

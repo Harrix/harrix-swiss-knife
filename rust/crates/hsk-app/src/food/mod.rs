@@ -286,6 +286,10 @@ pub(crate) struct FoodView {
     stats_scroll: ScrollHandle,
     heatmap_scroll: ScrollHandle,
     recipes_scroll: ScrollHandle,
+    form_w: f32,
+    items_w: f32,
+    stats_w: f32,
+    split_drag: Option<crate::splitter::Drag>,
 }
 
 #[derive(Clone)]
@@ -432,7 +436,7 @@ impl FoodView {
 
         let mut view = Self {
             caption_icon,
-            project_root,
+            project_root: project_root.clone(),
             lucide_dir: lucide,
             dark,
             presentation_mode: false,
@@ -496,6 +500,22 @@ impl FoodView {
             stats_scroll: ScrollHandle::new(),
             heatmap_scroll: ScrollHandle::new(),
             recipes_scroll: ScrollHandle::new(),
+            form_w: crate::splitter::load_sizes(
+                &project_root,
+                "food_log_splitter_sizes_v1",
+                &[320., 280., 968.],
+            )[0],
+            items_w: crate::splitter::load_sizes(
+                &project_root,
+                "food_log_splitter_sizes_v1",
+                &[320., 280., 968.],
+            )[1],
+            stats_w: crate::splitter::load_sizes(
+                &project_root,
+                "food_stats_splitter_sizes_v1",
+                &[480., 1088.],
+            )[0],
+            split_drag: None,
         };
         view.bind_log_scroll(cx);
         view.reload_all(cx);
@@ -504,6 +524,55 @@ impl FoodView {
 
     fn palette(&self) -> Palette {
         Palette::from_dark(self.dark)
+    }
+
+    fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag else {
+            return;
+        };
+        let Some(x) = crate::splitter::move_x(event) else {
+            self.end_split(window, cx);
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        let next = drag.start_size + (x - drag.start);
+        match (drag.key, drag.handle) {
+            (0, 0) => {
+                let max = viewport - 24. - self.items_w - crate::splitter::HANDLE_PX * 2. - 400.;
+                self.form_w = crate::splitter::clamp_size(next, 280., max);
+            }
+            (0, 1) => {
+                let max = viewport - 24. - self.form_w - crate::splitter::HANDLE_PX * 2. - 400.;
+                self.items_w = crate::splitter::clamp_size(next, 240., max);
+            }
+            (1, 0) => self.stats_w = crate::splitter::clamp_size(next, 280., viewport - 420.),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn end_split(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag.take() else {
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        match drag.key {
+            0 => {
+                let table = (viewport - 24. - self.form_w - self.items_w - 16.).max(400.);
+                crate::splitter::save_sizes(
+                    &self.project_root,
+                    "food_log_splitter_sizes_v1",
+                    &[self.form_w, self.items_w, table],
+                );
+            }
+            1 => crate::splitter::save_sizes(
+                &self.project_root,
+                "food_stats_splitter_sizes_v1",
+                &[self.stats_w, (viewport - self.stats_w - 32.).max(400.)],
+            ),
+            _ => {}
+        }
+        cx.notify();
     }
 
     fn reload_all(&mut self, cx: &mut Context<Self>) {
@@ -1525,15 +1594,27 @@ impl FoodView {
             format!("Filter ({advanced_count})")
         };
 
+        let form_w = self.form_w;
+        let items_w = self.items_w;
+        let accent = p.accent;
         h_flex()
+            .id("food-log-panes")
             .size_full()
             .items_start()
             .overflow_hidden()
-            .gap_3()
             .p_3()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(360.))
+                    .w(px(form_w))
                     .h_full()
                     .flex_shrink_0()
                     .gap_3()
@@ -1776,9 +1857,23 @@ impl FoodView {
                         p,
                     )),
             )
+            .child(crate::splitter::handle(
+                "food-log-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        0,
+                        0,
+                        this.form_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
-                    .w(px(280.))
+                    .w(px(items_w))
                     .h_full()
                     .flex_shrink_0()
                     .gap_1()
@@ -1791,6 +1886,20 @@ impl FoodView {
                     ))
                     .child(self.render_food_items(catalog_ids, p, cx)),
             )
+            .child(crate::splitter::handle(
+                "food-log-h1",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        0,
+                        1,
+                        this.items_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -2189,16 +2298,28 @@ impl FoodView {
             );
         }
 
+        let stats_w = self.stats_w;
+        let accent = p.accent;
         h_flex()
+            .id("food-stats-panes")
             .size_full()
             .items_start()
             .overflow_hidden()
-            .gap_3()
             .p_3()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(280.))
+                    .w(px(stats_w))
                     .h_full()
+                    .flex_shrink_0()
                     .min_h_0()
                     .gap_2()
                     .child(Self::group("Chart", p, radios))
@@ -2226,6 +2347,20 @@ impl FoodView {
                             )),
                     ),
             )
+            .child(crate::splitter::handle(
+                "food-stats-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        1,
+                        0,
+                        this.stats_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()

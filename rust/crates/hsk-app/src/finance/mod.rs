@@ -382,6 +382,14 @@ pub(crate) struct FinanceView {
     date_popup: Option<DateTarget>,
     date_bounds: Bounds<Pixels>,
     cal: SoftCalendarModel,
+    tx_form_w: f32,
+    tx_cat_w: f32,
+    accounts_w: f32,
+    exchange_w: f32,
+    rates_w: f32,
+    charts_w: f32,
+    reports_w: f32,
+    split_drag: Option<crate::splitter::Drag>,
 }
 
 impl FinanceView {
@@ -579,7 +587,7 @@ impl FinanceView {
 
         let mut view = Self {
             caption_icon,
-            project_root,
+            project_root: project_root.clone(),
             dark,
             presentation_mode: false,
             presentation_db: None,
@@ -671,6 +679,42 @@ impl FinanceView {
             date_popup: None,
             date_bounds: Bounds::default(),
             cal: SoftCalendarModel::today(),
+            tx_form_w: crate::splitter::load_sizes(
+                &project_root,
+                "finance_transactions_splitter_sizes_v2",
+                &[320., 290., 958.],
+            )[0],
+            tx_cat_w: crate::splitter::load_sizes(
+                &project_root,
+                "finance_transactions_splitter_sizes_v2",
+                &[320., 290., 958.],
+            )[1],
+            accounts_w: crate::splitter::load_sizes(
+                &project_root,
+                "finance_accounts_splitter_sizes_v1",
+                &[300., 1268.],
+            )[0],
+            exchange_w: crate::splitter::load_sizes(
+                &project_root,
+                "finance_exchange_splitter_sizes_v2",
+                &[460., 1108.],
+            )[0],
+            rates_w: crate::splitter::load_sizes(
+                &project_root,
+                "finance_rates_splitter_sizes_v2",
+                &[460., 1108.],
+            )[0],
+            charts_w: crate::splitter::load_sizes(
+                &project_root,
+                "finance_charts_splitter_sizes_v3",
+                &[460., 1108.],
+            )[0],
+            reports_w: crate::splitter::load_sizes(
+                &project_root,
+                "finance_reports_splitter_sizes_v1",
+                &[300., 1268.],
+            )[0],
+            split_drag: None,
         };
         view.bind_tx_scroll(cx);
         view.reload_all(window, cx);
@@ -679,6 +723,79 @@ impl FinanceView {
 
     fn palette(&self) -> Palette {
         Palette::from_dark(self.dark)
+    }
+
+    fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag else {
+            return;
+        };
+        let Some(x) = crate::splitter::move_x(event) else {
+            self.end_split(window, cx);
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        let next = drag.start_size + (x - drag.start);
+        match (drag.key, drag.handle) {
+            (0, 0) => {
+                let max = viewport - 16. - self.tx_cat_w - crate::splitter::HANDLE_PX * 2. - 400.;
+                self.tx_form_w = crate::splitter::clamp_size(next, 280., max);
+            }
+            (0, 1) => {
+                let max = viewport - 16. - self.tx_form_w - crate::splitter::HANDLE_PX * 2. - 400.;
+                self.tx_cat_w = crate::splitter::clamp_size(next, 260., max);
+            }
+            (1, 0) => self.accounts_w = crate::splitter::clamp_size(next, 220., viewport - 420.),
+            (2, 0) => self.exchange_w = crate::splitter::clamp_size(next, 280., viewport - 420.),
+            (3, 0) => self.rates_w = crate::splitter::clamp_size(next, 280., viewport - 420.),
+            (4, 0) => self.charts_w = crate::splitter::clamp_size(next, 280., viewport - 420.),
+            (5, 0) => self.reports_w = crate::splitter::clamp_size(next, 220., viewport - 420.),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn end_split(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag.take() else {
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        match drag.key {
+            0 => {
+                let table = (viewport - 16. - self.tx_form_w - self.tx_cat_w - 16.).max(400.);
+                crate::splitter::save_sizes(
+                    &self.project_root,
+                    "finance_transactions_splitter_sizes_v2",
+                    &[self.tx_form_w, self.tx_cat_w, table],
+                );
+            }
+            1 => crate::splitter::save_sizes(
+                &self.project_root,
+                "finance_accounts_splitter_sizes_v1",
+                &[self.accounts_w, (viewport - self.accounts_w - 24.).max(400.)],
+            ),
+            2 => crate::splitter::save_sizes(
+                &self.project_root,
+                "finance_exchange_splitter_sizes_v2",
+                &[self.exchange_w, (viewport - self.exchange_w - 24.).max(400.)],
+            ),
+            3 => crate::splitter::save_sizes(
+                &self.project_root,
+                "finance_rates_splitter_sizes_v2",
+                &[self.rates_w, (viewport - self.rates_w - 24.).max(400.)],
+            ),
+            4 => crate::splitter::save_sizes(
+                &self.project_root,
+                "finance_charts_splitter_sizes_v3",
+                &[self.charts_w, (viewport - self.charts_w - 24.).max(400.)],
+            ),
+            5 => crate::splitter::save_sizes(
+                &self.project_root,
+                "finance_reports_splitter_sizes_v1",
+                &[self.reports_w, (viewport - self.reports_w - 24.).max(400.)],
+            ),
+            _ => {}
+        }
+        cx.notify();
     }
 
     fn selected_text(select: &Entity<SelectState<SearchableVec<String>>>, cx: &App) -> String {
@@ -1986,13 +2103,26 @@ impl FinanceView {
         let today_text = format_amount_with_currency(self.today_expense, &self.default_symbol);
         let yesterday_text =
             format_amount_with_currency(self.yesterday_expense, &self.default_symbol);
+        let form_w = self.tx_form_w;
+        let cat_w = self.tx_cat_w;
+        let accent = p.accent;
         h_flex()
+            .id("fin-tx-panes")
             .size_full()
-            .gap_2()
             .p_2()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(392.))
+                    .w(px(form_w))
+                    .flex_shrink_0()
                     .h_full()
                     .gap_2()
                     .child(Self::group(
@@ -2107,9 +2237,24 @@ impl FinanceView {
                             .child(Self::summary_card("Yesterday", &yesterday_text, false, p)),
                     ),
             )
+            .child(crate::splitter::handle(
+                "fin-tx-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        0,
+                        0,
+                        this.tx_form_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
-                    .w(px(290.))
+                    .w(px(cat_w))
+                    .flex_shrink_0()
                     .h_full()
                     .gap_2()
                     .child(
@@ -2121,6 +2266,20 @@ impl FinanceView {
                     )
                     .child(self.render_category_list(p, cx)),
             )
+            .child(crate::splitter::handle(
+                "fin-tx-h1",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        0,
+                        1,
+                        this.tx_cat_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -2578,13 +2737,25 @@ impl FinanceView {
     }
 
     fn render_accounts(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let left = self.accounts_w;
+        let accent = p.accent;
         h_flex()
+            .id("fin-acc-panes")
             .size_full()
-            .gap_2()
             .p_2()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(300.))
+                    .w(px(left))
+                    .flex_shrink_0()
                     .h_full()
                     .gap_2()
                     .child(Self::group(
@@ -2717,6 +2888,20 @@ impl FinanceView {
                         ),
                     ),
             )
+            .child(crate::splitter::handle(
+                "fin-acc-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        1,
+                        0,
+                        this.accounts_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
     }
 
     fn render_exchange(
@@ -2725,12 +2910,23 @@ impl FinanceView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let left = self.exchange_w;
+        let accent = p.accent;
         h_flex()
+            .id("fin-ex-panes")
             .size_full()
-            .gap_2()
             .p_2()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
-                v_flex().w(px(440.)).h_full().child(Self::group(
+                v_flex().w(px(left)).flex_shrink_0().h_full().child(Self::group(
                     "Currency Exchange",
                     p,
                     v_flex()
@@ -2818,6 +3014,20 @@ impl FinanceView {
                         )),
                 )),
             )
+            .child(crate::splitter::handle(
+                "fin-ex-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        2,
+                        0,
+                        this.exchange_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -2937,13 +3147,25 @@ impl FinanceView {
             .map(|currency| currency.name.clone())
             .unwrap_or_else(|| series_code.clone());
         let chart_title = format!("Exchange Rate: {series_code} to USD ({series_name})");
+        let left = self.rates_w;
+        let accent = p.accent;
         h_flex()
+            .id("fin-rates-panes")
             .size_full()
-            .gap_2()
             .p_2()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(380.))
+                    .w(px(left))
+                    .flex_shrink_0()
                     .h_full()
                     .gap_2()
                     .child(Self::group(
@@ -3094,6 +3316,20 @@ impl FinanceView {
                             ),
                     )),
             )
+            .child(crate::splitter::handle(
+                "fin-rates-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        3,
+                        0,
+                        this.rates_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -3185,13 +3421,25 @@ impl FinanceView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let left = self.charts_w;
+        let accent = p.accent;
         h_flex()
+            .id("fin-charts-panes")
             .size_full()
-            .gap_2()
             .p_2()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(440.))
+                    .w(px(left))
+                    .flex_shrink_0()
                     .h_full()
                     .gap_2()
                     .child(Self::group(
@@ -3281,6 +3529,20 @@ impl FinanceView {
                         ),
                     ),
             )
+            .child(crate::splitter::handle(
+                "fin-charts-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        4,
+                        0,
+                        this.charts_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -3422,13 +3684,25 @@ impl FinanceView {
     }
 
     fn render_reports(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let left = self.reports_w;
+        let accent = p.accent;
         h_flex()
+            .id("fin-reports-panes")
             .size_full()
-            .gap_2()
             .p_2()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(300.))
+                    .w(px(left))
+                    .flex_shrink_0()
                     .h_full()
                     .gap_2()
                     .child(Self::group(
@@ -3489,6 +3763,20 @@ impl FinanceView {
                             ),
                     )),
             )
+            .child(crate::splitter::handle(
+                "fin-reports-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        5,
+                        0,
+                        this.reports_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex().flex_1().min_w_0().h_full().child(
                     crate::scroll_pane::both(

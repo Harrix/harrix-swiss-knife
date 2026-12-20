@@ -144,6 +144,11 @@ pub struct BeatSaberView {
     status: String,
     covers: HashMap<String, Arc<RenderImage>>,
     busy: bool,
+    album_detail_w: f32,
+    album_detail_dragged: bool,
+    scores_preview_w: f32,
+    chart_filter_w: f32,
+    split_drag: Option<crate::splitter::Drag>,
 }
 
 impl BeatSaberView {
@@ -201,6 +206,11 @@ impl BeatSaberView {
             status: String::new(),
             covers: HashMap::new(),
             busy: false,
+            album_detail_w: 420.,
+            album_detail_dragged: false,
+            scores_preview_w: 360.,
+            chart_filter_w: 200.,
+            split_drag: None,
         };
         view.reload_all();
         view
@@ -208,6 +218,35 @@ impl BeatSaberView {
 
     fn palette(&self) -> Palette {
         Palette::from_dark(self.dark)
+    }
+
+    fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag else {
+            return;
+        };
+        let Some(x) = crate::splitter::move_x(event) else {
+            self.end_split(window, cx);
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        // Right-hand panes grow when the handle moves left.
+        let next = drag.start_size - (x - drag.start);
+        match drag.key {
+            0 => self.album_detail_w = crate::splitter::clamp_size(next, 240., viewport - 360.),
+            1 => self.scores_preview_w = crate::splitter::clamp_size(next, 220., viewport - 360.),
+            2 => {
+                let left = drag.start_size + (x - drag.start);
+                self.chart_filter_w = crate::splitter::clamp_size(left, 160., viewport - 360.);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn end_split(&mut self, _window: &Window, cx: &mut Context<Self>) {
+        if self.split_drag.take().is_some() {
+            cx.notify();
+        }
     }
 
     fn reload_all(&mut self) {
@@ -745,7 +784,16 @@ impl BeatSaberView {
             )
     }
 
-    fn render_albums(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn album_detail_width(&self, window: &Window) -> f32 {
+        if self.album_detail_dragged {
+            return self.album_detail_w;
+        }
+        // Python albums splitter stretch is 3:2, so the detail pane keeps about 2/5 of the row.
+        let viewport = px_f32(window.viewport_size().width);
+        crate::splitter::clamp_size(viewport * 2.0 / 5.0, 240., viewport - 360.)
+    }
+
+    fn render_albums(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let packs = self.packs.clone();
         let mut grid = h_flex().flex_wrap().gap_1().p_2();
@@ -799,9 +847,21 @@ impl BeatSaberView {
                     ),
             );
         }
+        let detail_w = self.album_detail_width(window);
+        let accent = p.accent;
         h_flex()
+            .id("bs-albums-panes")
             .size_full()
             .items_start()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 div()
                     .id("albums-grid")
@@ -812,10 +872,27 @@ impl BeatSaberView {
                     .overflow_y_scroll()
                     .child(grid),
             )
+            .child(crate::splitter::handle(
+                "bs-albums-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    let start = this.album_detail_width(window);
+                    this.album_detail_w = start;
+                    this.album_detail_dragged = true;
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        0,
+                        0,
+                        start,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 div()
                     .id("album-detail")
-                    .w(px(420.))
+                    .w(px(detail_w))
                     .flex_shrink_0()
                     .min_h_0()
                     .h_full()
@@ -1007,8 +1084,20 @@ impl BeatSaberView {
         if let Some(path) = preview.clone() {
             self.load_cover(&path);
         }
+        let preview_w = self.scores_preview_w;
+        let accent = self.palette().accent;
         h_flex()
+            .id("bs-scores-panes")
             .size_full()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 div()
                     .id("scores-table")
@@ -1020,9 +1109,23 @@ impl BeatSaberView {
                     .child(table),
             )
             .when(self.score_mode == ScoreMode::Places, |el| {
-                el.child(
+                el.child(crate::splitter::handle(
+                    "bs-scores-h0",
+                    accent,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        crate::splitter::begin(
+                            &mut this.split_drag,
+                            1,
+                            0,
+                            this.scores_preview_w,
+                            crate::splitter::down_x(event),
+                        );
+                        cx.notify();
+                    }),
+                ))
+                .child(
                     v_flex()
-                        .w(px(360.))
+                        .w(px(preview_w))
                         .flex_shrink_0()
                         .h_full()
                         .p_3()
@@ -1037,14 +1140,25 @@ impl BeatSaberView {
 
     fn render_charts(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
+        let filter_w = self.chart_filter_w;
+        let accent = p.accent;
         h_flex()
+            .id("bs-charts-panes")
             .size_full()
             .items_start()
             .p_3()
-            .gap_3()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(px(200.))
+                    .w(px(filter_w))
                     .flex_shrink_0()
                     .h_full()
                     .gap_2()
@@ -1057,6 +1171,20 @@ impl BeatSaberView {
                     .child(chart_radio("heatmap", "Heatmap", self.chart_kind == ChartKind::Heatmap, cx))
                     .child(chart_radio("calories", "Calories", self.chart_kind == ChartKind::Calories, cx)),
             )
+            .child(crate::splitter::handle(
+                "bs-charts-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        2,
+                        0,
+                        this.chart_filter_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 div()
                     .id("charts-body")
@@ -1307,7 +1435,7 @@ impl Render for BeatSaberView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let page = match self.page {
-            Page::Albums => self.render_albums(cx).into_any_element(),
+            Page::Albums => self.render_albums(window, cx).into_any_element(),
             Page::Scores => self.render_scores(cx).into_any_element(),
             Page::Charts => self.render_charts(cx).into_any_element(),
         };

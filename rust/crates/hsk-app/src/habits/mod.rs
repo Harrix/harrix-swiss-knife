@@ -164,6 +164,10 @@ struct HabitsView {
     process_scroll: ScrollHandle,
     heat_scroll: ScrollHandle,
     ticktick_scroll: ScrollHandle,
+    dashboard_w: f32,
+    habits_w: f32,
+    charts_w: f32,
+    split_drag: Option<crate::splitter::Drag>,
 }
 
 impl HabitsView {
@@ -193,7 +197,7 @@ impl HabitsView {
             crate::config::load_app_config(&project_root).unwrap_or(serde_json::Value::Null);
         let mut view = Self {
             caption_icon,
-            project_root,
+            project_root: project_root.clone(),
             dark,
             presentation_mode: false,
             presentation_db: None,
@@ -222,6 +226,18 @@ impl HabitsView {
             process_scroll: ScrollHandle::new(),
             heat_scroll: ScrollHandle::new(),
             ticktick_scroll: ScrollHandle::new(),
+            dashboard_w: crate::splitter::load_sizes(
+                &project_root,
+                "habits_dashboard_splitter_sizes_v1",
+                &[720., 480.],
+            )[0],
+            habits_w: 350.,
+            charts_w: crate::splitter::load_sizes(
+                &project_root,
+                "habits_charts_splitter_sizes_v2",
+                &[280., 1348.],
+            )[0],
+            split_drag: None,
         };
         view.reload(cx);
         view
@@ -229,6 +245,51 @@ impl HabitsView {
 
     fn palette(&self) -> Palette {
         Palette::from_dark(self.dark)
+    }
+
+    fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag else {
+            return;
+        };
+        let Some(x) = crate::splitter::move_x(event) else {
+            self.end_split(window, cx);
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        let next = drag.start_size + (x - drag.start);
+        match drag.key {
+            0 => self.dashboard_w = crate::splitter::clamp_size(next, 280., viewport - 280.),
+            1 => self.habits_w = crate::splitter::clamp_size(next, 240., viewport - 280.),
+            2 => self.charts_w = crate::splitter::clamp_size(next, 200., viewport - 280.),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn end_split(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag.take() else {
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        match drag.key {
+            0 => crate::splitter::save_sizes(
+                &self.project_root,
+                "habits_dashboard_splitter_sizes_v1",
+                &[self.dashboard_w, (viewport - self.dashboard_w - 16.).max(240.)],
+            ),
+            1 => crate::splitter::save_sizes(
+                &self.project_root,
+                "habits_process_splitter_sizes_v1",
+                &[self.habits_w, (viewport - self.habits_w - 24.).max(240.)],
+            ),
+            2 => crate::splitter::save_sizes(
+                &self.project_root,
+                "habits_charts_splitter_sizes_v2",
+                &[self.charts_w, (viewport - self.charts_w - 24.).max(280.)],
+            ),
+            _ => {}
+        }
+        cx.notify();
     }
 
     fn selected_habit(&self) -> Option<&Habit> {
@@ -551,11 +612,24 @@ impl HabitsView {
         let today = CivilDate::today();
         let week = last_seven_days(today);
         let habit_count = self.habits.len().max(1);
+        let dashboard_w = self.dashboard_w;
+        let accent = p.accent;
         h_flex()
+            .id("hab-dash-panes")
             .size_full()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
                 v_flex()
-                    .w(relative(0.58))
+                    .w(px(dashboard_w))
+                    .flex_shrink_0()
                     .h_full()
                     .min_h_0()
                     .p_3()
@@ -616,6 +690,20 @@ impl HabitsView {
                         )
                     }),
             )
+            .child(crate::splitter::handle(
+                "hab-dash-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        0,
+                        0,
+                        this.dashboard_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -960,14 +1048,24 @@ impl HabitsView {
             )
             .child(
                 h_flex()
+                    .id("hab-process-panes")
                     .flex_1()
                     .min_h_0()
-                    .gap_3()
+                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                        this.drag_split(event, window, cx);
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.end_split(window, cx);
+                        }),
+                    )
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .w(relative(0.42))
+                            .w(px(self.habits_w))
+                            .flex_shrink_0()
                             .h_full()
                             .min_h_0()
                             .child(crate::scroll_pane::vertical(
@@ -1030,6 +1128,20 @@ impl HabitsView {
                                 ),
                             )),
                     )
+                    .child(crate::splitter::handle(
+                        "hab-process-h0",
+                        p.accent,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            crate::splitter::begin(
+                                &mut this.split_drag,
+                                1,
+                                0,
+                                this.habits_w,
+                                crate::splitter::down_x(event),
+                            );
+                            cx.notify();
+                        }),
+                    ))
                     .child(
                         div().flex().flex_col().flex_1().h_full().min_h_0().child(
                             crate::scroll_pane::vertical(
@@ -1072,11 +1184,28 @@ impl HabitsView {
     }
 
     fn render_charts(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
+        let charts_w = self.charts_w;
+        let accent = p.accent;
+        h_flex()
+            .id("hab-charts-panes")
             .size_full()
             .p_3()
-            .gap_2()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
             .child(
+                v_flex()
+                    .w(px(charts_w))
+                    .flex_shrink_0()
+                    .h_full()
+                    .gap_2()
+                    .child(
                 h_flex()
                     .gap_2()
                     .child(
@@ -1107,30 +1236,51 @@ impl HabitsView {
                                 .unwrap_or_else(|| "Select a habit".into()),
                         ),
                     ),
+                    ),
             )
-            .child(crate::scroll_pane::vertical(
-                "hab-heat",
-                &self.heat_scroll,
-                v_flex().w_full().gap_2().children((1..=12).map(|month| {
-                    let days = days_in_month(self.chart_year, month);
-                    h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            div()
-                                .w(px(36.))
-                                .text_xs()
-                                .text_color(p.text_secondary)
-                                .child(MONTHS_FULL[(month as usize) - 1][..3].to_string()),
-                        )
-                        .children((1..=days).map(|day| {
-                            let date = CivilDate::new(self.chart_year, month, day).format();
-                            let value = self.year_values.get(&date).copied().unwrap_or(0);
-                            let fill = if value > 0 { p.done } else { p.tile_bg };
-                            div().w(px(10.)).h(px(10.)).rounded_sm().bg(fill)
-                        }))
-                })),
+            .child(crate::splitter::handle(
+                "hab-charts-h0",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        2,
+                        0,
+                        this.charts_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
             ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(crate::scroll_pane::vertical(
+                        "hab-heat",
+                        &self.heat_scroll,
+                        v_flex().w_full().gap_2().children((1..=12).map(|month| {
+                            let days = days_in_month(self.chart_year, month);
+                            h_flex()
+                                .gap_1()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .w(px(36.))
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child(MONTHS_FULL[(month as usize) - 1][..3].to_string()),
+                                )
+                                .children((1..=days).map(|day| {
+                                    let date = CivilDate::new(self.chart_year, month, day).format();
+                                    let value = self.year_values.get(&date).copied().unwrap_or(0);
+                                    let fill = if value > 0 { p.done } else { p.tile_bg };
+                                    div().w(px(10.)).h(px(10.)).rounded_sm().bg(fill)
+                                }))
+                        })),
+                    )),
+            )
     }
 
     fn render_ticktick(&self, p: &Palette) -> impl IntoElement {

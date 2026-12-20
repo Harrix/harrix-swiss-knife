@@ -32,8 +32,6 @@ use crate::icons_model::{GridTile, IconFamily, IconsSnapshot, ViewMode};
 use crate::icons_thumbs::IconThumbCache;
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
-const SIDEBAR_W: f32 = 220.;
-const VARIANTS_W: f32 = 280.;
 pub const WINDOW_TITLE: &str = "Vector Icons - Harrix Swiss Knife";
 const TILE_GAP: f32 = 8.;
 /// Extra vertical space under each icon tile for title + padding (for row virtualization).
@@ -145,6 +143,10 @@ pub struct IconsView {
     variants_scroll: ScrollHandle,
     thumbs: IconThumbCache,
     _search_sub: Subscription,
+    sidebar_w: f32,
+    variants_w: f32,
+    folders_h: f32,
+    split_drag: Option<crate::splitter::Drag>,
 }
 
 impl IconsView {
@@ -196,13 +198,89 @@ impl IconsView {
             variants_scroll: ScrollHandle::new(),
             thumbs: IconThumbCache::new(),
             _search_sub: search_sub,
+            sidebar_w: 200.,
+            variants_w: 320.,
+            folders_h: 220.,
+            split_drag: None,
         };
+        if let Some(root) = cx
+            .try_global::<crate::AppGlobals>()
+            .map(crate::AppGlobals::project_root)
+        {
+            let main = crate::splitter::load_sizes(&root, "vector_icons_splitter_sizes", &[200., 900., 320.]);
+            view.sidebar_w = main[0];
+            view.variants_w = main[2];
+            view.folders_h =
+                crate::splitter::load_sizes(&root, "vector_icons_left_splitter_sizes", &[220., 280.])[0];
+        }
         view.reload_bootstrap(cx);
         view
     }
 
     fn palette(&self) -> Palette {
         Palette::from_dark(self.dark)
+    }
+
+    fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag else {
+            return;
+        };
+        let viewport = px_f32(window.viewport_size().width);
+        match drag.key {
+            0 | 1 => {
+                let Some(x) = crate::splitter::move_x(event) else {
+                    self.end_split(window, cx);
+                    return;
+                };
+                if drag.key == 0 {
+                    let next = drag.start_size + (x - drag.start);
+                    self.sidebar_w = crate::splitter::clamp_size(next, 140., viewport - self.variants_w - 240.);
+                } else {
+                    let next = drag.start_size - (x - drag.start);
+                    self.variants_w = crate::splitter::clamp_size(next, 180., viewport - self.sidebar_w - 240.);
+                }
+            }
+            2 => {
+                let Some(y) = crate::splitter::move_y(event) else {
+                    self.end_split(window, cx);
+                    return;
+                };
+                let next = drag.start_size + (y - drag.start);
+                let height = px_f32(window.viewport_size().height);
+                self.folders_h = crate::splitter::clamp_size(next, 80., height - 200.);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn end_split(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag.take() else {
+            return;
+        };
+        if let Some(root) = self.project_root(cx) {
+            let viewport = px_f32(window.viewport_size().width);
+            match drag.key {
+                0 | 1 => {
+                    let grid = (viewport - self.sidebar_w - self.variants_w - 16.).max(200.);
+                    crate::splitter::save_sizes(
+                        &root,
+                        "vector_icons_splitter_sizes",
+                        &[self.sidebar_w, grid, self.variants_w],
+                    );
+                }
+                2 => {
+                    let height = px_f32(window.viewport_size().height);
+                    crate::splitter::save_sizes(
+                        &root,
+                        "vector_icons_left_splitter_sizes",
+                        &[self.folders_h, (height - self.folders_h - 80.).max(80.)],
+                    );
+                }
+                _ => {}
+            }
+        }
+        cx.notify();
     }
 
     fn run_icons_job(&mut self, beautify: bool, cx: &mut Context<Self>) {
@@ -986,8 +1064,8 @@ impl IconsView {
     fn render_grid(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let tiles = self.visible_tiles();
-        let pane_w =
-            (px_f32(window.viewport_size().width) - SIDEBAR_W - VARIANTS_W - 48.).max(200.);
+        let pane_w = (px_f32(window.viewport_size().width) - self.sidebar_w - self.variants_w - 48.)
+            .max(200.);
         let tile = self.snap.icon_size as f32 + 28.;
         let cols = (((pane_w + TILE_GAP) / (tile + TILE_GAP)).floor() as usize).max(1);
         let row_h = tile + TILE_ROW_EXTRA;
@@ -1148,7 +1226,7 @@ impl IconsView {
 
         v_flex()
             .id("icons-variants")
-            .w(px(VARIANTS_W))
+            .w(px(self.variants_w))
             .h_full()
             .border_l_1()
             .border_color(p.border)
@@ -1571,30 +1649,60 @@ impl Render for IconsView {
                             .flex_1()
                             .min_h_0()
                             .overflow_hidden()
+                            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                                this.drag_split(event, window, cx);
+                            }))
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    this.end_split(window, cx);
+                                }),
+                            )
                             .child(
                                 v_flex()
                                     .id("icons-sidebar")
-                                    .w(px(SIDEBAR_W))
+                                    .w(px(self.sidebar_w))
+                                    .flex_shrink_0()
                                     .h_full()
-                                    .border_r_1()
                                     .border_color(p.border)
                                     .bg(p.sidebar_bg)
-                                    .child(self.render_sidebar_list(
-                                        "folders",
-                                        "Folders",
-                                        folder_rows,
-                                        &self.folder_scroll,
-                                        |this, label, cx| {
-                                            this.folder_filter = if label == "All folders" {
-                                                None
-                                            } else {
-                                                Some(label)
-                                            };
-                                            this.category_filter = None;
+                                    .child(
+                                        div()
+                                            .h(px(self.folders_h))
+                                            .flex_shrink_0()
+                                            .min_h_0()
+                                            .overflow_hidden()
+                                            .child(self.render_sidebar_list(
+                                                "folders",
+                                                "Folders",
+                                                folder_rows,
+                                                &self.folder_scroll,
+                                                |this, label, cx| {
+                                                    this.folder_filter = if label == "All folders" {
+                                                        None
+                                                    } else {
+                                                        Some(label)
+                                                    };
+                                                    this.category_filter = None;
+                                                    cx.notify();
+                                                },
+                                                &p,
+                                                cx,
+                                            )),
+                                    )
+                                    .child(crate::splitter::vhandle(
+                                        "icons-left-h0",
+                                        p.accent,
+                                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                            crate::splitter::begin(
+                                                &mut this.split_drag,
+                                                2,
+                                                0,
+                                                this.folders_h,
+                                                crate::splitter::down_y(event),
+                                            );
                                             cx.notify();
-                                        },
-                                        &p,
-                                        cx,
+                                        }),
                                     ))
                                     .child(self.render_sidebar_list(
                                         "categories",
@@ -1614,7 +1722,35 @@ impl Render for IconsView {
                                         cx,
                                     )),
                             )
+                            .child(crate::splitter::handle(
+                                "icons-h0",
+                                p.accent,
+                                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                    crate::splitter::begin(
+                                        &mut this.split_drag,
+                                        0,
+                                        0,
+                                        this.sidebar_w,
+                                        crate::splitter::down_x(event),
+                                    );
+                                    cx.notify();
+                                }),
+                            ))
                             .child(self.render_grid(window, cx))
+                            .child(crate::splitter::handle(
+                                "icons-h1",
+                                p.accent,
+                                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                    crate::splitter::begin(
+                                        &mut this.split_drag,
+                                        1,
+                                        0,
+                                        this.variants_w,
+                                        crate::splitter::down_x(event),
+                                    );
+                                    cx.notify();
+                                }),
+                            ))
                             .child(self.render_variants(cx)),
                     )
                     .child(
