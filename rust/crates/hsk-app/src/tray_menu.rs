@@ -1,131 +1,813 @@
-//! Tray menu hosted by gpui-component `PopupMenu` (Roboto, icons, submenus).
+//! Custom tray menu that mirrors the Python Fluent `QMenu`.
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
-use gpui_kit::component::h_flex;
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::{Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use hsk_win::MenuItem;
 use image::{Frame, RgbaImage};
-use parking_lot::Mutex;
 use smallvec::SmallVec;
+
+use crate::catalog::Catalog;
 
 pub const WINDOW_TITLE: &str = "Tray menu";
 
+const ROW_H: f32 = 28.;
+const SEP_H: f32 = 9.;
+const PAD: f32 = 4.;
 const ICON: f32 = 20.;
 const ICON_RASTER: u32 = 40;
+const MIN_W: f32 = 196.;
+const CHEVRON_W: f32 = 16.;
+const FONT_PX: f32 = 13.;
+const CLI_PX: f32 = 9.;
+const SHADOW: f32 = 10.;
+const OVERLAP: f32 = 6.;
+const SUBMENU_DELAY_MS: u64 = 350;
+const SUBMENU_CLOSE_MS: u64 = 180;
+const TOOLTIP_DELAY_MS: u64 = 550;
 const CLI_MARK: &str = "ꟲᴸᴵ";
+const CLI_TOOLTIP_DEFAULT: &str = "Available via hsk (see --help)";
+const NAME_PREVIEW_MAX: usize = 40;
 
-static SAVED_BACKGROUND: Mutex<Option<Hsla>> = Mutex::new(None);
+#[derive(Clone, Copy)]
+struct Palette {
+    bg: Hsla,
+    stroke: Hsla,
+    text: Hsla,
+    hover: Hsla,
+    divider: Hsla,
+    muted: Hsla,
+}
 
-type IconMap = HashMap<String, Arc<RenderImage>>;
+impl Palette {
+    fn from_dark(dark: bool) -> Self {
+        if dark {
+            Self {
+                bg: rgb(0x282828).into(),
+                stroke: rgba_u32(0x19ffffff).into(),
+                text: rgb(0xffffff).into(),
+                hover: rgba_u32(0x12ffffff).into(),
+                divider: rgba_u32(0x15ffffff).into(),
+                muted: rgba_u32(0xc5ffffff).into(),
+            }
+        } else {
+            Self {
+                bg: rgb(0xf9f9f9).into(),
+                stroke: rgb(0xe5e5e5).into(),
+                text: rgba_u32(0xe4000000).into(),
+                hover: rgba_u32(0x1c000000).into(),
+                divider: rgba_u32(0x14000000).into(),
+                muted: rgba_u32(0x9e000000).into(),
+            }
+        }
+    }
+}
+
+fn rgba_u32(value: u32) -> Rgba {
+    Rgba {
+        r: ((value >> 16) & 0xff) as f32 / 255.,
+        g: ((value >> 8) & 0xff) as f32 / 255.,
+        b: (value & 0xff) as f32 / 255.,
+        a: ((value >> 24) & 0xff) as f32 / 255.,
+    }
+}
+
+#[derive(Clone)]
+struct IdentityEntry {
+    label: String,
+    value: String,
+}
+
+struct IdentityMenu {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    entries: Vec<IdentityEntry>,
+    icon: Option<Arc<RenderImage>>,
+}
+
+struct Tooltip {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    text: String,
+}
 
 pub struct TrayMenuView {
-    menu: Entity<PopupMenu>,
     items: Vec<MenuItem>,
-    icons: Arc<IconMap>,
+    exit: MenuItem,
+    catalog: Catalog,
+    dark: bool,
     cursor_x: i32,
     cursor_y: i32,
-    area_x: i32,
-    area_y: i32,
-    area_w: i32,
-    area_h: i32,
-    menu_anchor: Point<Pixels>,
+    open_submenu: Option<usize>,
+    pending_submenu: Option<usize>,
+    submenu_on_left: bool,
+    submenu_hovered: bool,
+    icons: HashMap<String, Arc<RenderImage>>,
+    identity: Option<IdentityMenu>,
+    tooltip: Option<Tooltip>,
+    submenu_token: u64,
+    tooltip_token: u64,
+    focus: FocusHandle,
     placed: bool,
+    scale: f32,
     seen_active: bool,
     _activation: Subscription,
-    _dismiss: Subscription,
 }
 
 impl TrayMenuView {
     fn new(
         items: Vec<MenuItem>,
         exit: MenuItem,
+        catalog: Catalog,
         dark: bool,
         cursor_x: i32,
         cursor_y: i32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Theme::change(
-            if dark {
-                ThemeMode::Dark
-            } else {
-                ThemeMode::Light
-            },
-            Some(window),
-            cx,
-        );
-        apply_menu_font(cx);
-        make_window_transparent(cx);
-
         let mut icons = HashMap::new();
         raster_tree(&items, &mut icons);
         raster_item(&exit, &mut icons);
-        let icons = Arc::new(icons);
-        let menu_items = items.clone();
-
-        let (area_x, area_y, area_w, area_h) = hsk_win::work_area_at(cursor_x, cursor_y);
-        let scale = window.scale_factor().max(0.5);
-        let max_h = px((area_h as f32 / scale - 16.).max(240.));
-        let menu = PopupMenu::build(window, cx, {
-            let icons = icons.clone();
-            move |menu, window, cx| {
-                let mut menu = fill_menu(menu, &items, &icons, max_h, window, cx);
-                menu = menu.separator().item(leaf_item(&exit, &icons));
-                menu.max_h(max_h)
-            }
-        });
-        let dismiss = cx.subscribe(&menu, |_, _, _: &DismissEvent, cx| {
-            cx.defer(|cx| close_tray_menu(cx));
-        });
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.seen_active = true;
             } else if this.seen_active {
                 window.remove_window();
-                restore_window_theme(cx);
                 cx.notify();
             }
         });
         Self {
-            menu,
-            items: menu_items,
-            icons,
+            items,
+            exit,
+            catalog,
+            dark,
             cursor_x,
             cursor_y,
-            area_x,
-            area_y,
-            area_w,
-            area_h,
-            menu_anchor: point(px(0.), px(0.)),
+            open_submenu: None,
+            pending_submenu: None,
+            submenu_on_left: false,
+            submenu_hovered: false,
+            icons,
+            identity: None,
+            tooltip: None,
+            submenu_token: 0,
+            tooltip_token: 0,
+            focus: cx.focus_handle(),
             placed: false,
+            scale: 1.,
             seen_active: false,
             _activation: activation,
-            _dismiss: dismiss,
+        }
+    }
+
+    fn palette(&self) -> Palette {
+        Palette::from_dark(self.dark)
+    }
+
+    fn reserved_submenu(&self) -> (f32, f32) {
+        let mut width: f32 = 0.;
+        let mut height: f32 = 0.;
+        for item in &self.items {
+            if item.children.is_empty() {
+                continue;
+            }
+            let (sub_w, sub_h) = Self::panel_size(&item.children, false);
+            width = width.max(sub_w);
+            height = height.max(sub_h);
+        }
+        (width, height)
+    }
+
+    fn panel_size(items: &[MenuItem], extra_exit: bool) -> (f32, f32) {
+        let mut height = PAD * 2.;
+        let mut label: f32 = 48.;
+        let mut has_chevron = false;
+        for item in items {
+            if item.separator {
+                height += SEP_H;
+            } else {
+                height += ROW_H;
+                label = label.max(label_width(item));
+                has_chevron |= !item.children.is_empty();
+            }
+        }
+        if extra_exit {
+            height += SEP_H + ROW_H;
+        }
+        let chevron = if has_chevron { CHEVRON_W + 4. } else { 0. };
+        let width = (PAD * 2. + 8. + ICON + 6. + label + 12. + chevron + 8.).clamp(MIN_W, 520.);
+        (width, height)
+    }
+
+    fn submenu_offset(items: &[MenuItem], index: usize) -> f32 {
+        let mut y = PAD;
+        for (ix, item) in items.iter().enumerate() {
+            if ix == index {
+                return y;
+            }
+            y += if item.separator { SEP_H } else { ROW_H };
+        }
+        y
+    }
+
+    fn window_size(&self) -> (f32, f32, f32, f32) {
+        let (main_w, main_h) = Self::panel_size(&self.items, true);
+        let (sub_w, sub_h) = self.reserved_submenu();
+        let content_w = if sub_w > 0. {
+            main_w + sub_w - OVERLAP
+        } else {
+            main_w
+        };
+        let content_h = main_h.max(sub_h);
+        (
+            content_w + SHADOW * 2.,
+            content_h + SHADOW * 2.,
+            main_w,
+            main_h,
+        )
+    }
+
+    fn main_left(&self) -> f32 {
+        if self.submenu_on_left {
+            let (sub_w, _) = self.reserved_submenu();
+            SHADOW + (sub_w - OVERLAP).max(0.)
+        } else {
+            SHADOW
+        }
+    }
+
+    fn submenu_left(&self, main_w: f32) -> f32 {
+        if self.submenu_on_left {
+            SHADOW
+        } else {
+            SHADOW + main_w - OVERLAP
         }
     }
 
     fn place(&mut self, window: &mut Window) {
-        let _ = hsk_win::place_gpui_window(
-            WINDOW_TITLE,
-            self.area_x,
-            self.area_y,
-            self.area_w.max(1),
-            self.area_h.max(1),
-        );
         let scale = window.scale_factor().max(0.5);
-        let local_x = ((self.cursor_x - self.area_x) as f32 / scale)
-            .clamp(8., (self.area_w as f32 / scale - 8.).max(8.));
-        let local_y = ((self.cursor_y - self.area_y) as f32 / scale)
-            .clamp(8., (self.area_h as f32 / scale - 8.).max(8.));
-        self.menu_anchor = point(px(local_x), px(local_y));
+        self.scale = scale;
+        let (logical_w, logical_h, main_w, main_h) = self.window_size();
+        let (area_x, area_y, area_w, area_h) = hsk_win::work_area_at(self.cursor_x, self.cursor_y);
+        let phys_w = (logical_w * scale).round() as i32;
+        let phys_h = (logical_h.min((area_h as f32) / scale - 8.) * scale).round() as i32;
+        let main_phys = ((main_w + SHADOW) * scale).round() as i32;
+        let mut x = self.cursor_x - (SHADOW * scale).round() as i32;
+        let mut y = self.cursor_y - phys_h + (SHADOW * scale).round() as i32;
+        let (sub_w, _) = self.reserved_submenu();
+        self.submenu_on_left = false;
+        if sub_w > 0. && x + phys_w > area_x + area_w {
+            self.submenu_on_left = true;
+            x = self.cursor_x - main_phys;
+        }
+        if x + phys_w > area_x + area_w {
+            x = area_x + area_w - phys_w;
+        }
+        if x < area_x {
+            x = area_x;
+        }
+        if y < area_y {
+            y = area_y;
+        }
+        if y + phys_h > area_y + area_h {
+            y = area_y + area_h - phys_h;
+        }
+        let _ = hsk_win::place_gpui_window(WINDOW_TITLE, x, y, phys_w.max(1), phys_h.max(1));
         self.placed = true;
+        let _ = main_h;
+        self.apply_hit_region();
+    }
+
+    fn apply_hit_region(&self) {
+        let scale = self.scale.max(0.5);
+        let (_, _, main_w, main_h) = self.window_size();
+        let mut rects = vec![panel_rect(self.main_left(), SHADOW, main_w, main_h, scale)];
+        if let Some(index) = self.open_submenu {
+            if let Some(item) = self.items.get(index) {
+                let (sub_w, sub_h) = Self::panel_size(&item.children, false);
+                let top = self.submenu_top(index, sub_h);
+                rects.push(panel_rect(
+                    self.submenu_left(main_w),
+                    top,
+                    sub_w,
+                    sub_h,
+                    scale,
+                ));
+            }
+        }
+        if let Some(identity) = &self.identity {
+            rects.push(panel_rect(
+                identity.x,
+                identity.y,
+                identity.width,
+                identity.height,
+                scale,
+            ));
+        }
+        if let Some(tooltip) = &self.tooltip {
+            rects.push(panel_rect(
+                tooltip.x,
+                tooltip.y,
+                tooltip.width,
+                tooltip.height,
+                scale,
+            ));
+        }
+        let _ = hsk_win::set_gpui_window_hit_rects(WINDOW_TITLE, &rects);
+    }
+
+    fn submenu_top(&self, index: usize, sub_h: f32) -> f32 {
+        let (_, logical_h, _, _) = self.window_size();
+        let raw = SHADOW + Self::submenu_offset(&self.items, index);
+        let max_top = (logical_h - SHADOW - sub_h).max(SHADOW);
+        raw.min(max_top).max(SHADOW)
+    }
+
+    fn bump_submenu(&mut self) -> u64 {
+        self.submenu_token = self.submenu_token.wrapping_add(1);
+        self.submenu_token
+    }
+
+    fn bump_tooltip(&mut self) -> u64 {
+        self.tooltip_token = self.tooltip_token.wrapping_add(1);
+        self.tooltip_token
+    }
+
+    fn schedule_submenu_open(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.open_submenu == Some(index) {
+            self.pending_submenu = None;
+            let _ = self.bump_submenu();
+            return;
+        }
+        self.pending_submenu = Some(index);
+        let token = self.bump_submenu();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(SUBMENU_DELAY_MS))
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.submenu_token != token || view.pending_submenu != Some(index) {
+                    return;
+                }
+                view.open_submenu = Some(index);
+                view.pending_submenu = None;
+                view.tooltip = None;
+                view.apply_hit_region();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn schedule_submenu_close(&mut self, cx: &mut Context<Self>) {
+        if self.identity.is_some() {
+            return;
+        }
+        if self.open_submenu.is_none() && self.pending_submenu.is_none() {
+            return;
+        }
+        let token = self.bump_submenu();
+        self.pending_submenu = None;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(SUBMENU_CLOSE_MS))
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.submenu_token != token || view.submenu_hovered || view.identity.is_some() {
+                    return;
+                }
+                if view.open_submenu.take().is_some() {
+                    view.apply_hit_region();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn hide_tooltip(&mut self) {
+        let _ = self.bump_tooltip();
+        if self.tooltip.take().is_some() {
+            self.apply_hit_region();
+        }
+    }
+
+    fn schedule_tooltip(&mut self, text: String, x: f32, y: f32, cx: &mut Context<Self>) {
+        let token = self.bump_tooltip();
+        self.tooltip = None;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(TOOLTIP_DELAY_MS))
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.tooltip_token != token {
+                    return;
+                }
+                let width = (text.chars().count() as f32 * 6.6 + 16.).clamp(80., 420.);
+                let x = if x - width >= 4. { x - width } else { x };
+                view.tooltip = Some(Tooltip {
+                    x,
+                    y,
+                    width,
+                    height: 24.,
+                    text,
+                });
+                view.apply_hit_region();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn cli_tooltip_text(&self, id: &str) -> Option<String> {
+        let item = self.catalog.by_id(id)?;
+        if !item.cli_available {
+            return None;
+        }
+        if item.cli_copy.is_empty() || item.cli_copy == "hsk" {
+            Some(CLI_TOOLTIP_DEFAULT.to_string())
+        } else {
+            Some(item.cli_copy.clone())
+        }
+    }
+
+    fn open_identity(&mut self, id: &str, title: &str, bold: bool, x: f32, y: f32) {
+        let Some(item) = self.catalog.by_id(id) else {
+            return;
+        };
+        let menu_title = if bold {
+            format!("★ {title}")
+        } else {
+            title.to_string()
+        };
+        let mut entries = vec![IdentityEntry {
+            label: format!(
+                "Copy menu title: {}",
+                preview(&menu_title, NAME_PREVIEW_MAX)
+            ),
+            value: menu_title,
+        }];
+        if !item.identity_name.is_empty() {
+            entries.push(IdentityEntry {
+                label: format!(
+                    "Copy action name: {}",
+                    preview(&item.identity_name, NAME_PREVIEW_MAX)
+                ),
+                value: item.identity_name.clone(),
+            });
+        }
+        if !item.identity_class.is_empty() {
+            entries.push(IdentityEntry {
+                label: format!("Copy action class: {}", item.identity_class),
+                value: item.identity_class.clone(),
+            });
+        }
+        if !item.identity_path.is_empty() {
+            entries.push(IdentityEntry {
+                label: format!("Copy action path: {}", item.identity_path),
+                value: item.identity_path.clone(),
+            });
+        }
+        let (logical_w, logical_h, _, _) = self.window_size();
+        let width = entries
+            .iter()
+            .map(|entry| entry.label.chars().count() as f32 * 7.6 + 52.)
+            .fold(220., f32::max)
+            .min((logical_w - 8.).max(220.));
+        let height = PAD * 2. + entries.len() as f32 * ROW_H;
+        let x = if x + width > logical_w - 4. {
+            (logical_w - width - 4.).max(4.)
+        } else {
+            x.max(4.)
+        };
+        let y = y.min((logical_h - height - 4.).max(4.)).max(4.);
+        self.identity = Some(IdentityMenu {
+            x,
+            y,
+            width,
+            height,
+            entries,
+            icon: raster_emoji("📋"),
+        });
+        self.tooltip = None;
+        self.apply_hit_region();
+    }
+
+    fn activate_leaf(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        window.remove_window();
+        if id == "OnExit" {
+            cx.quit();
+            return;
+        }
+        cx.spawn(async move |_, cx| {
+            let _ = cx.update(|cx| crate::run_action_id(cx, &id));
+        })
+        .detach();
+    }
+
+    fn icon_key(item: &MenuItem) -> String {
+        if !item.icon_path.is_empty() {
+            item.icon_path.clone()
+        } else if !item.icon_emoji.is_empty() {
+            format!("emoji:{}", item.icon_emoji)
+        } else {
+            String::new()
+        }
+    }
+
+    fn icon_el(&self, item: &MenuItem) -> AnyElement {
+        let key = Self::icon_key(item);
+        if let Some(image) = self.icons.get(&key) {
+            return img(image.clone())
+                .w(px(ICON))
+                .h(px(ICON))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element();
+        }
+        let glyph = if item.icon_emoji.is_empty() {
+            "•"
+        } else {
+            item.icon_emoji.as_str()
+        };
+        div()
+            .w(px(ICON))
+            .h(px(ICON))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(14.))
+            .child(glyph.to_string())
+            .into_any_element()
+    }
+
+    fn row(
+        &self,
+        id: SharedString,
+        item: &MenuItem,
+        submenu: bool,
+        hovered: bool,
+        palette: Palette,
+        cx: &mut Context<Self>,
+        on_hover: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
+        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        on_middle: impl Fn(&mut Self, Point<Pixels>, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let title = if item.bold {
+            format!("★ {}", item.title)
+        } else {
+            item.title.clone()
+        };
+        let bold = item.bold;
+        let cli = item.cli;
+        div()
+            .id(id)
+            .h(px(ROW_H))
+            .w_full()
+            .pl(px(8.))
+            .pr(px(8.))
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .cursor_pointer()
+            .when(hovered, |el| el.bg(palette.hover))
+            .hover(|style| style.bg(palette.hover))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                on_hover(this, *hovered, cx);
+            }))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                on_click(this, window, cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    on_middle(this, event.position, cx);
+                }),
+            )
+            .child(
+                div()
+                    .w(px(ICON))
+                    .h(px(ICON))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(self.icon_el(item)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .text_size(px(FONT_PX))
+                            .whitespace_nowrap()
+                            .when(bold, |el| el.font_weight(FontWeight::BOLD))
+                            .child(title),
+                    )
+                    .when(cli, |el| {
+                        el.child(
+                            div()
+                                .text_size(px(CLI_PX))
+                                .text_color(palette.muted)
+                                .mb(px(6.))
+                                .child(CLI_MARK),
+                        )
+                    }),
+            )
+            .when(submenu, |el| {
+                el.child(
+                    div().w(px(CHEVRON_W)).flex().justify_end().child(
+                        Icon::new(IconName::ChevronRight)
+                            .with_size(px(12.))
+                            .text_color(palette.muted),
+                    ),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn separator(palette: Palette) -> AnyElement {
+        div()
+            .h(px(SEP_H))
+            .w_full()
+            .flex()
+            .items_center()
+            .px(px(8.))
+            .child(div().h(px(1.)).w_full().bg(palette.divider))
+            .into_any_element()
+    }
+
+    fn panel(
+        &self,
+        items: &[MenuItem],
+        width: f32,
+        max_h: f32,
+        palette: Palette,
+        prefix: &str,
+        main: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut col = div()
+            .id(SharedString::from(format!("{prefix}-scroll")))
+            .w_full()
+            .max_h(px(max_h))
+            .overflow_y_scroll()
+            .p(px(PAD))
+            .flex()
+            .flex_col();
+        for (index, item) in items.iter().enumerate() {
+            if item.separator {
+                col = col.child(Self::separator(palette));
+                continue;
+            }
+            let hovered = if main {
+                self.open_submenu == Some(index) || self.pending_submenu == Some(index)
+            } else {
+                false
+            };
+            let is_submenu = !item.children.is_empty();
+            let leaf_id = item.id.clone();
+            let hover_id = leaf_id.clone();
+            let click_id = leaf_id.clone();
+            let middle_id = leaf_id.clone();
+            let leaf_title = item.title.clone();
+            let leaf_bold = item.bold;
+            let leaf_cli = item.cli;
+            let row_top = if main {
+                SHADOW + Self::submenu_offset(&self.items, index)
+            } else {
+                let open = self.open_submenu.unwrap_or(0);
+                let sub_h = self
+                    .open_submenu
+                    .and_then(|ix| self.items.get(ix))
+                    .map(|parent| Self::panel_size(&parent.children, false).1)
+                    .unwrap_or(0.);
+                self.submenu_top(open, sub_h) + Self::submenu_offset(items, index)
+            };
+            let (_, _, main_w, _) = self.window_size();
+            let tip_x = if main {
+                (self.main_left() - 8.).max(4.)
+            } else {
+                (self.submenu_left(main_w) - 8.).max(4.)
+            };
+            col = col.child(self.row(
+                SharedString::from(format!("{prefix}-{index}")),
+                item,
+                is_submenu,
+                hovered,
+                palette,
+                cx,
+                move |this, hovered, cx| {
+                    if hovered {
+                        this.hide_tooltip();
+                        if main {
+                            this.submenu_hovered = false;
+                            if is_submenu {
+                                this.schedule_submenu_open(index, cx);
+                            } else {
+                                this.schedule_submenu_close(cx);
+                                if leaf_cli {
+                                    if let Some(text) = this.cli_tooltip_text(&hover_id) {
+                                        this.schedule_tooltip(text, tip_x, row_top, cx);
+                                    }
+                                }
+                            }
+                        } else if leaf_cli {
+                            if let Some(text) = this.cli_tooltip_text(&hover_id) {
+                                this.schedule_tooltip(text, tip_x, row_top, cx);
+                            }
+                        }
+                        cx.notify();
+                    } else {
+                        this.hide_tooltip();
+                        cx.notify();
+                    }
+                },
+                move |this, window, cx| {
+                    this.identity = None;
+                    if is_submenu {
+                        this.pending_submenu = None;
+                        this.open_submenu = Some(index);
+                        this.apply_hit_region();
+                        cx.notify();
+                    } else if !click_id.is_empty() {
+                        this.activate_leaf(click_id.clone(), window, cx);
+                    }
+                },
+                move |this, position, cx| {
+                    if is_submenu || middle_id.is_empty() || middle_id == "OnExit" {
+                        return;
+                    }
+                    let x: f32 = position.x.into();
+                    let y: f32 = position.y.into();
+                    this.open_identity(&middle_id, &leaf_title, leaf_bold, x, y);
+                    cx.notify();
+                },
+            ));
+        }
+        if main {
+            col = col.child(Self::separator(palette));
+            let exit = self.exit.clone();
+            col = col.child(self.row(
+                SharedString::from("tray-exit"),
+                &exit,
+                false,
+                false,
+                palette,
+                cx,
+                |this, hovered, cx| {
+                    if hovered {
+                        this.pending_submenu = None;
+                        this.schedule_submenu_close(cx);
+                    }
+                },
+                |this, window, cx| {
+                    this.activate_leaf("OnExit".into(), window, cx);
+                },
+                |_, _, _| {},
+            ));
+        }
+        div()
+            .id(SharedString::from(format!("{prefix}-panel")))
+            .w(px(width))
+            .bg(palette.bg)
+            .border_1()
+            .border_color(palette.stroke)
+            .rounded(px(8.))
+            .overflow_hidden()
+            .shadow_lg()
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if main {
+                    if !*hovered && !this.submenu_hovered {
+                        this.schedule_submenu_close(cx);
+                    }
+                    return;
+                }
+                this.submenu_hovered = *hovered;
+                if *hovered {
+                    this.pending_submenu = None;
+                    let _ = this.bump_submenu();
+                } else {
+                    this.schedule_submenu_close(cx);
+                }
+                cx.notify();
+            }))
+            .child(col)
+            .into_any_element()
     }
 }
 
@@ -134,187 +816,215 @@ impl Render for TrayMenuView {
         if !self.placed {
             self.place(window);
         }
-        let focus = self.menu.read(cx).focus_handle(cx);
-        if !focus.is_focused(window) {
-            focus.focus(window, cx);
-        }
+        let palette = self.palette();
+        let (width, height, main_w, main_h) = self.window_size();
+        let main_left = self.main_left();
+        let submenu = self.open_submenu.and_then(|index| {
+            self.items.get(index).map(|item| {
+                let (sub_w, sub_h) = Self::panel_size(&item.children, false);
+                (
+                    item.children.clone(),
+                    sub_w,
+                    sub_h,
+                    self.submenu_left(main_w),
+                    self.submenu_top(index, sub_h),
+                )
+            })
+        });
+        let identity = self.identity.as_ref().map(|menu| {
+            (
+                menu.x,
+                menu.y,
+                menu.width,
+                menu.entries.clone(),
+                menu.icon.clone(),
+            )
+        });
+        let tooltip = self
+            .tooltip
+            .as_ref()
+            .map(|tip| (tip.x, tip.y, tip.width, tip.text.clone()));
         div()
             .id("tray-menu-root")
+            .track_focus(&self.focus)
             .size_full()
             .bg(transparent_black())
             .font_family(crate::fonts::MENU_FONT_FAMILY)
-            .child(
-                deferred(
-                    anchored()
-                        .position(self.menu_anchor)
-                        .anchor(Anchor::BottomLeft)
-                        .snap_to_window_with_margin(px(8.))
-                        .child(
-                            div()
-                                .relative()
-                                .child(self.menu.clone())
-                                .children(self.submenu_icon_overlays(window)),
-                        ),
-                )
-                .with_priority(gpui_kit::base::POPUP_PRIORITY),
-            )
-    }
-}
-
-impl TrayMenuView {
-    fn submenu_icon_overlays(&self, window: &Window) -> Vec<AnyElement> {
-        let rem = window.rem_size();
-        let row_h = rems(1.625).to_pixels(rem);
-        let gap = rems(0.125).to_pixels(rem);
-        let pad = px(4.);
-        let icon_left = pad + rems(0.5).to_pixels(rem);
-        let mut y = pad;
-        let mut overlays = Vec::new();
-        for item in &self.items {
-            if item.separator {
-                y += gap + px(6.);
-                continue;
-            }
-            if !item.children.is_empty() && !item.icon_path.is_empty() {
-                if let Some(image) = self.icons.get(&item.icon_path) {
-                    let top = y + (row_h - px(ICON)) / 2.;
-                    overlays.push(
-                        img(image.clone())
-                            .absolute()
-                            .left(icon_left)
-                            .top(top)
-                            .w(px(ICON))
-                            .h(px(ICON))
-                            .object_fit(ObjectFit::Contain)
-                            .into_any_element(),
-                    );
+            .text_color(palette.text)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    if this.identity.take().is_some() {
+                        this.apply_hit_region();
+                        cx.notify();
+                    } else {
+                        window.remove_window();
+                    }
                 }
-            }
-            y += row_h + gap;
-        }
-        overlays
-    }
-}
-
-fn fill_menu(
-    mut menu: PopupMenu,
-    items: &[MenuItem],
-    icons: &Arc<IconMap>,
-    max_h: Pixels,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    for item in items {
-        if item.separator {
-            menu = menu.separator();
-            continue;
-        }
-        if !item.children.is_empty() {
-            let children = item.children.clone();
-            let icons = icons.clone();
-            let label = submenu_label(item);
-            menu = menu.submenu(label, window, cx, move |sub, window, cx| {
-                fill_menu(sub.max_h(max_h), &children, &icons, max_h, window, cx)
-            });
-            continue;
-        }
-        menu = menu.item(leaf_item(item, icons));
-    }
-    menu
-}
-
-fn leaf_item(item: &MenuItem, icons: &Arc<IconMap>) -> PopupMenuItem {
-    let id = item.id.clone();
-    let title = display_title(item);
-    let bold = item.bold;
-    let cli = item.cli;
-    let icon_path = item.icon_path.clone();
-    let icon_emoji = item.icon_emoji.clone();
-    let image = icons.get(&item.icon_path).cloned();
-    let label = display_title(item);
-    PopupMenuItem::element(move |_, _| {
-        h_flex()
-            .items_center()
-            .gap_2()
-            .child(icon_element(&icon_path, &icon_emoji, image.clone()))
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.identity.take().is_some() {
+                        this.apply_hit_region();
+                        cx.notify();
+                    }
+                }),
+            )
             .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
+                div()
+                    .w(px(width))
+                    .h(px(height))
+                    .relative()
                     .child(
                         div()
-                            .whitespace_nowrap()
-                            .when(bold, |el| el.font_weight(FontWeight::BOLD))
-                            .child(title.clone()),
+                            .absolute()
+                            .left(px(main_left))
+                            .top(px(SHADOW))
+                            .child(self.panel(
+                                &self.items,
+                                main_w,
+                                main_h,
+                                palette,
+                                "main",
+                                true,
+                                cx,
+                            )),
                     )
-                    .when(cli, |el| {
-                        el.child(div().text_size(px(9.)).mb(px(6.)).child(CLI_MARK))
+                    .when_some(submenu, |el, (children, sub_w, sub_h, left, top)| {
+                        el.child(
+                            div().absolute().left(px(left)).top(px(top)).child(
+                                self.panel(&children, sub_w, sub_h, palette, "sub", false, cx),
+                            ),
+                        )
+                    })
+                    .when_some(identity, |el, (x, y, menu_w, entries, icon)| {
+                        el.child(identity_panel(x, y, menu_w, entries, icon, palette, cx))
+                    })
+                    .when_some(tooltip, |el, (x, y, tip_w, text)| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .left(px(x))
+                                .top(px(y))
+                                .w(px(tip_w))
+                                .h(px(24.))
+                                .px(px(8.))
+                                .flex()
+                                .items_center()
+                                .bg(palette.bg)
+                                .border_1()
+                                .border_color(palette.stroke)
+                                .rounded(px(4.))
+                                .shadow_md()
+                                .text_size(px(12.))
+                                .text_color(palette.text)
+                                .child(text),
+                        )
                     }),
             )
-    })
-    .accessibility_label(label)
-    .on_click(move |_, _, cx| {
-        if id == "OnExit" {
-            cx.quit();
-            return;
-        }
-        if id.is_empty() {
-            return;
-        }
-        let action = id.clone();
-        cx.spawn(async move |cx| {
-            let _ = cx.update(|cx| crate::run_action_id(cx, &action));
-        })
-        .detach();
-    })
-}
-
-fn submenu_label(item: &MenuItem) -> String {
-    if !item.icon_path.is_empty() {
-        // Reserve the same slot the overlaid SVG icon occupies.
-        format!("\u{2003}\u{2002}{}", item.title)
-    } else if !item.icon_emoji.is_empty() {
-        format!("{}  {}", item.icon_emoji, item.title)
-    } else {
-        item.title.clone()
     }
 }
 
-fn display_title(item: &MenuItem) -> String {
-    if item.bold {
-        format!("★ {}", item.title)
-    } else {
-        item.title.clone()
+fn identity_panel(
+    x: f32,
+    y: f32,
+    width: f32,
+    entries: Vec<IdentityEntry>,
+    icon: Option<Arc<RenderImage>>,
+    palette: Palette,
+    cx: &mut Context<TrayMenuView>,
+) -> AnyElement {
+    let mut col = div().w_full().p(px(PAD)).flex().flex_col();
+    for (index, entry) in entries.into_iter().enumerate() {
+        let value = entry.value;
+        col = col.child(
+            div()
+                .id(SharedString::from(format!("identity-{index}")))
+                .h(px(ROW_H))
+                .px(px(8.))
+                .rounded(px(4.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .cursor_pointer()
+                .hover(|style| style.bg(palette.hover))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+                        this.identity = None;
+                        this.apply_hit_region();
+                        cx.notify();
+                    }),
+                )
+                .when_some(icon.clone(), |el, image| {
+                    el.child(
+                        img(image)
+                            .w(px(16.))
+                            .h(px(16.))
+                            .object_fit(ObjectFit::Contain),
+                    )
+                })
+                .child(
+                    div()
+                        .text_size(px(FONT_PX))
+                        .whitespace_nowrap()
+                        .child(entry.label),
+                ),
+        );
     }
-}
-
-fn icon_element(icon_path: &str, icon_emoji: &str, image: Option<Arc<RenderImage>>) -> AnyElement {
-    if !icon_path.is_empty() {
-        if let Some(image) = image {
-            return img(image)
-                .w(px(ICON))
-                .h(px(ICON))
-                .object_fit(ObjectFit::Contain)
-                .into_any_element();
-        }
-    }
-    let glyph = if icon_emoji.is_empty() {
-        "•"
-    } else {
-        icon_emoji
-    };
     div()
-        .w(px(ICON))
-        .h(px(ICON))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(14.))
-        .child(glyph.to_string())
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(width))
+        .bg(palette.bg)
+        .border_1()
+        .border_color(palette.stroke)
+        .rounded(px(8.))
+        .shadow_lg()
+        .occlude()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|_, _, _, cx| {
+                cx.stop_propagation();
+            }),
+        )
+        .child(col)
         .into_any_element()
 }
 
-fn raster_tree(items: &[MenuItem], icons: &mut IconMap) {
+fn panel_rect(x: f32, y: f32, w: f32, h: f32, scale: f32) -> (i32, i32, i32, i32) {
+    let pad = 8.;
+    let left = ((x - pad) * scale).floor() as i32;
+    let top = ((y - pad) * scale).floor() as i32;
+    let right = ((x + w + pad) * scale).ceil() as i32;
+    let bottom = ((y + h + pad) * scale).ceil() as i32;
+    (left.max(0), top.max(0), right, bottom)
+}
+
+fn label_width(item: &MenuItem) -> f32 {
+    let mut text = item.title.clone();
+    if item.bold {
+        text = format!("★ {text}");
+    }
+    let mut width = text.chars().count() as f32 * 7.1;
+    if item.cli {
+        width += 20.;
+    }
+    width
+}
+
+fn preview(name: &str, max_len: usize) -> String {
+    if name.chars().count() <= max_len {
+        return name.to_string();
+    }
+    let trimmed: String = name.chars().take(max_len).collect();
+    format!("{}…", trimmed.trim_end())
+}
+
+fn raster_tree(items: &[MenuItem], icons: &mut HashMap<String, Arc<RenderImage>>) {
     for item in items {
         raster_item(item, icons);
         if !item.children.is_empty() {
@@ -323,12 +1033,19 @@ fn raster_tree(items: &[MenuItem], icons: &mut IconMap) {
     }
 }
 
-fn raster_item(item: &MenuItem, icons: &mut IconMap) {
-    if item.icon_path.is_empty() || icons.contains_key(&item.icon_path) {
+fn raster_item(item: &MenuItem, icons: &mut HashMap<String, Arc<RenderImage>>) {
+    let key = TrayMenuView::icon_key(item);
+    if key.is_empty() || icons.contains_key(&key) {
         return;
     }
-    if let Some(image) = raster_svg(&item.icon_path) {
-        icons.insert(item.icon_path.clone(), image);
+    if !item.icon_path.is_empty() {
+        if let Some(image) = raster_svg(&item.icon_path) {
+            icons.insert(key, image);
+        }
+        return;
+    }
+    if let Some(image) = raster_emoji(&item.icon_emoji) {
+        icons.insert(key, image);
     }
 }
 
@@ -336,6 +1053,14 @@ fn raster_svg(path: &str) -> Option<Arc<RenderImage>> {
     let data = std::fs::read(path).ok()?;
     let (w, h, rgba) = hsk_win::svg_bytes_to_rgba_scaled(&data, ICON_RASTER, 1.0)?;
     rgba_to_render_image(w, h, rgba)
+}
+
+fn raster_emoji(emoji: &str) -> Option<Arc<RenderImage>> {
+    let bgra = hsk_win::emoji_to_bgra(emoji, ICON_RASTER)?;
+    let buffer = RgbaImage::from_raw(ICON_RASTER, ICON_RASTER, bgra)?;
+    Some(Arc::new(RenderImage::new(SmallVec::from_const([
+        Frame::new(buffer),
+    ]))))
 }
 
 fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderImage>> {
@@ -363,31 +1088,6 @@ fn exit_item(project_root: &Path) -> MenuItem {
     }
 }
 
-fn apply_menu_font(cx: &mut App) {
-    Theme::update(cx, |theme| {
-        theme.font_family = crate::fonts::MENU_FONT_FAMILY.into();
-    });
-}
-
-fn make_window_transparent(cx: &mut App) {
-    let mut saved = SAVED_BACKGROUND.lock();
-    if saved.is_none() {
-        *saved = Some(cx.theme().background);
-    }
-    Theme::update(cx, |theme| {
-        theme.background = transparent_black();
-    });
-}
-
-fn restore_window_theme(cx: &mut App) {
-    if let Some(background) = SAVED_BACKGROUND.lock().take() {
-        Theme::update(cx, |theme| {
-            theme.background = background;
-        });
-    }
-    crate::fonts::apply_ui_font(cx);
-}
-
 fn close_tray_menu(cx: &mut App) {
     let handle = cx
         .try_global::<crate::AppGlobals>()
@@ -398,7 +1098,6 @@ fn close_tray_menu(cx: &mut App) {
     if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
         *globals.tray_menu_window.lock() = None;
     }
-    restore_window_theme(cx);
 }
 
 /// Open the tray menu at the click position.
@@ -408,12 +1107,13 @@ pub fn show(cx: &mut App, cursor_x: i32, cursor_y: i32) {
         return;
     };
     let dark = globals.dark();
-    let items = crate::native_catalog::tray_menu(&globals.catalog());
+    let catalog = globals.catalog();
+    let items = crate::native_catalog::tray_menu(&catalog);
     let exit = exit_item(&globals.project_root());
-    let (area_x, area_y, area_w, area_h) = hsk_win::work_area_at(cursor_x, cursor_y);
+    let (main_w, main_h) = TrayMenuView::panel_size(&items, true);
     let bounds = Bounds::new(
-        point(px(area_x as f32), px(area_y as f32)),
-        size(px(area_w as f32), px(area_h as f32)),
+        point(px(cursor_x as f32), px((cursor_y as f32 - main_h).max(0.))),
+        size(px(main_w + SHADOW * 2.), px(main_h + SHADOW * 2.)),
     );
     let open = gpui_kit::open_window(
         WindowOptions {
@@ -435,9 +1135,10 @@ pub fn show(cx: &mut App, cursor_x: i32, cursor_y: i32) {
         cx,
         move |window, cx| {
             window.set_background_appearance(WindowBackgroundAppearance::Transparent);
-            let view =
-                cx.new(|cx| TrayMenuView::new(items, exit, dark, cursor_x, cursor_y, window, cx));
-            let focus = view.read(cx).menu.read(cx).focus_handle(cx);
+            let view = cx.new(|cx| {
+                TrayMenuView::new(items, exit, catalog, dark, cursor_x, cursor_y, window, cx)
+            });
+            let focus = view.read(cx).focus.clone();
             window.focus(&focus, cx);
             view
         },

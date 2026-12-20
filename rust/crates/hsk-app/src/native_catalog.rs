@@ -270,6 +270,12 @@ pub fn tray_menu(catalog: &Catalog) -> Vec<hsk_win::MenuItem> {
             .to_lowercase()
             .cmp(&b.plain_title().to_lowercase())
     });
+    if !menus.is_empty() && !roots.is_empty() {
+        menus.push(hsk_win::MenuItem {
+            separator: true,
+            ..hsk_win::MenuItem::default()
+        });
+    }
     menus.extend(roots.into_iter().map(CatalogItem::to_leaf_menu_item));
     menus
 }
@@ -745,7 +751,7 @@ mod tests {
 
         let roots: Vec<&str> = menu
             .iter()
-            .filter(|item| item.children.is_empty())
+            .filter(|item| item.children.is_empty() && !item.separator)
             .map(|item| item.title.as_str())
             .collect();
         let mut sorted = roots.clone();
@@ -762,6 +768,11 @@ mod tests {
             .position(|title| *title == "Vector Icons")
             .unwrap();
         assert!(maintenance < vector);
+        let vscode = menu
+            .iter()
+            .position(|item| item.title == "VS Code")
+            .expect("VS Code");
+        assert!(menu.get(vscode + 1).is_some_and(|item| item.separator));
     }
 
     #[test]

@@ -6,6 +6,9 @@
 use windows::core::BOOL;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR,
+};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -195,6 +198,41 @@ pub fn print_file(path: &std::path::Path) -> bool {
         )
     };
     result.0 as isize > 32
+}
+
+/// Limit a GPUI window to the given client rectangles (physical pixels).
+///
+/// Empty `rects` clears the region so the whole window is visible again.
+/// Rectangles are `(left, top, right, bottom)` in window coordinates.
+pub fn set_gpui_window_hit_rects(title: &str, rects: &[(i32, i32, i32, i32)]) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        if rects.is_empty() {
+            return SetWindowRgn(hwnd, None, true) != 0;
+        }
+        let (left, top, right, bottom) = rects[0];
+        let region = CreateRectRgn(left, top, right.max(left + 1), bottom.max(top + 1));
+        if region.is_invalid() {
+            return false;
+        }
+        for &(left, top, right, bottom) in &rects[1..] {
+            let extra = CreateRectRgn(left, top, right.max(left + 1), bottom.max(top + 1));
+            if extra.is_invalid() {
+                let _ = DeleteObject(region.into());
+                return false;
+            }
+            let _ = CombineRgn(Some(region), Some(region), Some(extra), RGN_OR);
+            let _ = DeleteObject(extra.into());
+        }
+        // `SetWindowRgn` takes ownership of `region` on success.
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+            return false;
+        }
+        true
+    }
 }
 
 /// Move and size a GPUI window in physical screen pixels.

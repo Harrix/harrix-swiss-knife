@@ -8,32 +8,32 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::Path;
 
+use windows::core::w;
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_FACTORY_TYPE_SINGLE_THREADED,
-    D2D1_FEATURE_LEVEL_DEFAULT, D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT,
-    D2D1_RENDER_TARGET_USAGE_NONE, ID2D1Factory, ID2D1RenderTarget,
+    D2D1CreateFactory, ID2D1Factory, ID2D1RenderTarget, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
+    DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HBITMAP,
+    CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP,
 };
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICBitmap, IWICImagingFactory,
     WICBitmapCacheOnLoad, WICBitmapLockRead, WICRect,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON, SM_CYSMICON};
-use windows::core::w;
 
 type CacheKey = (String, String, i32);
 
@@ -145,6 +145,33 @@ fn emoji_factories() -> Option<EmojiFactories> {
     }
 }
 
+/// Rasterize a color emoji to straight BGRA pixels (`size` × `size`).
+pub fn emoji_to_bgra(emoji: &str, size: u32) -> Option<Vec<u8>> {
+    if emoji.trim().is_empty() || size == 0 {
+        return None;
+    }
+    EMOJI_FX
+        .with(|slot| {
+            if slot.borrow().is_none() {
+                *slot.borrow_mut() = emoji_factories();
+            }
+            let fx = slot.borrow();
+            let fx = fx.as_ref()?;
+            unsafe { render_color_emoji_bgra(fx, emoji, size) }
+        })
+        .map(|mut pixels| {
+            for px in pixels.chunks_exact_mut(4) {
+                let alpha = px[3] as u32;
+                if alpha > 0 && alpha < 255 {
+                    px[0] = ((px[0] as u32 * 255) / alpha).min(255) as u8;
+                    px[1] = ((px[1] as u32 * 255) / alpha).min(255) as u8;
+                    px[2] = ((px[2] as u32 * 255) / alpha).min(255) as u8;
+                }
+            }
+            pixels
+        })
+}
+
 /// Color emoji via Direct2D + DirectWrite (`ENABLE_COLOR_FONT`).
 ///
 /// Plain GDI `DrawTextW` only paints the monochrome fallback of Segoe UI Emoji;
@@ -162,11 +189,7 @@ fn emoji_to_hbitmap(emoji: &str, size: i32) -> Option<HBITMAP> {
     create_dib(&pixels, size_u, size_u)
 }
 
-unsafe fn render_color_emoji_bgra(
-    fx: &EmojiFactories,
-    emoji: &str,
-    size: u32,
-) -> Option<Vec<u8>> {
+unsafe fn render_color_emoji_bgra(fx: &EmojiFactories, emoji: &str, size: u32) -> Option<Vec<u8>> {
     let wic_bitmap: IWICBitmap = fx
         .wic
         .CreateBitmap(
@@ -249,9 +272,7 @@ unsafe fn render_color_emoji_bgra(
         Width: size as i32,
         Height: size as i32,
     };
-    let lock = wic_bitmap
-        .Lock(&rect, WICBitmapLockRead.0 as u32)
-        .ok()?;
+    let lock = wic_bitmap.Lock(&rect, WICBitmapLockRead.0 as u32).ok()?;
     let mut buf_size = 0u32;
     let mut ptr: *mut u8 = std::ptr::null_mut();
     lock.GetDataPointer(&mut buf_size, &mut ptr).ok()?;
