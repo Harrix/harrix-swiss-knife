@@ -1111,35 +1111,6 @@ impl FinanceDb {
         Ok(self.conn.last_insert_rowid())
     }
 
-    pub fn delete_category(&self, id: i64) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM categories WHERE _id = ?1", params![id])?;
-        Ok(())
-    }
-
-    pub fn add_currency(&self, code: &str, name: &str, symbol: &str, subdivision: i64) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO currencies (code, name, symbol, subdivision) VALUES (?1, ?2, ?3, ?4)",
-            params![code, name, symbol, subdivision],
-        )?;
-        Ok(())
-    }
-
-    pub fn delete_currency(&self, id: i64) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM currencies WHERE _id = ?1", params![id])?;
-        Ok(())
-    }
-
-    pub fn set_default_currency(&self, currency_id: i64) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO settings (key, value) VALUES ('default_currency', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![currency_id.to_string()],
-        )?;
-        Ok(())
-    }
-
     pub fn add_account(
         &self,
         name: &str,
@@ -1161,34 +1132,6 @@ impl FinanceDb {
                 currency_id,
                 i64::from(liquid),
                 i64::from(cash)
-            ],
-        )?;
-        Ok(())
-    }
-
-    pub fn update_account(
-        &self,
-        id: i64,
-        name: &str,
-        balance_major: f64,
-        currency_id: i64,
-        liquid: bool,
-        cash: bool,
-    ) -> Result<()> {
-        let subdivision = self
-            .currency_by_id(currency_id)?
-            .map(|c| c.subdivision)
-            .unwrap_or(100);
-        self.conn.execute(
-            "UPDATE accounts SET name = ?1, balance = ?2, _id_currencies = ?3, is_liquid = ?4, is_cash = ?5
-             WHERE _id = ?6",
-            params![
-                name,
-                major_to_minor(balance_major, subdivision),
-                currency_id,
-                i64::from(liquid),
-                i64::from(cash),
-                id
             ],
         )?;
         Ok(())
@@ -1217,21 +1160,6 @@ impl FinanceDb {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?;
         Ok(rows.filter_map(Result::ok).collect())
-    }
-
-    pub fn upsert_standard_item(&self, name: &str, name_en: &str, category_id: i64) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO standard_items (name, name_en, _id_categories) VALUES (?1, ?2, ?3)
-             ON CONFLICT(name) DO UPDATE SET name_en = excluded.name_en, _id_categories = excluded._id_categories",
-            params![name, name_en, category_id],
-        )?;
-        Ok(())
-    }
-
-    pub fn delete_standard_item(&self, id: i64) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM standard_items WHERE _id = ?1", params![id])?;
-        Ok(())
     }
 
     pub fn descriptions_missing_en(&self, limit: i64) -> Result<Vec<String>> {
@@ -1320,10 +1248,6 @@ impl FinanceDb {
             .unwrap_or(1.0))
     }
 
-    pub fn latest_rate(&self, currency_id: i64) -> Result<f64> {
-        self.rate_on_or_before(currency_id, "9999-12-31")
-    }
-
     pub fn clean_invalid_rates(&self) -> Result<()> {
         self.conn.execute(
             "DELETE FROM exchange_rates WHERE rate IS NULL OR rate = 0",
@@ -1341,17 +1265,6 @@ impl FinanceDb {
         let rows = stmt.query_map([], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
         })?;
-        Ok(rows.filter_map(Result::ok).collect())
-    }
-
-    pub fn revision_expenses(&self, currency_id: i64) -> Result<Vec<(i64, i64)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT t._id, t.amount FROM transactions t
-             JOIN categories c ON c._id = t._id_categories
-             WHERE t._id_currencies = ?1 AND c.name = 'Revision Expense'
-             ORDER BY t.date DESC, t._id DESC",
-        )?;
-        let rows = stmt.query_map(params![currency_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.filter_map(Result::ok).collect())
     }
 }

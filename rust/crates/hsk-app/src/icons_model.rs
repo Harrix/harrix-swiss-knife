@@ -7,8 +7,6 @@ pub struct IconsSnapshot {
     #[serde(default)]
     pub root: String,
     #[serde(default)]
-    pub kind: String,
-    #[serde(default)]
     pub message: String,
     #[serde(default = "default_icon_size")]
     pub icon_size: u32,
@@ -63,15 +61,7 @@ pub struct IconFamily {
     #[serde(default)]
     pub date: String,
     #[serde(default)]
-    pub license: String,
-    #[serde(default)]
-    pub license_url: String,
-    #[serde(default)]
-    pub trademark: bool,
-    #[serde(default)]
     pub featured_path: String,
-    #[serde(default)]
-    pub note_path: String,
     #[serde(default)]
     pub variants: Vec<IconVariant>,
 }
@@ -92,8 +82,6 @@ pub struct GridTile {
     pub family_id: String,
     #[serde(default)]
     pub path: String,
-    #[serde(default)]
-    pub is_fallback: bool,
 }
 
 fn default_icon_size() -> u32 {

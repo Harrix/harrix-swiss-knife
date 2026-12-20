@@ -783,21 +783,6 @@ impl FitnessDb {
         Ok(())
     }
 
-    pub fn update_process(
-        &self,
-        id: i64,
-        exercise_id: i64,
-        type_id: i64,
-        value: &str,
-        date: &str,
-    ) -> Result<()> {
-        self.conn.execute(
-            "UPDATE process SET _id_exercises = ?1, _id_types = ?2, value = ?3, date = ?4 WHERE _id = ?5",
-            params![exercise_id, type_id, value, date, id],
-        )?;
-        Ok(())
-    }
-
     pub fn set_favorite(&self, name: &str, favorite: bool) -> Result<()> {
         self.conn.execute(
             "UPDATE exercises SET is_favorite = ?1 WHERE name = ?2",
@@ -864,18 +849,6 @@ impl FitnessDb {
             params![i64::from(done), process_id, item_id],
         )?;
         Ok(())
-    }
-
-    pub fn workout_item_process(&self, item_id: i64) -> Result<Option<i64>> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT process_id FROM workout_items WHERE _id = ?1",
-                params![item_id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .flatten())
     }
 
     pub fn last_process_for(&self, exercise_id: i64) -> Result<Option<(i64, String)>> {

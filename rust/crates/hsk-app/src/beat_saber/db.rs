@@ -102,7 +102,6 @@ pub struct SourceClear {
 #[derive(Clone)]
 pub struct ChartProgress {
     pub label: String,
-    pub characteristic: String,
     pub difficulty: i32,
     pub pc: Option<SourceClear>,
     pub quest: Option<SourceClear>,
@@ -376,7 +375,6 @@ impl BeatSaberDb {
                             .cloned();
                         ChartProgress {
                             label: chart_label(&characteristic, difficulty),
-                            characteristic,
                             difficulty,
                             pc,
                             quest,
@@ -1254,11 +1252,31 @@ pub fn clear_status_kind(rank_name: Option<&str>, full_combo: bool, difficulty: 
 }
 
 pub fn source_summary(state: Option<&SourceClear>) -> String {
-    match state {
-        None => "—".into(),
-        Some(state) if state.full_combo => format!("{} Full Combo", state.rank_name),
-        Some(state) => state.rank_name.clone(),
+    let Some(state) = state else {
+        return "—".into();
+    };
+    let result = if state.full_combo {
+        format!("{} Full Combo", state.rank_name)
+    } else {
+        state.rank_name.clone()
+    };
+    if state.high_score > 0 {
+        format!("{result} · {}", format_score(state.high_score))
+    } else {
+        result
     }
+}
+
+fn format_score(score: i32) -> String {
+    let digits = score.to_string();
+    let mut out = String::new();
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 fn load_official_songs(conn: &Connection) -> Vec<(String, String, String)> {

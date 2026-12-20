@@ -147,6 +147,7 @@ impl HabitsDb {
             .map_err(Into::into)
     }
 
+    #[cfg(test)]
     pub fn habit(&self, id: i64) -> Result<Option<Habit>> {
         self.conn
             .query_row(

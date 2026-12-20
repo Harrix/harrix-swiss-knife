@@ -47,7 +47,6 @@ mod soft_calendar;
 mod speech;
 mod system_blur;
 mod text_result;
-mod tracker_apps;
 mod tray_menu;
 mod window_placement;
 mod worker;
@@ -268,8 +267,7 @@ fn show_or_open_gallery_window(cx: &mut App) {
     };
     let prefs = globals.prefs.lock().clone();
     let icon_path = globals.icon_path.clone();
-    let project_root = globals.project_root.clone();
-    let open = open_gallery_window(prefs.dark(), icon_path, project_root, cx);
+    let open = open_gallery_window(prefs.dark(), icon_path, cx);
     cx.spawn(async move |cx| match open.await {
         Ok(handle) => {
             let _ = cx.update(|cx| {

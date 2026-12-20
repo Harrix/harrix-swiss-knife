@@ -471,7 +471,6 @@ fn apply_theme(dark: bool, cx: &mut App) {
 
 pub struct GalleryView {
     caption_icon: PathBuf,
-    project_root: PathBuf,
     dark: bool,
     page: Page,
     nav_compact: bool,
@@ -598,13 +597,7 @@ pub struct GalleryView {
 }
 
 impl GalleryView {
-    fn new(
-        caption_icon: PathBuf,
-        project_root: PathBuf,
-        dark: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn new(caption_icon: PathBuf, dark: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
         window.on_window_should_close(cx, |_window, _cx| {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
@@ -703,7 +696,6 @@ impl GalleryView {
         );
         Self {
             caption_icon,
-            project_root,
             dark,
             page: Page::Apps,
             nav_compact: false,
@@ -5532,7 +5524,6 @@ impl Render for GalleryView {
 pub fn open_gallery_window(
     dark: bool,
     icon_path: PathBuf,
-    project_root: PathBuf,
     cx: &mut App,
 ) -> Task<anyhow::Result<AnyWindowHandle>> {
     let mut options = TitleBar::window_options();
@@ -5548,7 +5539,7 @@ pub fn open_gallery_window(
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
         let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
-        cx.new(|cx| GalleryView::new(caption_icon, project_root, dark, window, cx))
+        cx.new(|cx| GalleryView::new(caption_icon, dark, window, cx))
     });
     cx.spawn(async move |_| {
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;

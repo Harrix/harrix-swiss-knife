@@ -250,11 +250,6 @@ fn snapshot(project_root: &Path, root: &Path) -> Result<IconsSnapshot> {
     let kinds = available_modes(&catalog);
     Ok(IconsSnapshot {
         root: root_key.clone(),
-        kind: if root.join("catalog.json").is_file() {
-            "note".into()
-        } else {
-            "flat".into()
-        },
         message: String::new(),
         icon_size: icon_size(project_root, root),
         view_mode,
@@ -288,9 +283,6 @@ struct RawFamily {
     folder: String,
     featured: String,
     date: String,
-    license: String,
-    license_url: String,
-    trademark: bool,
     variants: Vec<(String, String)>,
 }
 
@@ -336,14 +328,6 @@ fn family_from_json(item: &Value) -> RawFamily {
         folder: item.get("folder").and_then(Value::as_str).unwrap_or("").into(),
         featured: item.get("featured").and_then(Value::as_str).unwrap_or("").into(),
         date: item.get("date").and_then(Value::as_str).unwrap_or("").into(),
-        license: item.get("license").and_then(Value::as_str).unwrap_or("").into(),
-        license_url: item
-            .get("license-url")
-            .or_else(|| item.get("license_url"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .into(),
-        trademark: item.get("trademark").and_then(Value::as_bool).unwrap_or(false),
         variants,
     }
 }
@@ -402,9 +386,6 @@ fn scan_flat(root: &Path) -> Result<Vec<RawFamily>> {
             folder: folder.clone(),
             featured: featured_name,
             date: String::new(),
-            license: String::new(),
-            license_url: String::new(),
-            trademark: false,
             variants: members
                 .iter()
                 .map(|path| {
@@ -457,7 +438,6 @@ fn collect_flat(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn family_payload(family: &RawFamily, root: &Path) -> IconFamily {
     let featured = join_repo(root, &family.folder, &family.featured);
-    let note = join_repo(root, &family.folder, &format!("{}.md", family.id));
     IconFamily {
         id: family.id.clone(),
         title: if family.title.is_empty() {
@@ -469,16 +449,8 @@ fn family_payload(family: &RawFamily, root: &Path) -> IconFamily {
         tags: family.tags.clone(),
         folder: family.folder.clone(),
         date: family.date.clone(),
-        license: family.license.clone(),
-        license_url: family.license_url.clone(),
-        trademark: family.trademark,
         featured_path: if featured.is_file() {
             featured.display().to_string()
-        } else {
-            String::new()
-        },
-        note_path: if note.is_file() {
-            note.display().to_string()
         } else {
             String::new()
         },
@@ -498,7 +470,7 @@ fn build_grid(families: &[RawFamily], root: &Path, mode: &str) -> Vec<GridTile> 
     let mut tiles = Vec::new();
     if mode == "featured" || mode.is_empty() {
         for family in families {
-            if let Some(tile) = featured_tile(family, root, false) {
+            if let Some(tile) = featured_tile(family, root) {
                 tiles.push(tile);
             }
         }
@@ -507,7 +479,7 @@ fn build_grid(families: &[RawFamily], root: &Path, mode: &str) -> Vec<GridTile> 
     if mode == "all" {
         for family in families {
             if family.variants.is_empty() {
-                if let Some(tile) = featured_tile(family, root, false) {
+                if let Some(tile) = featured_tile(family, root) {
                     tiles.push(tile);
                 }
             } else {
@@ -521,7 +493,7 @@ fn build_grid(families: &[RawFamily], root: &Path, mode: &str) -> Vec<GridTile> 
     for family in families {
         let hits = variant_tiles(family, root, |name| classify(name) == mode);
         if hits.is_empty() {
-            if let Some(tile) = featured_tile(family, root, true) {
+            if let Some(tile) = featured_tile(family, root) {
                 fallback.push(tile);
             }
         } else {
@@ -532,12 +504,11 @@ fn build_grid(families: &[RawFamily], root: &Path, mode: &str) -> Vec<GridTile> 
     matched
 }
 
-fn featured_tile(family: &RawFamily, root: &Path, fallback: bool) -> Option<GridTile> {
+fn featured_tile(family: &RawFamily, root: &Path) -> Option<GridTile> {
     let path = join_repo(root, &family.folder, &family.featured);
     path.is_file().then(|| GridTile {
         family_id: family.id.clone(),
         path: path.display().to_string(),
-        is_fallback: fallback,
     })
 }
 
@@ -551,7 +522,6 @@ fn variant_tiles(family: &RawFamily, root: &Path, keep: impl Fn(&str) -> bool) -
             path.is_file().then(|| GridTile {
                 family_id: family.id.clone(),
                 path: path.display().to_string(),
-                is_fallback: false,
             })
         })
         .collect()

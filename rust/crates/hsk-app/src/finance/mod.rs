@@ -5,7 +5,6 @@ mod format;
 mod fx;
 mod icons;
 
-use anyhow::Context as _;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -3686,28 +3685,6 @@ impl FinanceView {
         crate::text_result::show_text(cx, self.dark, "Balance check", &lines.join("\n"));
         self.status = "Balance check finished".into();
         cx.notify();
-    }
-
-    fn add_revision(&self, db: &db::FinanceDb, currency_id: i64, diff_minor: i64) -> anyhow::Result<()> {
-        let (name, category_type) = if diff_minor > 0 {
-            ("Revision Income", 1)
-        } else {
-            ("Revision Expense", 0)
-        };
-        let category_id = match db.category_id_by_name_and_type(name, category_type)? {
-            Some(id) => id,
-            None => db.add_category(name, category_type)?,
-        };
-        let currency = db.currency_by_id(currency_id)?.context("currency")?;
-        let amount = minor_to_major(diff_minor.abs(), currency.subdivision);
-        db.add_transaction(
-            amount,
-            &format!("Revision for {}", currency.code),
-            category_id,
-            currency_id,
-            &CivilDate::today().format(),
-            "revision",
-        )
     }
 
     fn update_rates_now(&mut self, cx: &mut Context<Self>) {

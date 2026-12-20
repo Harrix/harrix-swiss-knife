@@ -125,12 +125,7 @@ impl WorkerClient {
             params["ask_note"] = serde_json::json!(true);
         }
         let value = self.call("run_action", Some(params))?;
-        Ok(
-            serde_json::from_value(value).unwrap_or_else(|_| RunActionResult {
-                id: action_id.to_string(),
-                recent: Vec::new(),
-            }),
-        )
+        Ok(serde_json::from_value(value).unwrap_or_default())
     }
 
     pub fn run_markdown_choice(&mut self, title: &str, ai_screenshot: bool) -> Result<()> {
@@ -307,12 +302,7 @@ impl Prefs {
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
-pub struct RunActionResult {
-    #[serde(default)]
-    pub id: String,
-    #[serde(default)]
-    pub recent: Vec<String>,
-}
+pub struct RunActionResult {}
 
 #[derive(Debug, Clone, Deserialize, Default)]
 struct RecentResult {

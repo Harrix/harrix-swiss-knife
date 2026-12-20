@@ -211,7 +211,7 @@ fn start_speech(cx: &mut App, root: PathBuf, dark: bool) {
                     pending::clear(&store);
                 }
                 PendingChoice::Retry => {
-                    process_speech(cx, root, dark, store, item.path);
+                    process_speech(cx, root, dark, store, item.path, item.mime_type);
                 }
                 PendingChoice::RecordNew => {
                     pending::clear(&store);
@@ -286,7 +286,7 @@ fn collect_speech_audio(cx: &mut App, root: PathBuf, dark: bool, store: PathBuf)
 
 fn save_and_process(cx: &mut App, root: PathBuf, dark: bool, store: PathBuf, source: &Path) {
     match pending::save(&store, source) {
-        Ok(saved) => process_speech(cx, root, dark, store, saved.path),
+        Ok(saved) => process_speech(cx, root, dark, store, saved.path, saved.mime_type),
         Err(err) => show_now(
             cx,
             dark,
@@ -296,13 +296,21 @@ fn save_and_process(cx: &mut App, root: PathBuf, dark: bool, store: PathBuf, sou
     }
 }
 
-fn process_speech(cx: &mut App, root: PathBuf, dark: bool, store: PathBuf, audio_path: PathBuf) {
+fn process_speech(
+    cx: &mut App,
+    root: PathBuf,
+    dark: bool,
+    store: PathBuf,
+    audio_path: PathBuf,
+    mime_type: String,
+) {
     cx.spawn(async move |cx| {
         let root_job = root.clone();
         let path = audio_path.clone();
+        let mime = mime_type.clone();
         let result = cx
             .background_executor()
-            .spawn(async move { transcribe_then_fix(&root_job, &path) })
+            .spawn(async move { transcribe_then_fix(&root_job, &path, &mime) })
             .await;
         let _ = cx.update(|cx| match result {
             Ok(text) => {
@@ -315,13 +323,17 @@ fn process_speech(cx: &mut App, root: PathBuf, dark: bool, store: PathBuf, audio
     .detach();
 }
 
-fn transcribe_then_fix(root: &Path, audio_path: &Path) -> Result<String, String> {
+fn transcribe_then_fix(root: &Path, audio_path: &Path, mime_type: &str) -> Result<String, String> {
     let bytes = std::fs::read(audio_path).map_err(|err| err.to_string())?;
-    let suffix = audio_path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("wav");
-    let mime = pending::mime_from_suffix(suffix).unwrap_or("audio/wav");
+    let mime = if mime_type.trim().is_empty() {
+        let suffix = audio_path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("wav");
+        pending::mime_from_suffix(suffix).unwrap_or("audio/wav")
+    } else {
+        mime_type
+    };
     let transcribed =
         crate::ai::transcribe(root, &bytes, mime).map_err(|err| format!("{err:#}"))?;
     if transcribed.trim().is_empty() {
@@ -358,7 +370,9 @@ fn handle_speech_failure(cx: &mut App, root: PathBuf, dark: bool, store: PathBuf
         &text,
         false,
         move |cx, choice| match choice {
-            PendingChoice::Retry => process_speech(cx, root, dark, store, item.path),
+            PendingChoice::Retry => {
+                process_speech(cx, root, dark, store, item.path, item.mime_type)
+            }
             PendingChoice::Discard => pending::clear(&store),
             PendingChoice::Close | PendingChoice::RecordNew => {}
         },

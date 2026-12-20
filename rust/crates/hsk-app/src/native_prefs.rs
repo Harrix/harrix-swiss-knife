@@ -152,50 +152,6 @@ pub fn record_gui(root: &Path, class_name: &str) {
     save_json(&path, &data);
 }
 
-/// Last-used stamp for one action, or `-`.
-pub fn usage_last(root: &Path, class_name: &str) -> String {
-    let usage = load_json(&usage_path(root));
-    usage
-        .get(class_name)
-        .and_then(|entry| {
-            entry
-                .get("last_used_gui")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .or_else(|| entry.get("last_used").and_then(Value::as_str))
-        })
-        .unwrap_or("-")
-        .to_string()
-}
-
-/// Human-readable usage table, optionally highlighting one class.
-pub fn usage_report(root: &Path, select: Option<&str>) -> String {
-    let usage = load_json(&usage_path(root));
-    let Some(map) = usage.as_object() else {
-        return "No action usage recorded yet.".into();
-    };
-    let mut rows: Vec<_> = map.iter().collect();
-    rows.sort_by(|a, b| {
-        let ca = a.1.get("count").and_then(Value::as_i64).unwrap_or(0);
-        let cb = b.1.get("count").and_then(Value::as_i64).unwrap_or(0);
-        cb.cmp(&ca).then_with(|| a.0.cmp(b.0))
-    });
-    let mut lines = vec!["Action usage".to_string(), String::new()];
-    for (name, entry) in rows {
-        let mark = if select == Some(name.as_str()) { "▶ " } else { "  " };
-        let count = entry.get("count").and_then(Value::as_i64).unwrap_or(0);
-        let gui = entry.get("gui").and_then(Value::as_i64).unwrap_or(0);
-        let last = entry
-            .get("last_used_gui")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .or_else(|| entry.get("last_used").and_then(Value::as_str))
-            .unwrap_or("-");
-        lines.push(format!("{mark}{name}: {count} (gui {gui})  last {last}"));
-    }
-    lines.join("\n")
-}
-
 fn now_stamp() -> String {
     let date = crate::soft_calendar::CivilDate::today();
     format!(
