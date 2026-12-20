@@ -307,12 +307,20 @@ fn dialog_shell(title: &str, body: impl IntoElement) -> impl IntoElement {
     v_flex()
         .size_full()
         .child(TitleBar::new().child(format!("{title} - Harrix Swiss Knife")))
-        .child(body)
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_hidden()
+                .child(body),
+        )
 }
 
 fn footer(tx: Sender<DialogResult>, accept: DialogResult) -> impl IntoElement {
     let tx_cancel = tx.clone();
     h_flex()
+        .flex_shrink_0()
         .gap_2()
         .child(
             Button::new("dev-cancel")
@@ -365,7 +373,7 @@ pub fn open_choice(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, 720., 420., {
+    open_dialog(cx, dark, 720., 520., {
         let title = title.to_string();
         let prompt = prompt.to_string();
         move |_window, _cx| ListView {
@@ -405,7 +413,7 @@ pub fn open_checks(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, 820., 560., {
+    open_dialog(cx, dark, 820., 640., {
         let title = title.to_string();
         let prompt = prompt.to_string();
         move |_window, _cx| ChecksView {

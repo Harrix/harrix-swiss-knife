@@ -1,7 +1,7 @@
 //! Native Images tray actions — Python `actions/images` parity.
 
 mod convert;
-mod optimize;
+pub(crate) mod optimize;
 mod record;
 
 use std::path::{Path, PathBuf};

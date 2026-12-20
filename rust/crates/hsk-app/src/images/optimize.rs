@@ -691,7 +691,7 @@ fn is_flat_graphic(image: &DynamicImage) -> bool {
     (dominant as f64) / (total_pixels as f64) >= FLAT_GRAPHIC_MIN_DOMINANT_SHARE
 }
 
-fn find_optimized_output(output_folder: &Path, stem: &str) -> Option<PathBuf> {
+pub(crate) fn find_optimized_output(output_folder: &Path, stem: &str) -> Option<PathBuf> {
     for ext in OUTPUT_EXTENSION_ORDER {
         let candidate = output_folder.join(format!("{stem}{ext}"));
         if candidate.is_file() {
@@ -701,7 +701,7 @@ fn find_optimized_output(output_folder: &Path, stem: &str) -> Option<PathBuf> {
     None
 }
 
-fn is_canvas_numbered_image(path: &Path) -> bool {
+pub(crate) fn is_canvas_numbered_image(path: &Path) -> bool {
     let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
         return false;
     };

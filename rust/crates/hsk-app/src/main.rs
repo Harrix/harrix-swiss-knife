@@ -28,6 +28,7 @@ mod image_actions;
 mod images;
 mod ipc;
 mod maintenance;
+mod markdown;
 mod markdown_choice;
 mod native_actions;
 mod native_catalog;
@@ -660,8 +661,7 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     if images::run(cx, action_id) {
         return;
     }
-    if action_id == "OnNewMarkdown" {
-        toggle_quick_launcher(cx);
+    if markdown::run(cx, action_id) {
         return;
     }
     if action_id == "OnExit" {
