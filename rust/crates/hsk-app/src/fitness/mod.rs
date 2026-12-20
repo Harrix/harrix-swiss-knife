@@ -407,6 +407,18 @@ struct FitnessView {
     date_popup: Option<DateTarget>,
     date_bounds: Bounds<Pixels>,
     cal: SoftCalendarModel,
+    process_items: Vec<ProcessItem>,
+    process_list: ListState,
+    process_loading_more: bool,
+    sets_ex_list: ListState,
+    chart_ex_list: ListState,
+}
+
+#[derive(Clone)]
+enum ProcessItem {
+    Month { label: String, count: usize },
+    Day { day: String, count: usize },
+    Set { index: usize },
 }
 
 impl FitnessView {
@@ -561,6 +573,11 @@ impl FitnessView {
             sets_names: Vec::new(),
             chart_names: Vec::new(),
             process: Vec::new(),
+            process_items: Vec::new(),
+            process_list: crate::table_list::new_state(),
+            process_loading_more: false,
+            sets_ex_list: crate::table_list::new_state(),
+            chart_ex_list: crate::table_list::new_state(),
             process_limit,
             process_has_more: false,
             workouts: Vec::new(),
@@ -627,6 +644,7 @@ impl FitnessView {
             date_bounds: Bounds::default(),
             cal: SoftCalendarModel::from_date(today),
         };
+        view.bind_process_scroll(cx);
         view.reload_all(window, cx);
         view
     }
@@ -948,7 +966,32 @@ impl FitnessView {
         cx.notify();
     }
 
+    fn bind_process_scroll(&self, cx: &mut Context<Self>) {
+        let entity = cx.entity().downgrade();
+        self.process_list.set_scroll_handler(move |event, _, cx| {
+            if !crate::table_list::near_end(event.visible_range.end, event.count, event.is_scrolled)
+            {
+                return;
+            }
+            let _ = entity.update(cx, |this, cx| this.load_more_process(cx));
+        });
+    }
+
+    fn load_more_process(&mut self, cx: &mut Context<Self>) {
+        if !self.process_has_more || self.process_loading_more {
+            return;
+        }
+        self.process_loading_more = true;
+        self.process_limit += LOAD_MORE;
+        self.reload_process_with(cx, true);
+        self.process_loading_more = false;
+    }
+
     fn reload_process(&mut self, cx: &mut Context<Self>) {
+        self.reload_process_with(cx, false);
+    }
+
+    fn reload_process_with(&mut self, cx: &mut Context<Self>, append: bool) {
         let Some(db) = self.db.as_ref() else {
             return;
         };
@@ -961,6 +1004,7 @@ impl FitnessView {
         let to = self
             .process_date_filter
             .then(|| self.filter_to_date.format());
+        let previous_items = self.process_items.len();
         match db.process_page(
             Some(exercise.as_str()),
             Some(type_name.as_str()),
@@ -975,8 +1019,52 @@ impl FitnessView {
             }
             Err(err) => self.status = format!("Sets: {err:#}"),
         }
+        self.rebuild_process_items();
+        if append {
+            crate::table_list::append(&self.process_list, previous_items, self.process_items.len());
+        } else {
+            crate::table_list::reset(&self.process_list, self.process_items.len());
+        }
         self.update_status(cx);
         cx.notify();
+    }
+
+    fn rebuild_process_items(&mut self) {
+        self.process_items.clear();
+        let current_month = {
+            let today = CivilDate::today();
+            format!("{:04}-{:02}", today.year, today.month)
+        };
+        let mut month_counts: HashMap<String, usize> = HashMap::new();
+        let mut day_counts: HashMap<String, usize> = HashMap::new();
+        for row in &self.process {
+            let day = row.day().to_string();
+            let month = day.get(..7).unwrap_or("").to_string();
+            *month_counts.entry(month).or_insert(0) += 1;
+            *day_counts.entry(day).or_insert(0) += 1;
+        }
+        let mut last_month = String::new();
+        let mut last_day = String::new();
+        for (index, row) in self.process.iter().enumerate() {
+            let day = row.day().to_string();
+            let month = day.get(..7).unwrap_or("").to_string();
+            if month != last_month {
+                last_month = month.clone();
+                last_day.clear();
+                self.process_items.push(ProcessItem::Month {
+                    label: month_banner(&month, &current_month),
+                    count: month_counts.get(&month).copied().unwrap_or(0),
+                });
+            }
+            if day != last_day {
+                last_day = day.clone();
+                self.process_items.push(ProcessItem::Day {
+                    day: day.clone(),
+                    count: day_counts.get(&day).copied().unwrap_or(0),
+                });
+            }
+            self.process_items.push(ProcessItem::Set { index });
+        }
     }
 
     fn reload_workout_items(&mut self) {
@@ -1642,85 +1730,245 @@ impl FitnessView {
             )
     }
 
+    fn render_process_table(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let entity = cx.entity().downgrade();
+        let palette = *p;
+        let body = list(self.process_list.clone(), move |ix, _, cx| {
+            entity
+                .update(cx, |this, cx| this.render_process_item(ix, &palette, cx))
+                .unwrap_or_else(|_| div().into_any_element())
+        })
+        .size_full();
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .child(crate::table_list::frame(
+                "fit-process-scroll",
+                &self.process_list,
+                body,
+            ))
+    }
+
+    fn render_process_item(&self, ix: usize, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        match self.process_items.get(ix) {
+            Some(ProcessItem::Month { label, count }) => h_flex()
+                .w_full()
+                .px_2()
+                .py_1()
+                .bg(p.selection)
+                .justify_between()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(label.clone()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(sets_label(*count)),
+                )
+                .into_any_element(),
+            Some(ProcessItem::Day { day, count }) => h_flex()
+                .w_full()
+                .px_2()
+                .py_1()
+                .bg(p.hover)
+                .justify_between()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child(day.clone()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(sets_label(*count)),
+                )
+                .into_any_element(),
+            Some(ProcessItem::Set { index }) => self
+                .process
+                .get(*index)
+                .map(|row| self.process_set_row(row, *index, p, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+            None => div().into_any_element(),
+        }
+    }
+
+    fn process_set_row(
+        &self,
+        row: &ProcessRow,
+        index: usize,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let selected_row = self.selected_process == Some(row.id);
+        let id = row.id;
+        let band = if index % 2 == 0 {
+            hexa(0xFF_FF_FF, 0.92)
+        } else {
+            hexa(0xF3_F7_FB, 1.0)
+        };
+        h_flex()
+            .id(("fit-set", index))
+            .w_full()
+            .h(px(30.))
+            .px_2()
+            .items_center()
+            .gap_2()
+            .cursor_pointer()
+            .bg(band)
+            .when(selected_row, |el| el.bg(p.selection))
+            .when(!selected_row, |el| el.hover(|el| el.bg(p.hover)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.selected_process = Some(id);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .w(px(64.))
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(id.to_string()),
+            )
+            .child(self.thumb(&row.exercise_name, false, 22.))
+            .child(
+                div()
+                    .flex_1()
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(row.exercise_name.clone()),
+            )
+            .child(
+                div()
+                    .w(px(120.))
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(row.type_name.clone()),
+            )
+            .child(
+                div()
+                    .w(px(100.))
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(row.quantity_label()),
+            )
+            .into_any_element()
+    }
+
     fn render_exercise_list(
         &self,
         id: &'static str,
         names: Vec<String>,
         selected: Option<&str>,
+        state: ListState,
         p: &Palette,
         cx: &mut Context<Self>,
         on_pick: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + Clone + 'static,
     ) -> impl IntoElement {
-        let mut list = v_flex().id(id).w_full().gap_0p5();
-        for (index, name) in names.into_iter().enumerate() {
-            let is_selected = selected == Some(name.as_str());
-            let extra = self.goal_labels.get(&name).cloned().unwrap_or_default();
-            let label = exercise_label(
-                &name,
-                self.favorites.contains(&name),
-                &extra,
-                self.dumbbells.contains(&name),
-            );
-            let local = self
-                .exercises
-                .iter()
-                .find(|e| e.name == name)
-                .map(|e| e.name_local.clone())
-                .unwrap_or_default();
-            let last = self
-                .last_dates
-                .get(&name)
-                .map(|d| format!("Last: {}", format_last(d)))
-                .unwrap_or_else(|| "Last: Never".into());
-            let pick = on_pick.clone();
-            let pick_name = name.clone();
-            list = list.child(
-                div()
-                    .id((id, index))
-                    .w_full()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .when(is_selected, |el| {
-                        el.bg(p.selection).border_1().border_color(p.accent)
-                    })
-                    .when(!is_selected, |el| el.hover(|el| el.bg(p.hover)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        pick(this, pick_name.clone(), window, cx);
-                    }))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap_2()
-                            .items_center()
-                            .child(self.thumb(&name, false, 48.))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().text_sm().text_color(p.text).child(label))
-                                    .when(!local.trim().is_empty(), |el| {
-                                        el.child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(p.text_secondary)
-                                                .child(local),
-                                        )
-                                    })
-                                    .child(
-                                        div().text_xs().text_color(p.text_secondary).child(last),
-                                    ),
-                            ),
-                    ),
-            );
-        }
+        crate::table_list::sync_len(&state, names.len());
+        let entity = cx.entity().downgrade();
+        let palette = *p;
+        let selected = selected.map(str::to_string);
+        let body = list(state.clone(), move |ix, _, cx| {
+            let Some(name) = names.get(ix).cloned() else {
+                return div().into_any_element();
+            };
+            entity
+                .update(cx, |this, cx| {
+                    this.exercise_row(
+                        id,
+                        ix,
+                        name,
+                        selected.as_deref(),
+                        &palette,
+                        cx,
+                        on_pick.clone(),
+                    )
+                })
+                .unwrap_or_else(|_| div().into_any_element())
+        })
+        .size_full();
+        crate::table_list::frame(id, &state, body)
+    }
+
+    fn exercise_row(
+        &self,
+        id: &'static str,
+        index: usize,
+        name: String,
+        selected: Option<&str>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+        pick: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + Clone + 'static,
+    ) -> AnyElement {
+        let is_selected = selected == Some(name.as_str());
+        let extra = self.goal_labels.get(&name).cloned().unwrap_or_default();
+        let label = exercise_label(
+            &name,
+            self.favorites.contains(&name),
+            &extra,
+            self.dumbbells.contains(&name),
+        );
+        let local = self
+            .exercises
+            .iter()
+            .find(|e| e.name == name)
+            .map(|e| e.name_local.clone())
+            .unwrap_or_default();
+        let last = self
+            .last_dates
+            .get(&name)
+            .map(|d| format!("Last: {}", format_last(d)))
+            .unwrap_or_else(|| "Last: Never".into());
+        let pick_name = name.clone();
         div()
-            .id(format!("{id}-scroll"))
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .child(list)
+            .id((id, index))
+            .w_full()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .cursor_pointer()
+            .when(is_selected, |el| {
+                el.bg(p.selection).border_1().border_color(p.accent)
+            })
+            .when(!is_selected, |el| el.hover(|el| el.bg(p.hover)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                pick(this, pick_name.clone(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .child(self.thumb(&name, false, 48.))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().text_sm().text_color(p.text).child(label))
+                            .when(!local.trim().is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child(local),
+                                )
+                            })
+                            .child(div().text_xs().text_color(p.text_secondary).child(last)),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn render_sets(
@@ -1760,135 +2008,7 @@ impl FitnessView {
             .map(|e| e.unit.clone())
             .unwrap_or_else(|| "times".into());
         let names = self.filtered_names(&self.sets_names, cx);
-        let current_month = {
-            let today = CivilDate::today();
-            format!("{:04}-{:02}", today.year, today.month)
-        };
 
-        let mut log = v_flex().id("fit-process").w_full();
-        let mut last_month = String::new();
-        let mut last_day = String::new();
-        let mut day_count = 0usize;
-        let mut day_start = 0usize;
-        let rows = self.process.clone();
-        for (index, row) in rows.iter().enumerate() {
-            let day = row.day().to_string();
-            let month = day.get(..7).unwrap_or("").to_string();
-            if month != last_month {
-                if !last_day.is_empty() {
-                    // day header already emitted
-                }
-                last_month = month.clone();
-                last_day.clear();
-                let month_count = rows
-                    .iter()
-                    .filter(|item| item.day().starts_with(&month))
-                    .count();
-                log = log.child(
-                    h_flex()
-                        .w_full()
-                        .px_2()
-                        .py_1()
-                        .bg(p.selection)
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child(month_banner(&month, &current_month)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(p.text_secondary)
-                                .child(sets_label(month_count)),
-                        ),
-                );
-            }
-            if day != last_day {
-                if !last_day.is_empty() {
-                    let _ = day_start;
-                    let _ = day_count;
-                }
-                day_count = rows.iter().filter(|r| r.day() == day).count();
-                last_day = day.clone();
-                day_start = index;
-                log = log.child(
-                    h_flex()
-                        .w_full()
-                        .px_2()
-                        .py_1()
-                        .bg(p.hover)
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(p.text_secondary)
-                                .child(day.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(p.text_secondary)
-                                .child(sets_label(day_count)),
-                        ),
-                );
-            }
-            let selected_row = self.selected_process == Some(row.id);
-            let id = row.id;
-            let band = if index % 2 == 0 {
-                hexa(0xFF_FF_FF, 0.92)
-            } else {
-                hexa(0xF3_F7_FB, 1.0)
-            };
-            log = log.child(
-                h_flex()
-                    .id(("fit-set", index))
-                    .w_full()
-                    .h(px(30.))
-                    .px_2()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer()
-                    .bg(band)
-                    .when(selected_row, |el| el.bg(p.selection))
-                    .when(!selected_row, |el| el.hover(|el| el.bg(p.hover)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selected_process = Some(id);
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .w(px(64.))
-                            .text_xs()
-                            .text_color(p.text_secondary)
-                            .child(id.to_string()),
-                    )
-                    .child(self.thumb(&row.exercise_name, false, 22.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(p.text)
-                            .child(row.exercise_name.clone()),
-                    )
-                    .child(
-                        div()
-                            .w(px(120.))
-                            .text_sm()
-                            .text_color(p.text)
-                            .child(row.type_name.clone()),
-                    )
-                    .child(
-                        div()
-                            .w(px(100.))
-                            .text_sm()
-                            .text_color(p.text)
-                            .child(row.quantity_label()),
-                    ),
-            );
-        }
 
         h_flex()
             .size_full()
@@ -2047,6 +2167,7 @@ impl FitnessView {
                         "fit-sets-ex",
                         names,
                         selected,
+                        self.sets_ex_list.clone(),
                         p,
                         cx,
                         |this, name, window, cx| this.apply_exercise(&name, window, cx),
@@ -2131,23 +2252,11 @@ impl FitnessView {
                             .child(div().w(px(120.)).child("Exercise Type"))
                             .child(div().w(px(100.)).child("Quantity")),
                     )
-                    .child(
-                        div()
-                            .id("fit-process-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(p.border)
-                            .bg(p.tile_bg)
-                            .child(log),
-                    )
+                    .child(self.render_process_table(p, cx))
                     .when(self.process_has_more, |el| {
                         el.child(Button::new("fit-load-more").label("Load more").on_click(
                             cx.listener(|this, _, _, cx| {
-                                    this.process_limit += LOAD_MORE;
-                                this.reload_process(cx);
+                                this.load_more_process(cx);
                             }),
                         ))
                     })
@@ -2693,13 +2802,15 @@ impl FitnessView {
                     .child(
                         div()
                             .id("fit-chart-ex-scroll")
+                            .flex()
+                            .flex_col()
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
                             .child(self.render_exercise_list(
                                 "fit-chart-ex",
                                 names,
                                 self.chart_exercise.as_deref(),
+                                self.chart_ex_list.clone(),
                                 p,
                                 cx,
                                 |this, name, _, cx| {

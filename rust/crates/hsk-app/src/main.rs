@@ -46,6 +46,7 @@ mod vscode_actions;
 mod soft_calendar;
 mod speech;
 mod system_blur;
+mod table_list;
 mod text_result;
 mod tray_menu;
 mod tray_menu_geom;

@@ -268,6 +268,23 @@ fn category_icon_name(category: &Category) -> &'static str {
     resolve_category_lucide(&category.icon, &category.icon_lucide)
 }
 
+#[derive(Clone)]
+enum TxItem {
+    Month {
+        key: String,
+        current: bool,
+        income: f64,
+        expense: f64,
+    },
+    Day {
+        day: String,
+        count: usize,
+        income: f64,
+        expense: f64,
+    },
+    Row(usize),
+}
+
 struct FinanceView {
     caption_icon: PathBuf,
     project_root: PathBuf,
@@ -282,6 +299,9 @@ struct FinanceView {
     expense_categories: Vec<Category>,
     income_categories: Vec<Category>,
     transactions: Vec<TransactionRow>,
+    tx_items: Vec<TxItem>,
+    tx_list: ListState,
+    tx_loading_more: bool,
     accounts: Vec<AccountRow>,
     exchanges: Vec<ExchangeRow>,
     rates: Vec<RateRow>,
@@ -555,6 +575,9 @@ impl FinanceView {
             expense_categories: Vec::new(),
             income_categories: Vec::new(),
             transactions: Vec::new(),
+            tx_items: Vec::new(),
+            tx_list: crate::table_list::new_state(),
+            tx_loading_more: false,
             accounts: Vec::new(),
             exchanges: Vec::new(),
             rates: Vec::new(),
@@ -619,6 +642,7 @@ impl FinanceView {
             date_bounds: Bounds::default(),
             cal: SoftCalendarModel::today(),
         };
+        view.bind_tx_scroll(cx);
         view.reload_all(window, cx);
         view
     }
@@ -811,12 +835,42 @@ impl FinanceView {
         cx.notify();
     }
 
+    fn bind_tx_scroll(&self, cx: &mut Context<Self>) {
+        let entity = cx.entity().downgrade();
+        self.tx_list.set_scroll_handler(move |event, _, cx| {
+            if !crate::table_list::near_end(event.visible_range.end, event.count, event.is_scrolled)
+            {
+                return;
+            }
+            let _ = entity.update(cx, |this, cx| this.load_more_transactions(cx));
+        });
+    }
+
+    fn load_more_transactions(&mut self, cx: &mut Context<Self>) {
+        if self.show_all || !self.tx_has_more || self.tx_loading_more {
+            return;
+        }
+        self.tx_loading_more = true;
+        self.tx_limit += self.load_more;
+        self.reload_transactions_with(cx, true);
+        self.tx_loading_more = false;
+    }
+
     fn reload_transactions(&mut self, cx: &mut Context<Self>) {
+        self.reload_transactions_with(cx, false);
+    }
+
+    fn reload_transactions_with(&mut self, cx: &mut Context<Self>, append: bool) {
         let Some(db) = self.db.as_ref() else {
             return;
         };
         let filter = self.current_filter(cx);
-        let limit = if self.show_all { i64::MAX / 4 } else { self.tx_limit };
+        let limit = if self.show_all {
+            i64::MAX / 4
+        } else {
+            self.tx_limit
+        };
+        let previous_items = self.tx_items.len();
         match db.transactions(&filter, limit, 0) {
             Ok(rows) => {
                 self.tx_has_more = !self.show_all && rows.len() as i64 >= self.tx_limit;
@@ -826,8 +880,86 @@ impl FinanceView {
                 self.status = format!("Transactions: {err:#}");
             }
         }
+        self.rebuild_tx_items(cx);
+        if append {
+            crate::table_list::append(&self.tx_list, previous_items, self.tx_items.len());
+        } else {
+            crate::table_list::reset(&self.tx_list, self.tx_items.len());
+        }
         self.update_status(cx);
         cx.notify();
+    }
+
+    fn rebuild_tx_items(&mut self, cx: &App) {
+        self.tx_items.clear();
+        let grouped = !self.filter_active(cx);
+        let today = CivilDate::today();
+        let current_month = format!("{:04}-{:02}", today.year, today.month);
+        let mut month_income: HashMap<String, f64> = HashMap::new();
+        let mut month_expense: HashMap<String, f64> = HashMap::new();
+        let mut day_income: HashMap<String, f64> = HashMap::new();
+        let mut day_expense: HashMap<String, f64> = HashMap::new();
+        let mut day_count: HashMap<String, usize> = HashMap::new();
+        if let Some(db) = self.db.as_ref() {
+            for row in &self.transactions {
+                let major = db
+                    .convert_amount(
+                        row.amount_major(),
+                        row.currency_id,
+                        self.default_id,
+                        Some(row.day()),
+                    )
+                    .unwrap_or(row.amount_major());
+                let month = row.day().get(..7).unwrap_or(row.day()).to_string();
+                if row.is_income() {
+                    *month_income.entry(month).or_insert(0.0) += major;
+                    *day_income.entry(row.day().to_string()).or_insert(0.0) += major;
+                } else {
+                    *month_expense.entry(month).or_insert(0.0) += major;
+                    *day_expense.entry(row.day().to_string()).or_insert(0.0) += major;
+                }
+                *day_count.entry(row.day().to_string()).or_insert(0) += 1;
+            }
+        }
+        if grouped {
+            let current_income = month_income.get(&current_month).copied().unwrap_or(0.0);
+            let current_expense = month_expense.get(&current_month).copied().unwrap_or(0.0);
+            if current_income > 0.0 || current_expense > 0.0 {
+                self.tx_items.push(TxItem::Month {
+                    key: current_month.clone(),
+                    current: true,
+                    income: current_income,
+                    expense: current_expense,
+                });
+            }
+        }
+        let mut previous_date = String::new();
+        let mut previous_month = String::new();
+        for (index, row) in self.transactions.iter().enumerate() {
+            let day = row.day().to_string();
+            let month = day.get(..7).unwrap_or(&day).to_string();
+            if grouped && day != previous_date {
+                if month != previous_month && month != current_month {
+                    self.tx_items.push(TxItem::Month {
+                        key: month.clone(),
+                        current: false,
+                        income: month_income.get(&month).copied().unwrap_or(0.0),
+                        expense: month_expense.get(&month).copied().unwrap_or(0.0),
+                    });
+                    previous_month = month.clone();
+                } else if previous_month.is_empty() {
+                    previous_month = month.clone();
+                }
+                self.tx_items.push(TxItem::Day {
+                    day: day.clone(),
+                    count: day_count.get(&day).copied().unwrap_or(0),
+                    income: day_income.get(&day).copied().unwrap_or(0.0),
+                    expense: day_expense.get(&day).copied().unwrap_or(0.0),
+                });
+                previous_date = day;
+            }
+            self.tx_items.push(TxItem::Row(index));
+        }
     }
 
     fn reload_summaries(&mut self) {
@@ -1879,8 +2011,7 @@ impl FinanceView {
                             Button::new("fin-more")
                                 .label("Load more")
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.tx_limit += this.load_more;
-                                    this.reload_transactions(cx);
+                                    this.load_more_transactions(cx);
                                 })),
                         )
                     }),
@@ -1981,83 +2112,45 @@ impl FinanceView {
     }
 
     fn render_tx_table(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let today = CivilDate::today();
-        let current_month = format!("{:04}-{:02}", today.year, today.month);
-        let grouped = !self.filter_active(cx);
-        let mut month_income: HashMap<String, f64> = HashMap::new();
-        let mut month_expense: HashMap<String, f64> = HashMap::new();
-        let mut day_income: HashMap<String, f64> = HashMap::new();
-        let mut day_expense: HashMap<String, f64> = HashMap::new();
-        let mut day_count: HashMap<String, usize> = HashMap::new();
-        if let Some(db) = self.db.as_ref() {
-            for row in &self.transactions {
-                let major = db
-                    .convert_amount(
-                        row.amount_major(),
-                        row.currency_id,
-                        self.default_id,
-                        Some(row.day()),
-                    )
-                    .unwrap_or(row.amount_major());
-                let month = row.day().get(..7).unwrap_or(row.day()).to_string();
-                if row.is_income() {
-                    *month_income.entry(month).or_insert(0.0) += major;
-                    *day_income.entry(row.day().to_string()).or_insert(0.0) += major;
-                } else {
-                    *month_expense.entry(month).or_insert(0.0) += major;
-                    *day_expense.entry(row.day().to_string()).or_insert(0.0) += major;
-                }
-                *day_count.entry(row.day().to_string()).or_insert(0) += 1;
-            }
-        }
-        let mut table = v_flex()
-            .id("fin-tx-table")
+        let entity = cx.entity().downgrade();
+        let palette = *p;
+        let body = list(self.tx_list.clone(), move |ix, _, cx| {
+            entity
+                .update(cx, |this, cx| this.render_tx_item(ix, &palette, cx))
+                .unwrap_or_else(|_| div().into_any_element())
+        })
+        .size_full();
+        v_flex()
             .size_full()
-            .overflow_y_scroll()
-            .child(self.tx_table_header(p));
-        if grouped {
-            let current_income = month_income.get(&current_month).copied().unwrap_or(0.0);
-            let current_expense = month_expense.get(&current_month).copied().unwrap_or(0.0);
-            if current_income > 0.0 || current_expense > 0.0 {
-                table = table.child(self.month_row(
-                    &current_month,
-                    true,
-                    current_income,
-                    current_expense,
-                    p,
-                ));
-            }
+            .child(self.tx_table_header(p))
+            .child(crate::table_list::frame("fin-tx-table", &self.tx_list, body))
+    }
+
+    fn render_tx_item(&self, ix: usize, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        match self.tx_items.get(ix) {
+            Some(TxItem::Month {
+                key,
+                current,
+                income,
+                expense,
+            }) => self
+                .month_row(key, *current, *income, *expense, p)
+                .into_any_element(),
+            Some(TxItem::Day {
+                day,
+                count,
+                income,
+                expense,
+            }) => self
+                .day_row(day, *count, *income, *expense, p)
+                .into_any_element(),
+            Some(TxItem::Row(index)) => self
+                .transactions
+                .get(*index)
+                .map(|row| self.tx_row(row, p, cx).into_any_element())
+                .unwrap_or_else(|| div().into_any_element()),
+            None => div().into_any_element(),
         }
-        let mut previous_date = String::new();
-        let mut previous_month = String::new();
-        for row in &self.transactions {
-            let day = row.day().to_string();
-            let month = day.get(..7).unwrap_or(&day).to_string();
-            if grouped && day != previous_date {
-                if month != previous_month && month != current_month {
-                    table = table.child(self.month_row(
-                        &month,
-                        false,
-                        month_income.get(&month).copied().unwrap_or(0.0),
-                        month_expense.get(&month).copied().unwrap_or(0.0),
-                        p,
-                    ));
-                    previous_month = month.clone();
-                } else if previous_month.is_empty() {
-                    previous_month = month.clone();
-                }
-                table = table.child(self.day_row(
-                    &day,
-                    day_count.get(&day).copied().unwrap_or(0),
-                    day_income.get(&day).copied().unwrap_or(0.0),
-                    day_expense.get(&day).copied().unwrap_or(0.0),
-                    p,
-                ));
-                previous_date = day;
-            }
-            table = table.child(self.tx_row(row, p, cx));
-        }
-        table
     }
 
     fn report_table_header(&self, p: &Palette) -> impl IntoElement {
