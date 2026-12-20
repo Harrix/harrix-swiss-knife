@@ -20,7 +20,7 @@ use format::{
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::radio::Radio;
@@ -1860,77 +1860,7 @@ impl FinanceView {
                             cx.notify();
                         }),
                     ))
-                    .child(div().flex_1())
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .gap_1()
-                            .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Button::new("fin-refresh")
-                                    .ghost()
-                                    .icon(LucideIcon::RefreshCw)
-                                    .tooltip("Refresh")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.reload_all(window, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("fin-show-all")
-                                    .ghost()
-                                    .icon(LucideIcon::ChartColumn)
-                                    .label("Show all")
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.toggle_show_all(cx)),
-                                    ),
-                            )
-                            .child(
-                                Button::new("fin-save-tx").ghost().icon(LucideIcon::Save).label("Save").on_click(
-                                    cx.listener(|this, _, _, cx| this.save_selected_tx(cx)),
-                                ),
-                            )
-                            .child(Button::new("fin-del-tx").ghost().icon(LucideIcon::Trash).label("Delete").on_click(
-                                cx.listener(|this, _, _, cx| this.delete_selected_tx(cx)),
-                            ))
-                            .child(
-                                Button::new("fin-pin")
-                                    .ghost()
-                                    .icon(LucideIcon::Pin)
-                                    .label("Pin")
-                                    .on_click(cx.listener(|this, _, _, cx| this.pin_category(cx))),
-                            )
-                            .child(
-                                Button::new("fin-unpin").ghost().icon(LucideIcon::PinOff).label("Unpin").on_click(
-                                    cx.listener(|this, _, _, cx| this.unpin_category(cx)),
-                                ),
-                            )
-                            .child(
-                                Button::new("fin-translate")
-                                    .ghost()
-                                    .icon(LucideIcon::Sparkles)
-                                    .label("Translate")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.translate_descriptions(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("fin-catalogs")
-                                    .ghost()
-                                    .icon(LucideIcon::Tags)
-                                    .label("Catalogs")
-                                    .on_click(cx.listener(|this, _, _, cx| this.show_catalogs(cx))),
-                            )
-                            .child(
-                                Button::new("fin-add-cat")
-                                    .ghost()
-                                    .icon(LucideIcon::Plus)
-                                    .label("Add category")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.add_category_now(window, cx);
-                                    })),
-                            ),
-                    ),
+                    .child(div().flex_1()),
             )
     }
 
@@ -1967,11 +1897,14 @@ impl FinanceView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let selected = self.selected_category.as_deref() == Some(category.name.as_str());
+        let pinned = self.pinned_category.as_deref() == Some(category.name.as_str());
         let name = category.name.clone();
+        let menu_name = category.name.clone();
         let label = category_label(category);
         let icon_name = category_icon_name(category);
         let icon = lucide_icon(icon_name);
         let icon_color = hexa(category_color(icon_name), 1.0);
+        let view = cx.entity();
         div()
             .id(format!("fin-cat-{}", category.id))
             .w_full()
@@ -1987,6 +1920,35 @@ impl FinanceView {
                 this.selected_category = Some(name.clone());
                 cx.notify();
             }))
+            .context_menu(move |menu, _, _| {
+                let pin_name = menu_name.clone();
+                if pinned {
+                    menu.item(
+                        PopupMenuItem::new("Unpin category")
+                            .icon(LucideIcon::PinOff)
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| this.unpin_category(cx));
+                                }
+                            }),
+                    )
+                } else {
+                    menu.item(
+                        PopupMenuItem::new("Fix category")
+                            .icon(LucideIcon::Pin)
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.selected_category = Some(pin_name.clone());
+                                        this.pin_category(cx);
+                                    });
+                                }
+                            }),
+                    )
+                }
+            })
             .child(
                 h_flex()
                     .gap_2()
@@ -2013,7 +1975,13 @@ impl FinanceView {
                     .find(|c| c.name == *name)
                     .map(category_label)
             })
-            .map(|label| format!("Category: {label}"))
+            .map(|label| {
+                if self.pinned_category.as_deref() == self.selected_category.as_deref() {
+                    format!("Category: {label} · fixed")
+                } else {
+                    format!("Category: {label}")
+                }
+            })
             .unwrap_or_else(|| "Category: not selected".into());
         let today_text = format_amount_with_currency(self.today_expense, &self.default_symbol);
         let yesterday_text =
@@ -2452,6 +2420,7 @@ impl FinanceView {
         let icon = lucide_icon(icon_name);
         let icon_color = hexa(category_color(icon_name), 1.0);
         let category = category_display(&row.category_name, row.category_type, &row.category_local);
+        let view = cx.entity();
         h_flex()
             .id(format!("fin-tx-{id}"))
             .w_full()
@@ -2467,6 +2436,43 @@ impl FinanceView {
                 this.selected_tx = Some(id);
                 cx.notify();
             }))
+            .on_mouse_down(MouseButton::Left, {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if event.click_count >= 2 {
+                        this.load_tx_into_form(id, window, cx);
+                    }
+                })
+            })
+            .context_menu({
+                move |menu, _, _| {
+                    menu.item(
+                        PopupMenuItem::new("Save")
+                            .icon(LucideIcon::Save)
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.selected_tx = Some(id);
+                                        this.save_selected_tx(cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Delete")
+                            .icon(LucideIcon::Trash)
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.selected_tx = Some(id);
+                                        this.delete_selected_tx(cx);
+                                    });
+                                }
+                            }),
+                    )
+                }
+            })
             .child(
                 div()
                     .w(px(56.))
@@ -3774,6 +3780,32 @@ impl FinanceView {
 
     fn unpin_category(&mut self, cx: &mut Context<Self>) {
         self.pinned_category = None;
+        self.status = match &self.selected_category {
+            Some(name) => format!("Category: {name}"),
+            None => "Category: not selected".into(),
+        };
+        cx.notify();
+    }
+
+    fn load_tx_into_form(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.transactions.iter().find(|row| row.id == id).cloned() else {
+            return;
+        };
+        self.selected_tx = Some(id);
+        self.selected_category = Some(row.category_name.clone());
+        self.description_input.update(cx, |state, cx| {
+            state.set_value(row.description.clone(), window, cx);
+        });
+        self.amount_input.update(cx, |state, cx| {
+            state.set_value(format_amount(row.amount_major(), true, 2), window, cx);
+        });
+        self.date_input.update(cx, |state, cx| {
+            state.set_value(row.date.clone(), window, cx);
+        });
+        self.tag_input.update(cx, |state, cx| {
+            state.set_value(row.tag.clone(), window, cx);
+        });
+        self.status = "Transaction loaded into the form".into();
         cx.notify();
     }
 
@@ -3823,48 +3855,6 @@ impl FinanceView {
         }
         self.selected_exchange = None;
         cx.notify();
-    }
-
-    fn add_category_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = self.description_input.read(cx).value().trim().to_string();
-        if name.is_empty() {
-            self.status = "Type a category name in Description".into();
-            cx.notify();
-            return;
-        }
-        if let Some(db) = self.db.as_ref() {
-            let _ = db.add_category(&name, 0);
-        }
-        self.reload_all(window, cx);
-        self.status = format!("Added category {name}");
-        cx.notify();
-    }
-
-    fn show_catalogs(&mut self, cx: &mut Context<Self>) {
-        let Some(db) = self.db.as_ref() else {
-            return;
-        };
-        let mut text = String::from("Categories\n");
-        for category in db.categories().unwrap_or_default() {
-            text.push_str(&format!(
-                "{} ({})\n",
-                category.name,
-                if category.category_type == 0 {
-                    "Expense"
-                } else {
-                    "Income"
-                }
-            ));
-        }
-        text.push_str("\nCurrencies\n");
-        for currency in db.currencies().unwrap_or_default() {
-            text.push_str(&format!("{} {}\n", currency.code, currency.name));
-        }
-        text.push_str("\nStandard items\n");
-        for (_, name, english, category) in db.standard_items().unwrap_or_default() {
-            text.push_str(&format!("{name}\t{english}\t{category}\n"));
-        }
-        crate::text_result::show_text(cx, self.dark, "Catalogs", &text);
     }
 
     fn balance_check(&mut self, cx: &mut Context<Self>) {
