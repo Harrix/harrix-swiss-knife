@@ -446,7 +446,8 @@ impl QuickPasteView {
         let (mode, descending) = self.shared_sort();
         h_flex()
             .w_full()
-            .h(px(32.))
+            .h(px(crate::caption_chrome::CAPTION_ROW_PX))
+            .items_center()
             .bg(p.titlebar_bg)
             .child(crate::caption_chrome::caption_icon_button(
                 self.caption_icon.clone(),
@@ -547,7 +548,7 @@ impl QuickPasteView {
         let selected = self.page == page;
         div()
             .id(SharedString::from(format!("qp-caption-tab-{page}")))
-            .h(px(32.))
+            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
             .px_2()
             .flex()
             .items_center()

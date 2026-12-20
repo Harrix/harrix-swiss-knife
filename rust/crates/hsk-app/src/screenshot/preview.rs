@@ -13,7 +13,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::{h_flex, v_flex, Selectable as _, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, Selectable as _, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -383,6 +383,7 @@ impl PreviewView {
         let p = palette(self.dark);
         let content_w = (f32::from(window.viewport_size().width) - 138.).max(200.);
         TitleBar::new()
+            .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
             .border_color(transparent_black())
             .child(
@@ -397,8 +398,11 @@ impl PreviewView {
                         WINDOW_TITLE,
                     ))
                     .child(crate::caption_chrome::caption_title(WINDOW_TITLE, p.text))
-                    .child(
+                    .child(crate::caption_chrome::caption_tabs(
                         TabBar::new("shot-tabs")
+                            .underline()
+                            .small()
+                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
                             .children(self.tabs.iter().enumerate().map(|(ix, tab)| {
                                 Tab::new()
                                     .label(tab.title.clone())
@@ -408,7 +412,7 @@ impl PreviewView {
                                 this.active = *ix;
                                 cx.notify();
                             })),
-                    ),
+                    )),
             )
     }
 

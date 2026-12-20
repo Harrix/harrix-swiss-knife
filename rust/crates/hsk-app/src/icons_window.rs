@@ -477,6 +477,7 @@ impl IconsView {
         let dark = self.dark;
         let icon = self.caption_icon.clone();
         TitleBar::new()
+            .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
             .child(
@@ -500,6 +501,7 @@ impl IconsView {
                             .flex_1()
                             .min_w(px(140.))
                             .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
+                            .min_h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
                             .max_h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
                             .overflow_hidden()
                             .occlude()

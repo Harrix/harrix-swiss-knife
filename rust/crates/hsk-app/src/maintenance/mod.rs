@@ -375,6 +375,7 @@ impl MaintenanceView {
         let width: f32 = window.viewport_size().width.into();
         let content_w = (width - TITLEBAR_CONTROLS_W).max(200.);
         TitleBar::new()
+            .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
             .child(

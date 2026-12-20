@@ -1,15 +1,20 @@
 //! Shared Win11-style caption icon + title (Commands, Vector Icons, future apps).
 //!
 //! Matches Python `win11_caption`: 32×32 hit target, 16×16 icon, bold title,
-//! vertically centered as a pair.
+//! vertically centered as a pair. The caption row is taller than the compact
+//! search and tabs so those controls keep their height and sit with a few
+//! pixels of space above and below.
 
 use std::path::PathBuf;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-/// Caption row height / icon button size (Python `CAPTION_BUTTON_HEIGHT`).
+/// Caption icon hit target (Python `CAPTION_BUTTON_HEIGHT`).
 pub const CAPTION_HIT_PX: f32 = 32.;
+/// Caption row height. Taller than the compact field so the field keeps its
+/// height and the row gains the Python top and bottom inset.
+pub const CAPTION_ROW_PX: f32 = 40.;
 /// Compact caption control height (Python `CONTROL_HEIGHT_COMPACT`).
 pub const CAPTION_COMPACT_PX: f32 = 24.;
 /// Drawn app icon size (Python `CAPTION_ICON_SIZE`).
@@ -87,7 +92,7 @@ pub fn caption_title(title: &'static str, text_color: Hsla) -> impl IntoElement 
     div()
         .id("caption-title")
         .flex_shrink_0()
-        .h(px(CAPTION_HIT_PX))
+        .h(px(CAPTION_ROW_PX))
         .flex()
         .items_center()
         .text_sm()
@@ -102,12 +107,11 @@ pub fn caption_title(title: &'static str, text_color: Hsla) -> impl IntoElement 
 /// Section tabs on the caption row. The strip shrinks before the toolbar buttons do.
 /// Clicks stay on the tabs and do not drag the window.
 ///
-/// The 24px strip sits in the 32px caption with the same vertical inset as the
-/// Python compact search field.
+/// The 24px strip sits in the caption row with space above and below.
 pub fn caption_tabs(tabs: impl IntoElement) -> impl IntoElement {
     div()
         .id("caption-tabs")
-        .h(px(CAPTION_HIT_PX))
+        .h(px(CAPTION_ROW_PX))
         .min_w(px(72.))
         .flex()
         .items_center()
