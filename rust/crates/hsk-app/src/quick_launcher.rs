@@ -199,7 +199,7 @@ impl LauncherView {
             Some(window),
             cx,
         );
-        crate::field_chrome::apply_to_theme(cx);
+        crate::fonts::apply_ui_font(cx);
         window.on_window_should_close(cx, |_window, _cx| {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
             false

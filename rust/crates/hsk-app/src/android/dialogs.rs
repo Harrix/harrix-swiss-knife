@@ -580,6 +580,7 @@ fn open_dialog<V: Render>(
                 None,
                 cx,
             );
+            crate::fonts::apply_ui_font(cx);
             cx.new(|cx| build(window, cx))
         },
     );

@@ -122,6 +122,7 @@ impl QuickPasteView {
             Some(window),
             cx,
         );
+        crate::fonts::apply_ui_font(cx);
         let config = crate::config::load_app_config(&project_root).unwrap_or(serde_json::Value::Null);
         let db_path = config
             .get("sqlite_snippets")
@@ -534,6 +535,7 @@ impl QuickPasteView {
                             Some(window),
                             cx,
                         );
+                        crate::fonts::apply_ui_font(cx);
                         cx.notify();
                     })),
             )

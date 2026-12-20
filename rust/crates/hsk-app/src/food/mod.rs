@@ -295,7 +295,7 @@ impl FoodView {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
             false
         });
-        crate::field_chrome::apply_to_theme(cx);
+        crate::fonts::apply_ui_font(cx);
 
         let today = CivilDate::today();
         let month_ago = today.add_months(-1);

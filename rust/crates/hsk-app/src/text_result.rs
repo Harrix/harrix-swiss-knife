@@ -109,6 +109,7 @@ pub fn prompt_text(
                 None,
                 cx,
             );
+            crate::fonts::apply_ui_font(cx);
             let body = cx.new(|cx| TextareaState::new(window, cx).default_value(initial.clone()));
             cx.new(|_| PromptView {
                 title: title_owned,
@@ -152,6 +153,7 @@ pub fn show_text(cx: &mut App, dark: bool, title: &str, text: &str) {
                 None,
                 cx,
             );
+            crate::fonts::apply_ui_font(cx);
             let body = cx.new(|cx| TextareaState::new(window, cx).default_value(body_text.clone()));
             cx.new(|_| ResultView {
                 title,

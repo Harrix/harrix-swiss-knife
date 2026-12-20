@@ -2,17 +2,18 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::component::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{TitleBar, h_flex, v_flex};
+use gpui_kit::component::IconName;
+use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "About - Harrix Swiss Knife";
 const LOGO_PX: f32 = 96.;
+const TITLE_PX: f32 = 31.;
 const GITHUB_URL: &str = "https://github.com/harrix/harrix-swiss-knife";
 const APP_NAME: &str = "Harrix Swiss Knife";
 const AUTHOR: &str = "Anton Sergienko (Harrix)";
@@ -217,7 +218,7 @@ impl Render for AboutView {
                     )
                     .child(
                         div()
-                            .text_xl()
+                            .text_size(px(TITLE_PX))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(APP_NAME),
@@ -255,10 +256,10 @@ impl Render for AboutView {
                                     .child(div().text_sm().text_color(p.accent).child(GITHUB_URL)),
                             ),
                     )
-                    .child(div().flex_1())
                     .child(
                         h_flex()
                             .w_full()
+                            .mt_2()
                             .pt_3()
                             .border_t_1()
                             .border_color(p.border)
@@ -316,7 +317,7 @@ pub fn open_about_window(
     project_root: PathBuf,
     cx: &mut App,
 ) -> Task<anyhow::Result<AnyWindowHandle>> {
-    let want = size(px(460.), px(620.));
+    let want = size(px(460.), px(560.));
     let restored = match cx.primary_display() {
         Some(d) => {
             let area = d.visible_bounds();
@@ -331,7 +332,7 @@ pub fn open_about_window(
     let mut options = TitleBar::window_options();
     options.window_bounds = Some(WindowBounds::Windowed(restored));
     options.window_background = WindowBackgroundAppearance::MicaBackdrop;
-    options.window_min_size = Some(size(px(380.), px(520.)));
+    options.window_min_size = Some(size(px(380.), px(500.)));
     if let Some(titlebar) = options.titlebar.as_mut() {
         titlebar.title = Some(WINDOW_TITLE.into());
     }

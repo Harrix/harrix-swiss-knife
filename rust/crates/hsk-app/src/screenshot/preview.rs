@@ -1207,6 +1207,7 @@ fn apply_theme(dark: bool, cx: &mut App) {
         None,
         cx,
     );
+    crate::fonts::apply_ui_font(cx);
 }
 
 pub fn open_preview_window(

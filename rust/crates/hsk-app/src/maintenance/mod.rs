@@ -264,6 +264,7 @@ impl MaintenanceView {
             Some(window),
             cx,
         );
+        crate::fonts::apply_ui_font(cx);
         let show_update_hsk = load_temp_bool(&project_root, SHOW_UPDATE_HSK_KEY).unwrap_or(false);
         cx.spawn(async move |this, cx| {
             loop {

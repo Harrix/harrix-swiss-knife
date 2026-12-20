@@ -153,6 +153,7 @@ impl BeatSaberView {
             Some(window),
             cx,
         );
+        crate::fonts::apply_ui_font(cx);
         let config = crate::config::load_app_config(&project_root).unwrap_or(VALUE_NULL);
         let db_path = resolve_db_path(&config);
         let db = BeatSaberDb::open(db_path, new_clear_window(&config));

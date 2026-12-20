@@ -177,6 +177,7 @@ pub fn open(cx: &mut App, root: PathBuf, dark: bool) {
                 None,
                 cx,
             );
+            crate::fonts::apply_ui_font(cx);
             cx.new(|_cx| SettingsView {
                 path,
                 data,

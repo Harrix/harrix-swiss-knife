@@ -63,6 +63,7 @@ fn open_controls(cx: &mut App, root: PathBuf, dark: bool, region: (i32, i32, i32
                 None,
                 cx,
             );
+            crate::fonts::apply_ui_font(cx);
             let view = cx.new(|_| RecordView {
                 ui: RecordUi {
                     dark,

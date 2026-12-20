@@ -167,6 +167,7 @@ fn open_overlay(cx: &mut App, grabs: Vec<(hsk_win::ScreenInfo, hsk_win::Captured
         let done: Arc<dyn Fn(OverlayResult, &mut App) + Send + Sync> =
             Arc::new(|result, cx| handle_overlay(cx, result));
         let open = gpui_kit::open_window(options_window, cx, move |window, cx| {
+            crate::fonts::apply_ui_font(cx);
             let view = cx.new(|cx| OverlayView::new(canvas, vx, vy, options, done, cx));
             let focus = view.read(cx).focus.clone();
             window.focus(&focus, cx);
@@ -274,6 +275,7 @@ fn open_arrange(cx: &mut App) {
         }
     });
     let open = gpui_kit::open_window(options, cx, move |window, cx| {
+        crate::fonts::apply_ui_font(cx);
         let view = cx.new(|cx| ArrangeView::new(done, cx));
         let focus = view.read(cx).focus.clone();
         window.focus(&focus, cx);

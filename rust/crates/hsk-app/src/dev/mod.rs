@@ -1772,6 +1772,7 @@ fn open_logs(cx: &mut App, root: &Path, dark: bool) {
                 None,
                 cx,
             );
+            crate::fonts::apply_ui_font(cx);
             cx.new(|_cx| LogsView { files, selected: 0 })
         },
     );
@@ -1925,6 +1926,7 @@ fn open_usage(cx: &mut App, root: &Path, dark: bool, select_class: Option<&str>)
                 None,
                 cx,
             );
+            crate::fonts::apply_ui_font(cx);
             cx.new(|_cx| UsageView {
                 rows,
                 summary,

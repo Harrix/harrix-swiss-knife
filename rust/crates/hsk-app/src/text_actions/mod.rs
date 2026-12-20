@@ -882,6 +882,7 @@ fn show_result(
                 None,
                 cx,
             );
+            crate::fonts::apply_ui_font(cx);
             let before_entity = before_text.as_ref().map(|text| {
                 cx.new(|cx| TextareaState::new(window, cx).default_value(text.clone()))
             });

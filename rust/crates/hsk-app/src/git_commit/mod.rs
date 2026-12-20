@@ -158,6 +158,7 @@ impl GitCommitView {
             Some(window),
             cx,
         );
+        crate::fonts::apply_ui_font(cx);
         window.on_window_should_close(cx, |_window, _cx| true);
         let subject = cx.new(|cx| InputState::new(window, cx).placeholder("Commit message"));
         cx.subscribe(&subject, |this, _, event: &InputEvent, cx| {
