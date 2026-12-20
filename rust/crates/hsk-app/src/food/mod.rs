@@ -279,6 +279,9 @@ pub(crate) struct FoodView {
     date_popup: Option<DateTarget>,
     date_bounds: Bounds<Pixels>,
     cal: SoftCalendarModel,
+    stats_scroll: ScrollHandle,
+    heatmap_scroll: ScrollHandle,
+    recipes_scroll: ScrollHandle,
 }
 
 #[derive(Clone)]
@@ -483,6 +486,9 @@ impl FoodView {
             date_popup: None,
             date_bounds: Bounds::default(),
             cal: SoftCalendarModel::from_date(today),
+            stats_scroll: ScrollHandle::new(),
+            heatmap_scroll: ScrollHandle::new(),
+            recipes_scroll: ScrollHandle::new(),
         };
         view.bind_log_scroll(cx);
         view.reload_all(cx);
@@ -2141,6 +2147,7 @@ impl FoodView {
                 v_flex()
                     .w(px(280.))
                     .h_full()
+                    .min_h_0()
                     .gap_2()
                     .child(Self::group("Chart", p, radios))
                     .child(
@@ -2151,14 +2158,20 @@ impl FoodView {
                     )
                     .child(
                         div()
-                            .id("food-stats-table")
+                            .flex()
+                            .flex_col()
                             .flex_1()
-                            .overflow_y_scroll()
+                            .min_h_0()
                             .rounded_lg()
                             .border_1()
                             .border_color(p.border)
                             .bg(p.tile_bg)
-                            .child(table_rows),
+                            .overflow_hidden()
+                            .child(crate::scroll_pane::vertical(
+                                "food-stats-table",
+                                &self.stats_scroll,
+                                table_rows,
+                            )),
                     ),
             )
             .child(
@@ -2327,13 +2340,11 @@ impl FoodView {
                     .text_color(p.text)
                     .child("Calories heatmap"),
             )
-            .child(
-                div()
-                    .id("food-heatmap-scroll")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .child(grid),
-            )
+            .child(crate::scroll_pane::vertical(
+                "food-heatmap-scroll",
+                &self.heatmap_scroll,
+                grid,
+            ))
     }
 
     fn render_compare(&self, p: &Palette) -> impl IntoElement {
@@ -3552,13 +3563,11 @@ impl Render for FoodView {
                                         .text_color(p.text)
                                         .child("Recipes"),
                                 )
-                                .child(
-                                    div()
-                                        .id("food-recipes-scroll")
-                                        .flex_1()
-                                        .overflow_y_scroll()
-                                        .child(list),
-                                )
+                                .child(crate::scroll_pane::vertical(
+                                    "food-recipes-scroll",
+                                    &self.recipes_scroll,
+                                    list,
+                                ))
                                 .child(
                                     h_flex().justify_end().child(
                                         Button::new("food-recipes-close")

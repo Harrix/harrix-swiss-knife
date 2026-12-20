@@ -333,6 +333,12 @@ pub(crate) struct FinanceView {
     chart_series: Vec<(String, Vec<(String, f64)>)>,
     chart_title: String,
     chart_categories: HashSet<String>,
+    categories_scroll: ScrollHandle,
+    chart_categories_scroll: ScrollHandle,
+    accounts_scroll: ScrollHandle,
+    exchanges_scroll: ScrollHandle,
+    rates_scroll: ScrollHandle,
+    report_scroll: ScrollHandle,
     report_headers: Vec<String>,
     report_rows: Vec<Vec<String>>,
     description_input: Entity<InputState>,
@@ -608,6 +614,12 @@ impl FinanceView {
             chart_series: Vec::new(),
             chart_title: "Balance".into(),
             chart_categories: HashSet::new(),
+            categories_scroll: ScrollHandle::new(),
+            chart_categories_scroll: ScrollHandle::new(),
+            accounts_scroll: ScrollHandle::new(),
+            exchanges_scroll: ScrollHandle::new(),
+            rates_scroll: ScrollHandle::new(),
+            report_scroll: ScrollHandle::new(),
             report_headers: Vec::new(),
             report_rows: Vec::new(),
             description_input,
@@ -1830,11 +1842,7 @@ impl FinanceView {
     }
 
     fn render_category_list(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut list = v_flex()
-            .id("fin-categories")
-            .w_full()
-            .gap_1()
-            .overflow_y_scroll();
+        let mut list = v_flex().w_full().gap_1();
         list = list.child(
             div()
                 .text_xs()
@@ -1856,7 +1864,7 @@ impl FinanceView {
         for category in &self.income_categories {
             list = list.child(self.category_row(category, p, cx));
         }
-        list
+        crate::scroll_pane::vertical("fin-categories", &self.categories_scroll, list)
     }
 
     fn category_row(
@@ -2050,12 +2058,7 @@ impl FinanceView {
                             .text_color(p.text)
                             .child("Transaction category"),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .child(self.render_category_list(p, cx)),
-                    ),
+                    .child(self.render_category_list(p, cx)),
             )
             .child(
                 v_flex()
@@ -2537,12 +2540,10 @@ impl FinanceView {
                             p,
                         ),
                     )
-                    .child(
-                        v_flex()
-                            .id("fin-accounts")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .children(self.accounts.iter().map(|account| {
+                    .child(crate::scroll_pane::vertical(
+                        "fin-accounts",
+                        &self.accounts_scroll,
+                        v_flex().w_full().children(self.accounts.iter().map(|account| {
                                 let selected = self.selected_account == Some(account.id);
                                 let band = if account.is_cash {
                                     p.hover
@@ -2610,6 +2611,7 @@ impl FinanceView {
                                             .child(if account.is_cash { "💵" } else { "💳" }),
                                     )
                             })),
+                        ),
                     ),
             )
     }
@@ -2733,12 +2735,10 @@ impl FinanceView {
                         ],
                         p,
                     ))
-                    .child(
-                        v_flex()
-                            .id("fin-exchanges")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .children(self.exchanges.iter().map(|row| {
+                    .child(crate::scroll_pane::vertical(
+                        "fin-exchanges",
+                        &self.exchanges_scroll,
+                        v_flex().w_full().children(self.exchanges.iter().map(|row| {
                                 let loss = self.exchange_loss(row, Some(row.date.as_str()));
                                 let today_loss = self.exchange_loss(row, None);
                                 let exchange_id = row.id;
@@ -2798,6 +2798,7 @@ impl FinanceView {
                                             .child(format_amount(today_loss, true, 2)),
                                     )
                             })),
+                        ),
                     ),
             )
     }
@@ -3044,12 +3045,10 @@ impl FinanceView {
                         p,
                     ))
                     .child(self.table_header(&["From", "To", "Rate", "Date"], p))
-                    .child(
-                        v_flex()
-                            .id("fin-rates-table")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .children(self.rates.iter().map(|row| {
+                    .child(crate::scroll_pane::vertical(
+                        "fin-rates-table",
+                        &self.rates_scroll,
+                        v_flex().w_full().children(self.rates.iter().map(|row| {
                                 h_flex()
                                     .id(format!("fin-rate-{}", row.id))
                                     .w_full()
@@ -3066,6 +3065,7 @@ impl FinanceView {
                                     )
                                     .child(div().w(px(100.)).text_sm().child(row.date.clone()))
                             })),
+                        ),
                     ),
             )
     }
@@ -3148,12 +3148,10 @@ impl FinanceView {
                                     })),
                             ),
                     )
-                    .child(
-                        v_flex()
-                            .id("fin-chart-cats")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .children(self.categories.iter().map(|category| {
+                    .child(crate::scroll_pane::vertical(
+                        "fin-chart-cats",
+                        &self.chart_categories_scroll,
+                        v_flex().w_full().children(self.categories.iter().map(|category| {
                                 let name = category.name.clone();
                                 let checked = self.chart_categories.contains(&name);
                                 Checkbox::new(format!("fin-chart-cat-{}", category.id))
@@ -3169,6 +3167,7 @@ impl FinanceView {
                                         cx.notify();
                                     }))
                             })),
+                        ),
                     ),
             )
             .child(
@@ -3376,17 +3375,13 @@ impl FinanceView {
             )
             .child(
                 v_flex().flex_1().min_w_0().h_full().child(
-                    div()
-                        .id("fin-report-scroll")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_x_scroll()
-                        .overflow_y_scroll()
-                        .child(
-                            v_flex()
-                                .min_w(px((self.report_headers.len().max(1) as f32) * 108.))
-                                .child(self.report_table_header(p))
-                                .children(self.report_rows.iter().enumerate().map(|(i, row)| {
+                    crate::scroll_pane::both(
+                        "fin-report-scroll",
+                        &self.report_scroll,
+                        v_flex()
+                            .min_w(px((self.report_headers.len().max(1) as f32) * 108.))
+                            .child(self.report_table_header(p))
+                            .children(self.report_rows.iter().enumerate().map(|(i, row)| {
                                     h_flex()
                                         .id(format!("fin-report-row-{i}"))
                                         .px_2()
@@ -3402,8 +3397,8 @@ impl FinanceView {
                                                 .text_color(p.text)
                                                 .child(cell.clone())
                                         }))
-                                })),
-                        ),
+                            })),
+                    ),
                 ),
             )
     }

@@ -41,6 +41,7 @@ mod rust_actions;
 mod quick_launcher;
 mod quick_paste;
 mod screenshot;
+mod scroll_pane;
 mod site;
 mod text_actions;
 mod vscode_actions;

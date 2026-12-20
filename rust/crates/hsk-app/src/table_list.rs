@@ -1,6 +1,6 @@
 //! Virtualized scrolling lists for tracker tables.
 
-use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::*;
 
 const OVERDRAW_PX: f32 = 480.;
@@ -49,5 +49,10 @@ pub fn frame(id: &'static str, state: &ListState, body: impl IntoElement) -> imp
         .w_full()
         .overflow_hidden()
         .child(body)
-        .child(div().absolute().inset_0().child(Scrollbar::vertical(state)))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .child(Scrollbar::vertical(state).mode(ScrollbarMode::Always)),
+        )
 }

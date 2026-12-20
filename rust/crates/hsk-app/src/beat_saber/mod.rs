@@ -813,6 +813,7 @@ impl BeatSaberView {
                     .id("albums-grid")
                     .flex_1()
                     .min_w_0()
+                    .min_h_0()
                     .h_full()
                     .overflow_y_scroll()
                     .child(grid),
@@ -822,6 +823,7 @@ impl BeatSaberView {
                     .id("album-detail")
                     .w(px(420.))
                     .flex_shrink_0()
+                    .min_h_0()
                     .h_full()
                     .overflow_y_scroll()
                     .border_l_1()
@@ -1018,6 +1020,7 @@ impl BeatSaberView {
                     .id("scores-table")
                     .flex_1()
                     .min_w_0()
+                    .min_h_0()
                     .h_full()
                     .overflow_y_scroll()
                     .child(table),
@@ -1065,6 +1068,7 @@ impl BeatSaberView {
                     .id("charts-body")
                     .flex_1()
                     .min_w_0()
+                    .min_h_0()
                     .h_full()
                     .overflow_y_scroll()
                     .child(match self.chart_kind {

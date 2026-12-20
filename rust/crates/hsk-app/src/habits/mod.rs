@@ -154,6 +154,11 @@ struct HabitsView {
     status: String,
     name_input: Entity<InputState>,
     emoji_input: Entity<InputState>,
+    dashboard_scroll: ScrollHandle,
+    table_scroll: ScrollHandle,
+    process_scroll: ScrollHandle,
+    heat_scroll: ScrollHandle,
+    ticktick_scroll: ScrollHandle,
 }
 
 impl HabitsView {
@@ -205,6 +210,11 @@ impl HabitsView {
             status: String::new(),
             name_input: cx.new(|cx| InputState::new(window, cx).placeholder("Habit name")),
             emoji_input: cx.new(|cx| InputState::new(window, cx).placeholder("Emoji")),
+            dashboard_scroll: ScrollHandle::new(),
+            table_scroll: ScrollHandle::new(),
+            process_scroll: ScrollHandle::new(),
+            heat_scroll: ScrollHandle::new(),
+            ticktick_scroll: ScrollHandle::new(),
         };
         view.reload(cx);
         view
@@ -529,6 +539,7 @@ impl HabitsView {
                 v_flex()
                     .w(relative(0.58))
                     .h_full()
+                    .min_h_0()
                     .p_3()
                     .gap_2()
                     .child(
@@ -560,18 +571,15 @@ impl HabitsView {
                                     ))
                             })),
                     )
-                    .child(
-                        v_flex()
-                            .id("hab-list")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .gap_1()
-                            .children(
-                                self.habits
-                                    .iter()
-                                    .map(|habit| self.render_habit_row(habit, &week, p, cx)),
-                            ),
-                    )
+                    .child(crate::scroll_pane::vertical(
+                        "hab-list",
+                        &self.dashboard_scroll,
+                        v_flex().w_full().gap_1().children(
+                            self.habits
+                                .iter()
+                                .map(|habit| self.render_habit_row(habit, &week, p, cx)),
+                        ),
+                    ))
                     .when(self.show_archived, |el| {
                         el.child(
                             v_flex()
@@ -932,85 +940,109 @@ impl HabitsView {
                     .min_h_0()
                     .gap_3()
                     .child(
-                        v_flex()
-                            .id("hab-table")
+                        div()
+                            .flex()
+                            .flex_col()
                             .w(relative(0.42))
                             .h_full()
-                            .overflow_y_scroll()
-                            .gap_1()
-                            .children(
-                                self.habits
-                                    .iter()
-                                    .chain(self.archived.iter().filter(|_| self.show_archived))
-                                    .map(|habit| {
-                                        let id = habit.id;
-                                        let selected = self.selected == Some(id);
-                                        h_flex()
-                                            .id(SharedString::from(format!("hab-tbl-{id}")))
-                                            .px_2()
-                                            .py_1()
-                                            .rounded_md()
-                                            .when(selected, |el| el.bg(p.selection))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.select_habit(id, cx);
-                                                if let Some(habit) = this.selected_habit() {
-                                                    this.name_input.update(cx, |input, cx| {
-                                                        input.set_value(
-                                                            habit.name.clone(),
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    });
-                                                    this.emoji_input.update(cx, |input, cx| {
-                                                        input.set_value(
-                                                            habit.emoji.clone(),
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    });
-                                                }
-                                            }))
-                                            .child(div().w(px(28.)).child(habit.emoji.clone()))
-                                            .child(div().flex_1().child(habit.name.clone()))
-                                            .child(
-                                                div().text_xs().text_color(p.text_secondary).child(
-                                                    if habit.is_bool { "bool" } else { "count" },
-                                                ),
-                                            )
-                                    }),
-                            ),
+                            .min_h_0()
+                            .child(crate::scroll_pane::vertical(
+                                "hab-table",
+                                &self.table_scroll,
+                                v_flex().w_full().gap_1().children(
+                                    self.habits
+                                        .iter()
+                                        .chain(self.archived.iter().filter(|_| self.show_archived))
+                                        .map(|habit| {
+                                            let id = habit.id;
+                                            let selected = self.selected == Some(id);
+                                            h_flex()
+                                                .id(SharedString::from(format!("hab-tbl-{id}")))
+                                                .px_2()
+                                                .py_1()
+                                                .rounded_md()
+                                                .when(selected, |el| el.bg(p.selection))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.select_habit(id, cx);
+                                                        if let Some(habit) = this.selected_habit() {
+                                                            this.name_input.update(
+                                                                cx,
+                                                                |input, cx| {
+                                                                    input.set_value(
+                                                                        habit.name.clone(),
+                                                                        window,
+                                                                        cx,
+                                                                    );
+                                                                },
+                                                            );
+                                                            this.emoji_input.update(
+                                                                cx,
+                                                                |input, cx| {
+                                                                    input.set_value(
+                                                                        habit.emoji.clone(),
+                                                                        window,
+                                                                        cx,
+                                                                    );
+                                                                },
+                                                            );
+                                                        }
+                                                    },
+                                                ))
+                                                .child(div().w(px(28.)).child(habit.emoji.clone()))
+                                                .child(div().flex_1().child(habit.name.clone()))
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(p.text_secondary)
+                                                        .child(if habit.is_bool {
+                                                            "bool"
+                                                        } else {
+                                                            "count"
+                                                        }),
+                                                )
+                                        }),
+                                ),
+                            )),
                     )
                     .child(
-                        v_flex()
-                            .id("hab-process")
-                            .flex_1()
-                            .h_full()
-                            .overflow_y_scroll()
-                            .gap_1()
-                            .children(self.process_rows.iter().map(|row| {
-                                let id = row.id;
-                                h_flex()
-                                    .id(SharedString::from(format!("hab-proc-{id}")))
-                                    .px_2()
-                                    .py_1()
-                                    .gap_2()
-                                    .child(div().w(px(96.)).text_sm().child(row.date.clone()))
-                                    .child(div().flex_1().child(row.habit_name.clone()))
-                                    .child(div().child(row.value.to_string()))
-                                    .child(
-                                        Button::new(("hab-del-proc", id as usize))
-                                            .ghost()
-                                            .label("×")
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                if let Some(db) = this.db.as_ref() {
-                                                    let _ = db.delete_process(id);
-                                                }
-                                                this.refresh_data();
-                                                cx.notify();
-                                            })),
-                                    )
-                            })),
+                        div().flex().flex_col().flex_1().h_full().min_h_0().child(
+                            crate::scroll_pane::vertical(
+                                "hab-process",
+                                &self.process_scroll,
+                                v_flex()
+                                    .w_full()
+                                    .gap_1()
+                                    .children(self.process_rows.iter().map(|row| {
+                                        let id = row.id;
+                                        h_flex()
+                                            .id(SharedString::from(format!("hab-proc-{id}")))
+                                            .px_2()
+                                            .py_1()
+                                            .gap_2()
+                                            .child(
+                                                div().w(px(96.)).text_sm().child(row.date.clone()),
+                                            )
+                                            .child(div().flex_1().child(row.habit_name.clone()))
+                                            .child(div().child(row.value.to_string()))
+                                            .child(
+                                                Button::new(("hab-del-proc", id as usize))
+                                                    .ghost()
+                                                    .label("×")
+                                                    .on_click(cx.listener(
+                                                        move |this, _, _, cx| {
+                                                            if let Some(db) = this.db.as_ref() {
+                                                                let _ = db.delete_process(id);
+                                                            }
+                                                            this.refresh_data();
+                                                            cx.notify();
+                                                        },
+                                                    )),
+                                            )
+                                    })),
+                            ),
+                        ),
                     ),
             )
     }
@@ -1052,32 +1084,29 @@ impl HabitsView {
                         ),
                     ),
             )
-            .child(
-                v_flex()
-                    .id("hab-heat")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .gap_2()
-                    .children((1..=12).map(|month| {
-                        let days = days_in_month(self.chart_year, month);
-                        h_flex()
-                            .gap_1()
-                            .items_center()
-                            .child(
-                                div()
-                                    .w(px(36.))
-                                    .text_xs()
-                                    .text_color(p.text_secondary)
-                                    .child(MONTHS_FULL[(month as usize) - 1][..3].to_string()),
-                            )
-                            .children((1..=days).map(|day| {
-                                let date = CivilDate::new(self.chart_year, month, day).format();
-                                let value = self.year_values.get(&date).copied().unwrap_or(0);
-                                let fill = if value > 0 { p.done } else { p.tile_bg };
-                                div().w(px(10.)).h(px(10.)).rounded_sm().bg(fill)
-                            }))
-                    })),
-            )
+            .child(crate::scroll_pane::vertical(
+                "hab-heat",
+                &self.heat_scroll,
+                v_flex().w_full().gap_2().children((1..=12).map(|month| {
+                    let days = days_in_month(self.chart_year, month);
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            div()
+                                .w(px(36.))
+                                .text_xs()
+                                .text_color(p.text_secondary)
+                                .child(MONTHS_FULL[(month as usize) - 1][..3].to_string()),
+                        )
+                        .children((1..=days).map(|day| {
+                            let date = CivilDate::new(self.chart_year, month, day).format();
+                            let value = self.year_values.get(&date).copied().unwrap_or(0);
+                            let fill = if value > 0 { p.done } else { p.tile_bg };
+                            div().w(px(10.)).h(px(10.)).rounded_sm().bg(fill)
+                        }))
+                })),
+            ))
     }
 
     fn render_ticktick(&self, p: &Palette) -> impl IntoElement {
@@ -1096,11 +1125,11 @@ impl HabitsView {
                 stat_card("Today", &self.ticktick.today.to_string(), p),
                 stat_card("Last 30 days", &self.ticktick.last_30.to_string(), p),
             ]))
-            .child(
+            .child(crate::scroll_pane::vertical(
+                "hab-tt",
+                &self.ticktick_scroll,
                 v_flex()
-                    .id("hab-tt")
-                    .flex_1()
-                    .overflow_y_scroll()
+                    .w_full()
                     .gap_1()
                     .children(self.ticktick.by_project.iter().map(|(name, count)| {
                         h_flex()
@@ -1108,7 +1137,7 @@ impl HabitsView {
                             .child(div().text_sm().child(name.clone()))
                             .child(div().text_sm().child(count.to_string()))
                     })),
-            )
+            ))
             .into_any_element()
     }
 }

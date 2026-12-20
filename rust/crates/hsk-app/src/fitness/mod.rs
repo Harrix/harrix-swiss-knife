@@ -412,6 +412,13 @@ struct FitnessView {
     process_loading_more: bool,
     sets_ex_list: ListState,
     chart_ex_list: ListState,
+    workouts_scroll: ScrollHandle,
+    workout_items_scroll: ScrollHandle,
+    exercises_scroll: ScrollHandle,
+    types_scroll: ScrollHandle,
+    weight_scroll: ScrollHandle,
+    stats_scroll: ScrollHandle,
+    chart_types_scroll: ScrollHandle,
 }
 
 #[derive(Clone)]
@@ -643,6 +650,13 @@ impl FitnessView {
             date_popup: None,
             date_bounds: Bounds::default(),
             cal: SoftCalendarModel::from_date(today),
+            workouts_scroll: ScrollHandle::new(),
+            workout_items_scroll: ScrollHandle::new(),
+            exercises_scroll: ScrollHandle::new(),
+            types_scroll: ScrollHandle::new(),
+            weight_scroll: ScrollHandle::new(),
+            stats_scroll: ScrollHandle::new(),
+            chart_types_scroll: ScrollHandle::new(),
         };
         view.bind_process_scroll(cx);
         view.reload_all(window, cx);
@@ -2504,12 +2518,11 @@ impl FitnessView {
                             ),
                     )
                     .child(
-                        div()
-                            .id("fit-workouts-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .child(list),
+                        crate::scroll_pane::vertical(
+                            "fit-workouts-scroll",
+                            &self.workouts_scroll,
+                            list,
+                        ),
                     ),
             )
             .child(
@@ -2563,15 +2576,20 @@ impl FitnessView {
                     )
                     .child(
                         div()
-                            .id("fit-witems-scroll")
+                            .flex()
+                            .flex_col()
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
                             .rounded_lg()
                             .border_1()
                             .border_color(p.border)
                             .bg(p.tile_bg)
-                            .child(table),
+                            .overflow_hidden()
+                            .child(crate::scroll_pane::vertical(
+                                "fit-witems-scroll",
+                                &self.workout_items_scroll,
+                                table,
+                            )),
                     )
                     .child(
                         div()
@@ -2794,7 +2812,7 @@ impl FitnessView {
                 list
             })
             .unwrap_or_else(|| vec!["All types".into()]);
-        let mut type_list = v_flex().id("fit-chart-types").w_full();
+        let mut type_list = v_flex().w_full();
         for (index, ty) in types.into_iter().enumerate() {
             let selected = self.chart_type.as_deref().unwrap_or("All types") == ty;
             let pick = ty.clone();
@@ -2852,7 +2870,15 @@ impl FitnessView {
                                 },
                             )),
                     )
-                    .child(Self::group("Type", p, type_list)),
+                    .child(Self::group(
+                        "Type",
+                        p,
+                        v_flex().h(px(160.)).child(crate::scroll_pane::vertical(
+                            "fit-chart-types",
+                            &self.chart_types_scroll,
+                            type_list,
+                        )),
+                    )),
             )
             .child(
                 v_flex()
@@ -3057,15 +3083,20 @@ impl FitnessView {
                     )
                     .child(
                         div()
-                            .id("fit-ex-scroll")
+                            .flex()
+                            .flex_col()
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
                             .rounded_lg()
                             .border_1()
                             .border_color(p.border)
                             .bg(p.tile_bg)
-                            .child(left),
+                            .overflow_hidden()
+                            .child(crate::scroll_pane::vertical(
+                                "fit-ex-scroll",
+                                &self.exercises_scroll,
+                                left,
+                            )),
                     ),
             )
             .child(
@@ -3117,15 +3148,20 @@ impl FitnessView {
                     )
                     .child(
                         div()
-                            .id("fit-ty-scroll")
+                            .flex()
+                            .flex_col()
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
                             .rounded_lg()
                             .border_1()
                             .border_color(p.border)
                             .bg(p.tile_bg)
-                            .child(right),
+                            .overflow_hidden()
+                            .child(crate::scroll_pane::vertical(
+                                "fit-ty-scroll",
+                                &self.types_scroll,
+                                right,
+                            )),
                     ),
             )
     }
@@ -3269,15 +3305,20 @@ impl FitnessView {
                     ))
                     .child(
                         div()
-                            .id("fit-weight-scroll")
+                            .flex()
+                            .flex_col()
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
                             .rounded_lg()
                             .border_1()
                             .border_color(p.border)
                             .bg(p.tile_bg)
-                            .child(table),
+                            .overflow_hidden()
+                            .child(crate::scroll_pane::vertical(
+                                "fit-weight-scroll",
+                                &self.weight_scroll,
+                                table,
+                            )),
                     ),
             )
             .child(
@@ -3765,16 +3806,22 @@ impl FitnessView {
             )
             .child(
                 div()
-                    .id("fit-stats-scroll")
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .h_full()
+                    .min_h_0()
                     .min_w_0()
-                    .overflow_y_scroll()
                     .rounded_lg()
                     .border_1()
                     .border_color(p.border)
                     .bg(p.tile_bg)
-                    .child(table),
+                    .overflow_hidden()
+                    .child(crate::scroll_pane::vertical(
+                        "fit-stats-scroll",
+                        &self.stats_scroll,
+                        table,
+                    )),
             )
     }
 
