@@ -241,6 +241,72 @@ struct ParsedAction {
     source: PathBuf,
 }
 
+/// Tray menu matching Python `MainMenuBase`: alphabetical submenus, separators
+/// inside groups, then root actions sorted by title.
+pub fn tray_menu(catalog: &Catalog) -> Vec<hsk_win::MenuItem> {
+    let mut menus = Vec::new();
+    for group in GROUPS {
+        let sample = group.ids.iter().find_map(|id| catalog.by_id(id)).cloned();
+        let (icon_path, icon_emoji) = sample
+            .as_ref()
+            .map(|item| (item.group_icon_path.clone(), item.group_icon.clone()))
+            .unwrap_or_else(|| (String::new(), group.icon.to_string()));
+        menus.push(hsk_win::MenuItem {
+            id: String::new(),
+            title: group.title.to_string(),
+            icon_path,
+            icon_emoji,
+            children: group_children(catalog, group.ids),
+            bold: false,
+            cli: false,
+            separator: false,
+        });
+    }
+    menus.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+
+    let mut roots: Vec<&CatalogItem> = ROOT.iter().filter_map(|id| catalog.by_id(id)).collect();
+    roots.sort_by(|a, b| {
+        a.plain_title()
+            .to_lowercase()
+            .cmp(&b.plain_title().to_lowercase())
+    });
+    menus.extend(roots.into_iter().map(CatalogItem::to_leaf_menu_item));
+    menus
+}
+
+fn group_children(catalog: &Catalog, ids: &[&str]) -> Vec<hsk_win::MenuItem> {
+    let mut out = Vec::new();
+    let mut chunk: Vec<&CatalogItem> = Vec::new();
+    let flush = |chunk: &mut Vec<&CatalogItem>, out: &mut Vec<hsk_win::MenuItem>| {
+        chunk.sort_by(|a, b| {
+            a.plain_title()
+                .to_lowercase()
+                .cmp(&b.plain_title().to_lowercase())
+        });
+        out.extend(chunk.drain(..).map(CatalogItem::to_leaf_menu_item));
+    };
+    for id in ids {
+        if *id == "-" {
+            flush(&mut chunk, &mut out);
+            if out.last().is_some_and(|item| !item.separator) {
+                out.push(hsk_win::MenuItem {
+                    separator: true,
+                    ..hsk_win::MenuItem::default()
+                });
+            }
+            continue;
+        }
+        if let Some(item) = catalog.by_id(id) {
+            chunk.push(item);
+        }
+    }
+    flush(&mut chunk, &mut out);
+    while out.last().is_some_and(|item| item.separator) {
+        out.pop();
+    }
+    out
+}
+
 /// Build the same catalog the Python worker used to send over IPC.
 pub fn load(project_root: &Path) -> Catalog {
     let sources = index_action_sources(project_root);
@@ -623,4 +689,89 @@ fn relative_source(project_root: &Path, source: &Path) -> String {
         .unwrap_or(source)
         .to_string_lossy()
         .replace('\\', "/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .expect("project root")
+    }
+
+    #[test]
+    fn tray_menu_matches_python_dev_and_root_order() {
+        let catalog = load(&project_root());
+        let menu = tray_menu(&catalog);
+        let titles: Vec<&str> = menu.iter().map(|item| item.title.as_str()).collect();
+        let dev_at = titles
+            .iter()
+            .position(|title| *title == "Dev")
+            .expect("Dev");
+        assert!(titles[..dev_at]
+            .windows(2)
+            .all(|pair| pair[0].to_lowercase() <= pair[1].to_lowercase()));
+        let dev = &menu[dev_at];
+        let child_titles: Vec<&str> = dev
+            .children
+            .iter()
+            .map(|item| item.title.as_str())
+            .collect();
+        assert!(child_titles.contains(&"Add to Windows autostart"));
+        assert!(child_titles.contains(&"Create desktop shortcut"));
+        assert!(child_titles.contains(&"Install CLI (hsk on PATH)"));
+        assert!(child_titles.contains(&"Update uv"));
+        assert!(child_titles.contains(&"Update Harrix Swiss Knife from GitHub…"));
+        assert!(!child_titles.iter().any(|title| title.starts_with("icon =")));
+        assert!(!child_titles.iter().any(|title| *title == "Result"));
+        let update = dev
+            .children
+            .iter()
+            .find(|item| item.id == "OnUpdateHarrixSwissKnife")
+            .expect("update action");
+        assert!(update.bold);
+        let update_at = child_titles
+            .iter()
+            .position(|title| *title == "Update Harrix Swiss Knife from GitHub…")
+            .unwrap();
+        let uv_at = child_titles
+            .iter()
+            .position(|title| *title == "Update uv")
+            .unwrap();
+        assert!(update_at < uv_at);
+
+        let roots: Vec<&str> = menu
+            .iter()
+            .filter(|item| item.children.is_empty())
+            .map(|item| item.title.as_str())
+            .collect();
+        let mut sorted = roots.clone();
+        sorted.sort_by_key(|title| title.to_lowercase());
+        assert_eq!(roots, sorted);
+        assert!(roots.contains(&"Maintenance checklist"));
+        assert!(roots.contains(&"Vector Icons"));
+        let maintenance = roots
+            .iter()
+            .position(|title| *title == "Maintenance checklist")
+            .unwrap();
+        let vector = roots
+            .iter()
+            .position(|title| *title == "Vector Icons")
+            .unwrap();
+        assert!(maintenance < vector);
+    }
+
+    #[test]
+    fn tray_menu_keeps_images_separators() {
+        let catalog = load(&project_root());
+        let menu = tray_menu(&catalog);
+        let images = menu
+            .iter()
+            .find(|item| item.title == "Images")
+            .expect("Images");
+        assert!(images.children.iter().any(|item| item.separator));
+    }
 }

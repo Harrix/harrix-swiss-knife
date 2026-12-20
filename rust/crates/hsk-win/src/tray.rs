@@ -1,7 +1,7 @@
 //! System tray icon (Win32 `Shell_NotifyIcon`), inspired by rustyfiles `rf-win/tray.rs`.
 
 use std::cell::Cell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -14,16 +14,12 @@ use windows::Win32::UI::Shell::{
     NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetCursorPos, GetMessageW, GetSystemMetrics, LoadImageW, PostMessageW, RegisterClassW,
-    RegisterWindowMessageW, SetForegroundWindow, SetMenuItemInfoW, TrackPopupMenu,
-    TranslateMessage, HICON, HMENU, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, MENUITEMINFOW,
-    MF_POPUP, MF_SEPARATOR, MF_STRING, MIIM_BITMAP, MSG, SM_CXSMICON, SM_CYSMICON, TPM_BOTTOMALIGN,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK,
-    WM_LBUTTONUP, WM_QUIT, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
+    LoadImageW, PostMessageW, RegisterClassW, RegisterWindowMessageW, TranslateMessage, HICON,
+    IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, MSG, SM_CXSMICON, SM_CYSMICON, WM_APP,
+    WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_QUIT, WNDCLASSW,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
-
-use crate::menu_icon;
 
 /// Events posted from the tray thread to the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +27,11 @@ pub enum TrayEvent {
     Open,
     Quit,
     RunAction(String),
+    /// Right-click on the tray icon. Coordinates are virtual-desktop pixels.
+    ShowMenu {
+        x: i32,
+        y: i32,
+    },
 }
 
 /// Nested tray menu entry (mirrors Python tray groups / actions).
@@ -43,18 +44,18 @@ pub struct MenuItem {
     /// Emoji / glyph fallback when `icon_path` is missing.
     pub icon_emoji: String,
     pub children: Vec<MenuItem>,
+    /// Python `bold_title`: star prefix and bold Roboto.
+    pub bold: bool,
+    /// Python `cli_available`: superscript CLI suffix.
+    pub cli: bool,
+    /// Group separator inside a submenu.
+    pub separator: bool,
 }
 
 /// Menu / tooltip labels.
 #[derive(Clone, Debug)]
 pub struct Labels {
     pub tooltip: String,
-    pub open: String,
-    pub quit: String,
-    /// Absolute SVG path for the Exit row (Python `symbol__not.svg`).
-    pub quit_icon_path: String,
-    /// Nested catalog shown under the tray context menu.
-    pub items: Vec<MenuItem>,
 }
 
 enum Cmd {
@@ -75,8 +76,6 @@ static ICON_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 const WM_CMD: u32 = WM_APP + 21;
 const WM_TRAY: u32 = WM_APP + 22;
 const ICON_ID: u32 = 1;
-const ID_QUIT: usize = 2;
-const ID_ACTION_BASE: usize = 100;
 const GESTURE_SLACK_MS: u64 = 250;
 
 thread_local! {
@@ -279,12 +278,9 @@ fn run_commands(hwnd: HWND) {
                         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
                     }
                 }
-                // After the icon is up: fill the bitmap cache (Python builds QIcons once).
-                warm_menu_icons(&l);
             }
             Cmd::Hide => {
                 STATE.with(|s| s.borrow_mut().0 = None);
-                menu_icon::clear_cache();
                 remove_icon(hwnd);
             }
             Cmd::IconPath(path) => {
@@ -331,153 +327,15 @@ pub fn dispatch(event: TrayEvent) {
     emit(event);
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-fn warm_menu_icons(labels: &Labels) {
-    fn walk(items: &[MenuItem]) {
-        for item in items {
-            menu_icon::warm(&item.icon_path, &item.icon_emoji);
-            if !item.children.is_empty() {
-                walk(&item.children);
-            }
-        }
-    }
-    walk(&labels.items);
-    if !labels.quit_icon_path.is_empty() {
-        menu_icon::warm(&labels.quit_icon_path, "");
-    } else {
-        menu_icon::warm("", "×");
-    }
-}
-
-unsafe fn attach_icon(menu: HMENU, position: u32, item: &MenuItem) {
-    if let Some(bmp) = menu_icon::bitmap_for(&item.icon_path, &item.icon_emoji) {
-        let info = MENUITEMINFOW {
-            cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
-            fMask: MIIM_BITMAP,
-            hbmpItem: bmp,
-            ..Default::default()
-        };
-        let _ = SetMenuItemInfoW(menu, position, true, &info);
-    }
-}
-
-unsafe fn append_catalog(
-    menu: HMENU,
-    items: &[MenuItem],
-    next_id: &mut usize,
-    id_map: &mut HashMap<usize, String>,
-    position: &mut u32,
-) {
-    for item in items {
-        if !item.children.is_empty() {
-            let Ok(sub) = CreatePopupMenu() else {
-                continue;
-            };
-            let mut sub_pos = 0u32;
-            append_catalog(sub, &item.children, next_id, id_map, &mut sub_pos);
-            let title = wide(&item.title);
-            let _ = AppendMenuW(
-                menu,
-                MF_POPUP | MF_STRING,
-                sub.0 as usize,
-                PCWSTR(title.as_ptr()),
-            );
-            attach_icon(menu, *position, item);
-            *position += 1;
-        } else if item.id.is_empty() {
-            continue;
-        } else {
-            let id = *next_id;
-            *next_id += 1;
-            id_map.insert(id, item.id.clone());
-            let title = wide(&item.title);
-            let _ = AppendMenuW(menu, MF_STRING, id, PCWSTR(title.as_ptr()));
-            attach_icon(menu, *position, item);
-            *position += 1;
-        }
-    }
-}
-
-fn show_menu(hwnd: HWND) {
-    let labels = STATE.with(|s| s.borrow().0.clone());
-    let Some(labels) = labels else {
+fn show_menu() {
+    if STATE.with(|s| s.borrow().0.is_none()) {
         return;
-    };
-    unsafe {
-        let Ok(menu) = CreatePopupMenu() else {
-            return;
-        };
-        // Match Python tray: no synthetic "Open Commands" — left-click opens the window;
-        // catalog is submenus + root Main actions, then Exit.
-        let mut next_id = ID_ACTION_BASE;
-        let mut id_map = HashMap::new();
-        let mut position = 0u32;
-
-        // Split submenus vs root leaves so a separator can sit between them (Python style).
-        let (submenus, roots): (Vec<&MenuItem>, Vec<&MenuItem>) = labels
-            .items
-            .iter()
-            .partition(|item| !item.children.is_empty());
-        let submenus: Vec<MenuItem> = submenus.into_iter().cloned().collect();
-        let roots: Vec<MenuItem> = roots.into_iter().cloned().collect();
-        append_catalog(menu, &submenus, &mut next_id, &mut id_map, &mut position);
-        if !submenus.is_empty() && !roots.is_empty() {
-            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            position += 1;
-        }
-        append_catalog(menu, &roots, &mut next_id, &mut id_map, &mut position);
-
-        if !labels.items.is_empty() {
-            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            position += 1;
-        }
-        let quit = wide(&labels.quit);
-        let _ = AppendMenuW(menu, MF_STRING, ID_QUIT, PCWSTR(quit.as_ptr()));
-        // Exit uses the same red "not" glyph as Python `OnExit`.
-        let exit_item = MenuItem {
-            id: String::new(),
-            title: labels.quit.clone(),
-            icon_path: labels.quit_icon_path.clone(),
-            icon_emoji: if labels.quit_icon_path.is_empty() {
-                "×".into()
-            } else {
-                String::new()
-            },
-            children: Vec::new(),
-        };
-        attach_icon(menu, position, &exit_item);
-
-        let mut pt = POINT::default();
-        let _ = GetCursorPos(&mut pt);
-        let _ = SetForegroundWindow(hwnd);
-        let cmd = TrackPopupMenu(
-            menu,
-            TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_RETURNCMD,
-            pt.x,
-            pt.y,
-            Some(0),
-            hwnd,
-            None,
-        );
-        let _ = DestroyMenu(menu);
-        let id = cmd.0 as usize;
-        match id {
-            ID_QUIT => emit(TrayEvent::Quit),
-            _ => {
-                if let Some(action) = id_map.get(&id) {
-                    // OnCommands → show GPUI window instead of Python MainWindow.
-                    if action == "OnCommands" {
-                        emit(TrayEvent::Open);
-                    } else {
-                        emit(TrayEvent::RunAction(action.clone()));
-                    }
-                }
-            }
-        }
     }
+    let mut pt = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut pt);
+    }
+    emit(TrayEvent::ShowMenu { x: pt.x, y: pt.y });
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -494,7 +352,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                         emit(TrayEvent::Open);
                     }
                 }
-                x if x == WM_CONTEXTMENU => show_menu(hwnd),
+                x if x == WM_CONTEXTMENU => show_menu(),
                 _ => {}
             }
             LRESULT(0)

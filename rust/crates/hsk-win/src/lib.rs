@@ -15,8 +15,8 @@ pub mod window_vis;
 pub use app_icon::apply_to_windows as apply_window_icons;
 pub use hotkey::spawn_action_hotkey;
 pub use screen_capture::{
-    capture_all_screens, capture_screen, list_screens, virtual_screen_bounds, CapturedScreen,
-    ScreenInfo,
+    capture_all_screens, capture_screen, list_screens, virtual_screen_bounds, work_area_at,
+    CapturedScreen, ScreenInfo,
 };
 pub use single_instance::{claim_instance, InstanceRole};
 pub use svg_raster::{svg_bytes_to_rgba, svg_bytes_to_rgba_scaled, svg_file_to_rgba};

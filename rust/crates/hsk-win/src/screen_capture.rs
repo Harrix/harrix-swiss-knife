@@ -1,11 +1,12 @@
 //! Monitor list and GDI screen grab for the Fluent gallery System helpers page.
 
 use windows::core::BOOL;
-use windows::Win32::Foundation::{LPARAM, RECT, TRUE};
+use windows::Win32::Foundation::{LPARAM, POINT, RECT, TRUE};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors,
-    GetDC, GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    CAPTUREBLT, DIB_RGB_COLORS, HBITMAP, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, SRCCOPY,
+    GetDC, GetMonitorInfoW, MonitorFromPoint, ReleaseDC, SelectObject, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HBITMAP, HDC, HMONITOR, MONITORINFO,
+    MONITORINFOEXW, MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
 
 /// One connected monitor.
@@ -87,6 +88,29 @@ pub fn capture_all_screens() -> Vec<(ScreenInfo, CapturedScreen)> {
             Some((screen, image))
         })
         .collect()
+}
+
+/// Work area of the monitor under `(x, y)`, excluding the taskbar.
+///
+/// Returns `(x, y, width, height)` in virtual-desktop pixels.
+pub fn work_area_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
+    unsafe {
+        let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(monitor, &mut info).as_bool() {
+            let area = info.rcWork;
+            return (
+                area.left,
+                area.top,
+                (area.right - area.left).max(1),
+                (area.bottom - area.top).max(1),
+            );
+        }
+    }
+    (0, 0, 1920, 1080)
 }
 
 /// Union of monitor rectangles in virtual-desktop pixels.

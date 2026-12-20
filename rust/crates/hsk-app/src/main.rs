@@ -48,6 +48,7 @@ mod speech;
 mod system_blur;
 mod text_result;
 mod tracker_apps;
+mod tray_menu;
 mod window_placement;
 mod worker;
 
@@ -84,6 +85,7 @@ pub struct AppGlobals {
     quick_paste_window: ParkingMutex<Option<AnyWindowHandle>>,
     quick_paste_view: ParkingMutex<Option<Entity<quick_paste::QuickPasteView>>>,
     launcher_window: ParkingMutex<Option<AnyWindowHandle>>,
+    pub(crate) tray_menu_window: ParkingMutex<Option<AnyWindowHandle>>,
 }
 
 impl AppGlobals {
@@ -771,18 +773,8 @@ fn run() -> Result<()> {
     set_handler(move |event| {
         let _ = tray_tx.send(event);
     });
-    let quit_icon = project_root.join("src/harrix_swiss_knife/assets/actions/symbol__not.svg");
     show_tray(Labels {
         tooltip: "Harrix Swiss Knife".into(),
-        // Left-click opens Commands; tray menu matches Python (no synthetic Open item).
-        open: String::new(),
-        quit: "Exit".into(),
-        quit_icon_path: if quit_icon.is_file() {
-            quit_icon.to_string_lossy().into_owned()
-        } else {
-            String::new()
-        },
-        items: catalog.to_tray_menu(),
     });
 
     let open_on_startup = prefs.show_on_startup;
@@ -814,6 +806,7 @@ fn run() -> Result<()> {
                 quick_paste_window: ParkingMutex::new(None),
                 quick_paste_view: ParkingMutex::new(None),
                 launcher_window: ParkingMutex::new(None),
+                tray_menu_window: ParkingMutex::new(None),
             });
 
             if let Some(hotkey) = quick_launcher::quick_launcher_hotkey(&project_root) {
@@ -831,11 +824,13 @@ fn run() -> Result<()> {
                 let mut open = false;
                 let mut quit = false;
                 let mut run_ids = Vec::new();
+                let mut menu_at = None;
                 while let Ok(ev) = tray_rx.try_recv() {
                     match ev {
                         TrayEvent::Open => open = true,
                         TrayEvent::Quit => quit = true,
                         TrayEvent::RunAction(id) => run_ids.push(id),
+                        TrayEvent::ShowMenu { x, y } => menu_at = Some((x, y)),
                     }
                 }
                 while activate_rx.try_recv().is_ok() {
@@ -847,6 +842,9 @@ fn run() -> Result<()> {
                 }
                 for id in run_ids {
                     let _ = cx.update(|cx| run_action_id(cx, &id));
+                }
+                if let Some((x, y)) = menu_at {
+                    let _ = cx.update(|cx| tray_menu::show(cx, x, y));
                 }
                 if open {
                     let _ = cx.update(show_or_open_window);

@@ -108,13 +108,16 @@ impl CatalogItem {
         }
     }
 
-    fn to_leaf_menu_item(&self) -> MenuItem {
+    pub(crate) fn to_leaf_menu_item(&self) -> MenuItem {
         MenuItem {
             id: self.id.clone(),
-            title: self.title.clone(),
+            title: self.plain_title().to_string(),
             icon_path: self.tray_icon_path.clone(),
             icon_emoji: self.tray_icon_emoji(),
             children: Vec::new(),
+            bold: self.bold_title,
+            cli: self.cli_available,
+            separator: false,
         }
     }
 }
@@ -150,52 +153,6 @@ impl Catalog {
         rest.sort_by_key(|label| label.to_lowercase());
         main.extend(rest);
         main
-    }
-
-    /// Tray menu like Python: alphabetical submenus, then root Main actions as leaves.
-    pub fn to_tray_menu(&self) -> Vec<MenuItem> {
-        let mut submenu_meta: Vec<(String, String, String)> = Vec::new();
-        for item in &self.items {
-            if item.is_main() {
-                continue;
-            }
-            let title = item.display_group().to_string();
-            if !submenu_meta
-                .iter()
-                .any(|(existing, _, _)| existing == &title)
-            {
-                submenu_meta.push((title, item.group_icon_path.clone(), item.group_icon.clone()));
-            }
-        }
-        submenu_meta.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
-
-        let mut out: Vec<MenuItem> = submenu_meta
-            .into_iter()
-            .map(|(group, icon_path, icon_emoji)| {
-                let mut children: Vec<MenuItem> = self
-                    .items
-                    .iter()
-                    .filter(|item| item.display_group() == group)
-                    .map(CatalogItem::to_leaf_menu_item)
-                    .collect();
-                children.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
-                MenuItem {
-                    id: String::new(),
-                    title: group,
-                    icon_path,
-                    icon_emoji,
-                    children,
-                }
-            })
-            .collect();
-
-        out.extend(
-            self.items
-                .iter()
-                .filter(|item| item.is_main())
-                .map(CatalogItem::to_leaf_menu_item),
-        );
-        out
     }
 }
 
@@ -319,32 +276,5 @@ mod tests {
             ],
         };
         assert_eq!(catalog.groups_for_ui(), vec!["Main", "Apps", "Zoo"]);
-    }
-
-    #[test]
-    fn to_tray_menu_submenus_then_main_leaves() {
-        let catalog = Catalog {
-            items: vec![
-                item("main-2", "Zulu", ""),
-                item("g-1", "Beta", "Tools"),
-                item("main-1", "Alpha", ""),
-                item("g-2", "Alpha", "Tools"),
-            ],
-        };
-        let menu = catalog.to_tray_menu();
-        assert_eq!(menu.len(), 3);
-        assert_eq!(menu[0].title, "Tools");
-        assert_eq!(
-            menu[0]
-                .children
-                .iter()
-                .map(|c| c.title.as_str())
-                .collect::<Vec<_>>(),
-            vec!["Alpha", "Beta"]
-        );
-        assert_eq!(menu[1].id, "main-2");
-        assert_eq!(menu[1].title, "Zulu");
-        assert_eq!(menu[2].id, "main-1");
-        assert_eq!(menu[2].title, "Alpha");
     }
 }
