@@ -2,6 +2,7 @@
 
 mod about_window;
 mod ai;
+mod ai_screenshot_fab;
 mod android;
 mod caption_chrome;
 mod catalog;
@@ -295,6 +296,7 @@ fn show_or_open_food_window(cx: &mut App) {
             })
             .is_ok();
         if activated {
+            ai_screenshot_fab::sync(cx);
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -578,6 +580,7 @@ fn show_or_open_finance_window(cx: &mut App) {
             })
             .is_ok();
         if activated {
+            ai_screenshot_fab::sync(cx);
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {

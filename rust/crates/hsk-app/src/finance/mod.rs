@@ -285,7 +285,7 @@ enum TxItem {
     Row(usize),
 }
 
-struct FinanceView {
+pub(crate) struct FinanceView {
     caption_icon: PathBuf,
     project_root: PathBuf,
     dark: bool,
@@ -386,8 +386,9 @@ impl FinanceView {
             Some(window),
             cx,
         );
-        window.on_window_should_close(cx, |_window, _cx| {
+        window.on_window_should_close(cx, |_window, cx| {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
+            crate::ai_screenshot_fab::hide_app(cx, crate::ai_screenshot_fab::FabApp::Finance);
             false
         });
         crate::fonts::apply_ui_font(cx);
@@ -3981,7 +3982,7 @@ impl FinanceView {
         self.add_with_ai(cx);
     }
 
-    fn add_with_ai_images(&mut self, cx: &mut Context<Self>, images: Vec<(Vec<u8>, String)>) {
+    pub(crate) fn add_with_ai_images(&mut self, cx: &mut Context<Self>, images: Vec<(Vec<u8>, String)>) {
         let root = self.project_root.clone();
         let date = CivilDate::today().format();
         self.status = "Add with AI…".into();
@@ -4093,6 +4094,7 @@ fn parse_purchase_amount(text: &str) -> Option<f64> {
 
 impl Render for FinanceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ai_screenshot_fab::set_finance_page(cx, self.page == Page::Transactions);
         let p = self.palette();
         let page = match self.page {
             Page::Transactions => self.render_transactions(window, &p, cx).into_any_element(),
@@ -4166,7 +4168,9 @@ pub fn open_finance_window(
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
         let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
-        cx.new(|cx| FinanceView::new(caption_icon, project_root, dark, window, cx))
+        let view = cx.new(|cx| FinanceView::new(caption_icon, project_root, dark, window, cx));
+        crate::ai_screenshot_fab::attach_finance(view.clone(), cx);
+        view
     });
     cx.spawn(async move |_| {
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;

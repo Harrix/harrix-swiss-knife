@@ -5,7 +5,7 @@
 
 use windows::core::BOOL;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HWND, LPARAM, POINT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_DONOTROUND,
@@ -19,11 +19,11 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetCursorPos, GetWindowLongW, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, SetWindowLongW, SetWindowPos,
-    ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_BORDER,
-    WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_POPUP,
-    WS_THICKFRAME,
+    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
+    SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
+    SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
 };
 
 struct FindByTitle {
@@ -109,6 +109,27 @@ pub fn gpui_window_visible(title: &str) -> bool {
         return false;
     };
     unsafe { IsWindowVisible(hwnd) }.as_bool()
+}
+
+/// Whether the GPUI window with `title` is minimized.
+pub fn gpui_window_minimized(title: &str) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe { IsIconic(hwnd) }.as_bool()
+}
+
+/// Screen rectangle of a titled GPUI window as `(x, y, width, height)`.
+pub fn gpui_window_rect(title: &str) -> Option<(i32, i32, i32, i32)> {
+    let hwnd = gpui_hwnd_for_title(title)?;
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
+    Some((
+        rect.left,
+        rect.top,
+        (rect.right - rect.left).max(1),
+        (rect.bottom - rect.top).max(1),
+    ))
 }
 
 /// Hide the GPUI window whose title equals `title` (keeps HWND alive).
@@ -368,6 +389,33 @@ pub fn prepare_gpui_popup(title: &str) -> bool {
             0,
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+        .is_ok()
+    }
+}
+
+/// Frameless stay-on-top tool window that does not activate on click.
+pub fn prepare_gpui_fab_window(title: &str) -> bool {
+    if !prepare_gpui_popup(title) {
+        return false;
+    }
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let new_ex_style = ex_style | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0;
+        if new_ex_style != ex_style {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, new_ex_style as i32);
+        }
+        SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         )
         .is_ok()
     }

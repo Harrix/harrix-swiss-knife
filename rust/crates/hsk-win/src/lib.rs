@@ -31,8 +31,9 @@ pub use window_placement::{
     WorkArea, STANDARD_ASPECT_RATIO, STANDARD_WIDTH,
 };
 pub use window_vis::{
-    activate_gpui_window, cursor_pos, gpui_popup_scale, gpui_window_visible, hide_gpui_window,
-    hide_gpui_windows, hide_visible_gpui_windows, monitor_id_at, place_gpui_window,
-    position_gpui_popup, prepare_gpui_popup, print_file, restore_gpui_windows, scale_factor_at,
-    set_gpui_popup_regions, set_gpui_window_hit_rects, show_gpui_window, show_gpui_windows,
+    activate_gpui_window, cursor_pos, gpui_popup_scale, gpui_window_minimized, gpui_window_rect,
+    gpui_window_visible, hide_gpui_window, hide_gpui_windows, hide_visible_gpui_windows,
+    monitor_id_at, place_gpui_window, position_gpui_popup, prepare_gpui_fab_window,
+    prepare_gpui_popup, print_file, restore_gpui_windows, scale_factor_at, set_gpui_popup_regions,
+    set_gpui_window_hit_rects, show_gpui_window, show_gpui_windows,
 };

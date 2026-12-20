@@ -219,7 +219,7 @@ fn month_label(month_key: &str, current_month: &str) -> String {
     }
 }
 
-struct FoodView {
+pub(crate) struct FoodView {
     caption_icon: PathBuf,
     project_root: PathBuf,
     lucide_dir: PathBuf,
@@ -311,8 +311,9 @@ impl FoodView {
             Some(window),
             cx,
         );
-        window.on_window_should_close(cx, |_window, _cx| {
+        window.on_window_should_close(cx, |_window, cx| {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
+            crate::ai_screenshot_fab::hide_app(cx, crate::ai_screenshot_fab::FabApp::Food);
             false
         });
         crate::fonts::apply_ui_font(cx);
@@ -3071,6 +3072,51 @@ impl FoodView {
         .detach();
     }
 
+    pub(crate) fn add_food_with_ai_images(
+        &mut self,
+        cx: &mut Context<Self>,
+        images: Vec<(Vec<u8>, String)>,
+    ) {
+        let root = self.project_root.clone();
+        let date = self.entry_date.format();
+        self.status = "Add with AI…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let prompt = crate::ai::build_prompt(&root, "food_log_to_tsv", &[("RAW_DATA", "")])?;
+                    crate::ai::ask(&root, &prompt, &images, None)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| match outcome {
+                Ok(text) => {
+                    let view = cx.entity();
+                    let dark = this.dark;
+                    crate::text_result::prompt_text(
+                        cx,
+                        dark,
+                        "Review food rows",
+                        &text,
+                        move |cx, edited| {
+                            let _ = view.update(cx, |this, cx| {
+                                let added = this.apply_food_tsv(&date, &edited);
+                                this.status = format!("Added {added} food rows");
+                                this.reload_all(cx);
+                                cx.notify();
+                            });
+                        },
+                    );
+                }
+                Err(err) => {
+                    this.status = format!("Food AI failed: {err:#}");
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn apply_food_tsv(&mut self, date: &str, text: &str) -> usize {
         let mut added = 0usize;
         if let Some(db) = self.db.as_ref() {
@@ -3341,6 +3387,7 @@ fn parse_macro_numbers(text: &str) -> [f64; 10] {
 
 impl Render for FoodView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ai_screenshot_fab::set_food_page(cx, self.page == Page::Food);
         let p = self.palette();
         let kind = self.current_filter_kind(cx);
         if self.page == Page::Food && kind != self.filter_kind {
@@ -3546,7 +3593,9 @@ pub fn open_food_window(
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }
         let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
-        cx.new(|cx| FoodView::new(caption_icon, project_root, dark, window, cx))
+        let view = cx.new(|cx| FoodView::new(caption_icon, project_root, dark, window, cx));
+        crate::ai_screenshot_fab::attach_food(view.clone(), cx);
+        view
     });
     cx.spawn(async move |_| {
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;

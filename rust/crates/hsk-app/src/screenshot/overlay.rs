@@ -42,6 +42,7 @@ pub struct OverlayOptions {
     pub adjust: bool,
     pub guides: bool,
     pub pick_region: bool,
+    pub return_image: bool,
 }
 
 pub struct OverlayView {

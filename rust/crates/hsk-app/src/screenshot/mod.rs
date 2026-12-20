@@ -53,6 +53,7 @@ pub fn start_capture(cx: &mut App, request: CaptureRequest) {
             adjust: false,
             guides: false,
             pick_region: false,
+            return_image: false,
         },
         request,
     });
@@ -60,12 +61,19 @@ pub fn start_capture(cx: &mut App, request: CaptureRequest) {
 }
 
 type RegionCallback = Arc<dyn Fn(&mut App, Option<(i32, i32, i32, i32)>) + Send + Sync>;
+type ImageCallback = Arc<dyn Fn(&mut App, Option<Vec<u8>>) + Send + Sync>;
 
 struct RegionPickState {
     then: RegionCallback,
 }
 
 impl Global for RegionPickState {}
+
+struct ImageCaptureState {
+    then: ImageCallback,
+}
+
+impl Global for ImageCaptureState {}
 
 /// Select a screen rectangle without capturing pixels (used by Record region).
 pub fn pick_region(
@@ -95,6 +103,42 @@ pub fn pick_region(
             adjust: true,
             guides: false,
             pick_region: true,
+            return_image: false,
+        },
+        request: CaptureRequest {
+            preview: false,
+            ocr_translate: false,
+        },
+    });
+    begin_pass(cx, true);
+}
+
+/// Capture a screen region and return PNG bytes without opening the preview.
+pub fn capture_image(cx: &mut App, then: impl Fn(&mut App, Option<Vec<u8>>) + Send + Sync + 'static) {
+    if cx
+        .try_global::<ScreenshotState>()
+        .is_some_and(|state| state.busy)
+    {
+        then(cx, None);
+        return;
+    }
+    cx.set_global(ImageCaptureState {
+        then: Arc::new(then),
+    });
+    cx.set_global(ScreenshotState {
+        busy: true,
+        hidden: Vec::new(),
+        preview: cx
+            .try_global::<ScreenshotState>()
+            .and_then(|state| state.preview.clone()),
+        options: OverlayOptions {
+            clipboard_only: true,
+            ocr_translate: false,
+            keep_windows: true,
+            adjust: false,
+            guides: false,
+            pick_region: false,
+            return_image: true,
         },
         request: CaptureRequest {
             preview: false,
@@ -188,6 +232,7 @@ fn handle_overlay(cx: &mut App, result: OverlayResult) {
     match result {
         OverlayResult::Cancel => {
             finish_region_pick(cx, None);
+            finish_image_capture(cx, None);
             finish_session(cx, None);
         }
         OverlayResult::Region {
@@ -228,6 +273,11 @@ fn handle_overlay(cx: &mut App, result: OverlayResult) {
             let options = cx
                 .try_global::<ScreenshotState>()
                 .map(|state| state.options.clone());
+            if options.as_ref().is_some_and(|opts| opts.return_image) {
+                finish_image_capture(cx, raster::encode_png(&image));
+                finish_session(cx, None);
+                return;
+            }
             if let Some(png) = raster::encode_png(&image) {
                 cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
                     ImageFormat::Png,
@@ -371,6 +421,14 @@ fn finish_region_pick(cx: &mut App, region: Option<(i32, i32, i32, i32)>) {
         let then = Arc::clone(&state.then);
         cx.remove_global::<RegionPickState>();
         then(cx, region);
+    }
+}
+
+fn finish_image_capture(cx: &mut App, png: Option<Vec<u8>>) {
+    if let Some(state) = cx.try_global::<ImageCaptureState>() {
+        let then = Arc::clone(&state.then);
+        cx.remove_global::<ImageCaptureState>();
+        then(cx, png);
     }
 }
 
