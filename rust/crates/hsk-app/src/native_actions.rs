@@ -32,6 +32,9 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
     if crate::markdown::run(cx, action_id) {
         return true;
     }
+    if crate::python::run(cx, action_id) {
+        return true;
+    }
     match action_id {
         "OnCommands" => {
             crate::show_or_open_window(cx);
@@ -57,30 +60,12 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             crate::show_or_open_maintenance_window(cx);
             true
         }
-        "OnCheckPythonProject"
-        | "OnHarrixCheckPython"
-        | "OnSortRuffFmtPythonCode"
-        | "OnSortRuffFmtDocsPythonCode"
-        | "OnNewUvLibrary"
-        | "OnNewUvProject"
-        | "OnNewUvNotebook"
-        | "OnPublishPythonLibrary" => {
-            run_folder_action(cx, root, dark, action_id);
-            true
-        }
         "OnFixTextWithAI"
         | "OnRewriteTextWithAI"
         | "OnFixTextWithAIFromClipboard"
         | "OnAddRussianWordFormsWithAI"
         | "OnSpeechToTextWithAI" => {
             run_text_ai(cx, root, dark, action_id);
-            true
-        }
-        "OnCheckPythonProjects" => {
-            show_bg(cx, dark, "Full PY check", {
-                let root = root.clone();
-                move || check_python_projects(&root)
-            });
             true
         }
         "OnVscodeFormat" => {
@@ -149,31 +134,6 @@ fn show_bg(cx: &mut App, dark: bool, title: &str, job: impl FnOnce() -> String +
     .detach();
 }
 
-fn pick_folder_then(
-    cx: &mut App,
-    _root: PathBuf,
-    _dark: bool,
-    prompt: &str,
-    then: impl FnOnce(&mut App, PathBuf) + 'static,
-) {
-    let rx = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: Some(prompt.to_string().into()),
-    });
-    cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = rx.await else {
-            return;
-        };
-        let Some(path) = paths.into_iter().next() else {
-            return;
-        };
-        let _ = cx.update(|cx| then(cx, path));
-    })
-    .detach();
-}
-
 fn cfg(root: &Path) -> Value {
     crate::config::load_app_config(root).unwrap_or(Value::Null)
 }
@@ -184,18 +144,6 @@ fn cfg_str(root: &Path, key: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string()
-}
-
-fn cfg_list(root: &Path, key: &str) -> Vec<String> {
-    cfg(root)
-        .get(key)
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(ToOwned::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 fn run_cmd(cwd: Option<&Path>, program: &str, args: &[&str]) -> String {
@@ -221,34 +169,6 @@ fn run_cmd(cwd: Option<&Path>, program: &str, args: &[&str]) -> String {
             }
         }
         Err(err) => format!("❌ {program}: {err}"),
-    }
-}
-
-fn run_folder_action(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
-    let id = action_id.to_string();
-    pick_folder_then(cx, root, dark, "Select folder", move |cx, folder| {
-        let job_id = id.clone();
-        show_bg(cx, dark, &id, move || folder_job(&job_id, &folder));
-    });
-}
-
-fn folder_job(id: &str, folder: &Path) -> String {
-    match id {
-        "OnCheckPythonProject" => run_cmd(Some(folder), "hsk", &["py", "check"]),
-        "OnHarrixCheckPython" => run_cmd(Some(folder), "hsk", &["py", "harrix-check"]),
-        "OnSortRuffFmtPythonCode" => run_cmd(Some(folder), "hsk", &["py", "ruff-sort"]),
-        "OnSortRuffFmtDocsPythonCode" => run_cmd(Some(folder), "hsk", &["py", "ruff-sort-docs"]),
-        "OnNewUvLibrary" => {
-            harrix_rslib::py::create_uv_new_library("new-library", folder, "cursor", "")
-        }
-        "OnNewUvProject" => {
-            harrix_rslib::py::create_uv_new_project("new-project", folder, "cursor", "")
-        }
-        "OnNewUvNotebook" => {
-            harrix_rslib::py::create_uv_new_notebook("new-notebook", folder, "cursor", "")
-        }
-        "OnPublishPythonLibrary" => run_cmd(Some(folder), "uv", &["publish"]),
-        _ => format!("No folder job for {id}"),
     }
 }
 
@@ -305,15 +225,6 @@ fn speech_to_text(root: &Path) -> String {
         },
         Err(err) => format!("❌ {err:#}"),
     }
-}
-
-fn check_python_projects(root: &Path) -> String {
-    let mut lines = Vec::new();
-    for path in cfg_list(root, "paths_python_projects") {
-        lines.push(format!("=== {path} ==="));
-        lines.push(run_cmd(Some(Path::new(&path)), "hsk", &["py", "check"]));
-    }
-    lines.join("\n")
 }
 
 fn npm_script(root: &Path, script: &str) -> String {

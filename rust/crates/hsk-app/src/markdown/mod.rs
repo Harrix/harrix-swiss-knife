@@ -1,6 +1,6 @@
 //! Native Markdown tray actions — Python `actions/markdown` parity.
 
-mod beautify;
+pub(crate) mod beautify;
 mod check;
 mod optimize;
 

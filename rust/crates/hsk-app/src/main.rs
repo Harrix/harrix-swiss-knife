@@ -34,6 +34,7 @@ mod native_actions;
 mod native_catalog;
 mod native_prefs;
 mod ocr;
+mod python;
 mod quick_launcher;
 mod quick_paste;
 mod screenshot;
@@ -662,6 +663,9 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
         return;
     }
     if markdown::run(cx, action_id) {
+        return;
+    }
+    if python::run(cx, action_id) {
         return;
     }
     if action_id == "OnExit" {

@@ -7,13 +7,13 @@ use crate::catalog::{Catalog, CatalogItem};
 
 const CLI_SUFFIX: &str = " ꟲᴸᴵ";
 
-struct MenuGroup {
-    title: &'static str,
+pub(crate) struct MenuGroup {
+    pub(crate) title: &'static str,
     icon: &'static str,
-    ids: &'static [&'static str],
+    pub(crate) ids: &'static [&'static str],
 }
 
-const GROUPS: &[MenuGroup] = &[
+pub(crate) const GROUPS: &[MenuGroup] = &[
     MenuGroup {
         title: "Dev",
         icon: "🛠️",
@@ -75,19 +75,24 @@ const GROUPS: &[MenuGroup] = &[
             "OnRecognizeTextWithOcr",
             "OnRecognizeTextWithAI",
             "OnRecognizeTableWithAI",
+            "-",
             "OnOptimize",
             "OnOptimizeDialogReplace",
             "OnOptimizeQuality",
             "OnOptimizeResize",
             "OnOptimizeSingleImage",
+            "-",
             "OnConvertAvifToJpg",
             "OnConvertAvifToPng",
             "OnConvertMp4ToGif",
+            "-",
             "OnClearImages",
             "OnOpenImages",
             "OnOpenOptimizedImages",
+            "-",
             "OnOptimizeClipboard",
             "OnOptimizeClipboardDialog",
+            "-",
             "OnScreenshotRegion",
             "OnScreenshotRegionClipboard",
             "OnScreenshotRegionTranslate",
@@ -130,9 +135,11 @@ const GROUPS: &[MenuGroup] = &[
         icon: "📓",
         ids: &[
             "OnNewMarkdown",
+            "-",
             "OnDecreaseHeadingLevelContent",
             "OnGetListMoviesBooks",
             "OnIncreaseHeadingLevelContent",
+            "-",
             "OnAppendYamlTag",
             "OnBeautifyMd",
             "OnRegenerateGMd",
@@ -193,7 +200,7 @@ const GROUPS: &[MenuGroup] = &[
     },
 ];
 
-const ROOT: &[&str] = &[
+pub(crate) const ROOT: &[&str] = &[
     "OnBeatSaber",
     "OnCommands",
     "OnFinance",
@@ -230,6 +237,9 @@ pub fn load(project_root: &Path) -> Catalog {
     for group in GROUPS {
         let (group_icon, group_icon_path) = resolve_group_icon(project_root, group.icon);
         for id in group.ids {
+            if *id == "-" {
+                continue;
+            }
             items.push(build_item(
                 project_root,
                 id,
