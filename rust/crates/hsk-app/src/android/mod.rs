@@ -3,9 +3,9 @@
 mod adb;
 mod backup;
 mod devices;
-mod dialogs;
+pub(crate) mod dialogs;
 mod gradle;
-mod proc;
+pub(crate) mod proc;
 mod quest;
 mod saves;
 mod setup;

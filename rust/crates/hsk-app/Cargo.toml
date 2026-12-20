@@ -24,6 +24,9 @@ serde_json.workspace = true
 smallvec.workspace = true
 thiserror.workspace = true
 ureq = { version = "3", features = ["json"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+flate2 = "1"
+encoding_rs = "0.8"
 windows = { workspace = true, features = [
     "Media_Ocr",
     "Graphics_Imaging",

@@ -1,0 +1,541 @@
+//! GPUI dialogs for Dev tray actions.
+
+use std::sync::mpsc::Sender;
+
+use gpui_kit::component::button::Button;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::Disableable as _;
+use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+#[derive(Clone)]
+pub struct ChoiceItem {
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Clone)]
+pub struct CheckItem {
+    pub label: String,
+    pub checked: bool,
+    pub disabled: bool,
+}
+
+#[derive(Clone)]
+pub enum DialogResult {
+    Cancel,
+    Choice(usize),
+    Yes,
+    No,
+    Checks(Vec<bool>),
+    Dual { first: Vec<bool>, second: Vec<bool> },
+}
+
+struct ListView {
+    title: String,
+    prompt: String,
+    items: Vec<ChoiceItem>,
+    selected: usize,
+    tx: Sender<DialogResult>,
+}
+
+impl Render for ListView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut list = v_flex()
+            .id("dev-choice-list")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap_1();
+        for (index, item) in self.items.iter().enumerate() {
+            let selected = index == self.selected;
+            let label = if item.description.is_empty() {
+                item.label.clone()
+            } else {
+                format!("{}\n{}", item.label, item.description)
+            };
+            list = list.child(select_row(
+                format!("dev-choice-{index}"),
+                &label,
+                selected,
+                cx.listener(move |this, _, _, cx| {
+                    this.selected = index;
+                    cx.notify();
+                }),
+            ));
+        }
+        dialog_shell(
+            &self.title,
+            v_flex()
+                .size_full()
+                .p_3()
+                .gap_2()
+                .child(div().text_sm().child(self.prompt.clone()))
+                .child(list)
+                .child(footer(self.tx.clone(), DialogResult::Choice(self.selected))),
+        )
+    }
+}
+
+struct YesNoView {
+    title: String,
+    message: String,
+    tx: Sender<DialogResult>,
+}
+
+impl Render for YesNoView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let tx_no = self.tx.clone();
+        let tx_yes = self.tx.clone();
+        dialog_shell(
+            &self.title,
+            v_flex()
+                .size_full()
+                .p_3()
+                .gap_3()
+                .child(div().text_sm().child(self.message.clone()))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Button::new("dev-no")
+                                .label("No")
+                                .on_click(move |_, window, _| {
+                                    let _ = tx_no.send(DialogResult::No);
+                                    window.remove_window();
+                                }),
+                        )
+                        .child(primary_ok("Yes", move |window| {
+                            let _ = tx_yes.send(DialogResult::Yes);
+                            window.remove_window();
+                        })),
+                ),
+        )
+    }
+}
+
+struct ChecksView {
+    title: String,
+    prompt: String,
+    items: Vec<CheckItem>,
+    presets: Vec<(String, Vec<String>)>,
+    tx: Sender<DialogResult>,
+}
+
+impl Render for ChecksView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut body = v_flex()
+            .id("dev-checks")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap_1();
+        for (index, item) in self.items.iter().enumerate() {
+            let checked = item.checked;
+            let disabled = item.disabled;
+            body = body.child(
+                Checkbox::new(format!("dev-check-{index}"))
+                    .label(item.label.clone())
+                    .checked(checked)
+                    .disabled(disabled)
+                    .on_click(cx.listener(move |this, checked, _, cx| {
+                        if let Some(row) = this.items.get_mut(index) {
+                            if !row.disabled {
+                                row.checked = *checked;
+                            }
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        let mut preset_row = h_flex().gap_2();
+        for (index, (label, labels)) in self.presets.iter().enumerate() {
+            let labels = labels.clone();
+            preset_row = preset_row.child(
+                Button::new(format!("dev-preset-{index}"))
+                    .label(label.clone())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        for item in &mut this.items {
+                            item.checked =
+                                !item.disabled && labels.iter().any(|name| name == &item.label);
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        let flags: Vec<bool> = self.items.iter().map(|item| item.checked).collect();
+        dialog_shell(
+            &self.title,
+            v_flex()
+                .size_full()
+                .p_3()
+                .gap_2()
+                .child(div().text_sm().child(self.prompt.clone()))
+                .when(!self.presets.is_empty(), |el| el.child(preset_row))
+                .child(body)
+                .child(footer(self.tx.clone(), DialogResult::Checks(flags))),
+        )
+    }
+}
+
+struct DualView {
+    title: String,
+    first_title: String,
+    first_label: String,
+    second_title: String,
+    second_label: String,
+    first: Vec<CheckItem>,
+    second: Vec<CheckItem>,
+    tx: Sender<DialogResult>,
+}
+
+impl Render for DualView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let first = checkbox_column("dev-dual-a", &self.first, true, cx);
+        let second = checkbox_column("dev-dual-b", &self.second, false, cx);
+        let payload = DialogResult::Dual {
+            first: self.first.iter().map(|item| item.checked).collect(),
+            second: self.second.iter().map(|item| item.checked).collect(),
+        };
+        dialog_shell(
+            &self.title,
+            v_flex()
+                .size_full()
+                .p_3()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .gap_3()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_h_0()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(self.first_title.clone()),
+                                )
+                                .child(div().text_sm().child(self.first_label.clone()))
+                                .child(first),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_h_0()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(self.second_title.clone()),
+                                )
+                                .child(div().text_sm().child(self.second_label.clone()))
+                                .child(second),
+                        ),
+                )
+                .child(footer(self.tx.clone(), payload)),
+        )
+    }
+}
+
+fn checkbox_column(
+    prefix: &str,
+    items: &[CheckItem],
+    first: bool,
+    cx: &mut Context<DualView>,
+) -> impl IntoElement {
+    let mut col = v_flex()
+        .id(SharedString::from(prefix.to_string()))
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .gap_1();
+    for (index, item) in items.iter().enumerate() {
+        col = col.child(
+            Checkbox::new(format!("{prefix}-{index}"))
+                .label(item.label.clone())
+                .checked(item.checked)
+                .disabled(item.disabled)
+                .on_click(cx.listener(move |this, checked, _, cx| {
+                    let list = if first {
+                        &mut this.first
+                    } else {
+                        &mut this.second
+                    };
+                    if let Some(row) = list.get_mut(index) {
+                        if !row.disabled {
+                            row.checked = *checked;
+                        }
+                    }
+                    cx.notify();
+                })),
+        );
+    }
+    col
+}
+
+fn select_row(
+    id: String,
+    label: &str,
+    selected: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(SharedString::from(id))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .text_sm()
+        .when(selected, |el| {
+            el.bg(rgb(0xEA_F1_F8))
+                .border_1()
+                .border_color(rgb(0x3A_78_BC))
+        })
+        .when(!selected, |el| el.hover(|style| style.bg(rgb(0xF3_F7_FB))))
+        .cursor_pointer()
+        .on_click(on_click)
+        .child(label.to_string())
+}
+
+fn dialog_shell(title: &str, body: impl IntoElement) -> impl IntoElement {
+    v_flex()
+        .size_full()
+        .child(TitleBar::new().child(format!("{title} - Harrix Swiss Knife")))
+        .child(body)
+}
+
+fn footer(tx: Sender<DialogResult>, accept: DialogResult) -> impl IntoElement {
+    let tx_cancel = tx.clone();
+    h_flex()
+        .gap_2()
+        .child(
+            Button::new("dev-cancel")
+                .label("Cancel")
+                .on_click(move |_, window, _| {
+                    let _ = tx_cancel.send(DialogResult::Cancel);
+                    window.remove_window();
+                }),
+        )
+        .child(primary_ok("OK", move |window| {
+            let payload = match &accept {
+                DialogResult::Choice(index) => DialogResult::Choice(*index),
+                DialogResult::Checks(flags) => DialogResult::Checks(flags.clone()),
+                DialogResult::Dual { first, second } => DialogResult::Dual {
+                    first: first.clone(),
+                    second: second.clone(),
+                },
+                DialogResult::Yes => DialogResult::Yes,
+                DialogResult::No => DialogResult::No,
+                DialogResult::Cancel => DialogResult::Cancel,
+            };
+            let _ = tx.send(payload);
+            window.remove_window();
+        }))
+}
+
+fn primary_ok(label: &'static str, on_click: impl Fn(&mut Window) + 'static) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!("dev-ok-{label}")))
+        .h(px(32.))
+        .px_3()
+        .flex()
+        .items_center()
+        .rounded_md()
+        .bg(rgb(0x3A_78_BC))
+        .text_sm()
+        .text_color(rgb(0xFF_FF_FF))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(0x2A_56_87)))
+        .on_click(move |_, window, _| on_click(window))
+        .child(label)
+}
+
+pub fn open_choice(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    prompt: &str,
+    items: Vec<ChoiceItem>,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    open_dialog(cx, dark, 720., 420., {
+        let title = title.to_string();
+        let prompt = prompt.to_string();
+        move |_window, _cx| ListView {
+            title,
+            prompt,
+            items,
+            selected: 0,
+            tx,
+        }
+    });
+    wait_result(cx, rx, then);
+}
+
+pub fn open_yes_no(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    message: &str,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    open_dialog(cx, dark, 640., 300., {
+        let title = title.to_string();
+        let message = message.to_string();
+        move |_window, _cx| YesNoView { title, message, tx }
+    });
+    wait_result(cx, rx, then);
+}
+
+pub fn open_checks(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    prompt: &str,
+    items: Vec<CheckItem>,
+    presets: Vec<(String, Vec<String>)>,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    open_dialog(cx, dark, 820., 560., {
+        let title = title.to_string();
+        let prompt = prompt.to_string();
+        move |_window, _cx| ChecksView {
+            title,
+            prompt,
+            items,
+            presets,
+            tx,
+        }
+    });
+    wait_result(cx, rx, then);
+}
+
+pub fn open_dual(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    first_title: &str,
+    first_label: &str,
+    first: Vec<CheckItem>,
+    second_title: &str,
+    second_label: &str,
+    second: Vec<CheckItem>,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    open_dialog(cx, dark, 920., 620., {
+        let title = title.to_string();
+        let first_title = first_title.to_string();
+        let first_label = first_label.to_string();
+        let second_title = second_title.to_string();
+        let second_label = second_label.to_string();
+        move |_window, _cx| DualView {
+            title,
+            first_title,
+            first_label,
+            second_title,
+            second_label,
+            first,
+            second,
+            tx,
+        }
+    });
+    wait_result(cx, rx, then);
+}
+
+fn open_dialog<V: Render>(
+    cx: &mut App,
+    dark: bool,
+    width: f32,
+    height: f32,
+    build: impl FnOnce(&mut Window, &mut App) -> V + 'static,
+) {
+    let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+    let _ = gpui_kit::open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitleBar::title_bar_options()),
+            ..Default::default()
+        },
+        cx,
+        move |window, cx| {
+            Theme::change(
+                if dark {
+                    ThemeMode::Dark
+                } else {
+                    ThemeMode::Light
+                },
+                None,
+                cx,
+            );
+            cx.new(|cx| build(window, cx))
+        },
+    );
+}
+
+fn wait_result(
+    cx: &mut App,
+    rx: std::sync::mpsc::Receiver<DialogResult>,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    cx.spawn(async move |cx| {
+        let received = cx
+            .background_executor()
+            .spawn(async move { rx.recv() })
+            .await;
+        let result = received.unwrap_or(DialogResult::Cancel);
+        let _ = cx.update(|cx| then(cx, result));
+    })
+    .detach();
+}
+
+pub fn pick_folder(
+    cx: &mut App,
+    prompt: &str,
+    then: impl FnOnce(&mut App, Option<std::path::PathBuf>) + 'static,
+) {
+    let rx = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(prompt.to_string().into()),
+    });
+    cx.spawn(async move |cx| {
+        let path = match rx.await {
+            Ok(Ok(Some(paths))) => paths.into_iter().next(),
+            _ => None,
+        };
+        let _ = cx.update(|cx| then(cx, path));
+    })
+    .detach();
+}
+
+pub fn pick_file(
+    cx: &mut App,
+    prompt: &str,
+    then: impl FnOnce(&mut App, Option<std::path::PathBuf>) + 'static,
+) {
+    let rx = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(prompt.to_string().into()),
+    });
+    cx.spawn(async move |cx| {
+        let path = match rx.await {
+            Ok(Ok(Some(paths))) => paths.into_iter().next(),
+            _ => None,
+        };
+        let _ = cx.update(|cx| then(cx, path));
+    })
+    .detach();
+}

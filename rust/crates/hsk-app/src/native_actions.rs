@@ -17,6 +17,9 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
     if crate::android::run(cx, action_id) {
         return true;
     }
+    if crate::dev::run(cx, action_id) {
+        return true;
+    }
     match action_id {
         "OnCommands" => {
             crate::show_or_open_window(cx);
@@ -42,39 +45,18 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             crate::show_or_open_maintenance_window(cx);
             true
         }
-        "OnSettingsEditor" => {
-            crate::tracker_apps::open_settings(cx, root, dark);
-            true
-        }
-        "OnShowActionUsageStats" => {
-            let text = crate::native_prefs::usage_report(&root, None);
-            crate::text_result::show_text(cx, dark, "Action usage stats", &text);
-            true
-        }
-        "OnViewRecentActionLogs" => {
-            show_recent_logs(cx, &root, dark);
-            true
-        }
-        "OnOpenConfigJson" => {
-            show_bg(cx, dark, "Open config.json", {
-                let root = root.clone();
-                move || open_config(&root)
-            });
-            true
-        }
-        "OnClearTempFolder" => {
-            show_bg(cx, dark, "Clear temp folder", {
-                let root = root.clone();
-                move || clear_temp(&root)
-            });
-            true
-        }
         "OnOpenImages" => {
             open_temp_folder(cx, &root, dark, "images", "Open folder images");
             true
         }
         "OnOpenOptimizedImages" => {
-            open_temp_folder(cx, &root, dark, "optimized_images", "Open folder optimized_images");
+            open_temp_folder(
+                cx,
+                &root,
+                dark,
+                "optimized_images",
+                "Open folder optimized_images",
+            );
             true
         }
         "OnClearImages" => {
@@ -104,36 +86,75 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             true
         }
         "OnCheckImages" => {
-            pick_folder_then(cx, root.clone(), dark, "Select Vector Icons repo", move |cx, folder| {
-                show_bg(cx, dark, "Check images", move || {
-                    crate::icons_jobs::check_images(&folder).unwrap_or_else(|e| e.to_string())
-                });
-            });
+            pick_folder_then(
+                cx,
+                root.clone(),
+                dark,
+                "Select Vector Icons repo",
+                move |cx, folder| {
+                    show_bg(cx, dark, "Check images", move || {
+                        crate::icons_jobs::check_images(&folder).unwrap_or_else(|e| e.to_string())
+                    });
+                },
+            );
             true
         }
         "OnBeautifyAndOptimizeIcons" => {
-            pick_folder_then(cx, root.clone(), dark, "Select Vector Icons repo", move |cx, folder| {
-                show_bg(cx, dark, "Beautify icons", move || {
-                    crate::icons_jobs::beautify_and_optimize(&folder).unwrap_or_else(|e| e.to_string())
-                });
-            });
+            pick_folder_then(
+                cx,
+                root.clone(),
+                dark,
+                "Select Vector Icons repo",
+                move |cx, folder| {
+                    show_bg(cx, dark, "Beautify icons", move || {
+                        crate::icons_jobs::beautify_and_optimize(&folder)
+                            .unwrap_or_else(|e| e.to_string())
+                    });
+                },
+            );
             true
         }
-        "OnListFilesSimple" | "OnListFilesSimpleIgnoreHiddenFolders" | "OnTreeViewFolder"
-        | "OnTreeViewFolderIgnoreHiddenFolders" | "OnListFilesCurrentFolder"
-        | "OnAllFilesToParentFolder" | "OnRemoveEmptyFolders" | "OnRenameDateInFilenames"
-        | "OnRenameFb2EpubPdfFiles" | "OnRenameLargestImagesToFeaturedImage"
-        | "OnExtractZipArchives" | "OnCheckFeaturedImage" | "OnDiscardGitChanges"
-        | "OnMoveMdIntoNamedFolders" | "OnCheckMd" | "OnBeautifyMd" | "OnRegenerateGMd"
-        | "OnBeautifyMdAndRegenerateGMd" | "OnSortSections" | "OnDownloadAndReplaceImages"
-        | "OnGetSetVariablesFromYaml" | "OnGenerateShortNoteTocWithLinks"
-        | "OnOptimizeImagesInMd" | "OnGetListMoviesBooks" | "OnFixMdWithQuotes"
-        | "OnAppendYamlTag" | "OnCheckPythonProject" | "OnHarrixCheckPython"
-        | "OnSortRuffFmtPythonCode" | "OnSortRuffFmtDocsPythonCode" | "OnNewUvLibrary"
-        | "OnNewUvProject" | "OnNewUvNotebook" | "OnPublishPythonLibrary"
+        "OnListFilesSimple"
+        | "OnListFilesSimpleIgnoreHiddenFolders"
+        | "OnTreeViewFolder"
+        | "OnTreeViewFolderIgnoreHiddenFolders"
+        | "OnListFilesCurrentFolder"
+        | "OnAllFilesToParentFolder"
+        | "OnRemoveEmptyFolders"
+        | "OnRenameDateInFilenames"
+        | "OnRenameFb2EpubPdfFiles"
+        | "OnRenameLargestImagesToFeaturedImage"
+        | "OnExtractZipArchives"
+        | "OnCheckFeaturedImage"
+        | "OnDiscardGitChanges"
+        | "OnMoveMdIntoNamedFolders"
+        | "OnCheckMd"
+        | "OnBeautifyMd"
+        | "OnRegenerateGMd"
+        | "OnBeautifyMdAndRegenerateGMd"
+        | "OnSortSections"
+        | "OnDownloadAndReplaceImages"
+        | "OnGetSetVariablesFromYaml"
+        | "OnGenerateShortNoteTocWithLinks"
+        | "OnOptimizeImagesInMd"
+        | "OnGetListMoviesBooks"
+        | "OnFixMdWithQuotes"
+        | "OnAppendYamlTag"
+        | "OnCheckPythonProject"
+        | "OnHarrixCheckPython"
+        | "OnSortRuffFmtPythonCode"
+        | "OnSortRuffFmtDocsPythonCode"
+        | "OnNewUvLibrary"
+        | "OnNewUvProject"
+        | "OnNewUvNotebook"
+        | "OnPublishPythonLibrary"
         | "OnOptimizeDialogReplace"
-        | "OnCombineForAI" | "OnRenameFilesByMapping" | "OnShrinkPdfBottomMargin"
-        | "OnOptimizeSelectedImages" | "OnCleanTemporary" | "OnCheckFeaturedImageInFolders" => {
+        | "OnCombineForAI"
+        | "OnRenameFilesByMapping"
+        | "OnShrinkPdfBottomMargin"
+        | "OnOptimizeSelectedImages"
+        | "OnCleanTemporary"
+        | "OnCheckFeaturedImageInFolders" => {
             run_folder_action(cx, root, dark, action_id);
             true
         }
@@ -141,7 +162,10 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             run_optimize(cx, root, dark, action_id);
             true
         }
-        "OnOptimizeSingleImage" | "OnConvertAvifToJpg" | "OnConvertAvifToPng" | "OnConvertMp4ToGif" => {
+        "OnOptimizeSingleImage"
+        | "OnConvertAvifToJpg"
+        | "OnConvertAvifToPng"
+        | "OnConvertMp4ToGif" => {
             run_file_action(cx, root, dark, action_id);
             true
         }
@@ -153,8 +177,12 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             heading_clipboard(cx, dark, action_id == "OnIncreaseHeadingLevelContent");
             true
         }
-        "OnFixTextWithAI" | "OnRewriteTextWithAI" | "OnFixTextWithAIFromClipboard"
-        | "OnAddRussianWordFormsWithAI" | "OnNameGitCommitWithAI" | "OnSpeechToTextWithAI" => {
+        "OnFixTextWithAI"
+        | "OnRewriteTextWithAI"
+        | "OnFixTextWithAIFromClipboard"
+        | "OnAddRussianWordFormsWithAI"
+        | "OnNameGitCommitWithAI"
+        | "OnSpeechToTextWithAI" => {
             run_text_ai(cx, root, dark, action_id);
             true
         }
@@ -190,19 +218,21 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             });
             true
         }
-        "OnGenerateStaticSite" | "OnSliceHtmlTemplate" | "OnAddSiteContentSubmodule"
-        | "OnFixSiteArticleLinkTitles" | "OnCheckSiteBlocking" => {
+        "OnGenerateStaticSite"
+        | "OnSliceHtmlTemplate"
+        | "OnAddSiteContentSubmodule"
+        | "OnFixSiteArticleLinkTitles"
+        | "OnCheckSiteBlocking" => {
             run_site_action(cx, root, dark, action_id);
             true
         }
-        "OnUpdateUv" | "OnUpdateNode" | "OnNpmManagePackages" | "OnUpdateLucideIcons"
-        | "OnInstallCli" | "OnSetupDataForHsk" | "OnDownloadOptimizeDependencies"
-        | "OnUpgradeUvPackages" | "OnUpdateHarrixSwissKnife"
-        | "OnSyncHarrixNotesExplorer"
-        | "OnInstallHarrixNotesExplorerExtension" | "OnSyncSaveCommands" | "OnBackupCursor"
-        | "OnAddToAutostart" | "OnCreateDesktopShortcut" | "OnUninstall"
-        | "OnBuildInstallZips" | "OnTransferPrivateData" | "OnSyncQuickAccessToTotalCommander"
-        | "OnCheckMusicBeePlaylists" | "OnSyncChromeYandexBookmarks" | "OnGitCommitMessage" => {
+        "OnSyncHarrixNotesExplorer"
+        | "OnInstallHarrixNotesExplorerExtension"
+        | "OnSyncSaveCommands"
+        | "OnBackupCursor"
+        | "OnCheckMusicBeePlaylists"
+        | "OnSyncChromeYandexBookmarks"
+        | "OnGitCommitMessage" => {
             run_tool_action(cx, root, dark, action_id);
             true
         }
@@ -212,11 +242,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
 
 /// Show usage stats for one action (Commands context menu).
 pub fn show_usage_stats(cx: &mut App, class_name: &str) {
-    let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
-        return;
-    };
-    let text = crate::native_prefs::usage_report(&globals.project_root(), Some(class_name));
-    crate::text_result::show_text(cx, globals.dark(), "Action usage stats", &text);
+    crate::dev::open_usage_stats(cx, Some(class_name));
 }
 
 fn clipboard_text(cx: &App) -> String {
@@ -338,14 +364,6 @@ fn open_photos(root: &Path) -> String {
     }
 }
 
-fn open_config(root: &Path) -> String {
-    let path = root.join("config").join("config.json");
-    let editor = cfg_str(root, "editor");
-    let editor = if editor.is_empty() { "cursor".into() } else { editor };
-    let _ = Command::new(&editor).arg(&path).spawn();
-    format!("Opened {}", path.display())
-}
-
 fn clear_dir_contents(path: &Path) {
     if let Ok(entries) = std::fs::read_dir(path) {
         for entry in entries.flatten() {
@@ -357,35 +375,6 @@ fn clear_dir_contents(path: &Path) {
             }
         }
     }
-}
-
-fn clear_temp(root: &Path) -> String {
-    let temp = root.join("temp");
-    let _ = std::fs::create_dir_all(&temp);
-    let reserved = ["action_output", "images", "optimized_images"];
-    let mut lines = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&temp) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if reserved.contains(&name) {
-                let _ = std::fs::create_dir_all(&path);
-                clear_dir_contents(&path);
-                lines.push(format!("Folder `{}` is clean.", path.display()));
-            } else if path.is_dir() {
-                let _ = std::fs::remove_dir_all(&path);
-                lines.push(format!("Removed folder `{}`.", path.display()));
-            } else {
-                let _ = std::fs::remove_file(&path);
-                lines.push(format!("Removed `{}`.", path.display()));
-            }
-        }
-    }
-    for name in reserved {
-        let path = temp.join(name);
-        let _ = std::fs::create_dir_all(&path);
-    }
-    lines.join("\n")
 }
 
 fn clear_images(root: &Path) -> String {
@@ -427,7 +416,13 @@ fn lock_disks(root: &Path) -> String {
 
 fn run_powershell(script: &str) -> String {
     match Command::new("powershell")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script])
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ])
         .output()
     {
         Ok(out) => {
@@ -496,7 +491,10 @@ fn flip_slashes(text: &str) -> String {
         i += 1;
     }
     converted = converted.replace("\\\\", "\u{e001}");
-    converted = converted.replace('/', "\u{e002}").replace('\\', "/").replace('\u{e002}', "\\");
+    converted = converted
+        .replace('/', "\u{e002}")
+        .replace('\\', "/")
+        .replace('\u{e002}', "\\");
     converted = converted.replace('\u{e001}', "\\");
     for (index, original) in protected.iter().enumerate() {
         converted = converted.replace(&format!("\u{e000}{index}\u{e000}"), original);
@@ -509,7 +507,9 @@ fn protocol_at(chars: &[char], start: usize) -> Option<String> {
         return None;
     }
     let mut i = start + 1;
-    while i < chars.len() && (chars[i].is_ascii_alphanumeric() || matches!(chars[i], '+' | '.' | '-')) {
+    while i < chars.len()
+        && (chars[i].is_ascii_alphanumeric() || matches!(chars[i], '+' | '.' | '-'))
+    {
         i += 1;
     }
     if chars.get(i) != Some(&':') {
@@ -543,12 +543,18 @@ fn heading_clipboard(cx: &mut App, dark: bool, increase: bool) {
 
 fn run_folder_action(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
     let id = action_id.to_string();
-    pick_folder_then(cx, root.clone(), dark, "Select folder", move |cx, folder| {
-        let root = root.clone();
-        let id = id.clone();
-        let job_id = id.clone();
-        show_bg(cx, dark, &id, move || folder_job(&root, &job_id, &folder));
-    });
+    pick_folder_then(
+        cx,
+        root.clone(),
+        dark,
+        "Select folder",
+        move |cx, folder| {
+            let root = root.clone();
+            let id = id.clone();
+            let job_id = id.clone();
+            show_bg(cx, dark, &id, move || folder_job(&root, &job_id, &folder));
+        },
+    );
 }
 
 fn folder_job(root: &Path, id: &str, folder: &Path) -> String {
@@ -586,25 +592,36 @@ fn folder_job(root: &Path, id: &str, folder: &Path) -> String {
         "OnRegenerateGMd" => regenerate_g(folder),
         "OnBeautifyMdAndRegenerateGMd" => beautify_md(folder, true),
         "OnSortSections" => apply_md(folder, |path| harrix_rslib::md::sort_sections(path, true)),
-        "OnDownloadAndReplaceImages" => {
-            apply_md(folder, |path| harrix_rslib::md::download_and_replace_images(path))
+        "OnDownloadAndReplaceImages" => apply_md(folder, |path| {
+            harrix_rslib::md::download_and_replace_images(path)
+        }),
+        "OnGetSetVariablesFromYaml" => {
+            harrix_rslib::md::get_set_variables_from_yaml(folder).join("\n")
         }
-        "OnGetSetVariablesFromYaml" => harrix_rslib::md::get_set_variables_from_yaml(folder).join("\n"),
         "OnGenerateShortNoteTocWithLinks" => apply_md(folder, |path| {
             harrix_rslib::md::generate_short_note_toc_with_links(path)
         }),
-        "OnOptimizeImagesInMd" | "OnOptimizeSelectedImages" => optimize_tree(root, folder, false, None),
+        "OnOptimizeImagesInMd" | "OnOptimizeSelectedImages" => {
+            optimize_tree(root, folder, false, None)
+        }
         "OnGetListMoviesBooks" => list_movies_books(folder),
         "OnFixMdWithQuotes" => apply_md(folder, |path| {
-            harrix_rslib::md::generate_author_book(path).unwrap_or_else(|| format!("skipped {}", path.display()))
+            harrix_rslib::md::generate_author_book(path)
+                .unwrap_or_else(|| format!("skipped {}", path.display()))
         }),
-        "OnAppendYamlTag" => apply_md(folder, |path| harrix_rslib::md::append_yaml_tag(path, "tags", "note")),
+        "OnAppendYamlTag" => apply_md(folder, |path| {
+            harrix_rslib::md::append_yaml_tag(path, "tags", "note")
+        }),
         "OnCheckPythonProject" => run_cmd(Some(folder), "hsk", &["py", "check"]),
         "OnHarrixCheckPython" => run_cmd(Some(folder), "hsk", &["py", "harrix-check"]),
         "OnSortRuffFmtPythonCode" => run_cmd(Some(folder), "hsk", &["py", "ruff-sort"]),
         "OnSortRuffFmtDocsPythonCode" => run_cmd(Some(folder), "hsk", &["py", "ruff-sort-docs"]),
-        "OnNewUvLibrary" => harrix_rslib::py::create_uv_new_library("new-library", folder, "cursor", ""),
-        "OnNewUvProject" => harrix_rslib::py::create_uv_new_project("new-project", folder, "cursor", ""),
+        "OnNewUvLibrary" => {
+            harrix_rslib::py::create_uv_new_library("new-library", folder, "cursor", "")
+        }
+        "OnNewUvProject" => {
+            harrix_rslib::py::create_uv_new_project("new-project", folder, "cursor", "")
+        }
         "OnNewUvNotebook" => {
             harrix_rslib::py::create_uv_new_notebook("new-notebook", folder, "cursor", "")
         }
@@ -664,7 +681,11 @@ fn rename_books(folder: &Path) -> String {
     if let Ok(entries) = std::fs::read_dir(folder) {
         for entry in entries.flatten() {
             let path = entry.path();
-            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
             let msg = match ext.as_str() {
                 "fb2" => harrix_rslib::file::rename_fb2_file(&path),
                 "epub" => harrix_rslib::file::rename_epub_file(&path),
@@ -743,7 +764,11 @@ fn walk_md(folder: &Path, out: &mut Vec<PathBuf>) {
 fn apply_md(folder: &Path, mut f: impl FnMut(&Path) -> String) -> String {
     let mut files = Vec::new();
     walk_md(folder, &mut files);
-    files.into_iter().map(|path| f(&path)).collect::<Vec<_>>().join("\n")
+    files
+        .into_iter()
+        .map(|path| f(&path))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn check_md(folder: &Path) -> String {
@@ -924,7 +949,9 @@ fn run_optimize(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
         return;
     }
     let quality = action_id == "OnOptimizeQuality";
-    show_bg(cx, dark, action_id, move || optimize_temp(&root, quality, None));
+    show_bg(cx, dark, action_id, move || {
+        optimize_temp(&root, quality, None)
+    });
 }
 
 fn optimize_temp(root: &Path, quality: bool, max_size: Option<i32>) -> String {
@@ -970,7 +997,11 @@ fn collect_images(folder: &Path, out: &mut Vec<PathBuf>) {
 
 fn is_image(path: &Path) -> bool {
     matches!(
-        path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),
+        path.extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "avif" | "mp4"
     )
 }
@@ -993,7 +1024,11 @@ fn optimize_one(
     }
     if matches!(ext.as_str(), "gif" | "mp4" | "avif") {
         let dest_name = if matches!(ext.as_str(), "gif" | "mp4") {
-            source.with_extension("avif").file_name().unwrap().to_os_string()
+            source
+                .with_extension("avif")
+                .file_name()
+                .unwrap()
+                .to_os_string()
         } else {
             source.file_name().unwrap().to_os_string()
         };
@@ -1048,7 +1083,9 @@ fn file_job(root: &Path, id: &str, files: &[PathBuf]) -> String {
     for file in files {
         let parent = file.parent().unwrap_or(Path::new("."));
         let msg = match id {
-            "OnOptimizeSingleImage" => optimize_one(root, file, parent, false, None).unwrap_or_else(|e| e),
+            "OnOptimizeSingleImage" => {
+                optimize_one(root, file, parent, false, None).unwrap_or_else(|e| e)
+            }
             "OnConvertAvifToJpg" => convert_with_ffmpeg(root, file, "jpg"),
             "OnConvertAvifToPng" => convert_with_ffmpeg(root, file, "png"),
             "OnConvertMp4ToGif" => convert_with_ffmpeg(root, file, "gif"),
@@ -1081,7 +1118,12 @@ fn convert_with_ffmpeg(root: &Path, source: &Path, ext: &str) -> String {
 
 fn optimize_clipboard(cx: &mut App, root: PathBuf, dark: bool, ask_name: bool) {
     let Some((bytes, mime)) = crate::clipboard_image::read_image(cx) else {
-        show_now(cx, dark, "Optimize clipboard", "❌ No image found in the clipboard".into());
+        show_now(
+            cx,
+            dark,
+            "Optimize clipboard",
+            "❌ No image found in the clipboard".into(),
+        );
         return;
     };
     let start = if ask_name { "clipboard" } else { "clipboard" };
@@ -1146,7 +1188,9 @@ fn text_ai_job(root: &Path, id: &str, text: &str) -> String {
         .unwrap_or("Return only the corrected text.")
         .to_string();
     let full = format!("{prompt}\n\n{text}");
-    match crate::ai::connection(root, false).and_then(|conn| crate::ai::chat(&conn, &full, &[], None, None)) {
+    match crate::ai::connection(root, false)
+        .and_then(|conn| crate::ai::chat(&conn, &full, &[], None, None))
+    {
         Ok(out) => out,
         Err(err) => format!("❌ {err:#}"),
     }
@@ -1233,15 +1277,15 @@ fn site_job(root: &Path, id: &str) -> String {
             };
             let input = first.get("input").and_then(Value::as_str).unwrap_or("");
             let output = first.get("output").and_then(Value::as_str).unwrap_or("");
-            run_cmd(
-                Some(root),
-                "hsk",
-                &["site", "generate", input, output],
-            )
+            run_cmd(Some(root), "hsk", &["site", "generate", input, output])
         }
         "OnSliceHtmlTemplate" => run_cmd(Some(root), "hsk", &["site", "slice-html-template"]),
-        "OnAddSiteContentSubmodule" => run_cmd(Some(root), "hsk", &["site", "add-content-submodule"]),
-        "OnFixSiteArticleLinkTitles" => run_cmd(Some(root), "hsk", &["site", "fix-article-link-titles"]),
+        "OnAddSiteContentSubmodule" => {
+            run_cmd(Some(root), "hsk", &["site", "add-content-submodule"])
+        }
+        "OnFixSiteArticleLinkTitles" => {
+            run_cmd(Some(root), "hsk", &["site", "fix-article-link-titles"])
+        }
         "OnCheckSiteBlocking" => {
             "Paste a URL into config or run `hsk site check-blocking URL`.".into()
         }
@@ -1250,10 +1294,6 @@ fn site_job(root: &Path, id: &str) -> String {
 }
 
 fn run_tool_action(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
-    if action_id == "OnUninstall" {
-        show_now(cx, dark, "Uninstall", uninstall_hsk(&root));
-        return;
-    }
     if action_id == "OnGitCommitMessage" {
         crate::tracker_apps::open_git_commit(cx, root, dark);
         return;
@@ -1264,113 +1304,22 @@ fn run_tool_action(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
 
 fn tool_job(root: &Path, id: &str) -> String {
     match id {
-        "OnUpdateUv" => run_cmd(None, "uv", &["self", "update"]),
-        "OnUpdateNode" => run_cmd(None, "winget", &["upgrade", "--id", "OpenJS.NodeJS", "-e"]),
-        "OnNpmManagePackages" => run_cmd(None, "npm", &["update", "-g"]),
-        "OnUpdateLucideIcons" => run_cmd(Some(root), "hsk", &["dev", "update-lucide-icons"]),
-        "OnInstallCli" => run_cmd(Some(root), "uv", &["tool", "install", "-e", "."]),
-        "OnSetupDataForHsk" => run_cmd(Some(root), "hsk", &["dev", "setup-data-for-hsk"]),
-        "OnDownloadOptimizeDependencies" => {
-            run_cmd(Some(root), "hsk", &["images", "download-optimize-dependencies"])
+        "OnSyncHarrixNotesExplorer" => {
+            run_cmd(Some(root), "hsk", &["vscode", "sync-notes-explorer"])
         }
-        "OnUpgradeUvPackages" => run_cmd(Some(root), "uv", &["sync", "--upgrade"]),
-        "OnUpdateHarrixSwissKnife" => run_cmd(Some(root), "git", &["pull"]),
-        "OnSyncHarrixNotesExplorer" => run_cmd(Some(root), "hsk", &["vscode", "sync-notes-explorer"]),
-        "OnInstallHarrixNotesExplorerExtension" => {
-            run_cmd(Some(root), "hsk", &["dev", "install-harrix-notes-explorer-hsk", "vscode"])
-        }
+        "OnInstallHarrixNotesExplorerExtension" => run_cmd(
+            Some(root),
+            "hsk",
+            &["dev", "install-harrix-notes-explorer-hsk", "vscode"],
+        ),
         "OnSyncSaveCommands" => run_cmd(Some(root), "hsk", &["vscode", "sync-save-commands"]),
         "OnBackupCursor" => run_cmd(Some(root), "hsk", &["vscode", "backup-cursor"]),
-        "OnAddToAutostart" | "OnCreateDesktopShortcut" => create_shortcut(root, id == "OnAddToAutostart"),
-        "OnBuildInstallZips" => run_cmd(Some(root), "hsk", &["dev", "build-install-zips"]),
-        "OnTransferPrivateData" => run_cmd(Some(root), "hsk", &["dev", "private-data", "export"]),
-        "OnSyncQuickAccessToTotalCommander" => {
-            run_cmd(Some(root), "hsk", &["dev", "sync-quick-access-to-total-commander"])
+        "OnCheckMusicBeePlaylists" => {
+            run_cmd(Some(root), "hsk", &["file", "check-musicbee-playlists"])
         }
-        "OnCheckMusicBeePlaylists" => run_cmd(Some(root), "hsk", &["file", "check-musicbee-playlists"]),
-        "OnSyncChromeYandexBookmarks" => run_cmd(Some(root), "hsk", &["file", "sync-chrome-yandex-bookmarks"]),
+        "OnSyncChromeYandexBookmarks" => {
+            run_cmd(Some(root), "hsk", &["file", "sync-chrome-yandex-bookmarks"])
+        }
         _ => format!("No tool job for {id}"),
     }
-}
-
-fn create_shortcut(root: &Path, startup: bool) -> String {
-    let desktop = if startup {
-        dirs_startup()
-    } else {
-        dirs_desktop()
-    };
-    let lnk = desktop.join("Harrix Swiss Knife.lnk");
-    let target = tray_exe(root);
-    let icon = root.join("src/harrix_swiss_knife/assets/app.ico");
-    let script = format!(
-        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath = '{}'; $s.WorkingDirectory = '{}'; $s.IconLocation = '{}'; $s.Save()",
-        lnk.display(),
-        target.display(),
-        root.display(),
-        icon.display()
-    );
-    run_powershell(&script);
-    format!("Shortcut written: {}", lnk.display())
-}
-
-fn tray_exe(root: &Path) -> PathBuf {
-    let release = root.join("rust/target/release/hsk_tray.exe");
-    if release.is_file() {
-        return release;
-    }
-    root.join("rust/target/debug/hsk_tray.exe")
-}
-
-fn uninstall_hsk(root: &Path) -> String {
-    let mut lines = vec![
-        "Databases, api-keys, and fitness images were kept.".to_string(),
-    ];
-    for path in [
-        dirs_desktop().join("Harrix Swiss Knife.lnk"),
-        dirs_startup().join("Harrix Swiss Knife.lnk"),
-    ] {
-        if path.is_file() {
-            match std::fs::remove_file(&path) {
-                Ok(()) => lines.push(format!("Removed {}", path.display())),
-                Err(err) => lines.push(format!("Could not remove {}: {err}", path.display())),
-            }
-        }
-    }
-    lines.push(format!(
-        "Project folder kept at {}. Remove it manually for a full uninstall.",
-        root.display()
-    ));
-    lines.join("\n")
-}
-
-fn dirs_desktop() -> PathBuf {
-    PathBuf::from(std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into())).join("Desktop")
-}
-
-fn dirs_startup() -> PathBuf {
-    PathBuf::from(std::env::var("APPDATA").unwrap_or_else(|_| ".".into()))
-        .join("Microsoft/Windows/Start Menu/Programs/Startup")
-}
-
-fn show_recent_logs(cx: &mut App, root: &Path, dark: bool) {
-    let dir = root.join("temp/action_output");
-    let mut files: Vec<_> = std::fs::read_dir(&dir)
-        .ok()
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("txt"))
-        .collect();
-    files.sort();
-    files.reverse();
-    let mut lines = Vec::new();
-    for path in files.into_iter().take(20) {
-        lines.push(path.display().to_string());
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            lines.push(text);
-            lines.push(String::new());
-        }
-    }
-    show_now(cx, dark, "Recent action logs", lines.join("\n"));
 }

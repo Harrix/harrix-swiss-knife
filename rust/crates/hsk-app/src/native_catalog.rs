@@ -320,7 +320,12 @@ fn build_item(
         identity_name: parsed.identity_name,
         identity_class: id.to_string(),
         identity_path: rel,
-        search_haystack: display.replace('`', "").trim_start_matches("★ ").trim_end_matches(CLI_SUFFIX).trim().to_lowercase(),
+        search_haystack: display
+            .replace('`', "")
+            .trim_start_matches("★ ")
+            .trim_end_matches(CLI_SUFFIX)
+            .trim()
+            .to_lowercase(),
         quick_launcher: parsed.quick_launcher,
     }
 }
@@ -397,25 +402,27 @@ fn parse_class(lines: &[&str], start: usize, path: &Path) -> (ParsedAction, usiz
     let mut i = start + 1;
     let mut doc = String::new();
     let mut in_doc = false;
+    let mut class_body = true;
     while i < lines.len() {
         let line = lines[i];
         if class_name(line).is_some() {
             break;
         }
         let trimmed = line.trim();
-        if doc.is_empty() && !in_doc && (trimmed.starts_with("\"\"\"") || trimmed.starts_with("'''")) {
-            let quote = if trimmed.starts_with("\"\"\"") { "\"\"\"" } else { "'''" };
-            let rest = trimmed.trim_start_matches(quote);
-            if rest.contains(quote) {
-                doc = rest.split(quote).next().unwrap_or("").trim().to_string();
-            } else {
-                in_doc = true;
-                if !rest.trim().is_empty() {
-                    doc = rest.trim().to_string();
+        if doc.is_empty() && !in_doc {
+            if let Some(quote) = doc_quote(trimmed) {
+                let rest = strip_string_prefix(trimmed).trim_start_matches(quote);
+                if rest.contains(quote) {
+                    doc = rest.split(quote).next().unwrap_or("").trim().to_string();
+                } else {
+                    in_doc = true;
+                    if !rest.trim().is_empty() {
+                        doc = rest.trim().to_string();
+                    }
                 }
+                i += 1;
+                continue;
             }
-            i += 1;
-            continue;
         }
         if in_doc {
             if trimmed.contains("\"\"\"") || trimmed.contains("'''") {
@@ -426,22 +433,31 @@ fn parse_class(lines: &[&str], start: usize, path: &Path) -> (ParsedAction, usiz
             i += 1;
             continue;
         }
-        if let Some(value) = attr_str(trimmed, "title") {
-            parsed.title = value;
-        } else if let Some(value) = attr_str(trimmed, "icon") {
-            parsed.icon = value;
-        } else if let Some(value) = attr_str(trimmed, "icon_svg") {
-            parsed.icon_svg = value;
-        } else if let Some(value) = attr_str(trimmed, "cli_hint") {
-            parsed.cli_hint = value;
-        } else if let Some(value) = attr_str(trimmed, "description") {
-            parsed.explicit_description = value;
-        } else if attr_bool(trimmed, "bold_title") == Some(true) {
-            parsed.bold_title = true;
-        } else if attr_bool(trimmed, "cli_available") == Some(true) {
-            parsed.cli_available = true;
-        } else if attr_bool(trimmed, "quick_launcher") == Some(true) {
-            parsed.quick_launcher = true;
+        let indent = line.len().saturating_sub(line.trim_start().len());
+        if !trimmed.is_empty() && indent == 0 {
+            break;
+        }
+        if class_body && indent == 4 && is_class_body_end(trimmed) {
+            class_body = false;
+        }
+        if class_body && indent == 4 {
+            if let Some(value) = attr_str(trimmed, "title") {
+                parsed.title = value;
+            } else if let Some(value) = attr_str(trimmed, "icon") {
+                parsed.icon = value;
+            } else if let Some(value) = attr_str(trimmed, "icon_svg") {
+                parsed.icon_svg = value;
+            } else if let Some(value) = attr_str(trimmed, "cli_hint") {
+                parsed.cli_hint = value;
+            } else if let Some(value) = attr_str(trimmed, "description") {
+                parsed.explicit_description = value;
+            } else if attr_bool(trimmed, "bold_title") == Some(true) {
+                parsed.bold_title = true;
+            } else if attr_bool(trimmed, "cli_available") == Some(true) {
+                parsed.cli_available = true;
+            } else if attr_bool(trimmed, "quick_launcher") == Some(true) {
+                parsed.quick_launcher = true;
+            }
         }
         i += 1;
     }
@@ -456,10 +472,49 @@ fn parse_class(lines: &[&str], start: usize, path: &Path) -> (ParsedAction, usiz
     (parsed, i)
 }
 
+fn strip_string_prefix(trimmed: &str) -> &str {
+    let mut rest = trimmed;
+    while let Some(ch) = rest.chars().next() {
+        if matches!(ch, 'r' | 'R' | 'u' | 'U' | 'f' | 'F' | 'b' | 'B') {
+            rest = &rest[ch.len_utf8()..];
+        } else {
+            break;
+        }
+    }
+    rest
+}
+
+fn doc_quote(trimmed: &str) -> Option<&'static str> {
+    let rest = strip_string_prefix(trimmed);
+    if rest.starts_with("\"\"\"") {
+        Some("\"\"\"")
+    } else if rest.starts_with("'''") {
+        Some("'''")
+    } else {
+        None
+    }
+}
+
+fn is_class_body_end(trimmed: &str) -> bool {
+    trimmed.starts_with("def ")
+        || trimmed.starts_with("async def ")
+        || trimmed.starts_with('@')
+        || trimmed.starts_with("class ")
+}
+
+fn assignment_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let direct = format!("{key} = ");
+    if let Some(rest) = line.strip_prefix(&direct) {
+        return Some(rest.trim());
+    }
+    let annotated = format!("{key}:");
+    let rest = line.strip_prefix(&annotated)?.trim_start();
+    let eq = rest.find('=')?;
+    Some(rest[eq + 1..].trim())
+}
+
 fn attr_str(line: &str, key: &str) -> Option<String> {
-    let prefix = format!("{key} = ");
-    let rest = line.strip_prefix(&prefix)?;
-    let rest = rest.trim();
+    let rest = assignment_value(line, key)?;
     if rest.starts_with('"') {
         Some(unquote(rest, '"'))
     } else if rest.starts_with('\'') {
@@ -482,8 +537,7 @@ fn unquote(text: &str, quote: char) -> String {
 }
 
 fn attr_bool(line: &str, key: &str) -> Option<bool> {
-    let prefix = format!("{key} = ");
-    let rest = line.strip_prefix(&prefix)?.trim();
+    let rest = assignment_value(line, key)?;
     if rest.starts_with("True") {
         Some(true)
     } else if rest.starts_with("False") {
@@ -523,7 +577,9 @@ fn resolve_group_icon(project_root: &Path, spec: &str) -> (String, String) {
     } else {
         format!("{spec}.svg")
     };
-    let path = project_root.join("src/harrix_swiss_knife/assets").join(&name);
+    let path = project_root
+        .join("src/harrix_swiss_knife/assets")
+        .join(&name);
     if path.is_file() {
         (String::new(), path.to_string_lossy().into_owned())
     } else {

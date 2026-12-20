@@ -7,6 +7,7 @@ mod caption_chrome;
 mod catalog;
 mod commands_window;
 mod config;
+mod dev;
 mod field_chrome;
 mod finance;
 mod fitness;

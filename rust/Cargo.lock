@@ -3411,6 +3411,8 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "crossbeam-channel",
+ "encoding_rs",
+ "flate2",
  "gpui-kit",
  "harrix-rslib",
  "hsk-win",
@@ -3423,6 +3425,7 @@ dependencies = [
  "thiserror 2.0.21",
  "ureq",
  "windows 0.61.3",
+ "zip",
 ]
 
 [[package]]
