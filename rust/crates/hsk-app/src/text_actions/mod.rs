@@ -11,7 +11,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -756,13 +756,16 @@ impl Render for ResultView {
         }
         if let Some(label) = self.buttons.rerun_label.clone() {
             let tx = self.tx.clone();
-            footer = footer.child(Button::new("text-result-rerun").icon(LucideIcon::RefreshCw).label(label).on_click(
-                cx.listener(move |this, _, window, cx| {
-                    let current = this.after.read(cx).value().to_string();
-                    let _ = tx.send((ResultAction::Rerun, current));
-                    window.remove_window();
-                }),
-            ));
+            footer = footer.child(
+                Button::new("text-result-rerun")
+                    .icon(LucideIcon::RefreshCw)
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let current = this.after.read(cx).value().to_string();
+                        let _ = tx.send((ResultAction::Rerun, current));
+                        window.remove_window();
+                    })),
+            );
         }
         if self.buttons.rewrite {
             let tx = self.tx.clone();
@@ -779,13 +782,16 @@ impl Render for ResultView {
         }
         if self.buttons.ask_ai {
             let tx = self.tx.clone();
-            footer = footer.child(Button::new("text-result-ask").icon(LucideIcon::Sparkles).label("Ask AI").on_click(
-                cx.listener(move |this, _, window, cx| {
-                    let current = this.after.read(cx).value().to_string();
-                    let _ = tx.send((ResultAction::AskAi, current));
-                    window.remove_window();
-                }),
-            ));
+            footer = footer.child(
+                Button::new("text-result-ask")
+                    .icon(LucideIcon::Sparkles)
+                    .label("Ask AI")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let current = this.after.read(cx).value().to_string();
+                        let _ = tx.send((ResultAction::AskAi, current));
+                        window.remove_window();
+                    })),
+            );
         }
         if self.buttons.translate {
             let tx = self.tx.clone();
@@ -840,7 +846,10 @@ impl Render for ResultView {
         };
         v_flex()
             .size_full()
-            .child(TitleBar::new().child(format!("{} - Harrix Swiss Knife", self.title)))
+            .child(crate::dialog_chrome::title_bar(format!(
+                "{} - Harrix Swiss Knife",
+                self.title
+            )))
             .child(
                 v_flex()
                     .flex_1()
@@ -872,11 +881,7 @@ fn show_result(
     let width = if before.is_some() { 1100. } else { 720. };
     let bounds = Bounds::centered(None, size(px(width), px(560.)), cx);
     let _ = gpui_kit::open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitleBar::title_bar_options()),
-            ..Default::default()
-        },
+        crate::dialog_chrome::window_options(bounds),
         cx,
         move |window, cx| {
             Theme::change(

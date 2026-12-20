@@ -4,10 +4,10 @@ use std::sync::mpsc::Sender;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::Icon;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::Icon;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -158,12 +158,15 @@ impl Render for YesNoView {
                     h_flex()
                         .gap_2()
                         .justify_end()
-                        .child(Button::new("android-no").icon(LucideIcon::X).label("No").on_click(
-                            move |_, window, _| {
-                                let _ = tx_no.send(DialogResult::No);
-                                window.remove_window();
-                            },
-                        ))
+                        .child(
+                            Button::new("android-no")
+                                .icon(LucideIcon::X)
+                                .label("No")
+                                .on_click(move |_, window, _| {
+                                    let _ = tx_no.send(DialogResult::No);
+                                    window.remove_window();
+                                }),
+                        )
                         .child(primary_ok("Yes", move |window| {
                             let _ = tx_yes.send(DialogResult::Yes);
                             window.remove_window();
@@ -396,7 +399,9 @@ fn select_row(
 fn dialog_shell(title: &str, body: impl IntoElement) -> impl IntoElement {
     v_flex()
         .size_full()
-        .child(TitleBar::new().child(format!("{title} - Harrix Swiss Knife")))
+        .child(crate::dialog_chrome::title_bar(format!(
+            "{title} - Harrix Swiss Knife"
+        )))
         .child(body)
 }
 
@@ -570,11 +575,7 @@ fn open_dialog<V: Render>(
 ) {
     let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
     let _ = gpui_kit::open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitleBar::title_bar_options()),
-            ..Default::default()
-        },
+        crate::dialog_chrome::window_options(bounds),
         cx,
         move |window, cx| {
             Theme::change(

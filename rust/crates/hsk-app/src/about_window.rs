@@ -10,7 +10,6 @@ use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "About - Harrix Swiss Knife";
 const LOGO_PX: f32 = 96.;
 const TITLE_PX: f32 = 31.;
@@ -61,10 +60,6 @@ fn hexa(hex: u32, a: f32) -> Hsla {
     let mut c = rgb(hex);
     c.a = a;
     c.into()
-}
-
-fn px_f32(v: Pixels) -> f32 {
-    f32::from(v)
 }
 
 fn apply_theme(dark: bool, cx: &mut App) {
@@ -158,10 +153,10 @@ impl AboutView {
         cx.notify();
     }
 
-    fn render_titlebar(&self, window: &Window) -> impl IntoElement {
+    fn render_titlebar(&self) -> impl IntoElement {
         let p = self.palette();
-        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(160.);
         TitleBar::new()
+            .window_controls(false)
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
@@ -169,7 +164,7 @@ impl AboutView {
                 h_flex()
                     .id("about-caption")
                     .h_full()
-                    .w(px(content_w))
+                    .w_full()
                     .min_w_0()
                     .pr_1()
                     .gap_2()
@@ -180,13 +175,15 @@ impl AboutView {
                         p.text,
                         WINDOW_TITLE,
                     ))
-                    .child(crate::caption_chrome::caption_title("About", p.text)),
+                    .child(crate::caption_chrome::caption_title("About", p.text))
+                    .child(div().flex_1())
+                    .child(crate::dialog_chrome::close_button()),
             )
     }
 }
 
 impl Render for AboutView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let logo = self.logo.clone();
         let version = self.version.clone();
@@ -197,7 +194,7 @@ impl Render for AboutView {
             .size_full()
             .bg(p.window_bg)
             .text_color(p.text)
-            .child(self.render_titlebar(window))
+            .child(self.render_titlebar())
             .child(
                 v_flex()
                     .flex_1()
@@ -330,10 +327,8 @@ pub fn open_about_window(
         }
         None => Bounds::centered(None, want, cx),
     };
-    let mut options = TitleBar::window_options();
-    options.window_bounds = Some(WindowBounds::Windowed(restored));
+    let mut options = crate::dialog_chrome::window_options(restored);
     options.window_background = WindowBackgroundAppearance::MicaBackdrop;
-    options.window_min_size = Some(size(px(380.), px(500.)));
     if let Some(titlebar) = options.titlebar.as_mut() {
         titlebar.title = Some(WINDOW_TITLE.into());
     }

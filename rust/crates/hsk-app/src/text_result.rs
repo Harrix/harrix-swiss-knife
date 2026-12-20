@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -19,7 +19,7 @@ impl Render for ResultView {
         let copy = self.body.read(cx).value().to_string();
         v_flex()
             .size_full()
-            .child(TitleBar::new().child(self.title.clone()))
+            .child(crate::dialog_chrome::title_bar(self.title.clone()))
             .child(
                 v_flex()
                     .flex_1()
@@ -55,7 +55,7 @@ impl Render for PromptView {
         let tx = self.tx.clone();
         v_flex()
             .size_full()
-            .child(TitleBar::new().child(self.title.clone()))
+            .child(crate::dialog_chrome::title_bar(self.title.clone()))
             .child(
                 v_flex()
                     .flex_1()
@@ -93,11 +93,7 @@ pub fn prompt_text(
     let initial = initial.to_string();
     let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);
     let _ = gpui_kit::open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitleBar::title_bar_options()),
-            ..Default::default()
-        },
+        crate::dialog_chrome::window_options(bounds),
         cx,
         move |window, cx| {
             Theme::change(
@@ -137,11 +133,7 @@ pub fn show_text(cx: &mut App, dark: bool, title: &str, text: &str) {
     let body_text = text.to_string();
     let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);
     let _ = gpui_kit::open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitleBar::title_bar_options()),
-            ..Default::default()
-        },
+        crate::dialog_chrome::window_options(bounds),
         cx,
         move |window, cx| {
             Theme::change(

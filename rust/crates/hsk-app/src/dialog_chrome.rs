@@ -1,0 +1,57 @@
+//! Fixed-size dialog windows matching Python `QDialog` chrome.
+//!
+//! Python action dialogs and About have a caption with Close only: no
+//! minimize, no maximize, and no full-screen expand. GPUI drops
+//! `WS_THICKFRAME` and `WS_MAXIMIZEBOX` when `is_resizable` is false.
+
+use gpui_kit::component::h_flex;
+use gpui_kit::component::Icon;
+use gpui_kit::component::IconName;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::TitleBar;
+use gpui_kit::*;
+
+/// Window options for a Python-style fixed dialog.
+pub fn window_options(bounds: Bounds<Pixels>) -> WindowOptions {
+    let mut options = TitleBar::window_options();
+    options.window_bounds = Some(WindowBounds::Windowed(bounds));
+    options.is_resizable = false;
+    options.is_minimizable = false;
+    options.window_min_size = Some(bounds.size);
+    options
+}
+
+/// Title bar with a caption label and a Close button.
+pub fn title_bar(title: impl Into<SharedString>) -> impl IntoElement {
+    TitleBar::new().window_controls(false).child(
+        h_flex()
+            .w_full()
+            .h_full()
+            .items_center()
+            .justify_between()
+            .child(div().min_w_0().overflow_hidden().child(title.into()))
+            .child(close_button()),
+    )
+}
+
+/// Caption Close control. Windows handles the hit through `WindowControlArea`.
+pub fn close_button() -> impl IntoElement {
+    div()
+        .id("dialog-close")
+        .flex()
+        .w(px(46.))
+        .h_full()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .occlude()
+        .cursor_default()
+        .hover(|style| style.bg(rgb(0xC4_2B_1C)).text_color(rgb(0xFF_FF_FF)))
+        .window_control_area(WindowControlArea::Close)
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            cx.stop_propagation();
+            window.prevent_default();
+        })
+        .on_click(|_, window, _| window.remove_window())
+        .child(Icon::new(IconName::WindowClose).small())
+}

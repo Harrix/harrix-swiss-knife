@@ -3,7 +3,7 @@
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{TitleBar, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 use parking_lot::Mutex;
 use std::io::Write;
@@ -48,11 +48,7 @@ pub fn start(cx: &mut App, root: PathBuf, dark: bool) {
 fn open_controls(cx: &mut App, root: PathBuf, dark: bool, region: (i32, i32, i32, i32)) {
     let bounds = Bounds::centered(None, size(px(420.), px(180.)), cx);
     let _ = gpui_kit::open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitleBar::title_bar_options()),
-            ..Default::default()
-        },
+        crate::dialog_chrome::window_options(bounds),
         cx,
         move |window, cx| {
             Theme::change(
@@ -92,7 +88,7 @@ impl Render for RecordView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .size_full()
-            .child(TitleBar::new().child(RECORD_TITLE))
+            .child(crate::dialog_chrome::title_bar(RECORD_TITLE))
             .child(
                 v_flex()
                     .flex_1()

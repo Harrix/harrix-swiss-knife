@@ -1757,11 +1757,7 @@ fn open_logs(cx: &mut App, root: &Path, dark: bool) {
     }
     let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
     let _ = gpui_kit::open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitleBar::title_bar_options()),
-            ..Default::default()
-        },
+        crate::dialog_chrome::window_options(bounds),
         cx,
         move |_window, cx| {
             Theme::change(
@@ -1829,7 +1825,9 @@ impl Render for LogsView {
             .unwrap_or_default();
         v_flex()
             .size_full()
-            .child(TitleBar::new().child("View recent action logs - Harrix Swiss Knife"))
+            .child(crate::dialog_chrome::title_bar(
+                "View recent action logs - Harrix Swiss Knife",
+            ))
             .child(
                 h_flex().flex_1().min_h_0().child(list).child(
                     div()

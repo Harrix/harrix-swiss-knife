@@ -6,6 +6,7 @@ mod ai_screenshot_fab;
 mod android;
 mod caption_chrome;
 mod catalog;
+mod dialog_chrome;
 mod commands_window;
 mod config;
 mod dev;
