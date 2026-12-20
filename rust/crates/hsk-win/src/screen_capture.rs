@@ -90,10 +90,25 @@ pub fn capture_all_screens() -> Vec<(ScreenInfo, CapturedScreen)> {
         .collect()
 }
 
+/// Full monitor rectangle under `(x, y)`, including the taskbar.
+///
+/// Returns `(x, y, width, height)` in virtual-desktop pixels.
+pub fn monitor_rect_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
+    monitor_info_at(x, y, |info| info.rcMonitor)
+}
+
 /// Work area of the monitor under `(x, y)`, excluding the taskbar.
 ///
 /// Returns `(x, y, width, height)` in virtual-desktop pixels.
 pub fn work_area_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
+    monitor_info_at(x, y, |info| info.rcWork)
+}
+
+fn monitor_info_at(
+    x: i32,
+    y: i32,
+    rect: impl FnOnce(&MONITORINFO) -> RECT,
+) -> (i32, i32, i32, i32) {
     unsafe {
         let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
         let mut info = MONITORINFO {
@@ -101,7 +116,7 @@ pub fn work_area_at(x: i32, y: i32) -> (i32, i32, i32, i32) {
             ..Default::default()
         };
         if GetMonitorInfoW(monitor, &mut info).as_bool() {
-            let area = info.rcWork;
+            let area = rect(&info);
             return (
                 area.left,
                 area.top,

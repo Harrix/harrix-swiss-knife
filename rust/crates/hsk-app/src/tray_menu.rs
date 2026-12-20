@@ -1534,7 +1534,7 @@ pub fn show(cx: &mut App, cursor_x: i32, cursor_y: i32) {
     let catalog = globals.catalog();
     let items = crate::native_catalog::tray_menu(&catalog);
     let exit = exit_item(&globals.project_root());
-    let area = hsk_win::work_area_at(cursor_x, cursor_y);
+    let area = hsk_win::monitor_rect_at(cursor_x, cursor_y);
     let target_scale = hsk_win::scale_factor_at(cursor_x, cursor_y);
     let (main_w, main_h) = TrayMenuView::panel_size(&items, true);
     let placement = MenuPlacement::new(cursor_x, cursor_y, main_w, main_h, target_scale, area);

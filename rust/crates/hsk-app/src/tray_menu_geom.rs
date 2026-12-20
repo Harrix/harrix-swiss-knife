@@ -119,6 +119,7 @@ impl MenuPlacement {
         } else {
             cursor_x - width
         };
+        // Keep the menu bottom on the click point, including over the taskbar.
         let preferred_y = if cursor_y - height >= area_y {
             cursor_y - height
         } else {
@@ -289,6 +290,24 @@ mod tests {
         let main = MenuRect::new(0., 0., 220., 480.);
         assert_eq!(panel_rect(main, main, 1.), (0, 0, 220, 480));
         assert_eq!(panel_rect(main, main, 1.5), (0, 0, 330, 720));
+    }
+
+    #[test]
+    fn tray_menu_bottom_follows_cursor_over_taskbar() {
+        // Cursor is inside a 40px bottom taskbar on a 1920x1080 monitor.
+        let placement = MenuPlacement::new(1880, 1060, 220., 480., 1., (0, 0, 1920, 1080));
+        assert_eq!(placement.main_x, 1660);
+        assert_eq!(placement.main_y, 580);
+        assert_eq!(placement.main_y + 480, placement.cursor_y);
+    }
+
+    #[test]
+    fn tray_menu_moves_with_click_height_on_taskbar() {
+        let higher = MenuPlacement::new(1880, 1048, 220., 480., 1., (0, 0, 1920, 1080));
+        let lower = MenuPlacement::new(1880, 1072, 220., 480., 1., (0, 0, 1920, 1080));
+        assert_eq!(higher.main_y + 480, higher.cursor_y);
+        assert_eq!(lower.main_y + 480, lower.cursor_y);
+        assert_eq!(lower.main_y - higher.main_y, 24);
     }
 
     #[test]
