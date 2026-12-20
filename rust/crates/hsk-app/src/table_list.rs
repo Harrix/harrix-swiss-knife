@@ -6,6 +6,7 @@ use gpui_kit::*;
 const OVERDRAW_PX: f32 = 480.;
 const ROW_HINT_PX: f32 = 30.;
 const LOAD_MORE_SLACK: usize = 12;
+const LOAD_MORE_SLACK_PX: f32 = 48.;
 
 /// Empty top-aligned list. Row heights are hinted until measured.
 pub fn new_state() -> ListState {
@@ -36,6 +37,39 @@ pub fn sync_len(state: &ListState, count: usize) {
 /// True when a user scroll brought the viewport near the last loaded row.
 pub fn near_end(visible_end: usize, count: usize, scrolled: bool) -> bool {
     scrolled && count > 0 && visible_end.saturating_add(LOAD_MORE_SLACK) >= count
+}
+
+/// True when a virtualized list is scrolled near the last loaded row.
+///
+/// Wheel scrolls and scrollbar drags both update the list offset. Scrollbar
+/// drags do not run `set_scroll_handler`, so callers also check this after layout.
+pub fn near_bottom(state: &ListState) -> bool {
+    if state.item_count() == 0 {
+        return false;
+    }
+    if matches!(state.is_scrolled_to_end(), Some(true)) {
+        return true;
+    }
+    let max = px_f32(state.max_offset_for_scrollbar().y);
+    if max <= 1.0 {
+        return false;
+    }
+    let scrolled = -px_f32(state.scroll_px_offset_for_scrollbar().y);
+    scrolled > 1.0 && scrolled + LOAD_MORE_SLACK_PX >= max
+}
+
+/// True when a regular overflow pane is scrolled near the bottom.
+pub fn pane_near_bottom(scroll: &ScrollHandle) -> bool {
+    let max = px_f32(scroll.max_offset().y);
+    if max <= 1.0 {
+        return false;
+    }
+    let scrolled = -px_f32(scroll.offset().y);
+    scrolled > 1.0 && scrolled + LOAD_MORE_SLACK_PX >= max
+}
+
+fn px_f32(value: Pixels) -> f32 {
+    f32::from(value)
 }
 
 /// List body plus the same overlay scrollbar used by the other windows.

@@ -3,7 +3,7 @@
 mod db;
 mod images;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -410,6 +410,7 @@ struct FitnessView {
     process_items: Vec<ProcessItem>,
     process_list: ListState,
     process_loading_more: bool,
+    process_autoload: Cell<bool>,
     sets_ex_list: ListState,
     chart_ex_list: ListState,
     workouts_scroll: ScrollHandle,
@@ -583,6 +584,7 @@ impl FitnessView {
             process_items: Vec::new(),
             process_list: crate::table_list::new_state(),
             process_loading_more: false,
+            process_autoload: Cell::new(false),
             sets_ex_list: crate::table_list::new_state(),
             chart_ex_list: crate::table_list::new_state(),
             process_limit,
@@ -988,6 +990,23 @@ impl FitnessView {
                 return;
             }
             let _ = entity.update(cx, |this, cx| this.load_more_process(cx));
+        });
+    }
+
+    fn request_process_autoload(&self, window: &Window, cx: &mut Context<Self>) {
+        if !self.process_has_more
+            || self.process_loading_more
+            || self.process_autoload.get()
+            || !crate::table_list::near_bottom(&self.process_list)
+        {
+            return;
+        }
+        self.process_autoload.set(true);
+        cx.defer_in(window, |this, _, cx| {
+            this.process_autoload.set(false);
+            if crate::table_list::near_bottom(&this.process_list) {
+                this.load_more_process(cx);
+            }
         });
     }
 
@@ -1775,7 +1794,13 @@ impl FitnessView {
             )
     }
 
-    fn render_process_table(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_process_table(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        self.request_process_autoload(window, cx);
         let entity = cx.entity().downgrade();
         let palette = *p;
         let body = list(self.process_list.clone(), move |ix, _, cx| {
@@ -2297,14 +2322,7 @@ impl FitnessView {
                             .child(div().w(px(120.)).child("Exercise Type"))
                             .child(div().w(px(100.)).child("Quantity")),
                     )
-                    .child(self.render_process_table(p, cx))
-                    .when(self.process_has_more, |el| {
-                        el.child(Button::new("fit-load-more").icon(LucideIcon::ChevronDown).label("Load more").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.load_more_process(cx);
-                            }),
-                        ))
-                    })
+                    .child(self.render_process_table(window, p, cx))
                     .child(
                         h_flex()
                             .gap_2()

@@ -5,6 +5,7 @@ mod format;
 mod fx;
 mod icons;
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -302,12 +303,18 @@ pub(crate) struct FinanceView {
     tx_items: Vec<TxItem>,
     tx_list: ListState,
     tx_loading_more: bool,
+    tx_autoload: Cell<bool>,
     accounts: Vec<AccountRow>,
     exchanges: Vec<ExchangeRow>,
     rates: Vec<RateRow>,
     tx_limit: i64,
+    initial_count: i64,
     load_more: i64,
     tx_has_more: bool,
+    rates_limit: i64,
+    rates_has_more: bool,
+    rates_loading_more: bool,
+    rates_autoload: Cell<bool>,
     selected_category: Option<String>,
     selected_tx: Option<i64>,
     selected_account: Option<i64>,
@@ -585,12 +592,18 @@ impl FinanceView {
             tx_items: Vec::new(),
             tx_list: crate::table_list::new_state(),
             tx_loading_more: false,
+            tx_autoload: Cell::new(false),
             accounts: Vec::new(),
             exchanges: Vec::new(),
             rates: Vec::new(),
             tx_limit,
+            initial_count: tx_limit,
             load_more,
             tx_has_more: false,
+            rates_limit: tx_limit,
+            rates_has_more: false,
+            rates_loading_more: false,
+            rates_autoload: Cell::new(false),
             selected_category: None,
             selected_tx: None,
             selected_account: None,
@@ -859,6 +872,52 @@ impl FinanceView {
         });
     }
 
+    fn request_tx_autoload(&self, window: &Window, cx: &mut Context<Self>) {
+        if self.show_all
+            || !self.tx_has_more
+            || self.tx_loading_more
+            || self.tx_autoload.get()
+            || !crate::table_list::near_bottom(&self.tx_list)
+        {
+            return;
+        }
+        self.tx_autoload.set(true);
+        cx.defer_in(window, |this, _, cx| {
+            this.tx_autoload.set(false);
+            if crate::table_list::near_bottom(&this.tx_list) {
+                this.load_more_transactions(cx);
+            }
+        });
+    }
+
+    fn request_rates_autoload(&self, window: &Window, cx: &mut Context<Self>) {
+        if !self.rates_has_more
+            || self.rates_loading_more
+            || self.rates_autoload.get()
+            || !crate::table_list::pane_near_bottom(&self.rates_scroll)
+        {
+            return;
+        }
+        self.rates_autoload.set(true);
+        cx.defer_in(window, |this, _, cx| {
+            this.rates_autoload.set(false);
+            if crate::table_list::pane_near_bottom(&this.rates_scroll) {
+                this.load_more_rates(cx);
+            }
+        });
+    }
+
+    fn load_more_rates(&mut self, cx: &mut Context<Self>) {
+        if !self.rates_has_more || self.rates_loading_more {
+            return;
+        }
+        self.rates_loading_more = true;
+        self.rates_limit += self.load_more;
+        self.reload_rates_with(cx, false);
+        self.rates_loading_more = false;
+        cx.notify();
+    }
+
     fn load_more_transactions(&mut self, cx: &mut Context<Self>) {
         if self.show_all || !self.tx_has_more || self.tx_loading_more {
             return;
@@ -999,6 +1058,14 @@ impl FinanceView {
     }
 
     fn reload_rates(&mut self, cx: &mut Context<Self>) {
+        self.reload_rates_with(cx, true);
+    }
+
+    fn reload_rates_with(&mut self, cx: &mut Context<Self>, reset: bool) {
+        let _ = cx;
+        if reset {
+            self.rates_limit = self.initial_count;
+        }
         let Some(db) = self.db.as_ref() else {
             return;
         };
@@ -1010,9 +1077,21 @@ impl FinanceView {
         };
         let from = self.rates_from.read(cx).value().to_string();
         let to = self.rates_to.read(cx).value().to_string();
-        self.rates = db
-            .rates(currency.as_deref(), Some(&from), Some(&to), self.tx_limit)
-            .unwrap_or_default();
+        match db.rates(
+            currency.as_deref(),
+            Some(&from),
+            Some(&to),
+            self.rates_limit,
+        ) {
+            Ok(rows) => {
+                self.rates_has_more = rows.len() as i64 >= self.rates_limit;
+                self.rates = rows;
+            }
+            Err(_) => {
+                self.rates.clear();
+                self.rates_has_more = false;
+            }
+        }
     }
 
     fn reload_chart(&mut self, cx: &mut Context<Self>) {
@@ -2074,17 +2153,12 @@ impl FinanceView {
                     .h_full()
                     .gap_2()
                     .child(self.render_tx_filter(window, p, cx))
-                    .child(div().flex_1().min_h_0().child(self.render_tx_table(p, cx)))
-                    .when(self.tx_has_more, |el| {
-                        el.child(
-                            Button::new("fin-more")
-                                .icon(LucideIcon::ChevronDown)
-                                .label("Load more")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.load_more_transactions(cx);
-                                })),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .child(self.render_tx_table(window, p, cx)),
+                    ),
             )
     }
 
@@ -2181,7 +2255,13 @@ impl FinanceView {
             })
     }
 
-    fn render_tx_table(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_tx_table(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        self.request_tx_autoload(window, cx);
         let entity = cx.entity().downgrade();
         let palette = *p;
         let body = list(self.tx_list.clone(), move |ix, _, cx| {
@@ -2820,6 +2900,7 @@ impl FinanceView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        self.request_rates_autoload(window, cx);
         let code = Self::selected_text(&self.rates_currency, cx);
         let series_code = if code.is_empty() || code.starts_with("All") {
             "RUB".to_string()

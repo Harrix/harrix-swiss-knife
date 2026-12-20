@@ -3,6 +3,7 @@
 mod db;
 mod icons;
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -236,6 +237,7 @@ pub(crate) struct FoodView {
     log_limit: i64,
     log_has_more: bool,
     log_loading_more: bool,
+    log_autoload: Cell<bool>,
     stats: Vec<DayCalories>,
     macros: HashMap<String, DayMacros>,
     chart_points: Vec<(String, f64)>,
@@ -443,6 +445,7 @@ impl FoodView {
             log_limit: LOG_PAGE,
             log_has_more: false,
             log_loading_more: false,
+            log_autoload: Cell::new(false),
             stats: Vec::new(),
             macros: HashMap::new(),
             chart_points: Vec::new(),
@@ -545,6 +548,25 @@ impl FoodView {
                 return;
             }
             let _ = entity.update(cx, |this, cx| this.load_more_log(cx));
+        });
+    }
+
+    fn request_log_autoload(&self, window: &Window, cx: &mut Context<Self>) {
+        if self.show_all
+            || self.check_mode
+            || !self.log_has_more
+            || self.log_loading_more
+            || self.log_autoload.get()
+            || !crate::table_list::near_bottom(&self.log_list)
+        {
+            return;
+        }
+        self.log_autoload.set(true);
+        cx.defer_in(window, |this, _, cx| {
+            this.log_autoload.set(false);
+            if crate::table_list::near_bottom(&this.log_list) {
+                this.load_more_log(cx);
+            }
         });
     }
 
@@ -1858,11 +1880,17 @@ impl FoodView {
                                 ),
                         )
                     })
-                    .child(self.render_food_log(p, cx)),
+                    .child(self.render_food_log(window, p, cx)),
             )
     }
 
-    fn render_food_log(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_food_log(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        self.request_log_autoload(window, cx);
         let entity = cx.entity().downgrade();
         let palette = *p;
         let body = list(self.log_list.clone(), move |ix, _, cx| {
