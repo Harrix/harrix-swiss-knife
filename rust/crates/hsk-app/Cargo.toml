@@ -25,6 +25,12 @@ serde_json.workspace = true
 smallvec.workspace = true
 thiserror.workspace = true
 ureq = { version = "3", features = ["json"] }
+regex = "1"
+idna = "1"
+percent-encoding = "2"
+rustls = "0.23"
+rustls-native-certs = "0.8"
+webpki-roots = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 flate2 = "1"
 encoding_rs = "0.8"

@@ -39,6 +39,7 @@ mod rust_actions;
 mod quick_launcher;
 mod quick_paste;
 mod screenshot;
+mod site;
 mod soft_calendar;
 mod speech;
 mod system_blur;
@@ -670,6 +671,9 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
         return;
     }
     if rust_actions::run(cx, action_id) {
+        return;
+    }
+    if site::run(cx, action_id) {
         return;
     }
     if action_id == "OnExit" {

@@ -38,6 +38,9 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
     if crate::rust_actions::run(cx, action_id) {
         return true;
     }
+    if crate::site::run(cx, action_id) {
+        return true;
+    }
     match action_id {
         "OnCommands" => {
             crate::show_or_open_window(cx);
@@ -85,21 +88,6 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             });
             true
         }
-        "OnPullSiteSubmodules" => {
-            show_bg(cx, dark, "Pull site submodules", {
-                let root = root.clone();
-                move || pull_site(&root)
-            });
-            true
-        }
-        "OnGenerateStaticSite"
-        | "OnSliceHtmlTemplate"
-        | "OnAddSiteContentSubmodule"
-        | "OnFixSiteArticleLinkTitles"
-        | "OnCheckSiteBlocking" => {
-            run_site_action(cx, root, dark, action_id);
-            true
-        }
         "OnSyncHarrixNotesExplorer"
         | "OnInstallHarrixNotesExplorerExtension"
         | "OnSyncSaveCommands"
@@ -139,14 +127,6 @@ fn show_bg(cx: &mut App, dark: bool, title: &str, job: impl FnOnce() -> String +
 
 fn cfg(root: &Path) -> Value {
     crate::config::load_app_config(root).unwrap_or(Value::Null)
-}
-
-fn cfg_str(root: &Path, key: &str) -> String {
-    cfg(root)
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string()
 }
 
 fn run_cmd(cwd: Option<&Path>, program: &str, args: &[&str]) -> String {
@@ -236,45 +216,6 @@ fn npm_script(root: &Path, script: &str) -> String {
         return format!("❌ extension not found: {}", dir.display());
     }
     run_cmd(Some(&dir), "npm", &["run", script])
-}
-
-fn pull_site(root: &Path) -> String {
-    let repo = cfg_str(root, "path_site_repo");
-    run_cmd(
-        Some(Path::new(&repo)),
-        "git",
-        &["submodule", "foreach", "git", "pull", "origin", "main"],
-    )
-}
-
-fn run_site_action(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
-    let id = action_id.to_string();
-    show_bg(cx, dark, action_id, move || site_job(&root, &id));
-}
-
-fn site_job(root: &Path, id: &str) -> String {
-    match id {
-        "OnGenerateStaticSite" => {
-            let sites = cfg(root).get("paths_sites").cloned().unwrap_or(Value::Null);
-            let Some(first) = sites.as_array().and_then(|a| a.first()) else {
-                return "❌ paths_sites is empty".into();
-            };
-            let input = first.get("input").and_then(Value::as_str).unwrap_or("");
-            let output = first.get("output").and_then(Value::as_str).unwrap_or("");
-            run_cmd(Some(root), "hsk", &["site", "generate", input, output])
-        }
-        "OnSliceHtmlTemplate" => run_cmd(Some(root), "hsk", &["site", "slice-html-template"]),
-        "OnAddSiteContentSubmodule" => {
-            run_cmd(Some(root), "hsk", &["site", "add-content-submodule"])
-        }
-        "OnFixSiteArticleLinkTitles" => {
-            run_cmd(Some(root), "hsk", &["site", "fix-article-link-titles"])
-        }
-        "OnCheckSiteBlocking" => {
-            "Paste a URL into config or run `hsk site check-blocking URL`.".into()
-        }
-        _ => format!("No site job for {id}"),
-    }
 }
 
 fn run_tool_action(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
