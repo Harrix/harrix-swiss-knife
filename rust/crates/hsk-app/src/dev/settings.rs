@@ -16,6 +16,8 @@ struct SettingsView {
     categories: Vec<String>,
     selected: usize,
     status: String,
+    app_id: Option<String>,
+    window_title: String,
 }
 
 impl Render for SettingsView {
@@ -55,7 +57,7 @@ impl Render for SettingsView {
             .get(self.selected)
             .cloned()
             .unwrap_or_else(|| "General".into());
-        let fields = category_fields(&self.data, &category);
+        let fields = category_fields(&self.data, &category, self.app_id.as_deref());
         let mut body = v_flex()
             .id("settings-fields")
             .flex_1()
@@ -110,7 +112,7 @@ impl Render for SettingsView {
         }
         v_flex()
             .size_full()
-            .child(TitleBar::new().child("Settings Editor - Harrix Swiss Knife"))
+            .child(TitleBar::new().child(self.window_title.clone()))
             .child(
                 v_flex()
                     .flex_1()
@@ -162,10 +164,21 @@ impl Render for SettingsView {
 }
 
 pub fn open(cx: &mut App, root: PathBuf, dark: bool) {
+    open_for_app(cx, root, dark, "", "Settings Editor - Harrix Swiss Knife");
+}
+
+/// Open Settings filtered to one tracker app, matching Python `SettingsEditorDialog`.
+pub fn open_for_app(cx: &mut App, root: PathBuf, dark: bool, app_id: &str, window_title: &str) {
     let path = root.join("config").join("config.json");
     let data = harrix_rslib::dev::config_load(&path, false, false)
         .unwrap_or(Value::Object(Default::default()));
-    let categories = categorize(&data);
+    let app_id = if app_id.is_empty() {
+        None
+    } else {
+        Some(app_id.to_string())
+    };
+    let categories = categorize(&data, app_id.as_deref());
+    let window_title = window_title.to_string();
     let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
     let _ = gpui_kit::open_window(
         WindowOptions {
@@ -191,12 +204,14 @@ pub fn open(cx: &mut App, root: PathBuf, dark: bool) {
                 categories,
                 selected: 0,
                 status: String::new(),
+                app_id,
+                window_title,
             })
         },
     );
 }
 
-fn categorize(data: &Value) -> Vec<String> {
+fn categorize(data: &Value, app_id: Option<&str>) -> Vec<String> {
     let mut names = vec!["General".to_string()];
     if let Some(obj) = data.as_object() {
         for (key, value) in obj {
@@ -206,28 +221,70 @@ fn categorize(data: &Value) -> Vec<String> {
         }
     }
     names
+        .into_iter()
+        .filter(|name| !category_fields(data, name, app_id).is_empty())
+        .collect()
 }
 
-fn category_fields(data: &Value, category: &str) -> Vec<(String, Value)> {
-    if category == "General" {
-        return data
-            .as_object()
+fn category_fields(data: &Value, category: &str, app_id: Option<&str>) -> Vec<(String, Value)> {
+    let rows = if category == "General" {
+        data.as_object()
             .map(|obj| {
                 obj.iter()
                     .filter(|(_, value)| !value.as_object().is_some_and(|map| !map.is_empty()))
                     .map(|(key, value)| (key.clone(), value.clone()))
-                    .collect()
+                    .collect::<Vec<_>>()
             })
-            .unwrap_or_default();
-    }
-    data.get(category)
-        .and_then(Value::as_object)
-        .map(|obj| {
-            obj.iter()
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect()
+            .unwrap_or_default()
+    } else {
+        data.get(category)
+            .and_then(Value::as_object)
+            .map(|obj| {
+                obj.iter()
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    let Some(app_id) = app_id else {
+        return rows;
+    };
+    rows.into_iter()
+        .filter(|(key, _)| {
+            if category == "General" {
+                key_belongs_to_app(key, app_id)
+            } else if key_belongs_to_app(category, app_id) {
+                true
+            } else {
+                nested_setting_belongs_to_app(category, key, app_id)
+            }
         })
-        .unwrap_or_default()
+        .collect()
+}
+
+fn key_belongs_to_app(key: &str, app_id: &str) -> bool {
+    let key_norm = key.to_lowercase().replace('-', "_");
+    let app_norm = app_id.to_lowercase().replace('-', "_");
+    if key_norm == app_norm
+        || key_norm == format!("sqlite_{app_norm}")
+        || key_norm.starts_with(&format!("{app_norm}_"))
+    {
+        return true;
+    }
+    match app_norm.as_str() {
+        "habits" => key_norm.starts_with("habit_") || key_norm.starts_with("path_habit_"),
+        "icons" => {
+            key_norm.starts_with("path_vector_icons") || key_norm.starts_with("vector_icons_")
+        }
+        _ => false,
+    }
+}
+
+fn nested_setting_belongs_to_app(category: &str, key: &str, app_id: &str) -> bool {
+    if category == "apps" && matches!(key, "initial_count" | "load_more_count" | "local_language") {
+        return matches!(app_id, "finance" | "fitness" | "food" | "habits");
+    }
+    key_belongs_to_app(key, app_id)
 }
 
 fn lookup(data: &Value, nested: bool, category: &str, key: &str) -> Value {

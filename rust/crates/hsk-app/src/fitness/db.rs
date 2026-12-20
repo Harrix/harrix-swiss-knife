@@ -775,10 +775,78 @@ impl FitnessDb {
     }
 
     pub fn add_type(&self, exercise_id: i64, name: &str) -> Result<()> {
+        self.add_type_spec(exercise_id, name, 1.0, "")
+    }
+
+    pub fn add_type_spec(
+        &self,
+        exercise_id: i64,
+        name: &str,
+        calories_modifier: f64,
+        name_local: &str,
+    ) -> Result<()> {
         self.conn.execute(
             "INSERT INTO types (_id_exercises, type, calories_modifier, name_local)
-             VALUES (?1, ?2, 1.0, '')",
-            params![exercise_id, name],
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                exercise_id,
+                name,
+                calories_modifier,
+                if name_local.trim().is_empty() {
+                    None
+                } else {
+                    Some(name_local)
+                }
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn template_exercise_id(&self) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT _id FROM exercises WHERE name = ?1",
+                params![DUMBBELL_TEMPLATE],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn used_type_names(&self) -> Result<HashSet<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT t.type
+             FROM process p
+             JOIN types t ON t._id = p._id_types
+             WHERE IFNULL(t.type, '') != ''",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn count_process_for_type_name(&self, type_name: &str) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*)
+             FROM process p
+             JOIN types t ON t._id = p._id_types
+             WHERE LOWER(TRIM(t.type)) = LOWER(TRIM(?1))",
+            params![type_name],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn rename_types_by_name(&self, old_name: &str, new_name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE types SET type = ?1 WHERE LOWER(TRIM(type)) = LOWER(TRIM(?2))",
+            params![new_name, old_name],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_types_by_name(&self, type_name: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM types WHERE LOWER(TRIM(type)) = LOWER(TRIM(?1))",
+            params![type_name],
         )?;
         Ok(())
     }
@@ -872,41 +940,48 @@ impl FitnessDb {
         self.save_empty_workout(name, gender, duration_min, date)
     }
 
-    pub fn dumbbell_types(&self) -> Result<Vec<(i64, String)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT t._id, t.type FROM types t
-             JOIN exercises e ON e._id = t._id_exercises
-             WHERE e.name = 'Dumbbell bicep curls standing'
-             ORDER BY t._id",
-        )?;
-        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        Ok(rows.filter_map(Result::ok).collect())
-    }
-
     pub fn sync_dumbbell_types(&self) -> Result<usize> {
-        let template = self.dumbbell_types()?;
+        let Some(template_id) = self.template_exercise_id()? else {
+            return Ok(0);
+        };
+        let template = self.types_for(template_id)?;
         if template.is_empty() {
             return Ok(0);
         }
-        let names: Vec<String> = template.iter().map(|(_, name)| name.clone()).collect();
+        let template_names: Vec<String> = template
+            .iter()
+            .map(|item| item.name.trim().to_lowercase())
+            .collect();
         let mut added = 0usize;
         for exercise in self.exercises()? {
-            if exercise.name == "Dumbbell bicep curls standing" {
+            if exercise.name.eq_ignore_ascii_case(DUMBBELL_TEMPLATE) {
                 continue;
             }
-            let existing: Vec<String> = self
-                .types_for(exercise.id)?
-                .into_iter()
-                .map(|item| item.name)
+            let existing = self.types_for(exercise.id)?;
+            let existing_names: Vec<String> = existing
+                .iter()
+                .map(|item| item.name.trim().to_lowercase())
                 .collect();
-            if !existing.iter().any(|name| names.iter().any(|weight| weight == name)) {
+            if !existing_names
+                .iter()
+                .any(|name| template_names.iter().any(|weight| weight == name))
+            {
                 continue;
             }
-            for weight in &names {
-                if !existing.iter().any(|name| name == weight) {
-                    self.add_type(exercise.id, weight)?;
-                    added += 1;
+            for spec in &template {
+                if existing_names
+                    .iter()
+                    .any(|name| name == &spec.name.trim().to_lowercase())
+                {
+                    continue;
                 }
+                self.add_type_spec(
+                    exercise.id,
+                    &spec.name,
+                    spec.calories_modifier,
+                    &spec.name_local,
+                )?;
+                added += 1;
             }
         }
         Ok(added)

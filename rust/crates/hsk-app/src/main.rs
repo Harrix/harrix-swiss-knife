@@ -1,6 +1,7 @@
 //! Rust tray shell + GPUI windows; catalog actions run natively.
 
 mod about_window;
+mod app_menu;
 mod ai;
 mod ai_screenshot_fab;
 mod android;
@@ -37,6 +38,7 @@ mod native_actions;
 mod native_catalog;
 mod native_prefs;
 mod ocr;
+mod presentation_mode;
 mod python;
 mod rust_actions;
 mod quick_launcher;

@@ -20,6 +20,7 @@ use format::{
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::radio::Radio;
@@ -290,6 +291,8 @@ pub(crate) struct FinanceView {
     caption_icon: PathBuf,
     project_root: PathBuf,
     dark: bool,
+    presentation_mode: bool,
+    presentation_db: Option<PathBuf>,
     pinned_category: Option<String>,
     show_all: bool,
     page: Page,
@@ -579,6 +582,8 @@ impl FinanceView {
             caption_icon,
             project_root,
             dark,
+            presentation_mode: false,
+            presentation_db: None,
             pinned_category: None,
             show_all: false,
             page: Page::Transactions,
@@ -1820,9 +1825,14 @@ impl FinanceView {
                         WINDOW_TITLE,
                     ))
                     .child(crate::caption_chrome::caption_title(
-                        "Finance Tracker - Harrix Swiss Knife",
+                        if self.presentation_mode {
+                            "Finance Tracker - Harrix Swiss Knife — Presentation mode"
+                        } else {
+                            "Finance Tracker - Harrix Swiss Knife"
+                        },
                         p.text,
                     ))
+                    .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
                         TabBar::new("fin-tabs")
                             .underline()
@@ -4190,6 +4200,316 @@ fn parse_purchase_amount(text: &str) -> Option<f64> {
         }
     }
     digits.parse().ok()
+}
+
+impl FinanceView {
+    fn caption_db_path(&self) -> Option<PathBuf> {
+        self.db
+            .as_ref()
+            .map(|db| db.path.clone())
+            .or_else(|| Some(resolve_finance_db_path(&self.project_root)))
+    }
+
+    fn reopen_database(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        match FinanceDb::open(path, &self.project_root) {
+            Ok(db) => {
+                self.status = format!("Opened {}", db.path.display());
+                self.db = Some(db);
+                self.reload_all(window, cx);
+            }
+            Err(err) => {
+                self.db = None;
+                self.status = format!("Database: {err:#}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn set_presentation_mode(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if enabled == self.presentation_mode {
+            return;
+        }
+        if enabled {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Presentation mode",
+                "Presentation mode uses fake sample data in a temporary database.\nChanges will not be saved to your real database.",
+            );
+            match crate::presentation_mode::create_presentation_database(
+                crate::presentation_mode::PresentationApp::Finance,
+                &self.project_root,
+            ) {
+                Ok(path) => {
+                    self.presentation_mode = true;
+                    self.presentation_db = Some(path.clone());
+                    self.reopen_database(path, window, cx);
+                }
+                Err(err) => {
+                    self.status = format!("Presentation mode: {err:#}");
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        self.presentation_mode = false;
+        self.presentation_db = None;
+        self.reopen_database(resolve_finance_db_path(&self.project_root), window, cx);
+    }
+
+    fn show_categories_catalog(&mut self, cx: &mut Context<Self>) {
+        let mut lines = vec!["Expense / income categories".to_string(), String::new()];
+        for category in &self.categories {
+            let kind = if category.category_type == 1 {
+                "Income"
+            } else {
+                "Expense"
+            };
+            lines.push(format!("{kind}: {}", category.name));
+        }
+        lines.push(String::new());
+        lines.push("To add a category, type expense:Name or income:Name.".into());
+        crate::app_menu::show_text_dialog(cx, self.dark, "Categories", &lines.join("\n"));
+        let view = cx.entity();
+        crate::text_result::prompt_text(cx, self.dark, "Add category", "expense:", move |cx, text| {
+            let text = text.trim().to_string();
+            if text.is_empty() || text == "expense:" {
+                return;
+            }
+            let (kind, name) = if let Some(rest) = text.strip_prefix("income:") {
+                (1, rest.trim())
+            } else if let Some(rest) = text.strip_prefix("expense:") {
+                (0, rest.trim())
+            } else {
+                (0, text.as_str())
+            };
+            if name.is_empty() {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                if let Some(db) = this.db.as_ref() {
+                    let _ = db.add_category(name, kind);
+                    this.categories = db.categories().unwrap_or_default();
+                    this.expense_categories = db.categories_by_type(0).unwrap_or_default();
+                    this.income_categories = db.categories_by_type(1).unwrap_or_default();
+                }
+                this.status = format!("Added category {name}");
+                cx.notify();
+            });
+        });
+    }
+
+    fn show_currencies_catalog(&mut self, cx: &mut Context<Self>) {
+        let mut lines = vec!["Currencies".to_string(), String::new()];
+        for currency in &self.currencies {
+            lines.push(format!(
+                "{}  {}  {}",
+                currency.code, currency.name, currency.symbol
+            ));
+        }
+        lines.push(String::new());
+        lines.push("To add a currency, type CODE;Name;Symbol".into());
+        crate::app_menu::show_text_dialog(cx, self.dark, "Currencies", &lines.join("\n"));
+        let view = cx.entity();
+        crate::text_result::prompt_text(cx, self.dark, "Add currency", "USD;US Dollar;$", move |cx, text| {
+            let parts: Vec<&str> = text.split(';').map(str::trim).collect();
+            if parts.len() < 3 || parts[0].is_empty() {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                if let Some(db) = this.db.as_ref() {
+                    let _ = db.add_currency(parts[0], parts[1], parts[2], 100);
+                    this.currencies = db.currencies().unwrap_or_default();
+                }
+                this.status = format!("Added currency {}", parts[0]);
+                cx.notify();
+            });
+        });
+    }
+
+    fn show_standard_items(&mut self, cx: &mut Context<Self>) {
+        let rows = self
+            .db
+            .as_ref()
+            .and_then(|db| db.standard_items().ok())
+            .unwrap_or_default();
+        let mut lines = vec!["Standard items".to_string(), String::new()];
+        for (_id, name, name_en, category) in rows {
+            if name_en.is_empty() {
+                lines.push(format!("{name}  ·  {category}"));
+            } else {
+                lines.push(format!("{name}  ({name_en})  ·  {category}"));
+            }
+        }
+        crate::app_menu::show_text_dialog(cx, self.dark, "Standard Items", &lines.join("\n"));
+    }
+
+    fn refresh_accounts(&mut self, cx: &mut Context<Self>) {
+        if let Some(db) = self.db.as_ref() {
+            self.accounts = db.accounts().unwrap_or_default();
+            self.account_total = db.total_accounts_balance(self.default_id).unwrap_or(0.0);
+            self.account_details = self.build_account_details();
+        }
+        self.page = Page::Accounts;
+        cx.notify();
+    }
+
+    fn refresh_exchanges(&mut self, cx: &mut Context<Self>) {
+        if let Some(db) = self.db.as_ref() {
+            self.exchanges = db.exchanges().unwrap_or_default();
+        }
+        self.page = Page::Exchange;
+        cx.notify();
+    }
+
+    fn render_app_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let dark = self.dark;
+        let root = self.project_root.clone();
+        let db_path = self.caption_db_path();
+        let show_all = self.show_all;
+        let initial = self.initial_count;
+        let presentation = self.presentation_mode;
+        crate::app_menu::menu_bar(
+            crate::app_menu::menu_button("fin-menu-file", "File", {
+                let root = root.clone();
+                move |menu, _, _| {
+                    crate::app_menu::file_menu(
+                        menu,
+                        Vec::new(),
+                        db_path.clone(),
+                        "finance",
+                        "Finance tracker settings",
+                        root.clone(),
+                        dark,
+                        |cx| {
+                            hsk_win::hide_gpui_window(WINDOW_TITLE);
+                            crate::ai_screenshot_fab::hide_app(
+                                cx,
+                                crate::ai_screenshot_fab::FabApp::Finance,
+                            );
+                        },
+                    )
+                }
+            }),
+            crate::app_menu::menu_button("fin-menu-commands", "Commands", {
+                let view = view.clone();
+                move |menu, _, _| {
+                    let show_label = if show_all {
+                        format!("Show Last {initial} Transactions")
+                    } else {
+                        "Show All Transactions".to_string()
+                    };
+                    menu.item(crate::app_menu::view_item(
+                        show_label,
+                        LucideIcon::ChartColumn,
+                        view.clone(),
+                        |this, _, cx| this.toggle_show_all(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Refresh Transactions Table",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, window, cx| this.reload_all(window, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Translate Transactions with AI",
+                        LucideIcon::Bot,
+                        view.clone(),
+                        |this, _, cx| this.translate_descriptions(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Categories",
+                        LucideIcon::Tags,
+                        view.clone(),
+                        |this, _, cx| this.show_categories_catalog(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Currencies",
+                        LucideIcon::Coins,
+                        view.clone(),
+                        |this, _, cx| this.show_currencies_catalog(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Add Account",
+                        LucideIcon::Plus,
+                        view.clone(),
+                        |this, _, cx| {
+                            this.page = Page::Accounts;
+                            this.add_account_now(cx);
+                        },
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Refresh Accounts",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, _, cx| this.refresh_accounts(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Delete Account",
+                        LucideIcon::Trash,
+                        view.clone(),
+                        |this, _, cx| {
+                            this.page = Page::Accounts;
+                            this.delete_selected_account(cx);
+                        },
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Refresh Exchanges",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, _, cx| this.refresh_exchanges(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Delete Exchange",
+                        LucideIcon::Trash,
+                        view.clone(),
+                        |this, _, cx| {
+                            this.page = Page::Exchange;
+                            this.delete_selected_exchange(cx);
+                        },
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Standard Items",
+                        LucideIcon::ClipboardList,
+                        view.clone(),
+                        |this, _, cx| this.show_standard_items(cx),
+                    ))
+                    .separator()
+                    .item(
+                        PopupMenuItem::new("Presentation mode")
+                            .icon(LucideIcon::Presentation)
+                            .checked(presentation)
+                            .on_click({
+                                let view = view.clone();
+                                move |_, window, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.set_presentation_mode(!this.presentation_mode, window, cx);
+                                    });
+                                }
+                            }),
+                    )
+                }
+            }),
+            crate::app_menu::menu_button("fin-menu-help", "Help", {
+                let root = root.clone();
+                move |menu, _, _| {
+                    crate::app_menu::help_menu(
+                        menu,
+                        "Finance tracker",
+                        "Track accounts, transactions, and exchange rates.",
+                        crate::app_menu::tracker_shortcuts(&[]),
+                        root.clone(),
+                        dark,
+                    )
+                }
+            }),
+        )
+    }
 }
 
 impl Render for FinanceView {

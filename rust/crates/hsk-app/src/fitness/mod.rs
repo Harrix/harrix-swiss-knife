@@ -1,6 +1,7 @@
 //! GPUI Fitness tracker — Python `apps/fitness` parity, using gallery Fluent components.
 
 mod db;
+mod dumbbell_weights;
 mod images;
 
 use std::cell::{Cell, RefCell};
@@ -14,6 +15,7 @@ use db::{
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::radio::Radio;
@@ -330,6 +332,9 @@ struct FitnessView {
     caption_icon: PathBuf,
     project_root: PathBuf,
     dark: bool,
+    presentation_mode: bool,
+    presentation_db: Option<PathBuf>,
+    show_all_records: bool,
     session_active: bool,
     lightbox: Option<String>,
     page: Page,
@@ -569,6 +574,9 @@ impl FitnessView {
             caption_icon,
             project_root,
             dark,
+            presentation_mode: false,
+            presentation_db: None,
+            show_all_records: false,
             session_active: false,
             lightbox: None,
             page: Page::Sets,
@@ -1044,10 +1052,15 @@ impl FitnessView {
             &search,
             from.as_deref(),
             to.as_deref(),
-            self.process_limit,
+            if self.show_all_records {
+                1_000_000
+            } else {
+                self.process_limit
+            },
         ) {
             Ok(rows) => {
-                self.process_has_more = rows.len() as i64 >= self.process_limit;
+                self.process_has_more =
+                    !self.show_all_records && rows.len() as i64 >= self.process_limit;
                 self.process = rows;
             }
             Err(err) => self.status = format!("Sets: {err:#}"),
@@ -1742,9 +1755,14 @@ impl FitnessView {
                         WINDOW_TITLE,
                     ))
                     .child(crate::caption_chrome::caption_title(
-                        "Fitness tracker - Harrix Swiss Knife",
+                        if self.presentation_mode {
+                            "Fitness tracker - Harrix Swiss Knife — Presentation mode"
+                        } else {
+                            "Fitness tracker - Harrix Swiss Knife"
+                        },
                         p.text,
                     ))
+                    .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
                         TabBar::new("fit-tabs")
                             .underline()
@@ -4344,13 +4362,227 @@ impl FitnessView {
     }
 
     fn sync_dumbbells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(db) = self.db.as_ref() {
-            match db.sync_dumbbell_types() {
-                Ok(count) => self.status = format!("Synced {count} dumbbell types"),
-                Err(err) => self.status = format!("Sync failed: {err:#}"),
+        let Some(db) = self.db.as_ref() else {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Dumbbell Weight Types",
+                "Database is not initialized",
+            );
+            return;
+        };
+        match db.template_exercise_id() {
+            Ok(None) => {
+                crate::app_menu::show_text_dialog(
+                    cx,
+                    self.dark,
+                    "Dumbbell Weight Types",
+                    "Template exercise 'Dumbbell bicep curls standing' was not found.",
+                );
+                return;
+            }
+            Ok(Some(template_id)) => match db.types_for(template_id) {
+                Ok(types) if types.is_empty() => {
+                    crate::app_menu::show_text_dialog(
+                        cx,
+                        self.dark,
+                        "Dumbbell Weight Types",
+                        "Template exercise 'Dumbbell bicep curls standing' has no weight types.",
+                    );
+                    return;
+                }
+                Err(err) => {
+                    crate::app_menu::show_text_dialog(
+                        cx,
+                        self.dark,
+                        "Dumbbell Weight Types",
+                        &err.to_string(),
+                    );
+                    return;
+                }
+                Ok(_) => {}
+            },
+            Err(err) => {
+                crate::app_menu::show_text_dialog(
+                    cx,
+                    self.dark,
+                    "Dumbbell Weight Types",
+                    &err.to_string(),
+                );
+                return;
             }
         }
+        match db.sync_dumbbell_types() {
+            Ok(0) => crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Dumbbell Weight Types",
+                "Matching exercises already have the template dumbbell weights.",
+            ),
+            Ok(count) => crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Dumbbell Weight Types",
+                &format!("Added {count} dumbbell weight type(s)."),
+            ),
+            Err(err) => crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Dumbbell Weight Types",
+                &format!("Failed to add dumbbell weight types: {err:#}"),
+            ),
+        }
         self.reload_all(window, cx);
+    }
+
+    fn edit_dumbbell_weights(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Edit dumbbell weights",
+                "Database is not initialized",
+            );
+            return;
+        };
+        let Some(template_id) = db.template_exercise_id().ok().flatten() else {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Edit dumbbell weights",
+                "Template exercise 'Dumbbell bicep curls standing' was not found.",
+            );
+            return;
+        };
+        let specs = db.types_for(template_id).unwrap_or_default();
+        let used = db.used_type_names().unwrap_or_default();
+        let original_names: Vec<String> = specs.iter().map(|item| item.name.clone()).collect();
+        let drafts: Vec<dumbbell_weights::WeightDraft> = specs
+            .into_iter()
+            .map(|item| dumbbell_weights::WeightDraft {
+                original_name: Some(item.name.clone()),
+                name: item.name,
+                calories_modifier: item.calories_modifier,
+                name_local: item.name_local,
+            })
+            .collect();
+        let view = cx.entity();
+        let dark = self.dark;
+        dumbbell_weights::open_editor(cx, dark, drafts, used, move |cx, edited| {
+            let Some(edited) = edited else {
+                return;
+            };
+            let _ = view.update(cx, |this, cx| {
+                this.apply_dumbbell_weight_edit(edited, &original_names, template_id, cx);
+            });
+        });
+        let _ = window;
+    }
+
+    fn apply_dumbbell_weight_edit(
+        &mut self,
+        drafts: Vec<dumbbell_weights::WeightDraft>,
+        original_names: &[String],
+        template_id: i64,
+        cx: &mut Context<Self>,
+    ) {
+        let plan = match dumbbell_weights::build_weight_edit_plan(&drafts, original_names) {
+            Ok(plan) => plan,
+            Err(message) => {
+                crate::app_menu::show_text_dialog(cx, self.dark, "Edit dumbbell weights", &message);
+                return;
+            }
+        };
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let used = db.used_type_names().unwrap_or_default();
+        let blocked: Vec<String> = plan
+            .to_delete
+            .iter()
+            .filter(|name| {
+                used.iter()
+                    .any(|used_name| used_name.trim().eq_ignore_ascii_case(name.trim()))
+            })
+            .cloned()
+            .collect();
+        if !blocked.is_empty() {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Edit dumbbell weights",
+                &format!(
+                    "These weights are used in sets and cannot be deleted: {}",
+                    blocked.join(", ")
+                ),
+            );
+            return;
+        }
+        for (old_name, new_name) in &plan.to_rename {
+            if db.rename_types_by_name(old_name, new_name).is_err() {
+                crate::app_menu::show_text_dialog(
+                    cx,
+                    self.dark,
+                    "Edit dumbbell weights",
+                    "Failed to save dumbbell weights.",
+                );
+                return;
+            }
+        }
+        for name in &plan.to_delete {
+            if db.count_process_for_type_name(name).unwrap_or(0) > 0
+                || db.delete_types_by_name(name).is_err()
+            {
+                crate::app_menu::show_text_dialog(
+                    cx,
+                    self.dark,
+                    "Edit dumbbell weights",
+                    "Failed to save dumbbell weights.",
+                );
+                return;
+            }
+        }
+        for draft in &plan.to_add {
+            if db
+                .add_type_spec(
+                    template_id,
+                    &draft.name,
+                    draft.calories_modifier,
+                    &draft.name_local,
+                )
+                .is_err()
+            {
+                crate::app_menu::show_text_dialog(
+                    cx,
+                    self.dark,
+                    "Edit dumbbell weights",
+                    "Failed to save dumbbell weights.",
+                );
+                return;
+            }
+        }
+        let added = db.sync_dumbbell_types().unwrap_or(0);
+        if added > 0 {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Edit dumbbell weights",
+                &format!("Saved. Added {added} dumbbell weight type(s) to matching exercises."),
+            );
+        } else {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Edit dumbbell weights",
+                "Dumbbell weights saved.",
+            );
+        }
+        if let Some(db) = self.db.as_ref() {
+            self.exercises = db.exercises().unwrap_or_default();
+            self.types = db.all_types().unwrap_or_default();
+            self.dumbbells = db.dumbbell_names().unwrap_or_default();
+        }
+        cx.notify();
     }
 
     fn open_images_folder(&mut self, cx: &mut Context<Self>) {
@@ -4375,6 +4607,275 @@ impl FitnessView {
             Err(err) => self.status = format!("Export failed: {err}"),
         }
         cx.notify();
+    }
+
+    fn caption_db_path(&self) -> Option<PathBuf> {
+        self.db
+            .as_ref()
+            .map(|db| db.path.clone())
+            .or_else(|| Some(resolve_fitness_db_path(&self.project_root)))
+    }
+
+    fn reopen_database(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        match FitnessDb::open(path, &self.project_root) {
+            Ok(db) => {
+                self.status = format!("Opened {}", db.path.display());
+                self.db = Some(db);
+                self.reload_all(window, cx);
+            }
+            Err(err) => {
+                self.db = None;
+                self.status = format!("Database: {err:#}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn set_presentation_mode(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if enabled == self.presentation_mode {
+            return;
+        }
+        if enabled {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Presentation mode",
+                "Presentation mode uses fake sample data in a temporary database.\nChanges will not be saved to your real database.",
+            );
+            match crate::presentation_mode::create_presentation_database(
+                crate::presentation_mode::PresentationApp::Fitness,
+                &self.project_root,
+            ) {
+                Ok(path) => {
+                    self.presentation_mode = true;
+                    self.presentation_db = Some(path.clone());
+                    self.reopen_database(path, window, cx);
+                }
+                Err(err) => {
+                    self.status = format!("Presentation mode: {err:#}");
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        self.presentation_mode = false;
+        self.presentation_db = None;
+        self.reopen_database(resolve_fitness_db_path(&self.project_root), window, cx);
+    }
+
+    fn toggle_show_all_records(&mut self, cx: &mut Context<Self>) {
+        self.show_all_records = !self.show_all_records;
+        if !self.show_all_records {
+            self.process_limit = resolve_initial_count(&self.project_root);
+        }
+        self.reload_process(cx);
+        cx.notify();
+    }
+
+    fn add_exercise_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.page = Page::Exercises;
+        let view = cx.entity();
+        crate::text_result::prompt_text(cx, self.dark, "Add Exercise", "", move |cx, name| {
+            let name = name.trim().to_string();
+            if name.is_empty() {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                if let Some(db) = this.db.as_ref() {
+                    let _ = db.add_exercise(&name, "times", false, 0.0);
+                }
+                this.status = format!("Added exercise {name}");
+                cx.notify();
+            });
+        });
+        let _ = window;
+        cx.notify();
+    }
+
+    fn add_type_from_menu(&mut self, cx: &mut Context<Self>) {
+        self.page = Page::Exercises;
+        let Some(ex_name) = self.selected_exercise.clone() else {
+            self.status = "Select an exercise first".into();
+            cx.notify();
+            return;
+        };
+        let view = cx.entity();
+        crate::text_result::prompt_text(cx, self.dark, "Add Exercise Type", "", move |cx, name| {
+            let name = name.trim().to_string();
+            if name.is_empty() {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                let Some(ex) = this.exercises.iter().find(|item| item.name == ex_name) else {
+                    return;
+                };
+                if let Some(db) = this.db.as_ref() {
+                    let _ = db.add_type(ex.id, &name);
+                }
+                this.status = format!("Added type {name}");
+                cx.notify();
+            });
+        });
+    }
+
+    fn open_lightbox_from_menu(&mut self, cx: &mut Context<Self>) {
+        if let Some(name) = self.selected_exercise.clone() {
+            self.lightbox = Some(name);
+        } else {
+            self.status = "Select an exercise first".into();
+        }
+        cx.notify();
+    }
+
+    fn render_app_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let dark = self.dark;
+        let root = self.project_root.clone();
+        let db_path = self.caption_db_path();
+        let show_all = self.show_all_records;
+        let initial = resolve_initial_count(&self.project_root);
+        let presentation = self.presentation_mode;
+        crate::app_menu::menu_bar(
+            crate::app_menu::menu_button("fit-menu-file", "File", {
+                let root = root.clone();
+                let view = view.clone();
+                move |menu, _, _| {
+                    crate::app_menu::file_menu(
+                        menu,
+                        vec![crate::app_menu::view_item(
+                            "Open exercise images folder",
+                            LucideIcon::FolderOpen,
+                            view.clone(),
+                            |this, _, cx| this.open_images_folder(cx),
+                        )],
+                        db_path.clone(),
+                        "fitness",
+                        "Fitness tracker settings",
+                        root.clone(),
+                        dark,
+                        |cx| {
+                            let _ = cx;
+                            hsk_win::hide_gpui_window(WINDOW_TITLE);
+                        },
+                    )
+                }
+            }),
+            crate::app_menu::menu_button("fit-menu-commands", "Commands", {
+                let view = view.clone();
+                move |menu, _, _| {
+                    let show_label = if show_all {
+                        format!("Show Last {initial} Set Records")
+                    } else {
+                        "Show All Set Records".to_string()
+                    };
+                    menu.item(crate::app_menu::view_item(
+                        show_label,
+                        LucideIcon::ClipboardList,
+                        view.clone(),
+                        |this, _, cx| this.toggle_show_all_records(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Refresh Set Table",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, window, cx| this.reload_all(window, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Export Set Table",
+                        LucideIcon::Upload,
+                        view.clone(),
+                        |this, _, cx| this.export_sets_csv(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Add Exercise",
+                        LucideIcon::Plus,
+                        view.clone(),
+                        |this, window, cx| this.add_exercise_from_menu(window, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Refresh Exercises Table",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, window, cx| this.reload_all(window, cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Add Exercise Type",
+                        LucideIcon::Plus,
+                        view.clone(),
+                        |this, _, cx| this.add_type_from_menu(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Refresh Types Table",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, window, cx| this.reload_all(window, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Open image in lightbox",
+                        LucideIcon::Image,
+                        view.clone(),
+                        |this, _, cx| this.open_lightbox_from_menu(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Sync dumbbell weight types",
+                        LucideIcon::Dumbbell,
+                        view.clone(),
+                        |this, window, cx| this.sync_dumbbells(window, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Edit dumbbell weights",
+                        LucideIcon::Dumbbell,
+                        view.clone(),
+                        |this, window, cx| this.edit_dumbbell_weights(window, cx),
+                    ))
+                    .separator()
+                    .item(
+                        PopupMenuItem::new("Presentation mode")
+                            .icon(LucideIcon::Presentation)
+                            .checked(presentation)
+                            .on_click({
+                                let view = view.clone();
+                                move |_, window, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.set_presentation_mode(
+                                            !this.presentation_mode,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }
+                            }),
+                    )
+                }
+            }),
+            crate::app_menu::menu_button("fit-menu-help", "Help", {
+                let root = root.clone();
+                move |menu, _, _| {
+                    crate::app_menu::help_menu(
+                        menu,
+                        "Fitness tracker",
+                        "Track workouts, exercises, weight, and progress.",
+                        crate::app_menu::tracker_shortcuts(&[
+                            (
+                                "Workouts",
+                                "Delete",
+                                "Remove selected items in the workout sets table",
+                            ),
+                            (
+                                "Lightbox",
+                                "Space",
+                                "Start or pause the timer in the exercise lightbox",
+                            ),
+                        ]),
+                        root.clone(),
+                        dark,
+                    )
+                }
+            }),
+        )
     }
 }
 

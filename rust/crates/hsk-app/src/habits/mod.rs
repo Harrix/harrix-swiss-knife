@@ -3,6 +3,7 @@
 mod comments;
 mod db;
 mod ops;
+mod ticktick_sync;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -13,13 +14,16 @@ use db::{
 };
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use ops::{load_ticktick_stats, sync_sport_habit, write_habits_backup, TickTickStats};
+use ops::{
+    load_ticktick_stats, load_ticktick_stats_at, sync_sport_habit, write_habits_backup, TickTickStats,
+};
 
 use crate::soft_calendar::{days_in_month, CivilDate, WEEKDAYS};
 
@@ -134,6 +138,8 @@ struct HabitsView {
     caption_icon: PathBuf,
     project_root: PathBuf,
     dark: bool,
+    presentation_mode: bool,
+    presentation_db: Option<PathBuf>,
     page: Page,
     db: Option<HabitsDb>,
     comments: HabitCommentsStore,
@@ -190,6 +196,8 @@ impl HabitsView {
             caption_icon,
             project_root,
             dark,
+            presentation_mode: false,
+            presentation_db: None,
             page: Page::Dashboard,
             db: None,
             comments: HabitCommentsStore::from_config(&config),
@@ -233,10 +241,17 @@ impl HabitsView {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
-        let path = resolve_habits_db_path(&self.project_root);
+        let path = self
+            .presentation_db
+            .clone()
+            .unwrap_or_else(|| resolve_habits_db_path(&self.project_root));
         match HabitsDb::open(&path) {
             Ok(db) => {
-                let synced = sync_sport_habit(&db, &self.project_root);
+                let synced = if self.presentation_mode {
+                    0
+                } else {
+                    sync_sport_habit(&db, &self.project_root)
+                };
                 self.db = Some(db);
                 self.status = if synced > 0 {
                     format!("Sport habit synced · {synced} day(s) · {}", path.display())
@@ -304,7 +319,13 @@ impl HabitsView {
         }
         self.process_rows = db.process_rows(400).unwrap_or_default();
         if self.page == Page::TickTick {
-            self.ticktick = load_ticktick_stats();
+            self.ticktick = if let Some(path) = &self.presentation_db {
+                load_ticktick_stats_at(&crate::presentation_mode::presentation_ticktick_db_path(
+                    path,
+                ))
+            } else {
+                load_ticktick_stats()
+            };
         }
     }
 
@@ -476,9 +497,14 @@ impl HabitsView {
                         WINDOW_TITLE,
                     ))
                     .child(crate::caption_chrome::caption_title(
-                        "Habit tracker - Harrix Swiss Knife",
+                        if self.presentation_mode {
+                            "Habit tracker - Harrix Swiss Knife — Presentation mode"
+                        } else {
+                            "Habit tracker - Harrix Swiss Knife"
+                        },
                         p.text,
                     ))
+                    .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
                         TabBar::new("hab-tabs")
                             .underline()
@@ -1146,6 +1172,286 @@ impl HabitsView {
             ))
             .into_any_element()
     }
+
+    fn caption_db_path(&self) -> Option<PathBuf> {
+        self.db.as_ref().map(|db| db.path.clone()).or_else(|| {
+            Some(
+                self.presentation_db
+                    .clone()
+                    .unwrap_or_else(|| resolve_habits_db_path(&self.project_root)),
+            )
+        })
+    }
+
+    fn set_presentation_mode(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if enabled == self.presentation_mode {
+            return;
+        }
+        if enabled {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Presentation mode",
+                "Presentation mode uses fake sample data in a temporary database.\nChanges will not be saved to your real database.",
+            );
+            match crate::presentation_mode::create_presentation_database(
+                crate::presentation_mode::PresentationApp::Habits,
+                &self.project_root,
+            ) {
+                Ok(path) => {
+                    self.presentation_mode = true;
+                    self.presentation_db = Some(path);
+                    self.reload(cx);
+                }
+                Err(err) => {
+                    self.status = format!("Presentation mode: {err:#}");
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        self.presentation_mode = false;
+        self.presentation_db = None;
+        self.reload(cx);
+    }
+
+    fn add_habit_from_menu(&mut self, cx: &mut Context<Self>) {
+        let typed = self.name_input.read(cx).value().to_string();
+        if !typed.trim().is_empty() {
+            self.add_habit(cx);
+            return;
+        }
+        let view = cx.entity();
+        crate::text_result::prompt_text(cx, self.dark, "Add habit", "", move |cx, name| {
+            let name = name.trim().to_string();
+            if name.is_empty() {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                if let Some(db) = this.db.as_ref() {
+                    match db.add_habit(&name, true, "") {
+                        Ok(id) => {
+                            this.selected = Some(id);
+                            this.status = format!("Added {name}");
+                        }
+                        Err(err) => this.status = format!("❌ {err}"),
+                    }
+                }
+                this.refresh_data();
+                cx.notify();
+            });
+        });
+    }
+
+    fn sync_with_ticktick(&mut self, cx: &mut Context<Self>) {
+        if self.presentation_mode {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Sync with TickTick",
+                "TickTick sync is disabled in presentation mode.",
+            );
+            return;
+        }
+        if self.db.is_none() {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Sync with TickTick",
+                "Database is not initialized",
+            );
+            return;
+        }
+        if ticktick_token(&self.project_root).is_none() {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Sync with TickTick",
+                "TickTick API token not found.\nCloud habit history is required because the local TickTick\nSQLite file is an incomplete cache.\nAdd api-keys/ticktick-api-key.txt (or ticktick-apy-key.txt)\nor set ticktick_api_key in config.json.",
+            );
+            return;
+        }
+        let db_path = self
+            .presentation_db
+            .clone()
+            .unwrap_or_else(|| resolve_habits_db_path(&self.project_root));
+        let analysis = ticktick_sync::analyze(&self.project_root, &db_path);
+        match analysis {
+            Ok(plan) if !plan.needs_apply => {
+                crate::app_menu::show_text_dialog(
+                    cx,
+                    self.dark,
+                    "Sync with TickTick",
+                    &format!("{}\n\nNothing to sync.", plan.summary),
+                );
+            }
+            Ok(plan) => {
+                let view = cx.entity();
+                let dark = self.dark;
+                let root = self.project_root.clone();
+                crate::dev::dialogs::open_yes_no(
+                    cx,
+                    dark,
+                    "Sync with TickTick",
+                    &format!("{}\n\nApply this sync now?", plan.summary),
+                    move |cx, result| {
+                        if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                            return;
+                        }
+                        let applied = ticktick_sync::apply(&root, &db_path);
+                        let _ = view.update(cx, |this, cx| {
+                            this.reload(cx);
+                            match applied {
+                                Ok(text) => crate::app_menu::show_text_dialog(
+                                    cx,
+                                    this.dark,
+                                    "Sync with TickTick",
+                                    &text,
+                                ),
+                                Err(err) => crate::app_menu::show_text_dialog(
+                                    cx,
+                                    this.dark,
+                                    "Sync with TickTick",
+                                    &err,
+                                ),
+                            }
+                        });
+                    },
+                );
+            }
+            Err(err) => crate::app_menu::show_text_dialog(cx, self.dark, "Sync with TickTick", &err),
+        }
+        cx.notify();
+    }
+
+    fn render_app_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let dark = self.dark;
+        let root = self.project_root.clone();
+        let db_path = self.caption_db_path();
+        let presentation = self.presentation_mode;
+        crate::app_menu::menu_bar(
+            crate::app_menu::menu_button("hab-menu-file", "File", {
+                let root = root.clone();
+                move |menu, _, _| {
+                    crate::app_menu::file_menu(
+                        menu,
+                        Vec::new(),
+                        db_path.clone(),
+                        "habits",
+                        "Habit tracker settings",
+                        root.clone(),
+                        dark,
+                        |_cx| {
+                            hsk_win::hide_gpui_window(WINDOW_TITLE);
+                        },
+                    )
+                }
+            }),
+            crate::app_menu::menu_button("hab-menu-commands", "Commands", {
+                let view = view.clone();
+                move |menu, _, _| {
+                    menu.item(crate::app_menu::view_item(
+                        "Refresh Habits",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, _, cx| {
+                            this.reload(cx);
+                        },
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Delete Habit",
+                        LucideIcon::Trash,
+                        view.clone(),
+                        |this, _, cx| this.delete_selected(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Add habit",
+                        LucideIcon::Plus,
+                        view.clone(),
+                        |this, _, cx| this.add_habit_from_menu(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Refresh",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, _, cx| {
+                            this.reload(cx);
+                        },
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Backup habits",
+                        LucideIcon::Download,
+                        view.clone(),
+                        |this, _, cx| this.backup(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Sync with TickTick",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, _, cx| this.sync_with_ticktick(cx),
+                    ))
+                    .separator()
+                    .item(
+                        PopupMenuItem::new("Presentation mode")
+                            .icon(LucideIcon::Presentation)
+                            .checked(presentation)
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.set_presentation_mode(!this.presentation_mode, cx);
+                                    });
+                                }
+                            }),
+                    )
+                }
+            }),
+            crate::app_menu::menu_button("hab-menu-help", "Help", {
+                let root = root.clone();
+                move |menu, _, _| {
+                    crate::app_menu::help_menu(
+                        menu,
+                        "Habit tracker",
+                        "Track habits and daily progress.",
+                        crate::app_menu::tracker_shortcuts(&[]),
+                        root.clone(),
+                        dark,
+                    )
+                }
+            }),
+        )
+    }
+}
+
+fn ticktick_token(project_root: &std::path::Path) -> Option<String> {
+    for env_name in ["TICKTICK_API_TOKEN", "TICKTICK_API_KEY"] {
+        if let Ok(value) = std::env::var(env_name) {
+            let token = value.trim().to_string();
+            if !token.is_empty() {
+                return Some(token);
+            }
+        }
+    }
+    if let Some(config) = crate::config::load_app_config(project_root) {
+        if let Some(token) = config.get("ticktick_api_key").and_then(|value| value.as_str()) {
+            let token = token.trim().to_string();
+            if !token.is_empty() {
+                return Some(token);
+            }
+        }
+    }
+    for filename in ["ticktick-api-key.txt", "ticktick-apy-key.txt"] {
+        let path = project_root.join("api-keys").join(filename);
+        if let Ok(text) = std::fs::read_to_string(path) {
+            let token = text.trim().to_string();
+            if !token.is_empty() {
+                return Some(token);
+            }
+        }
+    }
+    None
 }
 
 impl Render for HabitsView {

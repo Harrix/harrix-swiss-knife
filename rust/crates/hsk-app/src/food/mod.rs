@@ -14,6 +14,7 @@ use db::{
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::radio::Radio;
@@ -225,6 +226,8 @@ pub(crate) struct FoodView {
     project_root: PathBuf,
     lucide_dir: PathBuf,
     dark: bool,
+    presentation_mode: bool,
+    presentation_db: Option<PathBuf>,
     check_mode: bool,
     page: Page,
     db: Option<FoodDb>,
@@ -433,6 +436,8 @@ impl FoodView {
             project_root,
             lucide_dir: lucide,
             dark,
+            presentation_mode: false,
+            presentation_db: None,
             check_mode: false,
             page: Page::Food,
             db,
@@ -1236,9 +1241,14 @@ impl FoodView {
                         WINDOW_TITLE,
                     ))
                     .child(crate::caption_chrome::caption_title(
-                        "Food tracker - Harrix Swiss Knife",
+                        if self.presentation_mode {
+                            "Food tracker - Harrix Swiss Knife — Presentation mode"
+                        } else {
+                            "Food tracker - Harrix Swiss Knife"
+                        },
                         p.text,
                     ))
+                    .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
                         TabBar::new("food-tabs")
                             .underline()
@@ -3441,6 +3451,444 @@ fn parse_macro_numbers(text: &str) -> [f64; 10] {
         }
     }
     nums
+}
+
+impl FoodView {
+    fn caption_db_path(&self) -> Option<PathBuf> {
+        self.db
+            .as_ref()
+            .map(|db| db.path.clone())
+            .or_else(|| Some(resolve_food_db_path(&self.project_root)))
+    }
+
+    fn reopen_database(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        match FoodDb::open(path, &self.project_root) {
+            Ok(db) => {
+                self.status = format!("Opened {}", db.path.display());
+                self.db = Some(db);
+                self.reload_all(cx);
+            }
+            Err(err) => {
+                self.db = None;
+                self.status = format!("Database: {err:#}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn set_presentation_mode(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if enabled == self.presentation_mode {
+            return;
+        }
+        if enabled {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Presentation mode",
+                "Presentation mode uses fake sample data in a temporary database.\nChanges will not be saved to your real database.",
+            );
+            match crate::presentation_mode::create_presentation_database(
+                crate::presentation_mode::PresentationApp::Food,
+                &self.project_root,
+            ) {
+                Ok(path) => {
+                    self.presentation_mode = true;
+                    self.presentation_db = Some(path.clone());
+                    self.reopen_database(path, cx);
+                }
+                Err(err) => {
+                    self.status = format!("Presentation mode: {err:#}");
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        self.presentation_mode = false;
+        self.presentation_db = None;
+        self.reopen_database(resolve_food_db_path(&self.project_root), cx);
+    }
+
+    fn add_food_item_from_menu(&mut self, cx: &mut Context<Self>) {
+        let name = Self::capitalize_name(&self.name_input.read(cx).value());
+        if !name.is_empty() {
+            self.add_catalog_item(cx);
+            return;
+        }
+        let view = cx.entity();
+        crate::text_result::prompt_text(cx, self.dark, "Add Food Item", "", move |cx, name| {
+            let name = FoodView::capitalize_name(&name);
+            if name.is_empty() {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                let kcal = FoodView::parse_f64(&this.kcal_input.read(cx).value());
+                let weight = FoodView::parse_f64(&this.weight_input.read(cx).value());
+                let Some(db) = &this.db else {
+                    return;
+                };
+                match db.add_item(
+                    &name,
+                    this.is_drink,
+                    if kcal > 0.0 { Some(kcal) } else { None },
+                    if weight > 0.0 { Some(weight) } else { None },
+                ) {
+                    Ok(()) => {
+                        this.status = format!("Catalog item {name} added");
+                        this.reload_items();
+                    }
+                    Err(err) => this.status = format!("Add failed: {err:#}"),
+                }
+                cx.notify();
+            });
+        });
+    }
+
+    fn show_food_items_catalog(&mut self, cx: &mut Context<Self>) {
+        let mut lines = vec!["Food items".to_string(), String::new()];
+        for item in &self.items {
+            let kcal = item
+                .calories_per_100g
+                .map(|value| format!("{value:.0} kcal/100g"))
+                .unwrap_or_else(|| "—".into());
+            lines.push(format!("{}  ·  {kcal}", item.name));
+        }
+        crate::app_menu::show_text_dialog(cx, self.dark, "Show Food Items", &lines.join("\n"));
+    }
+
+    fn add_as_text(&mut self, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        crate::text_result::prompt_text(
+            cx,
+            self.dark,
+            "Add As Text",
+            "Oatmeal\t150\t350\tweight\tno",
+            move |cx, text| {
+                let _ = view.update(cx, |this, cx| this.apply_food_text(&text, cx));
+            },
+        );
+    }
+
+    fn apply_food_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        let date = self.entry_date.format();
+        let mut added = 0usize;
+        for raw in text.lines() {
+            let line = raw.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let cols: Vec<&str> = if line.contains('\t') {
+                line.split('\t').collect()
+            } else {
+                line.split(';').collect()
+            };
+            let name = Self::capitalize_name(cols.first().copied().unwrap_or(""));
+            if name.is_empty() {
+                continue;
+            }
+            let weight = cols
+                .get(1)
+                .and_then(|value| value.trim().parse::<f64>().ok())
+                .unwrap_or(100.0);
+            let mut kcal = cols
+                .get(2)
+                .and_then(|value| value.trim().parse::<f64>().ok())
+                .unwrap_or(0.0);
+            let drink = cols
+                .get(4)
+                .map(|value| matches!(value.trim().to_lowercase().as_str(), "yes" | "y" | "1" | "true"))
+                .unwrap_or(false);
+            let Some(db) = self.db.as_ref() else {
+                continue;
+            };
+            if kcal <= 0.0 {
+                if let Ok(Some(item)) = db.food_item_by_name(&name) {
+                    kcal = item.calories_per_100g.unwrap_or(0.0);
+                }
+            }
+            let name_en = db
+                .food_item_by_name(&name)
+                .ok()
+                .flatten()
+                .and_then(|item| item.name_en);
+            if db
+                .add_log(&date, &name, name_en.as_deref(), weight, kcal, drink)
+                .is_ok()
+            {
+                added += 1;
+            }
+        }
+        self.reload_all(cx);
+        self.status = format!("Added {added} food rows");
+        cx.notify();
+    }
+
+    fn check_problematic_from_menu(&mut self, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "Error",
+                "Database connection not available",
+            );
+            return;
+        };
+        let rows = db.problematic_log().unwrap_or_default();
+        if rows.is_empty() {
+            crate::app_menu::show_text_dialog(
+                cx,
+                self.dark,
+                "No Issues",
+                "No problematic records found!",
+            );
+            return;
+        }
+        let missing_weight = rows
+            .iter()
+            .filter(|row| row.weight.unwrap_or(0.0) <= 0.0)
+            .count();
+        let missing_calories = rows
+            .iter()
+            .filter(|row| !row.is_drink && row.calories_per_100g.unwrap_or(0.0) <= 0.0)
+            .count();
+        self.check_mode = true;
+        self.reload_log(cx);
+        crate::app_menu::show_text_dialog(
+            cx,
+            self.dark,
+            "Problematic Records",
+            &format!(
+                "Found {} problematic record(s).\n• Missing or zero weight: {missing_weight}\n• Missing calories (non-drink): {missing_calories}",
+                rows.len()
+            ),
+        );
+    }
+
+    fn setup_calorie_thresholds(&mut self, cx: &mut Context<Self>) {
+        let current = format!(
+            "{:.0};{:.0};{:.0}",
+            self.thresholds.low, self.thresholds.medium_low, self.thresholds.medium_high
+        );
+        let view = cx.entity();
+        crate::text_result::prompt_text(
+            cx,
+            self.dark,
+            "Recalculate calorie thresholds",
+            &current,
+            move |cx, text| {
+                let parts: Vec<f64> = text
+                    .split(|ch| ch == ';' || ch == ',')
+                    .filter_map(|part| part.trim().parse().ok())
+                    .collect();
+                if parts.len() < 3 {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    this.save_calorie_thresholds(parts[0], parts[1], parts[2], cx);
+                });
+            },
+        );
+    }
+
+    fn save_calorie_thresholds(&mut self, low: f64, medium_low: f64, medium_high: f64, cx: &mut Context<Self>) {
+        let path = self.project_root.join("config").join("config.json");
+        let mut data = crate::config::load_app_config(&self.project_root)
+            .unwrap_or(serde_json::Value::Object(Default::default()));
+        if let Some(obj) = data.as_object_mut() {
+            obj.insert(
+                "food_calorie_thresholds".into(),
+                serde_json::json!({
+                    "low": low,
+                    "medium_low": medium_low,
+                    "medium_high": medium_high,
+                }),
+            );
+        }
+        match std::fs::write(&path, harrix_rslib::dev::dumps_pretty_json(&data)) {
+            Ok(()) => {
+                self.thresholds = resolve_calorie_thresholds(&self.project_root);
+                self.status = "Saved calorie thresholds".into();
+            }
+            Err(err) => self.status = format!("Could not save calorie thresholds: {err}"),
+        }
+        cx.notify();
+    }
+
+    fn export_stats_table(&mut self, cx: &mut Context<Self>) {
+        let mut text = String::from("date;calories\n");
+        for day in &self.stats {
+            text.push_str(&format!("{};{:.1}\n", day.date, day.calories));
+        }
+        let path = self.project_root.join("temp").join("food-stats.csv");
+        let _ = std::fs::create_dir_all(path.parent().unwrap());
+        match std::fs::write(&path, text) {
+            Ok(()) => {
+                self.status = format!("Exported {}", path.display());
+                let _ = harrix_rslib::file::open_file_or_folder(&path);
+            }
+            Err(err) => self.status = format!("Export failed: {err}"),
+        }
+        cx.notify();
+    }
+
+    fn render_app_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let dark = self.dark;
+        let root = self.project_root.clone();
+        let db_path = self.caption_db_path();
+        let show_all = self.show_all;
+        let presentation = self.presentation_mode;
+        crate::app_menu::menu_bar(
+            crate::app_menu::menu_button("food-menu-file", "File", {
+                let root = root.clone();
+                move |menu, _, _| {
+                    crate::app_menu::file_menu(
+                        menu,
+                        Vec::new(),
+                        db_path.clone(),
+                        "food",
+                        "Food tracker settings",
+                        root.clone(),
+                        dark,
+                        |cx| {
+                            hsk_win::hide_gpui_window(WINDOW_TITLE);
+                            crate::ai_screenshot_fab::hide_app(
+                                cx,
+                                crate::ai_screenshot_fab::FabApp::Food,
+                            );
+                        },
+                    )
+                }
+            }),
+            crate::app_menu::menu_button("food-menu-commands", "Commands", {
+                let view = view.clone();
+                move |menu, _, _| {
+                    let show_label = if show_all {
+                        format!("Show Last {LOG_PAGE}")
+                    } else {
+                        "Show All Records".to_string()
+                    };
+                    menu.item(crate::app_menu::view_item(
+                        "Refresh",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, _, cx| this.reload_all(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Add Food Item",
+                        LucideIcon::Plus,
+                        view.clone(),
+                        |this, _, cx| this.add_food_item_from_menu(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Show Food Items",
+                        LucideIcon::ClipboardList,
+                        view.clone(),
+                        |this, _, cx| this.show_food_items_catalog(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Show Recipes",
+                        LucideIcon::CookingPot,
+                        view.clone(),
+                        |this, _, cx| {
+                            this.page = Page::Food;
+                            this.show_recipes = true;
+                            cx.notify();
+                        },
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Translate with AI",
+                        LucideIcon::Bot,
+                        view.clone(),
+                        |this, _, cx| this.translate_food_names(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Add As Text",
+                        LucideIcon::NotebookPen,
+                        view.clone(),
+                        |this, _, cx| this.add_as_text(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        show_label,
+                        LucideIcon::ChartColumn,
+                        view.clone(),
+                        |this, _, cx| {
+                            this.show_all = !this.show_all;
+                            this.reload_log(cx);
+                            cx.notify();
+                        },
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Check",
+                        LucideIcon::Search,
+                        view.clone(),
+                        |this, _, cx| this.check_problematic_from_menu(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Recalculate calorie thresholds",
+                        LucideIcon::Flame,
+                        view.clone(),
+                        |this, _, cx| this.setup_calorie_thresholds(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Export selected as JSON",
+                        LucideIcon::Upload,
+                        view.clone(),
+                        |this, _, cx| this.export_log_json(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Import food log JSON",
+                        LucideIcon::Download,
+                        view.clone(),
+                        |this, _, cx| this.import_log_json(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Export stats table to Excel",
+                        LucideIcon::FileSpreadsheet,
+                        view.clone(),
+                        |this, _, cx| this.export_stats_table(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Open photos",
+                        LucideIcon::Image,
+                        view.clone(),
+                        |this, _, cx| this.open_photos(cx),
+                    ))
+                    .separator()
+                    .item(
+                        PopupMenuItem::new("Presentation mode")
+                            .icon(LucideIcon::Presentation)
+                            .checked(presentation)
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.set_presentation_mode(!this.presentation_mode, cx);
+                                    });
+                                }
+                            }),
+                    )
+                }
+            }),
+            crate::app_menu::menu_button("food-menu-help", "Help", {
+                let root = root.clone();
+                move |menu, _, _| {
+                    crate::app_menu::help_menu(
+                        menu,
+                        "Food tracker",
+                        "Track food intake, calories, macros, and drinks.",
+                        crate::app_menu::tracker_shortcuts(&[]),
+                        root.clone(),
+                        dark,
+                    )
+                }
+            }),
+        )
+    }
 }
 
 impl Render for FoodView {

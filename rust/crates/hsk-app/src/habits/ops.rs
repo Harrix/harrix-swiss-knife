@@ -177,14 +177,17 @@ pub struct TickTickStats {
 }
 
 pub fn load_ticktick_stats() -> TickTickStats {
-    let path = ticktick_db_path();
+    load_ticktick_stats_at(&ticktick_db_path())
+}
+
+pub fn load_ticktick_stats_at(path: &Path) -> TickTickStats {
     if !path.is_file() {
         return TickTickStats {
             error: format!("TickTick database not found: {}", path.display()),
             ..TickTickStats::default()
         };
     }
-    match query_ticktick(&path) {
+    match query_ticktick(path) {
         Ok(stats) => stats,
         Err(err) => TickTickStats {
             error: err,

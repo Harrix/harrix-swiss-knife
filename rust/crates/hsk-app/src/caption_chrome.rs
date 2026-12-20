@@ -88,7 +88,7 @@ pub fn caption_icon_button(
 }
 
 /// Bold window title next to the caption icon (Python caption title is bold).
-pub fn caption_title(title: &'static str, text_color: Hsla) -> impl IntoElement {
+pub fn caption_title(title: impl Into<SharedString>, text_color: Hsla) -> impl IntoElement {
     div()
         .id("caption-title")
         .flex_shrink_0()
@@ -101,7 +101,7 @@ pub fn caption_title(title: &'static str, text_color: Hsla) -> impl IntoElement 
         .whitespace_nowrap()
         .overflow_hidden()
         .text_ellipsis()
-        .child(title)
+        .child(title.into())
 }
 
 /// Section tabs on the caption row. The strip shrinks before the toolbar buttons do.

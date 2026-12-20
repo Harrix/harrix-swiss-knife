@@ -1102,6 +1102,21 @@ impl FinanceDb {
             .optional()?)
     }
 
+    pub fn add_currency(
+        &self,
+        code: &str,
+        name: &str,
+        symbol: &str,
+        subdivision: i64,
+    ) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO currencies (code, name, symbol, subdivision)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![code, name, symbol, subdivision],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
     pub fn add_category(&self, name: &str, category_type: i64) -> Result<i64> {
         self.conn.execute(
             "INSERT INTO categories (name, type, icon, name_local, icon_lucide)

@@ -6,7 +6,7 @@ mod http;
 mod install;
 mod lucide;
 mod private;
-mod settings;
+pub(crate) mod settings;
 mod shortcut;
 mod update;
 
