@@ -21,13 +21,17 @@ use crate::tray_menu_geom::{
 
 pub const WINDOW_TITLE: &str = "Tray menu";
 
-const ROW_H: f32 = 28.;
+const ROW_H: f32 = 26.;
 const SEP_H: f32 = 9.;
 const PAD: f32 = 4.;
-const ICON: f32 = 20.;
-const ICON_RASTER: u32 = 40;
-const MIN_W: f32 = 196.;
+const ICON: f32 = 16.;
+const ICON_RASTER: u32 = 32;
+const MIN_W: f32 = 120.;
 const CHEVRON_W: f32 = 16.;
+const ROW_PL: f32 = 8.;
+const ROW_GAP: f32 = 6.;
+const RIGHT_PAD: f32 = 24.;
+const CHEVRON_SLOT: f32 = 28.;
 const FONT_PX: f32 = 13.;
 const CLI_PX: f32 = 9.;
 const OVERLAP: f32 = 6.;
@@ -202,23 +206,30 @@ impl TrayMenuView {
     fn panel_size(items: &[MenuItem], extra_exit: bool) -> (f32, f32) {
         let mut height = (PAD + PANEL_BORDER) * 2.;
         let mut label: f32 = 48.;
+        let mut chevron_label: f32 = 0.;
         let mut has_chevron = false;
         for item in items {
             if item.separator {
                 height += SEP_H;
             } else {
                 height += ROW_H;
-                label = label.max(label_width(item));
-                has_chevron |= !item.children.is_empty();
+                let item_label = label_width(item);
+                label = label.max(item_label);
+                if !item.children.is_empty() {
+                    has_chevron = true;
+                    chevron_label = chevron_label.max(item_label);
+                }
             }
         }
         if extra_exit {
             height += SEP_H + ROW_H;
         }
-        let chevron = if has_chevron { CHEVRON_W + 4. } else { 0. };
-        let width = ((PAD + PANEL_BORDER) * 2. + 8. + ICON + 6. + label + 12. + chevron + 8.)
-            .clamp(MIN_W, 520.);
-        (width.ceil(), height.ceil())
+        let text_left = PAD + PANEL_BORDER + ROW_PL + ICON + ROW_GAP;
+        let mut width = text_left + label + RIGHT_PAD;
+        if has_chevron {
+            width = width.max(text_left + chevron_label + CHEVRON_SLOT);
+        }
+        (width.clamp(MIN_W, 520.).ceil(), height.ceil())
     }
 
     fn submenu_offset(items: &[MenuItem], index: usize) -> f32 {
@@ -896,12 +907,12 @@ impl TrayMenuView {
             .h(px(ROW_H))
             .flex_shrink_0()
             .w_full()
-            .pl(px(8.))
+            .pl(px(ROW_PL))
             .pr(px(8.))
             .rounded(px(4.))
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(ROW_GAP))
             .cursor_pointer()
             .when(hovered, |el| el.bg(palette.hover))
             .hover(|style| style.bg(palette.hover))
@@ -923,10 +934,19 @@ impl TrayMenuView {
                     .w(px(ICON))
                     .h(px(ICON))
                     .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(self.icon_el(item)),
+                    .relative()
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(-2.))
+                            .top(px(0.))
+                            .w(px(ICON))
+                            .h(px(ICON))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(self.icon_el(item)),
+                    ),
             )
             .child(
                 div()
@@ -1385,9 +1405,15 @@ fn label_width(item: &MenuItem) -> f32 {
     if item.bold {
         text = format!("★ {text}");
     }
-    let mut width = text.chars().count() as f32 * 7.1;
+    let chars = text.chars().count() as f32;
+    // Short tray labels match the Python main menu at 6.1 px/char.
+    // Longer submenu titles run wider, so add the extra only past that length.
+    let mut width = chars * 6.1;
+    if chars > 24. {
+        width += (chars - 24.) * 1.05;
+    }
     if item.cli {
-        width += 20.;
+        width += 18.;
     }
     width
 }
