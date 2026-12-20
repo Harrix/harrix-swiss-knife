@@ -1711,6 +1711,35 @@ impl FitnessView {
                         "Fitness tracker - Harrix Swiss Knife",
                         p.text,
                     ))
+                    .child(crate::caption_chrome::caption_tabs(
+                        TabBar::new("fit-tabs")
+                            .underline()
+                            .small()
+                            .menu(true)
+                            .w_full()
+                            .selected_index(self.page.index())
+                            .children([
+                                Tab::new().label("Sets"),
+                                Tab::new().label("Workouts"),
+                                Tab::new().label("Charts"),
+                                Tab::new().label("Exercises"),
+                                Tab::new().label("Weight"),
+                                Tab::new().label("Statistics"),
+                            ])
+                            .on_click(cx.listener(|this, index: &usize, window, cx| {
+                                this.page = Page::from_index(*index);
+                                if this.page == Page::Charts {
+                                    this.reload_chart(cx);
+                                }
+                                if this.page == Page::Weight {
+                                    this.reload_weight_chart(window, cx);
+                                }
+                                if this.page == Page::Statistics {
+                                    this.reload_statistics(cx);
+                                }
+                                cx.notify();
+                            })),
+                    ))
                     .child(div().flex_1())
                     .child(
                         div()
@@ -4299,34 +4328,6 @@ impl Render for FitnessView {
             .size_full()
             .bg(p.window_bg)
             .child(self.render_titlebar(window, cx))
-            .child(
-                h_flex().w_full().px_3().pt_2().child(
-                    TabBar::new("fit-tabs")
-                        .underline()
-                        .selected_index(self.page.index())
-                        .children([
-                            Tab::new().label("Sets"),
-                            Tab::new().label("Workouts"),
-                            Tab::new().label("Charts"),
-                            Tab::new().label("Exercises"),
-                            Tab::new().label("Weight"),
-                            Tab::new().label("Statistics"),
-                        ])
-                        .on_click(cx.listener(|this, index: &usize, window, cx| {
-                            this.page = Page::from_index(*index);
-                            if this.page == Page::Charts {
-                                this.reload_chart(cx);
-                            }
-                            if this.page == Page::Weight {
-                                this.reload_weight_chart(window, cx);
-                            }
-                            if this.page == Page::Statistics {
-                                this.reload_statistics(cx);
-                            }
-                            cx.notify();
-                        })),
-                ),
-            )
             .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
             .when_some(self.lightbox.clone(), |el, name| {
                 el.child(

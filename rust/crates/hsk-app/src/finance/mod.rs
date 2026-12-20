@@ -1709,10 +1709,40 @@ impl FinanceView {
                         "Finance Tracker - Harrix Swiss Knife",
                         p.text,
                     ))
+                    .child(crate::caption_chrome::caption_tabs(
+                        TabBar::new("fin-tabs")
+                            .underline()
+                            .small()
+                            .menu(true)
+                            .w_full()
+                            .selected_index(self.page.index())
+                            .children([
+                                Tab::new().label("Transactions"),
+                                Tab::new().label("Accounts"),
+                                Tab::new().label("Currency Exchange"),
+                                Tab::new().label("Exchange Rates"),
+                                Tab::new().label("Charts"),
+                                Tab::new().label("Reports"),
+                            ])
+                            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                                this.page = Page::from_index(*index);
+                                if this.page == Page::Rates {
+                                    this.reload_rates(cx);
+                                }
+                                if this.page == Page::Charts {
+                                    this.reload_chart(cx);
+                                }
+                                if this.page == Page::Reports {
+                                    this.reload_report();
+                                }
+                                cx.notify();
+                            })),
+                    ))
                     .child(div().flex_1())
                     .child(
-                        div()
+                        h_flex()
                             .flex_shrink_0()
+                            .gap_1()
                             .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(
@@ -4050,34 +4080,6 @@ impl Render for FinanceView {
             .size_full()
             .bg(p.window_bg)
             .child(self.render_titlebar(window, cx))
-            .child(
-                h_flex().w_full().px_3().pt_2().child(
-                    TabBar::new("fin-tabs")
-                        .underline()
-                        .selected_index(self.page.index())
-                        .children([
-                            Tab::new().label("Transactions"),
-                            Tab::new().label("Accounts"),
-                            Tab::new().label("Currency Exchange"),
-                            Tab::new().label("Exchange Rates"),
-                            Tab::new().label("Charts"),
-                            Tab::new().label("Reports"),
-                        ])
-                        .on_click(cx.listener(|this, index: &usize, _, cx| {
-                            this.page = Page::from_index(*index);
-                            if this.page == Page::Rates {
-                                this.reload_rates(cx);
-                            }
-                            if this.page == Page::Charts {
-                                this.reload_chart(cx);
-                            }
-                            if this.page == Page::Reports {
-                                this.reload_report();
-                            }
-                            cx.notify();
-                        })),
-                ),
-            )
             .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
             .child(
                 div()

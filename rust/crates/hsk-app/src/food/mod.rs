@@ -1209,6 +1209,26 @@ impl FoodView {
                         "Food tracker - Harrix Swiss Knife",
                         p.text,
                     ))
+                    .child(crate::caption_chrome::caption_tabs(
+                        TabBar::new("food-tabs")
+                            .underline()
+                            .small()
+                            .menu(true)
+                            .w_full()
+                            .selected_index(if self.page == Page::Food { 0 } else { 1 })
+                            .children([Tab::new().label("Food"), Tab::new().label("Charts")])
+                            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                                this.page = if *index == 0 {
+                                    Page::Food
+                                } else {
+                                    Page::Charts
+                                };
+                                if this.page == Page::Charts {
+                                    this.reload_stats(cx);
+                                }
+                                cx.notify();
+                            })),
+                    ))
                     .child(div().flex_1())
                     .child(
                         div()
@@ -3340,25 +3360,6 @@ impl Render for FoodView {
             .size_full()
             .bg(p.window_bg)
             .child(self.render_titlebar(window, cx))
-            .child(
-                h_flex().w_full().px_3().pt_2().child(
-                    TabBar::new("food-tabs")
-                        .underline()
-                        .selected_index(if self.page == Page::Food { 0 } else { 1 })
-                        .children([Tab::new().label("Food"), Tab::new().label("Charts")])
-                        .on_click(cx.listener(|this, index: &usize, _, cx| {
-                            this.page = if *index == 0 {
-                                Page::Food
-                            } else {
-                                Page::Charts
-                            };
-                            if this.page == Page::Charts {
-                                this.reload_stats(cx);
-                            }
-                            cx.notify();
-                        })),
-                ),
-            )
             .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
             .child(
                 div()

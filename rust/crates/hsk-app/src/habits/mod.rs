@@ -16,7 +16,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ops::{load_ticktick_stats, sync_sport_habit, write_habits_backup, TickTickStats};
@@ -467,6 +467,25 @@ impl HabitsView {
                     .child(crate::caption_chrome::caption_title(
                         "Habit tracker - Harrix Swiss Knife",
                         p.text,
+                    ))
+                    .child(crate::caption_chrome::caption_tabs(
+                        TabBar::new("hab-tabs")
+                            .underline()
+                            .small()
+                            .menu(true)
+                            .w_full()
+                            .selected_index(self.page.index())
+                            .children([
+                                Tab::new().label("Dashboard"),
+                                Tab::new().label("Habits"),
+                                Tab::new().label("Charts"),
+                                Tab::new().label("TickTick"),
+                            ])
+                            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                                this.page = Page::from_index(*index);
+                                this.refresh_data();
+                                cx.notify();
+                            })),
                     ))
                     .child(div().flex_1())
                     .child(
@@ -1105,24 +1124,6 @@ impl Render for HabitsView {
             .size_full()
             .bg(p.window_bg)
             .child(self.render_titlebar(window, cx))
-            .child(
-                h_flex().w_full().px_3().pt_2().child(
-                    TabBar::new("hab-tabs")
-                        .underline()
-                        .selected_index(self.page.index())
-                        .children([
-                            Tab::new().label("Dashboard"),
-                            Tab::new().label("Habits"),
-                            Tab::new().label("Charts"),
-                            Tab::new().label("TickTick"),
-                        ])
-                        .on_click(cx.listener(|this, index: &usize, _, cx| {
-                            this.page = Page::from_index(*index);
-                            this.refresh_data();
-                            cx.notify();
-                        })),
-                ),
-            )
             .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
             .child(
                 div()

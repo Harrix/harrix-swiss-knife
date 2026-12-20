@@ -14,7 +14,7 @@ use gpui_kit::component::radio::Radio;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex, Disableable as _, Icon, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, Disableable as _, Icon, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -749,7 +749,7 @@ impl GitCommitView {
         };
     }
 
-    fn render_titlebar(&self, window: &Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
         TitleBar::new()
@@ -773,6 +773,22 @@ impl GitCommitView {
                     .child(crate::caption_chrome::caption_title(
                         "Git commit - Harrix Swiss Knife",
                         p.text,
+                    ))
+                    .child(crate::caption_chrome::caption_tabs(
+                        TabBar::new("git-tabs")
+                            .underline()
+                            .small()
+                            .menu(true)
+                            .w_full()
+                            .selected_index(if self.page == Page::Commit { 0 } else { 1 })
+                            .children([Tab::new().label("Commit"), Tab::new().label("Charts")])
+                            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                                this.page = if *index == 0 { Page::Commit } else { Page::Charts };
+                                if this.page == Page::Charts {
+                                    this.load_charts(false, cx);
+                                }
+                                cx.notify();
+                            })),
                     ))
                     .child(div().flex_1()),
             )
@@ -1657,21 +1673,6 @@ impl Render for GitCommitView {
             .size_full()
             .bg(p.window_bg)
             .child(self.render_titlebar(window, cx))
-            .child(
-                h_flex().w_full().px_3().pt_2().child(
-                    TabBar::new("git-tabs")
-                        .underline()
-                        .selected_index(if self.page == Page::Commit { 0 } else { 1 })
-                        .children([Tab::new().label("Commit"), Tab::new().label("Charts")])
-                        .on_click(cx.listener(|this, index: &usize, _, cx| {
-                            this.page = if *index == 0 { Page::Commit } else { Page::Charts };
-                            if this.page == Page::Charts {
-                                this.load_charts(false, cx);
-                            }
-                            cx.notify();
-                        })),
-                ),
-            )
             .child(
                 div()
                     .flex_1()

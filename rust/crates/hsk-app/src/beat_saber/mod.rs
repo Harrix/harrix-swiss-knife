@@ -20,7 +20,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
@@ -344,7 +344,7 @@ impl BeatSaberView {
         .detach();
     }
 
-    fn render_titlebar(&self, window: &Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
         TitleBar::new()
@@ -368,6 +368,37 @@ impl BeatSaberView {
                     .child(crate::caption_chrome::caption_title(
                         "Beat Saber tracker - Harrix Swiss Knife",
                         p.text,
+                    ))
+                    .child(crate::caption_chrome::caption_tabs(
+                        TabBar::new("bs-tabs")
+                            .underline()
+                            .small()
+                            .menu(true)
+                            .w_full()
+                            .selected_index(match self.page {
+                                Page::Albums => 0,
+                                Page::Scores => 1,
+                                Page::Charts => 2,
+                            })
+                            .children([
+                                Tab::new().label("Albums"),
+                                Tab::new().label("Scores"),
+                                Tab::new().label("Charts"),
+                            ])
+                            .on_click(cx.listener(|this, index: &usize, _, cx| {
+                                this.page = match *index {
+                                    1 => Page::Scores,
+                                    2 => Page::Charts,
+                                    _ => Page::Albums,
+                                };
+                                if this.page == Page::Scores {
+                                    this.reload_scores(cx);
+                                }
+                                if this.page == Page::Charts {
+                                    this.reload_charts();
+                                }
+                                cx.notify();
+                            })),
                     ))
                     .child(div().flex_1()),
             )
@@ -1292,34 +1323,6 @@ impl Render for BeatSaberView {
                     .px_3()
                     .pt_1()
                     .items_center()
-                    .child(
-                        TabBar::new("bs-tabs")
-                            .underline()
-                            .selected_index(match self.page {
-                                Page::Albums => 0,
-                                Page::Scores => 1,
-                                Page::Charts => 2,
-                            })
-                            .children([
-                                Tab::new().label("Albums"),
-                                Tab::new().label("Scores"),
-                                Tab::new().label("Charts"),
-                            ])
-                            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                this.page = match *index {
-                                    1 => Page::Scores,
-                                    2 => Page::Charts,
-                                    _ => Page::Albums,
-                                };
-                                if this.page == Page::Scores {
-                                    this.reload_scores(cx);
-                                }
-                                if this.page == Page::Charts {
-                                    this.reload_charts();
-                                }
-                                cx.notify();
-                            })),
-                    )
                     .child(div().flex_1())
                     .child(self.render_menus(cx)),
             )

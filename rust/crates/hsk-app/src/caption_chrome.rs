@@ -96,3 +96,21 @@ pub fn caption_title(title: &'static str, text_color: Hsla) -> impl IntoElement 
         .text_ellipsis()
         .child(title)
 }
+
+/// Section tabs on the caption row. The strip shrinks before the toolbar buttons do.
+/// Clicks stay on the tabs and do not drag the window.
+pub fn caption_tabs(tabs: impl IntoElement) -> impl IntoElement {
+    div()
+        .id("caption-tabs")
+        .h(px(CAPTION_HIT_PX))
+        .min_w(px(72.))
+        .flex_shrink_1()
+        .overflow_hidden()
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            // TitleBar starts a window move unless the press prevents the default.
+            cx.stop_propagation();
+            window.prevent_default();
+        })
+        .child(tabs)
+}
