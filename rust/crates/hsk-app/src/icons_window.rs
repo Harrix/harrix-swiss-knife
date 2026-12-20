@@ -476,7 +476,7 @@ impl IconsView {
         let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
         let dark = self.dark;
         let icon = self.caption_icon.clone();
-        TitleBar::new()
+        crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())

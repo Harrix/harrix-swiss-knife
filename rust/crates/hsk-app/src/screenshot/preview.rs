@@ -381,7 +381,7 @@ impl PreviewView {
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(self.dark);
         let content_w = (f32::from(window.viewport_size().width) - 138.).max(200.);
-        TitleBar::new()
+        crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
             .border_color(transparent_black())

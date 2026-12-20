@@ -401,7 +401,7 @@ impl CommandsView {
         let dark = self.dark;
         let icon = self.caption_icon.clone();
         // Python caption: icon · title · search(flex) · Newest · theme | min max close
-        TitleBar::new()
+        crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())

@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -41,6 +42,14 @@ fn hexa(hex: u32, a: f32) -> Hsla {
 /// Primary underline color for the selected caption tab.
 pub fn tab_accent(dark: bool) -> Hsla {
     hexa(if dark { TAB_ACCENT_DARK } else { TAB_ACCENT }, 1.0)
+}
+
+/// Caption `TitleBar` with the app icon flush to the start edge.
+///
+/// GPUI `TitleBar` adds 12px start padding on Windows. Python caption layout
+/// uses margin 0, so the 32×32 icon button sits on the window edge.
+pub fn caption_title_bar() -> TitleBar {
+    TitleBar::new().pl(px(0.))
 }
 
 /// Prefer `logo.svg` next to `app.ico` so the caption stays sharp (ICO at 16px looks jaggy).

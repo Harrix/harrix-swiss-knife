@@ -6,7 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::IconName;
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -154,7 +154,7 @@ impl AboutView {
 
     fn render_titlebar(&self) -> impl IntoElement {
         let p = self.palette();
-        TitleBar::new()
+        crate::caption_chrome::caption_title_bar()
             .window_controls(false)
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
