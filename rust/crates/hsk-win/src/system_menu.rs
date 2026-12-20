@@ -14,8 +14,9 @@ use windows::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, ScreenToCli
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DefWindowProcW, GetForegroundWindow, GetWindowLongPtrW, PostMessageW,
     SetForegroundWindow, SetWindowLongPtrW, GWLP_WNDPROC, HTCAPTION, SC_KEYMENU, WM_APP,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
-    WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND, WNDPROC,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCDESTROY, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+    WM_NCLBUTTONUP, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND,
+    WNDPROC,
 };
 
 use crate::window_vis::gpui_hwnd_for_title;
@@ -148,11 +149,46 @@ unsafe extern "system" fn caption_wndproc(
         }
         return LRESULT(0);
     }
+    if msg == WM_NCDESTROY {
+        restore_hwnd(hwnd);
+    }
     if let Some(prev) = prev {
         let proc: WNDPROC = unsafe { std::mem::transmute(prev) };
         unsafe { CallWindowProcW(proc, hwnd, msg, wparam, lparam) }
     } else {
         unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+}
+
+fn ours_proc() -> isize {
+    caption_wndproc as *const () as usize as isize
+}
+
+fn restore_hwnd(hwnd: HWND) {
+    let key = hwnd.0 as isize;
+    let prev = PREV_PROC
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.as_mut().and_then(|map| map.remove(&key)));
+    let Some(prev) = prev else {
+        return;
+    };
+    unsafe {
+        if GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == ours_proc() {
+            let _ = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, prev);
+        }
+    }
+}
+
+/// Restore caption subclasses so process teardown does not enter this proc.
+pub fn shutdown_caption_system_menu() {
+    let keys: Vec<isize> = PREV_PROC
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|map| map.keys().copied().collect()))
+        .unwrap_or_default();
+    for key in keys {
+        restore_hwnd(HWND(key as *mut _));
     }
 }
 

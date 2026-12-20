@@ -63,7 +63,9 @@ use catalog::Catalog;
 use commands_window::open_commands_window;
 use gallery_window::open_gallery_window;
 use gpui_kit::*;
-use hsk_win::{claim_instance, set_handler, show_tray, InstanceRole, Labels, TrayEvent};
+use hsk_win::{
+    claim_instance, set_handler, show_tray, shutdown_tray_process, InstanceRole, Labels, TrayEvent,
+};
 use icons_window::open_icons_window;
 use ipc::Prefs;
 use parking_lot::Mutex as ParkingMutex;
@@ -857,5 +859,6 @@ fn run() -> Result<()> {
             .detach();
         });
 
+    shutdown_tray_process();
     Ok(())
 }

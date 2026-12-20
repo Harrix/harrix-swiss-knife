@@ -18,8 +18,8 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetCursorPos, GetWindowLongW, GetWindowTextW,
-    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
+    DestroyWindow, EnumWindows, GetClassNameW, GetCursorPos, GetWindowLongW, GetWindowTextW,
+    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow,
     SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
     SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
@@ -86,6 +86,15 @@ fn each_gpui_hwnd(mut f: impl FnMut(HWND)) -> usize {
         f(HWND(h as *mut _));
     }
     windows.len()
+}
+
+/// Destroy leftover GPUI HWNDs while the process thread pool is still alive.
+pub fn destroy_gpui_windows() {
+    each_gpui_hwnd(|hwnd| unsafe {
+        if IsWindow(Some(hwnd)).as_bool() {
+            let _ = DestroyWindow(hwnd);
+        }
+    });
 }
 
 /// HWND of this process's GPUI (`Zed::Window`) window whose title equals `title`.

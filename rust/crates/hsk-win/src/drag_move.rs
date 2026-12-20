@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -30,6 +30,8 @@ struct Hook {
 
 static HOOKS: Mutex<Option<HashMap<isize, Hook>>> = Mutex::new(None);
 static STARTED: AtomicBool = AtomicBool::new(false);
+static STOP: AtomicBool = AtomicBool::new(false);
+static WATCHER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 fn hooks() -> parking_lot::MutexGuard<'static, Option<HashMap<isize, Hook>>> {
     HOOKS.lock()
@@ -116,20 +118,64 @@ unsafe extern "system" fn drag_wndproc(
             result
         }
         WM_NCDESTROY => {
-            let result = call_prev(hwnd, msg, wparam, lparam);
-            let mut guard = hooks();
-            if let Some(map) = guard.as_mut() {
-                map.remove(&(hwnd.0 as isize));
-            }
-            result
+            // Restore the previous proc before the HWND dies so process shutdown
+            // cannot dispatch into this subclass after the watcher has stopped.
+            let prev = take_hook(hwnd);
+            restore_proc(hwnd, prev);
+            call_saved_prev(hwnd, prev, msg, wparam, lparam)
         }
         _ => call_prev(hwnd, msg, wparam, lparam),
     }
 }
 
+fn ours_proc() -> isize {
+    drag_wndproc as *const () as usize as isize
+}
+
+fn take_hook(hwnd: HWND) -> Option<isize> {
+    let mut guard = hooks();
+    guard
+        .as_mut()
+        .and_then(|map| map.remove(&(hwnd.0 as isize)).map(|hook| hook.prev))
+}
+
+fn restore_proc(hwnd: HWND, prev: Option<isize>) {
+    let Some(prev) = prev else {
+        return;
+    };
+    unsafe {
+        if GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == ours_proc() {
+            let _ = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, prev);
+        }
+    }
+}
+
+fn restore_hwnd(hwnd: HWND) {
+    let prev = take_hook(hwnd);
+    restore_proc(hwnd, prev);
+}
+
+fn call_saved_prev(
+    hwnd: HWND,
+    prev: Option<isize>,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if let Some(prev) = prev {
+        let proc: WNDPROC = unsafe { std::mem::transmute(prev) };
+        unsafe { CallWindowProcW(proc, hwnd, msg, wparam, lparam) }
+    } else {
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+}
+
 fn subclass_hwnd(hwnd: HWND) {
+    if STOP.load(Ordering::SeqCst) {
+        return;
+    }
     let key = hwnd.0 as isize;
-    let ours = drag_wndproc as *const () as usize as isize;
+    let ours = ours_proc();
     let mut guard = hooks();
     let map = guard.get_or_insert_with(HashMap::new);
     // Caption menus subclass the same HWND later and chain to us. Wrapping again
@@ -182,12 +228,32 @@ pub fn install_smooth_window_drag() {
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
+    STOP.store(false, Ordering::SeqCst);
     subclass_open_windows();
-    thread::Builder::new()
+    let handle = thread::Builder::new()
         .name("hsk-smooth-drag".into())
-        .spawn(|| loop {
-            subclass_open_windows();
-            thread::sleep(Duration::from_millis(50));
+        .spawn(|| {
+            while !STOP.load(Ordering::SeqCst) {
+                subclass_open_windows();
+                thread::sleep(Duration::from_millis(50));
+            }
         })
         .ok();
+    *WATCHER.lock() = handle;
+}
+
+/// Stop subclassing and restore GPUI window procs before process teardown.
+pub fn shutdown_smooth_window_drag() {
+    STOP.store(true, Ordering::SeqCst);
+    if let Some(handle) = WATCHER.lock().take() {
+        let _ = handle.join();
+    }
+    let keys: Vec<isize> = hooks()
+        .as_ref()
+        .map(|map| map.keys().copied().collect())
+        .unwrap_or_default();
+    for key in keys {
+        restore_hwnd(HWND(key as *mut _));
+    }
+    STARTED.store(false, Ordering::SeqCst);
 }

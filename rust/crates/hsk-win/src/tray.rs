@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::thread::JoinHandle;
 
 use parking_lot::Mutex;
 use windows::core::{w, PCWSTR};
@@ -15,9 +16,9 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
-    LoadImageW, PostMessageW, RegisterClassW, RegisterWindowMessageW, TranslateMessage, HICON,
-    IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, MSG, SM_CXSMICON, SM_CYSMICON, WM_APP,
-    WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_QUIT, WNDCLASSW,
+    LoadImageW, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+    TranslateMessage, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, MSG, SM_CXSMICON,
+    SM_CYSMICON, WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WNDCLASSW,
     WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -62,10 +63,12 @@ enum Cmd {
     Show(Labels),
     Hide,
     IconPath(Option<PathBuf>),
+    Quit,
 }
 
 struct Tray {
     hwnd: isize,
+    join: Mutex<Option<JoinHandle<()>>>,
     queue: Mutex<VecDeque<Cmd>>,
     on_event: Mutex<Option<Box<dyn Fn(TrayEvent) + Send>>>,
 }
@@ -87,7 +90,7 @@ thread_local! {
 fn tray() -> &'static Tray {
     TRAY.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<isize>();
-        std::thread::Builder::new()
+        let join = std::thread::Builder::new()
             .name("hsk-tray".into())
             .spawn(move || unsafe {
                 let hinst = GetModuleHandleW(None).unwrap_or_default();
@@ -125,6 +128,7 @@ fn tray() -> &'static Tray {
         let hwnd = rx.recv().unwrap_or(0);
         Tray {
             hwnd,
+            join: Mutex::new(Some(join)),
             queue: Mutex::new(VecDeque::new()),
             on_event: Mutex::new(None),
         }
@@ -165,8 +169,9 @@ pub fn set_icon_file(path: Option<&Path>) {
 /// Ask the tray message loop to exit (process teardown).
 pub fn request_quit() {
     let t = tray();
-    unsafe {
-        let _ = PostMessageW(Some(HWND(t.hwnd as *mut _)), WM_QUIT, WPARAM(0), LPARAM(0));
+    post(Cmd::Quit);
+    if let Some(handle) = t.join.lock().take() {
+        let _ = handle.join();
     }
 }
 
@@ -293,6 +298,13 @@ fn run_commands(hwnd: HWND) {
                     unsafe {
                         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
                     }
+                }
+            }
+            Cmd::Quit => {
+                STATE.with(|s| s.borrow_mut().0 = None);
+                remove_icon(hwnd);
+                unsafe {
+                    PostQuitMessage(0);
                 }
             }
         }
