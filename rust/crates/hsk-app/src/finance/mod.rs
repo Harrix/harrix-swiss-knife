@@ -1592,14 +1592,10 @@ impl FinanceView {
     }
 
     fn group(title: &'static str, p: &Palette, body: impl IntoElement) -> impl IntoElement {
+        // Match Python quiet `QGroupBox`: heading above the fields, no card frame.
         v_flex()
             .w_full()
             .gap_2()
-            .p_3()
-            .rounded_lg()
-            .border_1()
-            .border_color(p.border)
-            .bg(p.tile_bg)
             .when(!title.is_empty(), |el| {
                 el.child(
                     div()
@@ -1694,15 +1690,16 @@ impl FinanceView {
         div()
             .id(id)
             .relative()
+            .w_full()
             .on_prepaint(move |bounds, _, cx| {
                 entity.update(cx, |this, _| this.date_bounds = bounds);
             })
-            .child(crate::field_chrome::wrap(
+            .child(crate::field_chrome::wrap_fill(
                 state,
                 window,
                 cx,
                 Input::new(state)
-                    .w(px(148.))
+                    .w_full()
                     .prefix(calendar_icon)
                     .suffix(chevron),
             ))
@@ -1923,7 +1920,7 @@ impl FinanceView {
             .p_2()
             .child(
                 v_flex()
-                    .w(px(320.))
+                    .w(px(392.))
                     .h_full()
                     .gap_2()
                     .child(Self::group(
@@ -1940,7 +1937,7 @@ impl FinanceView {
                             )
                             .child(Self::labeled(
                                 "Description:",
-                                Input::new(&self.description_input),
+                                Input::new(&self.description_input).w_full(),
                                 p,
                             ))
                             .child(
@@ -1957,11 +1954,11 @@ impl FinanceView {
                                     .child(
                                         div()
                                             .flex_1()
-                                            .min_w(px(120.))
-                                            .child(NumberInput::new(&self.amount_input)),
+                                            .min_w(px(140.))
+                                            .child(NumberInput::new(&self.amount_input).w_full()),
                                     )
                                     .child(
-                                        div().w(px(88.)).child(Select::new(&self.currency_select)),
+                                        div().w(px(80.)).child(Select::new(&self.currency_select)),
                                     ),
                             )
                             .child(
@@ -1975,16 +1972,22 @@ impl FinanceView {
                                             .text_color(p.text_secondary)
                                             .child("Date:"),
                                     )
-                                    .child(self.date_field(
-                                        "fin-date",
-                                        DateTarget::Entry,
-                                        &self.date_input,
-                                        window,
-                                        p,
-                                        cx,
-                                    )),
+                                    .child(
+                                        div().flex_1().min_w_0().child(self.date_field(
+                                            "fin-date",
+                                            DateTarget::Entry,
+                                            &self.date_input,
+                                            window,
+                                            p,
+                                            cx,
+                                        )),
+                                    ),
                             )
-                            .child(Self::labeled("Tags:", Input::new(&self.tag_input), p))
+                            .child(Self::labeled(
+                                "Tags:",
+                                Input::new(&self.tag_input).w_full(),
+                                p,
+                            ))
                             .child(
                                 Button::new("fin-add")
                                     .primary()
@@ -2143,23 +2146,23 @@ impl FinanceView {
                                     this.reload_transactions(cx);
                                 })),
                         )
-                        .child(self.date_field(
+                        .child(div().w(px(148.)).child(self.date_field(
                             "fin-filter-from",
                             DateTarget::FilterFrom,
                             &self.filter_from,
                             window,
                             p,
                             cx,
-                        ))
+                        )))
                         .child(div().text_sm().text_color(p.text_secondary).child("to"))
-                        .child(self.date_field(
+                        .child(div().w(px(148.)).child(self.date_field(
                             "fin-filter-to",
                             DateTarget::FilterTo,
                             &self.filter_to,
                             window,
                             p,
                             cx,
-                        )),
+                        ))),
                 )
             })
     }
@@ -2887,14 +2890,14 @@ impl FinanceView {
                                     .gap_2()
                                     .items_center()
                                     .child(div().text_sm().child("For"))
-                                    .child(self.date_field(
+                                    .child(div().w(px(148.)).child(self.date_field(
                                         "fin-rate-upd",
                                         DateTarget::RateUpdate,
                                         &self.rate_update_date,
                                         window,
                                         p,
                                         cx,
-                                    ))
+                                    )))
                                     .child(
                                         div()
                                             .w(px(130.))
@@ -3220,23 +3223,23 @@ impl FinanceView {
                         .child(Select::new(&self.chart_period_select)),
                 )
                 .child(div().text_sm().child("From:"))
-                .child(self.date_field(
+                .child(div().w(px(148.)).child(self.date_field(
                     "fin-chart-from",
                     DateTarget::ChartFrom,
                     &self.chart_from,
                     window,
                     p,
                     cx,
-                ))
+                )))
                 .child(div().text_sm().child("To:"))
-                .child(self.date_field(
+                .child(div().w(px(148.)).child(self.date_field(
                     "fin-chart-to",
                     DateTarget::ChartTo,
                     &self.chart_to,
                     window,
                     p,
                     cx,
-                ))
+                )))
                 .child(
                     Button::new("fin-chart-week")
                         .label("Last week")
