@@ -268,12 +268,9 @@ impl TrayMenuView {
         layout
     }
 
-    fn defer_viewport_refresh(&self, cx: &mut Context<Self>) {
-        let handle = self.window_handle;
-        cx.defer(move |cx| {
-            let _ = handle.update(cx, |_, window, cx| {
-                window.bounds_changed(cx);
-            });
+    fn flush_viewport(handle: AnyWindowHandle, cx: &mut App) {
+        let _ = handle.update(cx, |_, window, cx| {
+            window.bounds_changed(cx);
         });
     }
 
@@ -297,17 +294,29 @@ impl TrayMenuView {
         rects
     }
 
-    fn sync_layout(&mut self, cx: &mut Context<Self>) -> bool {
+    /// Apply HWND bounds and the rounded region for the current menu state.
+    ///
+    /// The returned flag is true when the native window size or position changed.
+    /// The caller must then invoke `window.bounds_changed` in the same turn,
+    /// after this view update releases the window.
+    fn sync_layout(&mut self) -> (bool, bool) {
+        let prev_bounds = self.layout.bounds;
         let next = self.calculate_layout();
         let bounds = self.placement.window_bounds(next.bounds);
         let window_resized = self.last_window_bounds != Some(bounds);
         let shrinking = self
             .last_window_bounds
             .is_some_and(|(_, _, width, height)| bounds.2 < width || bounds.3 < height);
+        self.layout = next;
+        if prev_bounds != next.bounds {
+            self.suppress_hover_leave = true;
+        }
+
         if shrinking {
-            let rects = self.region_rects(next, self.layout.bounds);
+            let rects = self.region_rects(next, prev_bounds);
             let _ = hsk_win::set_gpui_popup_regions(&self.window_title, &rects);
         }
+
         let positioned = if !window_resized {
             true
         } else {
@@ -324,20 +333,20 @@ impl TrayMenuView {
             ok
         };
         if !positioned {
-            return false;
+            return (false, window_resized);
         }
 
         let rects = self.region_rects(next, next.bounds);
         let region_applied = hsk_win::set_gpui_popup_regions(&self.window_title, &rects);
-        let geometry_changed = self.layout.bounds != next.bounds;
-        self.layout = next;
-        if geometry_changed {
-            self.suppress_hover_leave = true;
+        (region_applied, window_resized)
+    }
+
+    fn sync_layout_with_window(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (ok, resized) = self.sync_layout();
+        if resized {
+            window.bounds_changed(cx);
         }
-        if window_resized {
-            self.defer_viewport_refresh(cx);
-        }
-        region_applied
+        ok
     }
 
     fn clear_hover_suppression(&mut self) {
@@ -379,18 +388,27 @@ impl TrayMenuView {
             cx.background_executor()
                 .timer(Duration::from_millis(SUBMENU_DELAY_MS))
                 .await;
-            let _ = this.update(cx, |view, cx| {
-                if view.submenu_token != token || view.pending_submenu != Some(index) {
-                    return;
+            let _ = cx.update(|cx| {
+                let resized = this
+                    .update(cx, |view, cx| {
+                        if view.submenu_token != token || view.pending_submenu != Some(index) {
+                            return None;
+                        }
+                        view.open_submenu = Some(index);
+                        view.pending_submenu = None;
+                        view.bump_tooltip();
+                        view.tooltip = None;
+                        view.tooltip_owner = None;
+                        let (_, resized) = view.sync_layout();
+                        cx.notify();
+                        view.arm_hover_suppression(cx);
+                        resized.then_some(view.window_handle)
+                    })
+                    .ok()
+                    .flatten();
+                if let Some(handle) = resized {
+                    Self::flush_viewport(handle, cx);
                 }
-                view.open_submenu = Some(index);
-                view.pending_submenu = None;
-                view.bump_tooltip();
-                view.tooltip = None;
-                view.tooltip_owner = None;
-                let _ = view.sync_layout(cx);
-                cx.notify();
-                view.arm_hover_suppression(cx);
             });
         })
         .detach();
@@ -458,41 +476,52 @@ impl TrayMenuView {
             cx.background_executor()
                 .timer(Duration::from_millis(SUBMENU_CLOSE_MS))
                 .await;
-            let _ = this.update(cx, |view, cx| {
-                if view.submenu_token != token
-                    || view.submenu_hovered
-                    || view.identity.is_some()
-                    || view.cursor_keeps_submenu()
-                {
-                    return;
-                }
-                if view.open_submenu.take().is_some() {
-                    view.bump_tooltip();
-                    view.tooltip = None;
-                    view.tooltip_owner = None;
-                    let _ = view.sync_layout(cx);
-                    cx.notify();
-                    view.arm_hover_suppression(cx);
+            let _ = cx.update(|cx| {
+                let resized = this
+                    .update(cx, |view, cx| {
+                        if view.submenu_token != token
+                            || view.submenu_hovered
+                            || view.identity.is_some()
+                            || view.cursor_keeps_submenu()
+                        {
+                            return None;
+                        }
+                        if view.open_submenu.take().is_some() {
+                            view.bump_tooltip();
+                            view.tooltip = None;
+                            view.tooltip_owner = None;
+                            let (_, resized) = view.sync_layout();
+                            cx.notify();
+                            view.arm_hover_suppression(cx);
+                            resized.then_some(view.window_handle)
+                        } else {
+                            None
+                        }
+                    })
+                    .ok()
+                    .flatten();
+                if let Some(handle) = resized {
+                    Self::flush_viewport(handle, cx);
                 }
             });
         })
         .detach();
     }
 
-    fn hide_tooltip(&mut self, cx: &mut Context<Self>) {
+    fn hide_tooltip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.bump_tooltip();
         self.tooltip_owner = None;
         if self.tooltip.take().is_some() {
-            let _ = self.sync_layout(cx);
+            let _ = self.sync_layout_with_window(window, cx);
             self.arm_hover_suppression(cx);
         }
     }
 
-    fn hide_tooltip_for(&mut self, owner: &str, cx: &mut Context<Self>) {
+    fn hide_tooltip_for(&mut self, owner: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.tooltip_owner.as_deref() != Some(owner) {
             return;
         }
-        self.hide_tooltip(cx);
+        self.hide_tooltip(window, cx);
     }
 
     fn schedule_tooltip(
@@ -501,54 +530,64 @@ impl TrayMenuView {
         text: String,
         panel_x: f32,
         row_y: f32,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let token = self.bump_tooltip();
         self.tooltip_owner = Some(owner);
         if self.tooltip.take().is_some() {
-            let _ = self.sync_layout(cx);
+            let _ = self.sync_layout_with_window(window, cx);
             self.arm_hover_suppression(cx);
         }
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(TOOLTIP_DELAY_MS))
                 .await;
-            let _ = this.update(cx, |view, cx| {
-                if view.tooltip_token != token || view.identity.is_some() {
-                    return;
+            let _ = cx.update(|cx| {
+                let resized = this
+                    .update(cx, |view, cx| {
+                        if view.tooltip_token != token || view.identity.is_some() {
+                            return None;
+                        }
+                        let area = view.placement.logical_area();
+                        let width = (text.chars().count() as f32 * 6.6 + 16.)
+                            .clamp(80., 420.)
+                            .min(area.width);
+                        let height = 24.;
+                        let panel = view
+                            .layout
+                            .submenu
+                            .filter(|rect| (rect.x - panel_x).abs() < 0.5)
+                            .unwrap_or(view.layout.main);
+                        let left = panel.x - TOOLTIP_GAP - width;
+                        let right = panel.right() + TOOLTIP_GAP;
+                        let preferred_x = if left >= area.x { left } else { right };
+                        let scale = view.placement.scale;
+                        let x = snap_logical(
+                            preferred_x.clamp(area.x, (area.right() - width).max(area.x)),
+                            scale,
+                        );
+                        let y = snap_logical(
+                            row_y.clamp(area.y, (area.bottom() - height).max(area.y)),
+                            scale,
+                        );
+                        view.tooltip = Some(Tooltip {
+                            x,
+                            y,
+                            width,
+                            height,
+                            text,
+                        });
+                        let (_, resized) = view.sync_layout();
+                        cx.notify();
+                        view.arm_hover_suppression(cx);
+                        resized.then_some(view.window_handle)
+                    })
+                    .ok()
+                    .flatten();
+                if let Some(handle) = resized {
+                    Self::flush_viewport(handle, cx);
                 }
-                let area = view.placement.logical_area();
-                let width = (text.chars().count() as f32 * 6.6 + 16.)
-                    .clamp(80., 420.)
-                    .min(area.width);
-                let height = 24.;
-                let panel = view
-                    .layout
-                    .submenu
-                    .filter(|rect| (rect.x - panel_x).abs() < 0.5)
-                    .unwrap_or(view.layout.main);
-                let left = panel.x - TOOLTIP_GAP - width;
-                let right = panel.right() + TOOLTIP_GAP;
-                let preferred_x = if left >= area.x { left } else { right };
-                let scale = view.placement.scale;
-                let x = snap_logical(
-                    preferred_x.clamp(area.x, (area.right() - width).max(area.x)),
-                    scale,
-                );
-                let y = snap_logical(
-                    row_y.clamp(area.y, (area.bottom() - height).max(area.y)),
-                    scale,
-                );
-                view.tooltip = Some(Tooltip {
-                    x,
-                    y,
-                    width,
-                    height,
-                    text,
-                });
-                let _ = view.sync_layout(cx);
-                cx.notify();
-                view.arm_hover_suppression(cx);
             });
         })
         .detach();
@@ -573,6 +612,7 @@ impl TrayMenuView {
         bold: bool,
         x: f32,
         y: f32,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(item) = self.catalog.by_id(id) else {
@@ -642,7 +682,7 @@ impl TrayMenuView {
             entries,
             icon: clipboard_icon(),
         });
-        let _ = self.sync_layout(cx);
+        let _ = self.sync_layout_with_window(window, cx);
     }
 
     fn activate_leaf(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -690,9 +730,9 @@ impl TrayMenuView {
         hovered: bool,
         palette: Palette,
         cx: &mut Context<Self>,
-        on_hover: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
+        on_hover: impl Fn(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static,
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-        on_middle: impl Fn(&mut Self, Point<Pixels>, &mut Context<Self>) + 'static,
+        on_middle: impl Fn(&mut Self, Point<Pixels>, &mut Window, &mut Context<Self>) + 'static,
     ) -> AnyElement {
         let title = if item.bold {
             format!("★ {}", item.title)
@@ -715,17 +755,17 @@ impl TrayMenuView {
             .cursor_pointer()
             .when(hovered, |el| el.bg(palette.hover))
             .hover(|style| style.bg(palette.hover))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                on_hover(this, *hovered, cx);
+            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                on_hover(this, *hovered, window, cx);
             }))
             .on_click(cx.listener(move |this, _, window, cx| {
                 on_click(this, window, cx);
             }))
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    on_middle(this, event.position, cx);
+                    on_middle(this, event.position, window, cx);
                 }),
             )
             .child(
@@ -843,12 +883,12 @@ impl TrayMenuView {
                 hovered,
                 palette,
                 cx,
-                move |this, hovered, cx| {
+                move |this, hovered, window, cx| {
                     if this.identity.is_some() {
                         return;
                     }
                     if hovered {
-                        this.hide_tooltip(cx);
+                        this.hide_tooltip(window, cx);
                         if main {
                             this.submenu_hovered = false;
                             if is_submenu {
@@ -862,6 +902,7 @@ impl TrayMenuView {
                                             text,
                                             tip_x,
                                             row_top,
+                                            window,
                                             cx,
                                         );
                                     }
@@ -874,6 +915,7 @@ impl TrayMenuView {
                                     text,
                                     tip_x,
                                     row_top,
+                                    window,
                                     cx,
                                 );
                             }
@@ -887,7 +929,7 @@ impl TrayMenuView {
                             this.pending_submenu = None;
                             this.bump_submenu();
                         }
-                        this.hide_tooltip_for(&leave_owner, cx);
+                        this.hide_tooltip_for(&leave_owner, window, cx);
                         let _ = leave_id;
                         cx.notify();
                     }
@@ -901,14 +943,14 @@ impl TrayMenuView {
                         this.open_submenu = Some(index);
                         this.tooltip = None;
                         this.tooltip_owner = None;
-                        let _ = this.sync_layout(cx);
+                        let _ = this.sync_layout_with_window(window, cx);
                         cx.notify();
                         this.arm_hover_suppression(cx);
                     } else if !click_id.is_empty() {
                         this.activate_leaf(click_id.clone(), window, cx);
                     }
                 },
-                move |this, position, cx| {
+                move |this, position, window, cx| {
                     if is_submenu || middle_id.is_empty() || middle_id == "OnExit" {
                         return;
                     }
@@ -916,7 +958,7 @@ impl TrayMenuView {
                     let local_y: f32 = position.y.into();
                     let x = local_x + this.layout.bounds.x;
                     let y = local_y + this.layout.bounds.y;
-                    this.open_identity(&middle_id, &leaf_title, leaf_bold, x, y, cx);
+                    this.open_identity(&middle_id, &leaf_title, leaf_bold, x, y, window, cx);
                     this.arm_hover_suppression(cx);
                     cx.notify();
                 },
@@ -932,7 +974,7 @@ impl TrayMenuView {
                 false,
                 palette,
                 cx,
-                |this, hovered, cx| {
+                |this, hovered, _window, cx| {
                     if this.identity.is_some() {
                         return;
                     }
@@ -944,7 +986,7 @@ impl TrayMenuView {
                 |this, window, cx| {
                     this.activate_leaf("OnExit".into(), window, cx);
                 },
-                |_, _, _| {},
+                |_, _, _, _| {},
             ));
         }
         div()
@@ -1019,7 +1061,7 @@ impl Render for TrayMenuView {
                     return;
                 }
                 if this.identity.take().is_some() {
-                    let _ = this.sync_layout(cx);
+                    let _ = this.sync_layout_with_window(window, cx);
                     cx.notify();
                     this.arm_hover_suppression(cx);
                 } else {
@@ -1028,9 +1070,9 @@ impl Render for TrayMenuView {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, _, window, cx| {
                     if this.identity.take().is_some() {
-                        let _ = this.sync_layout(cx);
+                        let _ = this.sync_layout_with_window(window, cx);
                         cx.notify();
                         this.arm_hover_suppression(cx);
                     }
@@ -1139,11 +1181,11 @@ fn identity_panel(
                 .hover(|style| style.bg(palette.hover))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
+                    cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
                         this.identity = None;
-                        let _ = this.sync_layout(cx);
+                        let _ = this.sync_layout_with_window(window, cx);
                         cx.notify();
                         this.arm_hover_suppression(cx);
                     }),
@@ -1394,11 +1436,11 @@ pub fn show(cx: &mut App, cursor_x: i32, cursor_y: i32) {
                 return;
             }
             let positioned = view.update(cx, |view, cx| {
-                let ok = view.sync_layout(cx);
+                let (ok, _) = view.sync_layout();
                 view.refresh_dpi();
-                let placed = ok && view.sync_layout(cx);
+                let (placed, _) = view.sync_layout();
                 cx.notify();
-                placed
+                ok && placed
             });
             if !positioned {
                 eprintln!("tray menu: failed to place the popup window");
@@ -1413,11 +1455,15 @@ pub fn show(cx: &mut App, cursor_x: i32, cursor_y: i32) {
             }
             let _ = hsk_win::show_gpui_window(&window_title);
             let _ = hsk_win::activate_gpui_window(&window_title);
-            let _ = view.update(cx, |view, cx| {
+            let resized = view.update(cx, |view, cx| {
                 view.refresh_dpi();
-                let _ = view.sync_layout(cx);
+                let (_, resized) = view.sync_layout();
                 cx.notify();
+                resized
             });
+            if resized {
+                TrayMenuView::flush_viewport(handle, cx);
+            }
             let focus = view.read(cx).focus.clone();
             let _ = handle.update(cx, |_, window, cx| {
                 window.focus(&focus, cx);

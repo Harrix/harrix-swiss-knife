@@ -21,8 +21,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetCursorPos, GetWindowLongW, GetWindowTextW,
     GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, SetWindowLongW, SetWindowPos,
     ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
-    WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
+    SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_BORDER,
+    WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_POPUP,
+    WS_THICKFRAME,
 };
 
 struct FindByTitle {
@@ -303,7 +304,7 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     Some((point.x, point.y))
 }
 
-/// Position a GPUI popup without changing its visibility.
+/// Position a GPUI popup without changing its visibility or forcing a stale redraw.
 pub fn position_gpui_popup(title: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
     let Some(hwnd) = gpui_hwnd_for_title(title) else {
         return false;
@@ -316,7 +317,7 @@ pub fn position_gpui_popup(title: &str, x: i32, y: i32, width: i32, height: i32)
             y,
             width.max(1),
             height.max(1),
-            SWP_NOACTIVATE,
+            SWP_NOACTIVATE | SWP_NOREDRAW,
         )
         .is_ok()
     }
@@ -382,7 +383,7 @@ pub fn set_gpui_popup_regions(title: &str, rects: &[(i32, i32, i32, i32, i32)]) 
     };
     unsafe {
         let Some(&(left, top, right, bottom, radius)) = rects.first() else {
-            return SetWindowRgn(hwnd, None, true) != 0;
+            return SetWindowRgn(hwnd, None, false) != 0;
         };
         let diameter = (radius * 2).max(1);
         let region = CreateRoundRectRgn(
@@ -417,7 +418,8 @@ pub fn set_gpui_popup_regions(title: &str, rects: &[(i32, i32, i32, i32, i32)]) 
                 return false;
             }
         }
-        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+        // GPUI presents the new frame after the region and HWND bounds match.
+        if SetWindowRgn(hwnd, Some(region), false) == 0 {
             let _ = DeleteObject(region.into());
             return false;
         }
