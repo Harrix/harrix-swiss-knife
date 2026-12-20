@@ -17,6 +17,7 @@ gpui-kit = { workspace = true, features = ["tree-sitter-python"] }
 harrix-rslib.workspace = true
 hsk-win.workspace = true
 image = { workspace = true, features = ["png", "jpeg", "webp", "avif"] }
+png = "0.18"
 parking_lot.workspace = true
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde.workspace = true
@@ -38,6 +39,8 @@ windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Media",
     "Win32_Media_Multimedia",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
 ] }

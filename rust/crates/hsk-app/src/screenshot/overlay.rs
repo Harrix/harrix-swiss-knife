@@ -21,6 +21,14 @@ const SELECT: u32 = 0x0000_AEFF;
 pub enum OverlayResult {
     Cancel,
     Captured(ShotImage),
+    Region {
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        origin_x: i32,
+        origin_y: i32,
+    },
     Arrange,
     Retake { keep_windows: bool },
 }
@@ -33,6 +41,7 @@ pub struct OverlayOptions {
     pub keep_windows: bool,
     pub adjust: bool,
     pub guides: bool,
+    pub pick_region: bool,
 }
 
 pub struct OverlayView {
@@ -93,6 +102,21 @@ impl OverlayView {
             return;
         };
         if w < 2 || h < 2 {
+            return;
+        }
+        if self.options.pick_region {
+            self.finish(
+                OverlayResult::Region {
+                    x,
+                    y,
+                    w,
+                    h,
+                    origin_x: self.origin_x,
+                    origin_y: self.origin_y,
+                },
+                window,
+                cx,
+            );
             return;
         }
         let Some(crop) = self.canvas.crop(x, y, w, h) else {

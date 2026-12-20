@@ -19,15 +19,47 @@ pub fn run(
     note: Option<String>,
     ask_note: bool,
 ) {
+    run_paths(
+        cx,
+        project_root,
+        dark,
+        action_id,
+        vec![image_path],
+        note,
+        ask_note,
+    );
+}
+
+/// Run an Images AI / OCR action on one or more files.
+pub fn run_paths(
+    cx: &mut gpui_kit::App,
+    project_root: PathBuf,
+    dark: bool,
+    action_id: &str,
+    image_paths: Vec<PathBuf>,
+    note: Option<String>,
+    ask_note: bool,
+) {
+    if image_paths.is_empty() {
+        return;
+    }
     let action = action_id.to_string();
     cx.spawn(async move |cx| {
         let root = project_root.clone();
-        let path = image_path.clone();
+        let paths = image_paths.clone();
         let action_for_job = action.clone();
         let note_for_job = note.clone();
         let outcome = cx
             .background_executor()
-            .spawn(async move { execute(&root, &action_for_job, &path, note_for_job.as_deref(), ask_note) })
+            .spawn(async move {
+                execute_many(
+                    &root,
+                    &action_for_job,
+                    &paths,
+                    note_for_job.as_deref(),
+                    ask_note,
+                )
+            })
             .await;
         let _ = cx.update(|cx| match outcome {
             Ok((title, text)) => text_result::show_text(cx, dark, &title, &text),
@@ -37,6 +69,49 @@ pub fn run(
     .detach();
 }
 
+fn execute_many(
+    project_root: &Path,
+    action_id: &str,
+    image_paths: &[PathBuf],
+    note: Option<&str>,
+    ask_note: bool,
+) -> Result<(String, String)> {
+    let mut sections = Vec::new();
+    for (index, path) in image_paths.iter().enumerate() {
+        let (_title, text) = execute(project_root, action_id, path, note, ask_note)?;
+        if image_paths.len() > 1 {
+            sections.push(format!(
+                "[{}/{}] {}\n{text}",
+                index + 1,
+                image_paths.len(),
+                path.display()
+            ));
+        } else {
+            sections.push(text);
+        }
+    }
+    let title = match action_id {
+        "OnAskScreenshotWithAI" => "Ask AI",
+        "OnRecognizeTextWithAI" | "OnRecognizeTextWithOcr" => "Recognize text",
+        "OnRecognizeTableWithAI" => "Recognize table",
+        "OnScreenshotRegionTranslate" => "OCR + translate",
+        other => other,
+    };
+    let joined = if matches!(
+        action_id,
+        "OnRecognizeTextWithAI" | "OnRecognizeTextWithOcr"
+    ) {
+        sections
+            .iter()
+            .map(|section| section.trim().to_string())
+            .collect::<Vec<_>>()
+            .join("\n\n---\n\n")
+    } else {
+        sections.join("\n\n")
+    };
+    Ok((title.into(), joined))
+}
+
 fn execute(
     project_root: &Path,
     action_id: &str,
@@ -44,8 +119,10 @@ fn execute(
     note: Option<&str>,
     ask_note: bool,
 ) -> Result<(String, String)> {
-    let bytes = std::fs::read(image_path).with_context(|| format!("read {}", image_path.display()))?;
-    let image: ImagePart = (bytes, "image/png".into());
+    let bytes =
+        std::fs::read(image_path).with_context(|| format!("read {}", image_path.display()))?;
+    let mime = mime_for(image_path);
+    let image: ImagePart = (bytes, mime);
     match action_id {
         "OnAskScreenshotWithAI" => {
             let note = if ask_note {
@@ -65,7 +142,7 @@ fn execute(
         "OnRecognizeTextWithAI" => {
             let prompt = ai::build_prompt(project_root, "image_ocr_to_markdown", &[])?;
             let answer = ai::ask(project_root, &prompt, &[image], None)?;
-            Ok(("Recognize text".into(), markdown_or_empty(&answer)))
+            Ok(("Recognize text".into(), ocr_text_to_markdown(&answer)))
         }
         "OnRecognizeTableWithAI" => {
             let prompt = table_prompt(project_root)?;
@@ -75,7 +152,7 @@ fn execute(
         }
         "OnRecognizeTextWithOcr" => {
             let text = ocr::recognize_file(image_path)?;
-            Ok(("OCR".into(), markdown_or_empty(&text)))
+            Ok(("OCR".into(), ocr_text_to_markdown(&text)))
         }
         "OnScreenshotRegionTranslate" => {
             let code = ai::local_language_code(project_root);
@@ -92,13 +169,36 @@ fn execute(
     }
 }
 
-fn markdown_or_empty(text: &str) -> String {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
+fn ocr_text_to_markdown(text: &str) -> String {
+    let paragraphs: Vec<&str> = text
+        .split('\n')
+        .map(str::trim)
+        .filter(|paragraph| !paragraph.is_empty())
+        .collect();
+    if paragraphs.is_empty() {
         "_No text recognized._".into()
     } else {
-        trimmed.to_string()
+        paragraphs.join("\n\n")
     }
+}
+
+fn mime_for(path: &Path) -> String {
+    match path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "tif" | "tiff" => "image/tiff",
+        "avif" => "image/avif",
+        _ => "image/png",
+    }
+    .into()
 }
 
 fn table_prompt(project_root: &Path) -> Result<String> {
@@ -148,7 +248,11 @@ fn table_as_tsv(answer: &str) -> String {
                 .map(|cell| {
                     cell.as_str()
                         .map(ToOwned::to_owned)
-                        .or_else(|| cell.get("text").and_then(Value::as_str).map(ToOwned::to_owned))
+                        .or_else(|| {
+                            cell.get("text")
+                                .and_then(Value::as_str)
+                                .map(ToOwned::to_owned)
+                        })
                         .unwrap_or_else(|| cell.to_string())
                 })
                 .collect::<Vec<_>>()

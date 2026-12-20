@@ -25,6 +25,7 @@ mod icons_model;
 mod icons_thumbs;
 mod icons_window;
 mod image_actions;
+mod images;
 mod ipc;
 mod maintenance;
 mod markdown_choice;
@@ -607,32 +608,6 @@ fn toggle_quick_launcher(cx: &mut App) {
     .detach();
 }
 
-fn run_native_image_action(cx: &mut App, action_id: &str) {
-    let Some(globals) = cx.try_global::<AppGlobals>() else {
-        return;
-    };
-    let root = globals.project_root();
-    let dark = globals.dark();
-    let action = action_id.to_string();
-    let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: true,
-        prompt: Some("Select images".into()),
-    });
-    cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = rx.await else {
-            return;
-        };
-        let _ = cx.update(|cx| {
-            for path in paths {
-                crate::image_actions::run(cx, root.clone(), dark, &action, path, None, false);
-            }
-        });
-    })
-    .detach();
-}
-
 pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     if let Some(globals) = cx.try_global::<AppGlobals>() {
         native_prefs::record_gui(&globals.project_root(), action_id);
@@ -682,44 +657,7 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
         toggle_quick_launcher(cx);
         return;
     }
-    if action_id == "OnScreenshotRegion" {
-        screenshot::start_capture(
-            cx,
-            screenshot::CaptureRequest {
-                preview: true,
-                ocr_translate: false,
-            },
-        );
-        return;
-    }
-    if action_id == "OnScreenshotRegionClipboard" {
-        screenshot::start_capture(
-            cx,
-            screenshot::CaptureRequest {
-                preview: false,
-                ocr_translate: false,
-            },
-        );
-        return;
-    }
-    if action_id == "OnScreenshotRegionTranslate" {
-        screenshot::start_capture(
-            cx,
-            screenshot::CaptureRequest {
-                preview: false,
-                ocr_translate: true,
-            },
-        );
-        return;
-    }
-    if matches!(
-        action_id,
-        "OnAskScreenshotWithAI"
-            | "OnRecognizeTextWithAI"
-            | "OnRecognizeTableWithAI"
-            | "OnRecognizeTextWithOcr"
-    ) {
-        run_native_image_action(cx, action_id);
+    if images::run(cx, action_id) {
         return;
     }
     if action_id == "OnNewMarkdown" {

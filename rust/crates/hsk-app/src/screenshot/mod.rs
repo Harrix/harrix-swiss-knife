@@ -52,8 +52,54 @@ pub fn start_capture(cx: &mut App, request: CaptureRequest) {
             keep_windows,
             adjust: false,
             guides: false,
+            pick_region: false,
         },
         request,
+    });
+    begin_pass(cx, true);
+}
+
+type RegionCallback = Arc<dyn Fn(&mut App, Option<(i32, i32, i32, i32)>) + Send + Sync>;
+
+struct RegionPickState {
+    then: RegionCallback,
+}
+
+impl Global for RegionPickState {}
+
+/// Select a screen rectangle without capturing pixels (used by Record region).
+pub fn pick_region(
+    cx: &mut App,
+    then: impl Fn(&mut App, Option<(i32, i32, i32, i32)>) + Send + Sync + 'static,
+) {
+    if cx
+        .try_global::<ScreenshotState>()
+        .is_some_and(|state| state.busy)
+    {
+        then(cx, None);
+        return;
+    }
+    cx.set_global(RegionPickState {
+        then: Arc::new(then),
+    });
+    cx.set_global(ScreenshotState {
+        busy: true,
+        hidden: Vec::new(),
+        preview: cx
+            .try_global::<ScreenshotState>()
+            .and_then(|state| state.preview.clone()),
+        options: OverlayOptions {
+            clipboard_only: true,
+            ocr_translate: false,
+            keep_windows: true,
+            adjust: true,
+            guides: false,
+            pick_region: true,
+        },
+        request: CaptureRequest {
+            preview: false,
+            ocr_translate: false,
+        },
     });
     begin_pass(cx, true);
 }
@@ -139,7 +185,21 @@ fn open_overlay(cx: &mut App, grabs: Vec<(hsk_win::ScreenInfo, hsk_win::Captured
 
 fn handle_overlay(cx: &mut App, result: OverlayResult) {
     match result {
-        OverlayResult::Cancel => finish_session(cx, None),
+        OverlayResult::Cancel => {
+            finish_region_pick(cx, None);
+            finish_session(cx, None);
+        }
+        OverlayResult::Region {
+            x,
+            y,
+            w,
+            h,
+            origin_x,
+            origin_y,
+        } => {
+            finish_region_pick(cx, Some((origin_x + x, origin_y + y, w, h)));
+            finish_session(cx, None);
+        }
         OverlayResult::Arrange => open_arrange(cx),
         OverlayResult::Retake { keep_windows } => {
             restore_hidden(cx);
@@ -302,6 +362,14 @@ fn show_preview(
         }
     })
     .detach();
+}
+
+fn finish_region_pick(cx: &mut App, region: Option<(i32, i32, i32, i32)>) {
+    if let Some(state) = cx.try_global::<RegionPickState>() {
+        let then = Arc::clone(&state.then);
+        cx.remove_global::<RegionPickState>();
+        then(cx, region);
+    }
 }
 
 fn restore_hidden(cx: &mut App) {

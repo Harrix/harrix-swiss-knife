@@ -26,6 +26,9 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
     if crate::icons_actions::run(cx, action_id) {
         return true;
     }
+    if crate::images::run(cx, action_id) {
+        return true;
+    }
     match action_id {
         "OnCommands" => {
             crate::show_or_open_window(cx);
@@ -51,31 +54,6 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             crate::show_or_open_maintenance_window(cx);
             true
         }
-        "OnOpenImages" => {
-            open_temp_folder(cx, &root, dark, "images", "Open folder images");
-            true
-        }
-        "OnOpenOptimizedImages" => {
-            open_temp_folder(
-                cx,
-                &root,
-                dark,
-                "optimized_images",
-                "Open folder optimized_images",
-            );
-            true
-        }
-        "OnClearImages" => {
-            show_bg(cx, dark, "Clear images", {
-                let root = root.clone();
-                move || clear_images(&root)
-            });
-            true
-        }
-        "OnOpenPhotosInViewer" => {
-            show_now(cx, dark, "Open photos", open_photos(&root));
-            true
-        }
         "OnMoveMdIntoNamedFolders"
         | "OnCheckMd"
         | "OnBeautifyMd"
@@ -97,24 +75,8 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
         | "OnNewUvProject"
         | "OnNewUvNotebook"
         | "OnPublishPythonLibrary"
-        | "OnOptimizeDialogReplace"
         | "OnOptimizeSelectedImages" => {
             run_folder_action(cx, root, dark, action_id);
-            true
-        }
-        "OnOptimize" | "OnOptimizeQuality" | "OnOptimizeResize" => {
-            run_optimize(cx, root, dark, action_id);
-            true
-        }
-        "OnOptimizeSingleImage"
-        | "OnConvertAvifToJpg"
-        | "OnConvertAvifToPng"
-        | "OnConvertMp4ToGif" => {
-            run_file_action(cx, root, dark, action_id);
-            true
-        }
-        "OnOptimizeClipboard" | "OnOptimizeClipboardDialog" => {
-            optimize_clipboard(cx, root, dark, action_id == "OnOptimizeClipboardDialog");
             true
         }
         "OnIncreaseHeadingLevelContent" | "OnDecreaseHeadingLevelContent" => {
@@ -127,10 +89,6 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
         | "OnAddRussianWordFormsWithAI"
         | "OnSpeechToTextWithAI" => {
             run_text_ai(cx, root, dark, action_id);
-            true
-        }
-        "OnRecordRegion" => {
-            record_region(cx, root, dark);
             true
         }
         "OnCheckPythonProjects" => {
@@ -197,10 +155,6 @@ fn clipboard_text(cx: &App) -> String {
     String::new()
 }
 
-fn show_now(cx: &mut App, dark: bool, title: &str, text: String) {
-    crate::text_result::show_text(cx, dark, title, &text);
-}
-
 fn show_bg(cx: &mut App, dark: bool, title: &str, job: impl FnOnce() -> String + Send + 'static) {
     let title = title.to_string();
     cx.spawn(async move |cx| {
@@ -235,26 +189,6 @@ fn pick_folder_then(
     .detach();
 }
 
-fn pick_files_then(
-    cx: &mut App,
-    prompt: &str,
-    then: impl FnOnce(&mut App, Vec<PathBuf>) + 'static,
-) {
-    let rx = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: true,
-        prompt: Some(prompt.to_string().into()),
-    });
-    cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = rx.await else {
-            return;
-        };
-        let _ = cx.update(|cx| then(cx, paths));
-    })
-    .detach();
-}
-
 fn cfg(root: &Path) -> Value {
     crate::config::load_app_config(root).unwrap_or(Value::Null)
 }
@@ -277,55 +211,6 @@ fn cfg_list(root: &Path, key: &str) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-fn open_path(path: &Path) -> String {
-    match harrix_rslib::file::open_file_or_folder(path) {
-        Ok(()) => format!("Opened {}", path.display()),
-        Err(err) => format!("❌ {err}"),
-    }
-}
-
-fn open_temp_folder(cx: &mut App, root: &Path, dark: bool, name: &str, title: &str) {
-    let path = root.join("temp").join(name);
-    let _ = std::fs::create_dir_all(&path);
-    show_now(cx, dark, title, open_path(&path));
-}
-
-fn open_photos(root: &Path) -> String {
-    let viewer = cfg_str(root, "path_image_viewer");
-    let photos = cfg_str(root, "path_photos");
-    if viewer.is_empty() || photos.is_empty() {
-        return "❌ path_image_viewer or path_photos is not set.".into();
-    }
-    match Command::new(&viewer).arg(&photos).spawn() {
-        Ok(_) => format!("Opened {photos} in {viewer}"),
-        Err(err) => format!("❌ {err}"),
-    }
-}
-
-fn clear_dir_contents(path: &Path) {
-    if let Ok(entries) = std::fs::read_dir(path) {
-        for entry in entries.flatten() {
-            let child = entry.path();
-            if child.is_dir() {
-                let _ = std::fs::remove_dir_all(&child);
-            } else {
-                let _ = std::fs::remove_file(&child);
-            }
-        }
-    }
-}
-
-fn clear_images(root: &Path) -> String {
-    let mut lines = Vec::new();
-    for name in ["images", "optimized_images"] {
-        let path = root.join("temp").join(name);
-        let _ = std::fs::create_dir_all(&path);
-        clear_dir_contents(&path);
-        lines.push(format!("Folder `{}` is clean.", path.display()));
-    }
-    lines.join("\n")
 }
 
 fn run_cmd(cwd: Option<&Path>, program: &str, args: &[&str]) -> String {
@@ -429,7 +314,6 @@ fn folder_job(root: &Path, id: &str, folder: &Path) -> String {
             harrix_rslib::py::create_uv_new_notebook("new-notebook", folder, "cursor", "")
         }
         "OnPublishPythonLibrary" => run_cmd(Some(folder), "uv", &["publish"]),
-        "OnOptimizeDialogReplace" => optimize_tree(root, folder, false, None),
         _ => format!("No folder job for {id}"),
     }
 }
@@ -538,27 +422,6 @@ fn list_movies_books(folder: &Path) -> String {
         String::new()
     });
     lines.join("\n")
-}
-
-fn run_optimize(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
-    if action_id == "OnOptimizeResize" {
-        crate::text_result::prompt_text(cx, dark, "Max image side", "1920", move |cx, text| {
-            let max = text.trim().parse::<i32>().ok();
-            let root = root.clone();
-            show_bg(cx, dark, "Optimize resize", move || {
-                optimize_temp(&root, false, max)
-            });
-        });
-        return;
-    }
-    let quality = action_id == "OnOptimizeQuality";
-    show_bg(cx, dark, action_id, move || {
-        optimize_temp(&root, quality, None)
-    });
-}
-
-fn optimize_temp(root: &Path, quality: bool, max_size: Option<i32>) -> String {
-    optimize_tree(root, &root.join("temp/images"), quality, max_size)
 }
 
 fn optimize_tree(root: &Path, folder: &Path, quality: bool, max_size: Option<i32>) -> String {
@@ -673,86 +536,6 @@ fn optimize_one(
     }
 }
 
-fn run_file_action(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
-    let id = action_id.to_string();
-    pick_files_then(cx, "Select files", move |cx, files| {
-        let job_id = id.clone();
-        show_bg(cx, dark, &id, move || file_job(&root, &job_id, &files));
-    });
-}
-
-fn file_job(root: &Path, id: &str, files: &[PathBuf]) -> String {
-    let mut lines = Vec::new();
-    for file in files {
-        let parent = file.parent().unwrap_or(Path::new("."));
-        let msg = match id {
-            "OnOptimizeSingleImage" => {
-                optimize_one(root, file, parent, false, None).unwrap_or_else(|e| e)
-            }
-            "OnConvertAvifToJpg" => convert_with_ffmpeg(root, file, "jpg"),
-            "OnConvertAvifToPng" => convert_with_ffmpeg(root, file, "png"),
-            "OnConvertMp4ToGif" => convert_with_ffmpeg(root, file, "gif"),
-            _ => format!("No file job for {id}"),
-        };
-        lines.push(msg);
-    }
-    lines.join("\n")
-}
-
-fn convert_with_ffmpeg(root: &Path, source: &Path, ext: &str) -> String {
-    let dest = source.with_extension(ext);
-    let ffmpeg = root.join("ffmpeg.exe");
-    let msg = run_cmd(
-        None,
-        &ffmpeg.to_string_lossy(),
-        &[
-            "-y",
-            "-i",
-            &source.to_string_lossy(),
-            &dest.to_string_lossy(),
-        ],
-    );
-    if dest.is_file() {
-        format!("{} → {}", source.display(), dest.display())
-    } else {
-        msg
-    }
-}
-
-fn optimize_clipboard(cx: &mut App, root: PathBuf, dark: bool, ask_name: bool) {
-    let Some((bytes, mime)) = crate::clipboard_image::read_image(cx) else {
-        show_now(
-            cx,
-            dark,
-            "Optimize clipboard",
-            "❌ No image found in the clipboard".into(),
-        );
-        return;
-    };
-    let start = if ask_name { "clipboard" } else { "clipboard" };
-    let run = move |name: String| {
-        let root = root.clone();
-        move || {
-            let images = root.join("temp/images");
-            let optimized = root.join("temp/optimized_images");
-            let _ = std::fs::create_dir_all(&images);
-            let ext = if mime.contains("jpeg") { "jpg" } else { "png" };
-            let src = images.join(format!("{name}.{ext}"));
-            let _ = std::fs::write(&src, &bytes);
-            optimize_one(&root, &src, &optimized, false, None).unwrap_or_else(|e| e)
-        }
-    };
-    if ask_name {
-        crate::text_result::prompt_text(cx, dark, "Optimized file name", start, move |cx, name| {
-            let job = run(name.trim().to_string());
-            show_bg(cx, dark, "Optimize clipboard", job);
-        });
-    } else {
-        let job = run(start.into());
-        show_bg(cx, dark, "Optimize clipboard", job);
-    }
-}
-
 fn run_text_ai(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
     let id = action_id.to_string();
     if id == "OnFixTextWithAIFromClipboard" {
@@ -806,37 +589,6 @@ fn speech_to_text(root: &Path) -> String {
         },
         Err(err) => format!("❌ {err:#}"),
     }
-}
-
-fn record_region(cx: &mut App, root: PathBuf, dark: bool) {
-    show_bg(cx, dark, "Record region", move || {
-        let videos = root.join("temp/videos");
-        let _ = std::fs::create_dir_all(&videos);
-        let stamp = crate::soft_calendar::CivilDate::today().format();
-        let out = videos.join(format!("record-{stamp}.mp4"));
-        let ffmpeg = root.join("ffmpeg.exe");
-        run_cmd(
-            None,
-            &ffmpeg.to_string_lossy(),
-            &[
-                "-y",
-                "-f",
-                "gdigrab",
-                "-framerate",
-                "30",
-                "-t",
-                "15",
-                "-i",
-                "desktop",
-                &out.to_string_lossy(),
-            ],
-        );
-        if out.is_file() {
-            format!("Recording saved: {}", out.display())
-        } else {
-            "❌ Recording failed".into()
-        }
-    });
 }
 
 fn check_python_projects(root: &Path) -> String {

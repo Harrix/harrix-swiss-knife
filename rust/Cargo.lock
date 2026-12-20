@@ -3459,6 +3459,7 @@ dependencies = [
  "lopdf",
  "md-5 0.10.6",
  "parking_lot",
+ "png",
  "rusqlite",
  "serde",
  "serde_json",
