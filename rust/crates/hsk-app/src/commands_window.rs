@@ -6,7 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::IconName;
 use gpui_kit::component::Sizable as _;
@@ -156,7 +156,6 @@ pub struct CommandsView {
     search: Entity<InputState>,
     query: String,
     focused_section: Option<String>,
-    status: String,
     dark: bool,
     newest_first: bool,
     show_on_startup: bool,
@@ -193,8 +192,7 @@ impl CommandsView {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     if let Some(first) = this.visible_items().into_iter().next() {
                         let id = first.id.clone();
-                        let title = first.title.clone();
-                        this.run_action(&id, &title, cx);
+                        this.run_action(&id, cx);
                     }
                 } else {
                     cx.notify();
@@ -212,7 +210,6 @@ impl CommandsView {
             search,
             query: String::new(),
             focused_section: None,
-            status: String::new(),
             dark,
             newest_first: prefs.newest_first(),
             show_on_startup: prefs.show_on_startup,
@@ -346,15 +343,11 @@ impl CommandsView {
         cx.notify();
     }
 
-    fn run_action(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
-        self.status = format!("Running {title}…");
+    fn run_action(&mut self, id: &str, cx: &mut Context<Self>) {
         let id = id.to_string();
-        let title = title.to_string();
-        cx.notify();
         cx.spawn(async move |this, cx| {
             let _ = cx.update(|cx| crate::run_action_id(cx, &id));
             let _ = this.update(cx, |this, cx| {
-                this.status = format!("Ran {title}");
                 if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
                     this.recent_ids = crate::native_prefs::recent_ids(&globals.project_root(), 8);
                 }
@@ -486,7 +479,44 @@ impl CommandsView {
             )
     }
 
-    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn sidebar_list_width(&self, window: &Window) -> f32 {
+        let font_size = window.rem_size() * 0.875;
+        let run_font = font(crate::fonts::UI_FONT_FAMILY);
+        let mut max_text = 0.0_f32;
+        let mut consider = |text: &str, chrome: f32| {
+            let run = TextRun {
+                len: text.len(),
+                font: run_font.clone(),
+                color: black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let line = window
+                .text_system()
+                .shape_line(SharedString::from(text.to_string()), font_size, &[run], None);
+            max_text = max_text.max(chrome + f32::from(line.width));
+        };
+        // List padding, row indent, icon, gap, and a gutter for the vertical scrollbar.
+        let row_chrome = 8. + 8. + 20. + 8. + 18. + 8. + 14.;
+        for item in self.visible_items() {
+            consider(&item.title, row_chrome);
+        }
+        for group in self.list_groups() {
+            consider(&format!("{group} ({})", self.group_count(&group)), 8. + 8. + 16.);
+        }
+        max_text.max(SIDEBAR_W)
+    }
+
+    fn group_count(&self, group: &str) -> usize {
+        self.catalog
+            .filtered(&self.query)
+            .into_iter()
+            .filter(|item| item.display_group() == group)
+            .count()
+    }
+
+    fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let groups = self.list_groups();
         let focused = self.focused_section.clone();
@@ -499,10 +529,12 @@ impl CommandsView {
             format!("{visible} of {total} commands")
         };
 
+        // Explicit width follows the longest visible command so the pane can scroll sideways.
+        let list_w = self.sidebar_list_width(window);
         let mut list = v_flex()
             .id("sidebar-list")
-            .w_full()
-            .flex_shrink_0()
+            .w(px(list_w))
+            .flex_none()
             .gap_0p5()
             .p_2();
 
@@ -589,16 +621,19 @@ impl CommandsView {
                             .id("sidebar-scroll")
                             .size_full()
                             .flex()
-                            .flex_col()
-                            .overflow_y_scroll()
+                            .flex_row()
+                            .items_start()
+                            .overflow_scroll()
                             .track_scroll(&self.sidebar_scroll)
-                            .child(list.flex_none()),
+                            .child(list),
                     )
                     .child(
                         div()
                             .absolute()
                             .inset_0()
-                            .child(Scrollbar::vertical(&self.sidebar_scroll)),
+                            .child(
+                                Scrollbar::new(&self.sidebar_scroll).mode(ScrollbarMode::Always),
+                            ),
                     ),
             )
             .child(
@@ -635,6 +670,7 @@ impl CommandsView {
         h_flex()
             .id(SharedString::from(format!("sec-{label}")))
             .flex_shrink_0()
+            .min_w_full()
             .px_2()
             .py_1p5()
             .gap_2()
@@ -664,7 +700,6 @@ impl CommandsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let id = item.id.clone();
-        let title = item.title.clone();
         let icon = if item.icon.is_empty() {
             "•".to_string()
         } else {
@@ -679,6 +714,7 @@ impl CommandsView {
         h_flex()
             .id(SharedString::from(format!("list-{}", item.id)))
             .flex_shrink_0()
+            .min_w_full()
             .pl_5()
             .pr_2()
             .py_1()
@@ -689,7 +725,7 @@ impl CommandsView {
             .when(caution, |el| el.bg(caution_bg))
             .hover(|el| el.bg(hover))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.run_action(&id, &title, cx);
+                this.run_action(&id, cx);
             }))
             .on_mouse_down(
                 MouseButton::Middle,
@@ -701,10 +737,7 @@ impl CommandsView {
             .child(div().w(px(18.)).flex_shrink_0().text_sm().child(icon))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
+                    .flex_shrink_0()
                     .whitespace_nowrap()
                     .text_sm()
                     .text_color(text)
@@ -777,7 +810,6 @@ impl CommandsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let id = item.id.clone();
-        let title = item.title.clone();
         let icon = if item.icon.is_empty() {
             "⚙️".to_string()
         } else {
@@ -832,7 +864,7 @@ impl CommandsView {
             .cursor_pointer()
             .hover(|el| el.bg(tile_hover))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.run_action(&id, &title, cx);
+                this.run_action(&id, cx);
             }))
             .on_mouse_down(
                 MouseButton::Middle,
@@ -1035,11 +1067,6 @@ impl Render for CommandsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.refresh_recent_limit(window);
         let p = self.palette();
-        let status = if self.status.is_empty() {
-            "Click a command or card to run · Middle-click for copy / CLI / usage".to_string()
-        } else {
-            self.status.clone()
-        };
         let identity = self
             .identity_popup
             .as_ref()
@@ -1057,18 +1084,8 @@ impl Render for CommandsView {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .child(self.render_sidebar(cx))
+                    .child(self.render_sidebar(window, cx))
                     .child(self.render_cards(window, cx)),
-            )
-            .child(
-                h_flex()
-                    .flex_shrink_0()
-                    .px_4()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(p.border)
-                    .bg(p.titlebar_bg)
-                    .child(div().text_xs().text_color(p.text_secondary).child(status)),
             )
             .when_some(identity, |el, (menu, position)| {
                 el.child(
