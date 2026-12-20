@@ -1615,26 +1615,50 @@ impl FinanceView {
     fn summary_card(
         title: &'static str,
         value: &str,
-        large: bool,
+        today: bool,
         p: &Palette,
     ) -> impl IntoElement {
-        Self::group(
-            "",
-            p,
-            v_flex()
-                .w_full()
-                .items_center()
-                .gap_1()
-                .child(div().text_xs().text_color(p.text_secondary).child(title))
-                .child(
-                    div()
-                        .text_color(p.accent)
-                        .font_weight(FontWeight::BOLD)
-                        .when(large, |el| el.text_xl())
-                        .when(!large, |el| el.text_lg())
-                        .child(value.to_string()),
-                ),
-        )
+        // Match Python `DaySummaryCard`: 18px Lucide caption, TITLE_LARGE value.
+        let icon = if today {
+            LucideIcon::Wallet
+        } else {
+            LucideIcon::CalendarDays
+        };
+        v_flex()
+            .w_full()
+            .min_h(px(96.))
+            .p(px(12.))
+            .gap(px(4.))
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .items_start()
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(
+                        Icon::new(icon)
+                            .with_size(px(18.))
+                            .text_color(p.text_secondary),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(p.text_secondary)
+                            .child(title),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .text_size(px(38.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(value.to_string()),
+            )
     }
 
     fn date_field(
@@ -2000,14 +2024,13 @@ impl FinanceView {
                             .child("Attach receipt · Ctrl+V"),
                             ),
                     )
-                    .child(Self::group(
-                        "Expenses",
-                        p,
+                    .child(
                         v_flex()
-                            .gap_2()
+                            .w_full()
+                            .gap(px(8.))
                             .child(Self::summary_card("Today", &today_text, true, p))
                             .child(Self::summary_card("Yesterday", &yesterday_text, false, p)),
-                    )),
+                    ),
             )
             .child(
                 v_flex()
