@@ -200,6 +200,18 @@ def get_menu_structure() -> list[Any]:
             ],
         ),
         (
+            "Rust",
+            "🦀",
+            [
+                OnFormatRustCode,
+                OnCheckRustProject,
+                OnCheckRustProjects,
+                OnDocsRust,
+                OnNewCargoLibrary,
+                OnNewCargoProject,
+            ],
+        ),
+        (
             "Icons",
             "🎨",
             [

@@ -59,6 +59,11 @@ lang: en
 - [🔧 Function `python_harrix_check`](#-function-python_harrix_check)
 - [🔧 Function `python_ruff_sort`](#-function-python_ruff_sort)
 - [🔧 Function `python_ruff_sort_docs`](#-function-python_ruff_sort_docs)
+- [🔧 Function `rust_group`](#-function-rust_group)
+- [🔧 Function `rust_check`](#-function-rust_check)
+- [🔧 Function `rust_check_all`](#-function-rust_check_all)
+- [🔧 Function `rust_docs`](#-function-rust_docs)
+- [🔧 Function `rust_format`](#-function-rust_format)
 - [🔧 Function `site_group`](#-function-site_group)
 - [🔧 Function `site_add_submodule`](#-function-site_add_submodule)
 - [🔧 Function `site_check_blocking`](#-function-site_check_blocking)
@@ -1205,6 +1210,103 @@ def python_ruff_sort_docs(folder: Path, *, apply_prose_fixes: bool, only_changed
         apply_prose_fixes=apply_prose_fixes,
         only_changed=only_changed,
     )
+    _finish_timed_action(action)
+```
+
+</details>
+
+## 🔧 Function `rust_group`
+
+```python
+def rust_group() -> None
+```
+
+Cargo format, clippy/test checks, and rustdoc builds.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def rust_group() -> None:
+```
+
+</details>
+
+## 🔧 Function `rust_check`
+
+```python
+def rust_check(folder: Path) -> None
+```
+
+Run `cargo fmt --check`, `cargo clippy --all-targets`, and `cargo test` in FOLDER.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def rust_check(folder: Path) -> None:
+    action = OnCheckRustProject()
+    action(folder_path=folder, noninteractive=True)
+    _finish_timed_action(action)
+```
+
+</details>
+
+## 🔧 Function `rust_check_all`
+
+```python
+def rust_check_all() -> None
+```
+
+Run fmt/clippy/test for all `paths_rust_projects`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def rust_check_all() -> None:
+    action = OnCheckRustProjects()
+    action(noninteractive=True)
+    _finish_timed_action(action)
+```
+
+</details>
+
+## 🔧 Function `rust_docs`
+
+```python
+def rust_docs(folder: Path) -> None
+```
+
+Build rustdoc HTML with `cargo doc --no-deps` in FOLDER.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def rust_docs(folder: Path) -> None:
+    action = OnDocsRust()
+    action(folder_path=folder, noninteractive=True)
+    _finish_timed_action(action)
+```
+
+</details>
+
+## 🔧 Function `rust_format`
+
+```python
+def rust_format(folder: Path) -> None
+```
+
+Format Rust sources with `cargo fmt` in FOLDER.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def rust_format(folder: Path) -> None:
+    action = OnFormatRustCode()
+    action(folder_path=folder, noninteractive=True)
     _finish_timed_action(action)
 ```
 

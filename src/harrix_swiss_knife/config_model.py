@@ -100,6 +100,8 @@ class AppConfig(TypedDict, total=False):
     path_harrix_notes_explorer: str
     paths_python_projects: list[str]
     paths_python_libraries: list[str]
+    paths_rust_projects: NotRequired[list[str]]
+    paths_rust_project_creation: NotRequired[list[str]]
     paths_notes: list[str]
     paths_notes_beautify_md_only: NotRequired[list[str]]
     paths_git: list[str]
@@ -417,6 +419,8 @@ def validate_app_config(config: dict[str, Any]) -> list[str]:
     for key in (
         "paths_python_projects",
         "paths_python_libraries",
+        "paths_rust_projects",
+        "paths_rust_project_creation",
         "paths_notes",
         "paths_notes_beautify_md_only",
         "paths_git",

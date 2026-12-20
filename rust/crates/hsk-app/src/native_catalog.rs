@@ -194,6 +194,18 @@ pub(crate) const GROUPS: &[MenuGroup] = &[
         ],
     },
     MenuGroup {
+        title: "Rust",
+        icon: "🦀",
+        ids: &[
+            "OnFormatRustCode",
+            "OnCheckRustProject",
+            "OnCheckRustProjects",
+            "OnDocsRust",
+            "OnNewCargoLibrary",
+            "OnNewCargoProject",
+        ],
+    },
+    MenuGroup {
         title: "Icons",
         icon: "🎨",
         ids: &["OnCheckImages", "OnBeautifyAndOptimizeIcons"],

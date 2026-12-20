@@ -2,7 +2,7 @@
 
 mod check;
 mod format;
-mod proc;
+pub(crate) mod proc;
 mod scaffold;
 
 use std::path::{Path, PathBuf};

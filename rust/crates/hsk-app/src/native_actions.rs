@@ -35,6 +35,9 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
     if crate::python::run(cx, action_id) {
         return true;
     }
+    if crate::rust_actions::run(cx, action_id) {
+        return true;
+    }
     match action_id {
         "OnCommands" => {
             crate::show_or_open_window(cx);

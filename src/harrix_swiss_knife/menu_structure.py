@@ -126,6 +126,12 @@ from harrix_swiss_knife.actions.python.new_uv_project import OnNewUvProject
 from harrix_swiss_knife.actions.python.publish_python_library import OnPublishPythonLibrary
 from harrix_swiss_knife.actions.python.sort_ruff_fmt_docs_python_code import OnSortRuffFmtDocsPythonCode
 from harrix_swiss_knife.actions.python.sort_ruff_fmt_python_code import OnSortRuffFmtPythonCode
+from harrix_swiss_knife.actions.rust.check_rust_project import OnCheckRustProject
+from harrix_swiss_knife.actions.rust.check_rust_projects import OnCheckRustProjects
+from harrix_swiss_knife.actions.rust.docs_rust import OnDocsRust
+from harrix_swiss_knife.actions.rust.format_rust import OnFormatRustCode
+from harrix_swiss_knife.actions.rust.new_cargo_library import OnNewCargoLibrary
+from harrix_swiss_knife.actions.rust.new_cargo_project import OnNewCargoProject
 from harrix_swiss_knife.actions.site import (
     OnAddSiteContentSubmodule,
     OnCheckSiteBlocking,
@@ -329,6 +335,18 @@ def get_menu_structure() -> list[Any]:
                 OnPublishPythonLibrary,
                 OnSortRuffFmtDocsPythonCode,
                 OnSortRuffFmtPythonCode,
+            ],
+        ),
+        (
+            "Rust",
+            "🦀",
+            [
+                OnFormatRustCode,
+                OnCheckRustProject,
+                OnCheckRustProjects,
+                OnDocsRust,
+                OnNewCargoLibrary,
+                OnNewCargoProject,
             ],
         ),
         (
