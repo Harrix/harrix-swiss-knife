@@ -17,6 +17,7 @@ lang: en
 - [🔧 Function `find_logo_svg`](#-function-find_logo_svg)
 - [🔧 Function `header_logo_pixmap`](#-function-header_logo_pixmap)
 - [🔧 Function `largest_image_from_ico`](#-function-largest_image_from_ico)
+- [🔧 Function `make_tray_icon`](#-function-make_tray_icon)
 - [🔧 Function `make_window_icon`](#-function-make_window_icon)
 - [🔧 Function `padded_image`](#-function-padded_image)
 - [🔧 Function `source_logo_image`](#-function-source_logo_image)
@@ -172,13 +173,49 @@ def largest_image_from_ico(ico_path: Path) -> QImage:
 
 </details>
 
+## 🔧 Function `make_tray_icon`
+
+```python
+def make_tray_icon() -> QIcon
+```
+
+Return the Python tray icon with a blue `P` badge.
+
+The window and taskbar icon stays the plain logo. The badge is drawn on every
+tray size, including the 16 px slot.
+
+Returns:
+
+- `QIcon`: Cached tray icon, or the plain window icon when no logo is available.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def make_tray_icon() -> QIcon:
+    global _cached_tray_icon  # noqa: PLW0603
+    if _cached_tray_icon is not None:
+        return _cached_tray_icon
+    source = source_logo_image()
+    if source.isNull():
+        return make_window_icon()
+    icon = QIcon()
+    for logical in _WINDOW_ICON_LOGICAL_SIZES:
+        for dpr in _WINDOW_ICON_DPRS:
+            icon.addPixmap(_scaled_tray_pixmap(source, logical, dpr))
+    _cached_tray_icon = icon
+    return icon
+```
+
+</details>
+
 ## 🔧 Function `make_window_icon`
 
 ```python
 def make_window_icon() -> QIcon
 ```
 
-Return a raster app icon that fills the tray and taskbar slot.
+Return a raster app icon that fills the window and taskbar slot.
 
 The mark is drawn edge to edge. Each pixmap carries a screen scale so Windows
 does not place a smaller bitmap in the corner of the icon.

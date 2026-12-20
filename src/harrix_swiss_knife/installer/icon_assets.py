@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPixmap
 
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _PAD_RATIO = 0.14
@@ -25,6 +25,13 @@ _WELCOME_LOGO_PX = 96
 _HEADER_LOGO_PX = 48
 _PNG_FORMAT = b"PNG"
 _cached_window_icon: QIcon | None = None
+_cached_tray_icon: QIcon | None = None
+_TRAY_BADGE_FILL = QColor("#3a78bc")
+_TRAY_BADGE_RING = QColor("#ffffff")
+_TRAY_LOGO_SCALE = 0.84
+_TRAY_SMALL_LOGO_SCALE = 0.78
+_TRAY_SMALL_PX = 20
+_TRAY_LETTER_AA_PX = 24
 
 
 def apply_window_icon(target: Any) -> None:
@@ -98,8 +105,33 @@ def largest_image_from_ico(ico_path: Path) -> QImage:
     return image
 
 
+def make_tray_icon() -> QIcon:
+    """Return the Python tray icon with a blue `P` badge.
+
+    The window and taskbar icon stays the plain logo. The badge is drawn on every
+    tray size, including the 16 px slot.
+
+    Returns:
+
+    - `QIcon`: Cached tray icon, or the plain window icon when no logo is available.
+
+    """
+    global _cached_tray_icon  # noqa: PLW0603
+    if _cached_tray_icon is not None:
+        return _cached_tray_icon
+    source = source_logo_image()
+    if source.isNull():
+        return make_window_icon()
+    icon = QIcon()
+    for logical in _WINDOW_ICON_LOGICAL_SIZES:
+        for dpr in _WINDOW_ICON_DPRS:
+            icon.addPixmap(_scaled_tray_pixmap(source, logical, dpr))
+    _cached_tray_icon = icon
+    return icon
+
+
 def make_window_icon() -> QIcon:
-    """Return a raster app icon that fills the tray and taskbar slot.
+    """Return a raster app icon that fills the window and taskbar slot.
 
     The mark is drawn edge to edge. Each pixmap carries a screen scale so Windows
     does not place a smaller bitmap in the corner of the icon.
@@ -230,6 +262,47 @@ def _largest_png_frame(data: bytes) -> bytes | None:
     return best
 
 
+def _paint_python_badge(painter: QPainter, pixels: int) -> None:
+    small = pixels <= _TRAY_SMALL_PX
+    diameter = max(8, round(pixels * (0.62 if small else 0.54)))
+    x = pixels - diameter
+    y = pixels - diameter
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setBrush(_TRAY_BADGE_RING)
+    painter.drawEllipse(x, y, diameter, diameter)
+    inset = 1 if pixels <= _TRAY_LETTER_AA_PX else max(1, round(pixels * 0.03))
+    painter.setBrush(_TRAY_BADGE_FILL)
+    painter.drawEllipse(x + inset, y + inset, diameter - 2 * inset, diameter - 2 * inset)
+    letter_w = diameter * 0.42
+    letter_h = diameter * 0.52
+    letter_x = x + (diameter - letter_w) * 0.48
+    letter_y = y + (diameter - letter_h) * 0.50
+    painter.setBrush(_TRAY_BADGE_RING)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, pixels >= _TRAY_LETTER_AA_PX)
+    painter.drawPath(_python_letter_path(letter_x, letter_y, letter_w, letter_h))
+
+
+def _python_letter_path(x: float, y: float, width: float, height: float) -> QPainterPath:
+    stem_w = max(1.0, width * 0.22)
+    path = QPainterPath()
+    path.addRect(x, y, stem_w, height)
+    bowl_h = height * 0.58
+    path.addRoundedRect(x, y, width, bowl_h, width * 0.28, bowl_h * 0.45)
+    hole = QPainterPath()
+    inset_x = stem_w * 0.85
+    inset_y = max(1.0, bowl_h * 0.22)
+    hole.addRoundedRect(
+        x + inset_x,
+        y + inset_y,
+        max(1.0, width - inset_x - max(1.0, width * 0.16)),
+        max(1.0, bowl_h - 2 * inset_y),
+        1.2,
+        1.2,
+    )
+    return path.subtracted(hole)
+
+
 def _qimage_png_bytes(image: QImage) -> bytes:
     handle, raw_path = tempfile.mkstemp(suffix=".png")
     os.close(handle)
@@ -268,5 +341,27 @@ def _scaled_icon_pixmap(source: QImage, logical: int, dpr: float) -> QPixmap:
         Qt.TransformationMode.SmoothTransformation,
     )
     pixmap = QPixmap.fromImage(scaled)
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap
+
+
+def _scaled_tray_pixmap(source: QImage, logical: int, dpr: float) -> QPixmap:
+    pixels = max(1, round(logical * dpr))
+    image = QImage(pixels, pixels, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    logo_scale = _TRAY_SMALL_LOGO_SCALE if pixels <= _TRAY_SMALL_PX else _TRAY_LOGO_SCALE
+    logo_side = max(1, round(pixels * logo_scale))
+    scaled = source.scaled(
+        logo_side,
+        logo_side,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    painter.drawImage(0, 0, scaled)
+    _paint_python_badge(painter, pixels)
+    painter.end()
+    pixmap = QPixmap.fromImage(image)
     pixmap.setDevicePixelRatio(dpr)
     return pixmap

@@ -274,9 +274,9 @@ def run_tray_application(log: logging.Logger, *, main_menu_cls: type[MainMenuBas
     placeholder_menu = _make_placeholder_menu()
 
     _log_startup_phase(log, "Creating tray icon", startup_t0)
-    tray_icon = TrayIcon(make_window_icon(), menu=placeholder_menu)
+    tray_icon = TrayIcon(make_tray_icon(), menu=placeholder_menu)
     tray_icon_holder = tray_icon
-    tray_icon.setToolTip("Harrix Swiss Knife")
+    tray_icon.setToolTip("Harrix Swiss Knife — Python")
     tray_icon.show()
     _log_startup_phase(log, "Tray visible", startup_t0)
 
