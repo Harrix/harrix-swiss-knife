@@ -146,6 +146,7 @@ pub fn set_handler(f: impl Fn(TrayEvent) + Send + 'static) {
 
 /// Shows (or updates) the icon.
 pub fn show(labels: Labels) {
+    crate::drag_move::install_smooth_window_drag();
     post(Cmd::Show(labels));
 }
 
