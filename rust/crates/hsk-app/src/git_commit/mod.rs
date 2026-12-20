@@ -1204,6 +1204,7 @@ impl GitCommitView {
                     })
                     .child({
                         let mut button = Button::new("git-commit")
+                            .icon(LucideIcon::GitCommitHorizontal)
                             .label("Commit")
                             .disabled(!can_commit)
                             .on_click(cx.listener(|this, _, _, cx| this.run_commit(false, cx)));
@@ -1227,6 +1228,7 @@ impl GitCommitView {
                     })
                     .child(
                         Button::new("git-desktop")
+                            .icon(LucideIcon::Github)
                             .label("Open in GitHub Desktop")
                             .disabled(self.selected.is_none())
                             .on_click(cx.listener(|this, _, _, cx| {

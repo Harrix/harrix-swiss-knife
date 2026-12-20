@@ -13,6 +13,7 @@ mod update;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
@@ -2003,6 +2004,7 @@ impl Render for UsageView {
             .child(
                 h_flex().p_3().child(
                     Button::new("usage-close")
+                        .icon(LucideIcon::X)
                         .label("Close")
                         .on_click(|_, window, _| window.remove_window()),
                 ),

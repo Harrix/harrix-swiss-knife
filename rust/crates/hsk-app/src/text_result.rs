@@ -1,5 +1,6 @@
 //! Small GPUI window that shows AI / OCR text and copies it to the clipboard.
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -31,10 +32,8 @@ impl Render for ResultView {
                     })
                     .child(
                         h_flex().gap_2().child(
-                            Button::new("result-copy")
-                                .primary()
-                                .label("Copy")
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                            Button::new("result-copy").primary().icon(LucideIcon::ClipboardCopy).label("Copy").on_click(
+                                cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                                     this.extra = "Copied".into();
                                     cx.notify();
@@ -68,6 +67,7 @@ impl Render for PromptView {
                         h_flex().gap_2().child(
                             Button::new("prompt-ok")
                                 .primary()
+                                .icon(LucideIcon::CircleCheck)
                                 .label("OK")
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let text = this.body.read(cx).value().to_string();

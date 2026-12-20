@@ -2,9 +2,10 @@
 
 use std::path::PathBuf;
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, Icon, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
@@ -82,6 +83,7 @@ impl Render for SettingsView {
                     .child(div().text_sm().child(shown))
                     .child(
                         Button::new(SharedString::from(format!("settings-edit-{edit_key}")))
+                            .icon(LucideIcon::Pencil)
                             .label("Edit")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let current = lookup(&this.data, nested, &category, &edit_key);
@@ -121,6 +123,7 @@ impl Render for SettingsView {
                             .child(div().text_sm().flex_1().child(self.status.clone()))
                             .child(
                                 Button::new("settings-cancel")
+                                    .icon(LucideIcon::X)
                                     .label("Close")
                                     .on_click(|_, window, _| window.remove_window()),
                             )
@@ -131,6 +134,7 @@ impl Render for SettingsView {
                                     .px_3()
                                     .flex()
                                     .items_center()
+                                    .gap_1()
                                     .rounded_md()
                                     .bg(rgb(0x3A_78_BC))
                                     .text_sm()
@@ -147,6 +151,7 @@ impl Render for SettingsView {
                                         }
                                         cx.notify();
                                     }))
+                                    .child(Icon::new(LucideIcon::Save).text_color(rgb(0xFF_FF_FF)))
                                     .child("Save"),
                             ),
                     ),

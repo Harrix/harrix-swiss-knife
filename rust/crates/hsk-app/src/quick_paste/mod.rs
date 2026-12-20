@@ -508,7 +508,7 @@ impl QuickPasteView {
                                 }
                             }))
                             .separator()
-                            .item(PopupMenuItem::new("Keyboard shortcuts").on_click({
+                            .item(PopupMenuItem::new("Keyboard shortcuts").icon(LucideIcon::Keyboard).on_click({
                                 let view = view.clone();
                                 move |_, _, cx| {
                                     let dark = view.read(cx).dark;
@@ -770,7 +770,7 @@ impl QuickPasteView {
             chips = chips.child(
                 Button::new("ai-close")
                     .ghost()
-                    .label("X")
+                    .icon(LucideIcon::X)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.ai_emoji.clear();
                         cx.notify();
@@ -1063,7 +1063,15 @@ fn menu_action(
     view: Entity<QuickPasteView>,
     run: impl Fn(&mut QuickPasteView, &mut Context<QuickPasteView>) + 'static,
 ) -> PopupMenuItem {
-    PopupMenuItem::new(label).on_click(move |_, _, cx| {
+    let icon = match label {
+        "Add phrase" | "Add emoji" | "Add symbol" | "Add color" => LucideIcon::Plus,
+        "Add many in active zone" => LucideIcon::Download,
+        "Edit selected" => LucideIcon::Pencil,
+        "Edit entire list" => LucideIcon::NotebookPen,
+        "Delete selected" => LucideIcon::Trash,
+        _ => LucideIcon::Menu,
+    };
+    PopupMenuItem::new(label).icon(icon).on_click(move |_, _, cx| {
         let _ = view.update(cx, |this, cx| run(this, cx));
     })
 }
@@ -1081,17 +1089,25 @@ fn sort_item(
     } else {
         label.to_string()
     };
-    PopupMenuItem::new(text).checked(checked).on_click(move |_, _, cx| {
-        let _ = view.update(cx, |this, cx| {
-            let (current_mode, current_descending) = this.shared_sort();
-            let next_desc = current_mode.as_deref() == Some(mode) && !current_descending;
-            for zone in ZONES {
-                this.db.set_zone_sort(zone, mode, next_desc);
-            }
-            this.reload();
-            cx.notify();
-        });
-    })
+    let icon = match mode {
+        "used" => LucideIcon::Clock,
+        "added" => LucideIcon::Calendar,
+        _ => LucideIcon::ArrowDownAZ,
+    };
+    PopupMenuItem::new(text)
+        .icon(icon)
+        .checked(checked)
+        .on_click(move |_, _, cx| {
+            let _ = view.update(cx, |this, cx| {
+                let (current_mode, current_descending) = this.shared_sort();
+                let next_desc = current_mode.as_deref() == Some(mode) && !current_descending;
+                for zone in ZONES {
+                    this.db.set_zone_sort(zone, mode, next_desc);
+                }
+                this.reload();
+                cx.notify();
+            });
+        })
 }
 
 fn zone_title(zone: &str) -> &'static str {

@@ -413,7 +413,7 @@ impl BeatSaberView {
             .px_3()
             .pt_1()
             .child(menu_button("File", view.clone(), |menu, view| {
-                menu.item(PopupMenuItem::new("Exit").on_click({
+                menu.item(PopupMenuItem::new("Exit").icon(LucideIcon::LogOut).on_click({
                     let view = view.clone();
                     move |_, window, cx| {
                         let _ = view.update(cx, |_, cx| cx.notify());
@@ -492,7 +492,7 @@ impl BeatSaberView {
                 }))
             }))
             .child(menu_button("Help", view, |menu, _view| {
-                menu.item(PopupMenuItem::new("About").on_click(|_, _, cx| {
+                menu.item(PopupMenuItem::new("About").icon(LucideIcon::Info).on_click(|_, _, cx| {
                     crate::show_or_open_about_window(cx);
                 }))
             }))
@@ -1102,6 +1102,7 @@ impl BeatSaberView {
                     )
                     .child(
                         Button::new("charts-refresh")
+                            .icon(LucideIcon::RefreshCw)
                             .label("Refresh")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.reload_charts();
@@ -1189,6 +1190,7 @@ impl BeatSaberView {
                     .child(div().flex_1().text_sm().text_color(p.text_secondary).child(caption))
                     .child(
                         Button::new("charts-refresh-heat")
+                            .icon(LucideIcon::RefreshCw)
                             .label("Refresh")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.reload_charts();
@@ -1205,23 +1207,19 @@ impl BeatSaberView {
                     .child(metric("Best day", max.to_string(), &p))
                     .child(metric("Longest streak", streak.to_string(), &p))
                     .child(div().flex_1())
-                    .child(
-                        Button::new("year-prev")
-                            .label("‹")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.heatmap_year -= 1;
-                                cx.notify();
-                            })),
-                    )
+                    .child(Button::new("year-prev").icon(LucideIcon::ChevronLeft).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.heatmap_year -= 1;
+                            cx.notify();
+                        },
+                    )))
                     .child(div().text_sm().child(year.to_string()))
-                    .child(
-                        Button::new("year-next")
-                            .label("›")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.heatmap_year += 1;
-                                cx.notify();
-                            })),
-                    ),
+                    .child(Button::new("year-next").icon(LucideIcon::ChevronRight).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.heatmap_year += 1;
+                            cx.notify();
+                        },
+                    ))),
             )
             .child(
                 div()
@@ -1376,21 +1374,31 @@ fn mode_caption(mode: ScoreMode) -> &'static str {
 }
 
 fn source_chips(view: &BeatSaberView, cx: &mut Context<BeatSaberView>) -> Vec<AnyElement> {
-    [("best", "Best (PC or Quest)"), ("pc", "PC"), ("quest", "Quest")]
-        .into_iter()
-        .map(|(key, label)| {
-            let selected = view.source == key;
-            Button::new(SharedString::from(format!("src-{key}")))
-                .label(label)
-                .when(selected, |btn| btn.primary())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.source = key.into();
-                            this.reload_scores(cx);
-                    cx.notify();
-                }))
-                .into_any_element()
-        })
-        .collect()
+    [
+        ("best", "Best (PC or Quest)"),
+        ("pc", "PC"),
+        ("quest", "Quest"),
+    ]
+    .into_iter()
+    .map(|(key, label)| {
+        let selected = view.source == key;
+        let icon = match key {
+            "pc" => LucideIcon::Monitor,
+            "quest" => LucideIcon::Headset,
+            _ => LucideIcon::Trophy,
+        };
+        Button::new(SharedString::from(format!("src-{key}")))
+            .icon(icon)
+            .label(label)
+            .when(selected, |btn| btn.primary())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.source = key.into();
+                this.reload_scores(cx);
+                cx.notify();
+            }))
+            .into_any_element()
+    })
+    .collect()
 }
 
 fn diff_chips(view: &BeatSaberView, cx: &mut Context<BeatSaberView>) -> Vec<AnyElement> {
@@ -1407,6 +1415,11 @@ fn diff_chips(view: &BeatSaberView, cx: &mut Context<BeatSaberView>) -> Vec<AnyE
         .map(|(diff, label)| {
             let selected = view.difficulty == diff;
             Button::new(SharedString::from(format!("diff-{label}")))
+                .icon(if diff.is_none() {
+                    LucideIcon::Layers
+                } else {
+                    LucideIcon::Gauge
+                })
                 .label(label)
                 .when(selected, |btn| btn.primary())
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -1428,7 +1441,13 @@ fn place_sort_chips(view: &BeatSaberView, cx: &mut Context<BeatSaberView>) -> Ve
     .into_iter()
     .map(|(key, label)| {
         let selected = view.place_sort == key;
+        let icon = match key {
+            "newest" => LucideIcon::Clock,
+            "stale_first" => LucideIcon::Hourglass,
+            _ => LucideIcon::Award,
+        };
         Button::new(SharedString::from(format!("sort-{key}")))
+            .icon(icon)
             .label(label)
             .when(selected, |btn| btn.primary())
             .on_click(cx.listener(move |this, _, _, cx| {

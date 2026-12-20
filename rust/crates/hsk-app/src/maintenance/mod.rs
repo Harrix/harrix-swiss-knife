@@ -558,6 +558,7 @@ impl Render for MaintenanceView {
                             .child(div().flex_1())
                             .child(
                                 Button::new("mc-close")
+                                    .icon(LucideIcon::X)
                                     .label("Close")
                                     .on_click(|_, window, _| window.remove_window()),
                             ),

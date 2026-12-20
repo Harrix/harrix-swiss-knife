@@ -1791,33 +1791,38 @@ impl FinanceView {
                                     })),
                             )
                             .child(
-                                Button::new("fin-show-all").ghost().label("Show all").on_click(
-                                    cx.listener(|this, _, _, cx| this.toggle_show_all(cx)),
-                                ),
+                                Button::new("fin-show-all")
+                                    .ghost()
+                                    .icon(LucideIcon::ChartColumn)
+                                    .label("Show all")
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.toggle_show_all(cx)),
+                                    ),
                             )
                             .child(
-                                Button::new("fin-save-tx").ghost().label("Save").on_click(
+                                Button::new("fin-save-tx").ghost().icon(LucideIcon::Save).label("Save").on_click(
                                     cx.listener(|this, _, _, cx| this.save_selected_tx(cx)),
                                 ),
                             )
+                            .child(Button::new("fin-del-tx").ghost().icon(LucideIcon::Trash).label("Delete").on_click(
+                                cx.listener(|this, _, _, cx| this.delete_selected_tx(cx)),
+                            ))
                             .child(
-                                Button::new("fin-del-tx").ghost().label("Delete").on_click(
-                                    cx.listener(|this, _, _, cx| this.delete_selected_tx(cx)),
-                                ),
+                                Button::new("fin-pin")
+                                    .ghost()
+                                    .icon(LucideIcon::Pin)
+                                    .label("Pin")
+                                    .on_click(cx.listener(|this, _, _, cx| this.pin_category(cx))),
                             )
                             .child(
-                                Button::new("fin-pin").ghost().label("Pin").on_click(
-                                    cx.listener(|this, _, _, cx| this.pin_category(cx)),
-                                ),
-                            )
-                            .child(
-                                Button::new("fin-unpin").ghost().label("Unpin").on_click(
+                                Button::new("fin-unpin").ghost().icon(LucideIcon::PinOff).label("Unpin").on_click(
                                     cx.listener(|this, _, _, cx| this.unpin_category(cx)),
                                 ),
                             )
                             .child(
                                 Button::new("fin-translate")
                                     .ghost()
+                                    .icon(LucideIcon::Sparkles)
                                     .label("Translate")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.translate_descriptions(cx);
@@ -1826,12 +1831,14 @@ impl FinanceView {
                             .child(
                                 Button::new("fin-catalogs")
                                     .ghost()
+                                    .icon(LucideIcon::Tags)
                                     .label("Catalogs")
                                     .on_click(cx.listener(|this, _, _, cx| this.show_catalogs(cx))),
                             )
                             .child(
                                 Button::new("fin-add-cat")
                                     .ghost()
+                                    .icon(LucideIcon::Plus)
                                     .label("Add category")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.add_category_now(window, cx);
@@ -2071,6 +2078,7 @@ impl FinanceView {
                     .when(self.tx_has_more, |el| {
                         el.child(
                             Button::new("fin-more")
+                                .icon(LucideIcon::ChevronDown)
                                 .label("Load more")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.load_more_transactions(cx);
@@ -2520,11 +2528,13 @@ impl FinanceView {
                     )
                     .child(
                         Button::new("fin-add-account")
+                            .icon(LucideIcon::Plus)
                             .label("Add Account")
                             .on_click(cx.listener(|this, _, _, cx| this.add_account_now(cx))),
                     )
                     .child(
                         Button::new("fin-del-account")
+                            .icon(LucideIcon::Trash)
                             .label("Delete Account")
                             .on_click(cx.listener(|this, _, _, cx| this.delete_selected_account(cx))),
                     ),
@@ -2662,7 +2672,7 @@ impl FinanceView {
                                 .items_center()
                                 .child(div().w(px(90.)).text_sm().child("Rate:"))
                                 .child(div().flex_1().child(NumberInput::new(&self.exchange_rate)))
-                                .child(Button::new("fin-calc-to").label("Calculate to").on_click(
+                                .child(Button::new("fin-calc-to").icon(LucideIcon::Calculator).label("Calculate to").on_click(
                                     cx.listener(|this, _, window, cx| {
                                         this.calculate_exchange_to(window, cx);
                                     }),
@@ -2674,11 +2684,13 @@ impl FinanceView {
                                 .items_center()
                                 .child(div().w(px(90.)).text_sm().child("Fee:"))
                                 .child(div().flex_1().child(NumberInput::new(&self.exchange_fee)))
-                                .child(Button::new("fin-calc-fee").label("Calculate Fee").on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.calculate_fee(window, cx);
-                                    }),
-                                )),
+                                .child(
+                                    Button::new("fin-calc-fee").icon(LucideIcon::Percent).label("Calculate Fee").on_click(
+                                        cx.listener(|this, _, window, cx| {
+                                            this.calculate_fee(window, cx);
+                                        }),
+                                    ),
+                                ),
                         )
                         .child(Self::labeled(
                             "Description:",
@@ -2702,16 +2714,15 @@ impl FinanceView {
                         .child(
                             Button::new("fin-add-ex")
                                 .primary()
+                                .icon(LucideIcon::Plus)
                                 .label("Add Exchange")
                                 .on_click(cx.listener(|this, _, _, cx| this.add_exchange(cx))),
                         )
-                        .child(
-                            Button::new("fin-del-ex")
-                                .label("Delete Exchange")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.delete_selected_exchange(cx);
-                                })),
-                        ),
+                        .child(Button::new("fin-del-ex").icon(LucideIcon::Trash).label("Delete Exchange").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.delete_selected_exchange(cx);
+                            }),
+                        )),
                 )),
             )
             .child(
@@ -2849,6 +2860,7 @@ impl FinanceView {
                             .child(
                                 Button::new("fin-rates-update")
                                     .primary()
+                                    .icon(LucideIcon::RefreshCw)
                                     .label("Update")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.update_rates_now(cx);
@@ -2856,6 +2868,7 @@ impl FinanceView {
                             )
                             .child(
                                 Button::new("fin-rates-refresh")
+                                    .icon(LucideIcon::Table)
                                     .label("Refresh Table")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.reload_rates(cx);
@@ -2872,7 +2885,7 @@ impl FinanceView {
                                     )
                                     .child(div().text_sm().child("days"))
                                     .child(
-                                        Button::new("fin-rates-delete").label("Delete").on_click(
+                                        Button::new("fin-rates-delete").icon(LucideIcon::Trash).label("Delete").on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 let days = this
                                                     .rate_days
@@ -2908,7 +2921,7 @@ impl FinanceView {
                                             .child(NumberInput::new(&self.rate_update_value)),
                                     )
                                     .child(
-                                        Button::new("fin-rate-save").label("Update Rate").on_click(
+                                        Button::new("fin-rate-save").icon(LucideIcon::Pencil).label("Update Rate").on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 let code =
                                                     Self::selected_text(&this.rates_currency, cx);
@@ -2960,6 +2973,7 @@ impl FinanceView {
                                     .gap_2()
                                     .child(
                                         Button::new("fin-rates-clear")
+                                            .icon(LucideIcon::X)
                                             .label("Clear Filter")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.rates_currency.update(cx, |state, cx| {
@@ -2976,6 +2990,7 @@ impl FinanceView {
                                     .child(
                                         Button::new("fin-rates-apply")
                                             .primary()
+                                            .icon(LucideIcon::Check)
                                             .label("Apply Filter")
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.reload_rates(cx);
@@ -2994,7 +3009,7 @@ impl FinanceView {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(Button::new("fin-rates-month").label("Last Month").on_click(
+                            .child(Button::new("fin-rates-month").icon(LucideIcon::Calendar).label("Last Month").on_click(
                                 cx.listener(|this, _, window, cx| {
                                     let today = CivilDate::today();
                                     this.rates_from.update(cx, |s, cx| {
@@ -3007,7 +3022,7 @@ impl FinanceView {
                                     cx.notify();
                                 }),
                             ))
-                            .child(Button::new("fin-rates-year").label("Last Year").on_click(
+                            .child(Button::new("fin-rates-year").icon(LucideIcon::CalendarRange).label("Last Year").on_click(
                                 cx.listener(|this, _, window, cx| {
                                     let today = CivilDate::today();
                                     this.rates_from.update(cx, |s, cx| {
@@ -3020,7 +3035,7 @@ impl FinanceView {
                                     cx.notify();
                                 }),
                             ))
-                            .child(Button::new("fin-rates-all").label("All Time").on_click(
+                            .child(Button::new("fin-rates-all").icon(LucideIcon::Infinity).label("All Time").on_click(
                                 cx.listener(|this, _, window, cx| {
                                     let today = CivilDate::today();
                                     let from = this
@@ -3106,7 +3121,7 @@ impl FinanceView {
                         h_flex()
                             .gap_1()
                             .flex_wrap()
-                            .child(Button::new("fin-cat-all").label("Select All").on_click(
+                            .child(Button::new("fin-cat-all").icon(LucideIcon::SquareCheck).label("Select All").on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.chart_categories =
                                         this.categories.iter().map(|c| c.name.clone()).collect();
@@ -3114,7 +3129,7 @@ impl FinanceView {
                                     cx.notify();
                                 }),
                             ))
-                            .child(Button::new("fin-cat-none").label("Deselect All").on_click(
+                            .child(Button::new("fin-cat-none").icon(LucideIcon::Square).label("Deselect All").on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.chart_categories.clear();
                                     this.reload_chart(cx);
@@ -3123,6 +3138,7 @@ impl FinanceView {
                             ))
                             .child(
                                 Button::new("fin-cat-exp")
+                                    .icon(LucideIcon::BanknoteArrowDown)
                                     .label("Select only Expense")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.chart_categories = this
@@ -3136,6 +3152,7 @@ impl FinanceView {
                             )
                             .child(
                                 Button::new("fin-cat-inc")
+                                    .icon(LucideIcon::BanknoteArrowUp)
                                     .label("Select only Income")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.chart_categories = this
@@ -3207,6 +3224,7 @@ impl FinanceView {
                 )
                 .child(
                     Button::new("fin-chart-refresh")
+                        .icon(LucideIcon::RefreshCw)
                         .label("Refresh")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.reload_chart(cx);
@@ -3244,6 +3262,7 @@ impl FinanceView {
                 )))
                 .child(
                     Button::new("fin-chart-week")
+                        .icon(LucideIcon::CalendarDays)
                         .label("Last week")
                         .on_click(cx.listener(|this, _, window, cx| {
                             let today = CivilDate::today();
@@ -3258,6 +3277,7 @@ impl FinanceView {
                 )
                 .child(
                     Button::new("fin-chart-month")
+                        .icon(LucideIcon::Calendar)
                         .label("Last Month")
                         .on_click(cx.listener(|this, _, window, cx| {
                             let today = CivilDate::today();
@@ -3272,6 +3292,7 @@ impl FinanceView {
                 )
                 .child(
                     Button::new("fin-chart-year")
+                        .icon(LucideIcon::CalendarRange)
                         .label("Last Year")
                         .on_click(cx.listener(|this, _, window, cx| {
                             let today = CivilDate::today();
@@ -3286,6 +3307,7 @@ impl FinanceView {
                 )
                 .child(
                     Button::new("fin-chart-all")
+                        .icon(LucideIcon::Infinity)
                         .label("All Time")
                         .on_click(cx.listener(|this, _, window, cx| {
                             let today = CivilDate::today();

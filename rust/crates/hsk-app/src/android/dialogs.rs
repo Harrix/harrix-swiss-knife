@@ -2,7 +2,9 @@
 
 use std::sync::mpsc::Sender;
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::Icon;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
@@ -156,7 +158,7 @@ impl Render for YesNoView {
                     h_flex()
                         .gap_2()
                         .justify_end()
-                        .child(Button::new("android-no").label("No").on_click(
+                        .child(Button::new("android-no").icon(LucideIcon::X).label("No").on_click(
                             move |_, window, _| {
                                 let _ = tx_no.send(DialogResult::No);
                                 window.remove_window();
@@ -324,6 +326,7 @@ impl Render for BuildView {
                                         .child(div().flex_1())
                                         .child(
                                             Button::new("android-refresh")
+                                                .icon(LucideIcon::RefreshCw)
                                                 .label(if self.refreshing {
                                                     "Refreshing…"
                                                 } else {
@@ -403,6 +406,7 @@ fn footer(tx: Sender<DialogResult>, accept: DialogResult) -> impl IntoElement {
         .gap_2()
         .child(
             Button::new("android-cancel")
+                .icon(LucideIcon::X)
                 .label("Cancel")
                 .on_click(move |_, window, _| {
                     let _ = tx_cancel.send(DialogResult::Cancel);
@@ -430,6 +434,7 @@ fn primary_ok(label: &'static str, on_click: impl Fn(&mut Window) + 'static) -> 
         .px_3()
         .flex()
         .items_center()
+        .gap_1()
         .rounded_md()
         .bg(rgb(0x3A_78_BC))
         .text_sm()
@@ -437,6 +442,7 @@ fn primary_ok(label: &'static str, on_click: impl Fn(&mut Window) + 'static) -> 
         .cursor_pointer()
         .hover(|style| style.bg(rgb(0x2A_56_87)))
         .on_click(move |_, window, _| on_click(window))
+        .child(Icon::new(LucideIcon::CircleCheck).text_color(rgb(0xFF_FF_FF)))
         .child(label)
 }
 

@@ -627,7 +627,7 @@ impl IconsView {
                             menu.separator().item({
                                 let view = view.clone();
                                 PopupMenuItem::new("Manage pinned…")
-                                    .icon(IconName::Settings)
+                                    .icon(gpui_kit::assets::IconName::FolderCog)
                                     .on_click(move |_, _, cx| {
                                         let _ = view.update(cx, |this, cx| {
                                             this.manage_pinned(cx);
@@ -670,7 +670,7 @@ impl IconsView {
             .child(
                 Button::new("icons-size-down")
                     .ghost()
-                    .label("−")
+                    .icon(IconName::Minus)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next = size.saturating_sub(8).max(64);
                         this.set_pref("icon_size", serde_json::json!(next), cx);
@@ -685,7 +685,7 @@ impl IconsView {
             .child(
                 Button::new("icons-size-up")
                     .ghost()
-                    .label("+")
+                    .icon(IconName::Plus)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next = (size + 8).min(256);
                         this.set_pref("icon_size", serde_json::json!(next), cx);
@@ -701,8 +701,16 @@ impl IconsView {
                 };
                 let label = if active { format!("· {short}") } else { short };
                 let btn_id = SharedString::from(format!("view-{id}"));
+                let mode_icon = match id.as_str() {
+                    "featured" => gpui_kit::assets::IconName::Star,
+                    "color" => gpui_kit::assets::IconName::Palette,
+                    "white" | "black" | "gray" => gpui_kit::assets::IconName::Circle,
+                    "line-8" | "line-16" | "line-32" => gpui_kit::assets::IconName::Minus,
+                    _ => gpui_kit::assets::IconName::LayoutGrid,
+                };
                 Button::new(btn_id)
                     .ghost()
+                    .icon(mode_icon)
                     .label(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_pref("view_mode", serde_json::json!(id.clone()), cx);
@@ -718,6 +726,7 @@ impl IconsView {
             .child(
                 Button::new("icons-check")
                     .ghost()
+                    .icon(IconName::Search)
                     .label("Check")
                     .tooltip("Check images")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -727,6 +736,7 @@ impl IconsView {
             .child(
                 Button::new("icons-beautify")
                     .ghost()
+                    .icon(gpui_kit::assets::IconName::Gem)
                     .label("Beautify")
                     .tooltip("Beautify and optimize")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -736,6 +746,7 @@ impl IconsView {
             .child(
                 Button::new("icons-classic")
                     .ghost()
+                    .icon(gpui_kit::assets::IconName::AppWindow)
                     .label("Classic…")
                     .tooltip("Reload the native Vector Icons catalog")
                     .on_click(cx.listener(|this, _, _, cx| this.launch_classic(cx))),
@@ -882,25 +893,25 @@ impl IconsView {
                         let reveal_path = menu_path.clone();
                         let illustrator_path = menu_path.clone();
                         let view = view.clone();
-                        menu.item(PopupMenuItem::new("Open").on_click({
+                        menu.item(PopupMenuItem::new("Open").icon(IconName::FolderOpen).on_click({
                             let open_path = open_path.clone();
                             move |_, _, _cx| {
                                 let _ = crate::icons_catalog::open_default(std::path::Path::new(&open_path));
                             }
                         }))
-                        .item(PopupMenuItem::new("Reveal in Explorer").on_click({
+                        .item(PopupMenuItem::new("Reveal in Explorer").icon(IconName::Folder).on_click({
                             let reveal_path = reveal_path.clone();
                             move |_, _, _cx| {
                                 let _ = crate::icons_catalog::reveal(std::path::Path::new(&reveal_path));
                             }
                         }))
-                        .item(PopupMenuItem::new("Copy path").on_click({
+                        .item(PopupMenuItem::new("Copy path").icon(IconName::Copy).on_click({
                             let copy_path = menu_path.clone();
                             move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
                             }
                         }))
-                        .item(PopupMenuItem::new("Copy filename").on_click({
+                        .item(PopupMenuItem::new("Copy filename").icon(IconName::File).on_click({
                             let copy_path = menu_path.clone();
                             move |_, _, cx| {
                                 let name = std::path::Path::new(&copy_path)
@@ -911,7 +922,7 @@ impl IconsView {
                                 cx.write_to_clipboard(ClipboardItem::new_string(name));
                             }
                         }))
-                        .item(PopupMenuItem::new("Toggle favorite").on_click({
+                        .item(PopupMenuItem::new("Toggle favorite").icon(IconName::Star).on_click({
                             let fav_id = fav_id.clone();
                             let view = view.clone();
                             move |_, _, cx| {
@@ -929,7 +940,7 @@ impl IconsView {
                             }
                         }))
                         .item(
-                            PopupMenuItem::new("Open in Illustrator").on_click({
+                            PopupMenuItem::new("Open in Illustrator").icon(gpui_kit::assets::IconName::PenTool).on_click({
                                 move |_, _, cx| {
                                     if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
                                         let _ = crate::icons_catalog::open_illustrator(

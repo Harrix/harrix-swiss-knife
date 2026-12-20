@@ -2,7 +2,9 @@
 
 use std::sync::mpsc::Sender;
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::Icon;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::Disableable as _;
@@ -101,6 +103,7 @@ impl Render for YesNoView {
                         .gap_2()
                         .child(
                             Button::new("dev-no")
+                                .icon(LucideIcon::X)
                                 .label("No")
                                 .on_click(move |_, window, _| {
                                     let _ = tx_no.send(DialogResult::No);
@@ -155,6 +158,7 @@ impl Render for ChecksView {
             let labels = labels.clone();
             preset_row = preset_row.child(
                 Button::new(format!("dev-preset-{index}"))
+                    .icon(LucideIcon::ListChecks)
                     .label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         for item in &mut this.items {
@@ -324,6 +328,7 @@ fn footer(tx: Sender<DialogResult>, accept: DialogResult) -> impl IntoElement {
         .gap_2()
         .child(
             Button::new("dev-cancel")
+                .icon(LucideIcon::X)
                 .label("Cancel")
                 .on_click(move |_, window, _| {
                     let _ = tx_cancel.send(DialogResult::Cancel);
@@ -354,6 +359,7 @@ fn primary_ok(label: &'static str, on_click: impl Fn(&mut Window) + 'static) -> 
         .px_3()
         .flex()
         .items_center()
+        .gap_1()
         .rounded_md()
         .bg(rgb(0x3A_78_BC))
         .text_sm()
@@ -361,6 +367,7 @@ fn primary_ok(label: &'static str, on_click: impl Fn(&mut Window) + 'static) -> 
         .cursor_pointer()
         .hover(|style| style.bg(rgb(0x2A_56_87)))
         .on_click(move |_, window, _| on_click(window))
+        .child(Icon::new(LucideIcon::CircleCheck).text_color(rgb(0xFF_FF_FF)))
         .child(label)
 }
 

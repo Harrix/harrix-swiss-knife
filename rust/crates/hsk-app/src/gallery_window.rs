@@ -947,6 +947,7 @@ impl GalleryView {
                             .child(
                                 Button::new("gallery-classic")
                                     .ghost()
+                                    .icon(LucideIcon::AppWindow)
                                     .label("Classic…")
                                     .tooltip("GPUI gallery is the current Fluent showcase")
                                     .on_click(
@@ -2818,7 +2819,9 @@ impl GalleryView {
                 Button::new("n-more")
                     .ghost()
                     .icon(LucideIcon::Ellipsis)
-                    .dropdown_menu(|menu, _, _| menu.item(PopupMenuItem::new("More commands"))),
+                    .dropdown_menu(|menu, _, _| {
+                        menu.item(PopupMenuItem::new("More commands").icon(LucideIcon::Ellipsis))
+                    }),
             );
 
         let menu_and_tool = v_flex()
@@ -3297,11 +3300,30 @@ impl GalleryView {
                 Button::new("dlg-content")
                     .label("Content dialog")
                     .on_click(|_, window, cx| {
-                        window.open_alert_dialog(cx, |alert, _, _| {
-                            alert
-                                .confirm()
+                        window.open_dialog(cx, |dialog, _, _| {
+                            dialog
                                 .title("Delete file?")
-                                .description("This cannot be undone.")
+                                .child(div().text_sm().child("This cannot be undone."))
+                                .footer(
+                                    DialogFooter::new()
+                                        .child(
+                                            Button::new("dlg-content-cancel")
+                                                .icon(LucideIcon::X)
+                                                .label("Cancel")
+                                                .on_click(|_, window, cx| {
+                                                    window.close_dialog(cx);
+                                                }),
+                                        )
+                                        .child(
+                                            Button::new("dlg-content-ok")
+                                                .primary()
+                                                .icon(LucideIcon::CircleCheck)
+                                                .label("OK")
+                                                .on_click(|_, window, cx| {
+                                                    window.close_dialog(cx);
+                                                }),
+                                        ),
+                                )
                         });
                     }),
             )
@@ -3314,7 +3336,7 @@ impl GalleryView {
                                 .title("Info")
                                 .child(div().text_sm().child("Saved"))
                                 .footer(DialogFooter::new().child(
-                                    Button::new("dlg-msg-ok").primary().label("OK").on_click(
+                                    Button::new("dlg-msg-ok").primary().icon(LucideIcon::CircleCheck).label("OK").on_click(
                                         |_, window, cx| {
                                             window.close_dialog(cx);
                                         },
@@ -3332,13 +3354,13 @@ impl GalleryView {
                         window.open_dialog(cx, move |dialog, _, _| {
                             dialog.title("Rename").child(Input::new(&input)).footer(
                                 DialogFooter::new()
-                                    .child(Button::new("dlg-in-cancel").label("Cancel").on_click(
+                                    .child(Button::new("dlg-in-cancel").icon(LucideIcon::X).label("Cancel").on_click(
                                         |_, window, cx| {
                                             window.close_dialog(cx);
                                         },
                                     ))
                                     .child(
-                                        Button::new("dlg-in-ok").primary().label("OK").on_click(
+                                        Button::new("dlg-in-ok").primary().icon(LucideIcon::CircleCheck).label("OK").on_click(
                                             |_, window, cx| {
                                                 window.close_dialog(cx);
                                             },
@@ -3362,6 +3384,7 @@ impl GalleryView {
                                     DialogFooter::new()
                                         .child(
                                             Button::new("dlg-color-cancel")
+                                                .icon(LucideIcon::X)
                                                 .label("Cancel")
                                                 .on_click(|_, window, cx| {
                                                     window.close_dialog(cx);
@@ -3370,6 +3393,7 @@ impl GalleryView {
                                         .child(
                                             Button::new("dlg-color-ok")
                                                 .primary()
+                                                .icon(LucideIcon::CircleCheck)
                                                 .label("OK")
                                                 .on_click(|_, window, cx| {
                                                     window.close_dialog(cx);
@@ -3410,7 +3434,7 @@ impl GalleryView {
                                         .justify_end()
                                         .child({
                                             let view = view.clone();
-                                            Button::new("dlg-pop-no").label("No").on_click(
+                                            Button::new("dlg-pop-no").icon(LucideIcon::X).label("No").on_click(
                                                 move |_, _, cx| {
                                                     view.update(cx, |this, cx| {
                                                         this.dialog_popconfirm = false;
@@ -3423,6 +3447,7 @@ impl GalleryView {
                                             let view = view.clone();
                                             Button::new("dlg-pop-yes")
                                                 .primary()
+                                                .icon(LucideIcon::CircleCheck)
                                                 .label("Yes")
                                                 .on_click(move |_, _, cx| {
                                                     view.update(cx, |this, cx| {
@@ -3521,7 +3546,7 @@ impl GalleryView {
                             window.push_notification(
                                 Notification::new()
                                     .message("Item archived")
-                                    .action(|_, _, _| Button::new("dlg-undo").label("Undo")),
+                                    .action(|_, _, _| Button::new("dlg-undo").icon(LucideIcon::Undo2).label("Undo")),
                                 cx,
                             );
                         }),
@@ -3620,6 +3645,7 @@ impl GalleryView {
                     )
                     .child(
                         Button::new("dlg-clear")
+                            .icon(LucideIcon::Broom)
                             .label("Clear all")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.dialog_note_a = false;
@@ -3728,7 +3754,7 @@ impl GalleryView {
                                 h_flex()
                                     .gap_2()
                                     .justify_end()
-                                    .child(Button::new("dlg-wiz-cancel").label("Cancel").on_click(
+                                    .child(Button::new("dlg-wiz-cancel").icon(LucideIcon::X).label("Cancel").on_click(
                                         cx.listener(|this, _, _, cx| {
                                             this.dialog_wizard = false;
                                             cx.notify();
@@ -3736,7 +3762,7 @@ impl GalleryView {
                                     ))
                                     .when(step > 0, |el| {
                                         el.child(
-                                            Button::new("dlg-wiz-back").label("Back").on_click(
+                                            Button::new("dlg-wiz-back").icon(LucideIcon::ChevronLeft).label("Back").on_click(
                                                 cx.listener(|this, _, _, cx| {
                                                     this.dialog_wizard_step =
                                                         this.dialog_wizard_step.saturating_sub(1);
@@ -3748,6 +3774,11 @@ impl GalleryView {
                                     .child(
                                         Button::new("dlg-wiz-next")
                                             .primary()
+                                            .icon(if step == 2 {
+                                                LucideIcon::CircleCheck
+                                            } else {
+                                                LucideIcon::ChevronRight
+                                            })
                                             .label(if step == 2 { "Finish" } else { "Next" })
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 if this.dialog_wizard_step >= 2 {
@@ -3848,7 +3879,7 @@ impl GalleryView {
                         .child(
                             h_flex()
                                 .gap_2()
-                                .child(Button::new("dlg-spot-skip").label("Skip").on_click(
+                                .child(Button::new("dlg-spot-skip").icon(LucideIcon::SkipForward).label("Skip").on_click(
                                     cx.listener(|this, _, _, cx| {
                                         this.dialog_spotlight = false;
                                         cx.notify();
@@ -3857,6 +3888,7 @@ impl GalleryView {
                                 .child(
                                     Button::new("dlg-spot-done")
                                         .primary()
+                                        .icon(LucideIcon::CircleCheck)
                                         .label("Done")
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.dialog_spotlight = false;
@@ -3974,8 +4006,8 @@ impl GalleryView {
                             .child(Button::new("g-primary").primary().label("Primary"))
                             .child(Button::new("g-secondary").secondary().label("Secondary"))
                             .child(Button::new("g-idle").label("Idle / Cancel"))
-                            .child(Button::new("g-ok").success().label("Success"))
-                            .child(Button::new("g-del").danger().label("Danger")),
+                            .child(Button::new("g-ok").success().icon(LucideIcon::Check).label("Success"))
+                            .child(Button::new("g-del").danger().icon(LucideIcon::Trash).label("Danger")),
                     ))
                     .child(Self::section_title("Date field (SoftCalendar popup)", &p))
                     .child(Self::card(
@@ -4951,6 +4983,7 @@ impl GalleryView {
                                 .gap_2()
                                 .child(
                                     Button::new(format!("{id}-cancel"))
+                                        .icon(LucideIcon::X)
                                         .label("Cancel")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cancel(this);
@@ -4960,6 +4993,7 @@ impl GalleryView {
                                 .child(
                                     Button::new(format!("{id}-ok"))
                                         .primary()
+                                        .icon(LucideIcon::CircleCheck)
                                         .label("OK")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             accept(this);

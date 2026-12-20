@@ -2299,7 +2299,7 @@ impl FitnessView {
                     )
                     .child(self.render_process_table(p, cx))
                     .when(self.process_has_more, |el| {
-                        el.child(Button::new("fit-load-more").label("Load more").on_click(
+                        el.child(Button::new("fit-load-more").icon(LucideIcon::ChevronDown).label("Load more").on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.load_more_process(cx);
                             }),
@@ -2308,38 +2308,36 @@ impl FitnessView {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(
-                                Button::new("fit-del-set")
-                                    .label("Delete set")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.delete_process_now(window, cx);
-                                    })),
-                            )
+                            .child(Button::new("fit-del-set").icon(LucideIcon::Trash).label("Delete set").on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.delete_process_now(window, cx);
+                                }),
+                            ))
                             .child(
                                 Button::new("fit-fav")
+                                    .icon(LucideIcon::Star)
                                     .label("Favorite")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.toggle_favorite(window, cx);
                                     })),
                             )
-                            .child(
-                                Button::new("fit-sync-db")
-                                    .label("Sync dumbbells")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.sync_dumbbells(window, cx);
-                                    })),
-                            )
+                            .child(Button::new("fit-sync-db").icon(LucideIcon::Dumbbell).label("Sync dumbbells").on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.sync_dumbbells(window, cx);
+                                }),
+                            ))
                             .child(
                                 Button::new("fit-img-folder")
+                                    .icon(LucideIcon::FolderOpen)
                                     .label("Images folder")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.open_images_folder(cx);
                                     })),
                             )
                             .child(
-                                Button::new("fit-export")
-                                    .label("Export CSV")
-                                    .on_click(cx.listener(|this, _, _, cx| this.export_sets_csv(cx))),
+                                Button::new("fit-export").icon(LucideIcon::Upload).label("Export CSV").on_click(
+                                    cx.listener(|this, _, _, cx| this.export_sets_csv(cx)),
+                                ),
                             ),
                     ),
             )
@@ -2724,7 +2722,7 @@ impl FitnessView {
                             p,
                             cx,
                         ))
-                        .child(Button::new("fit-chart-month").label("Last month").on_click(
+                        .child(Button::new("fit-chart-month").icon(LucideIcon::Calendar).label("Last month").on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.chart_from_date = CivilDate::today().add_months(-1);
                                 this.chart_to_date = CivilDate::today();
@@ -2738,7 +2736,7 @@ impl FitnessView {
                                 cx.notify();
                             }),
                         ))
-                        .child(Button::new("fit-chart-year").label("Last year").on_click(
+                        .child(Button::new("fit-chart-year").icon(LucideIcon::CalendarRange).label("Last year").on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.chart_from_date = CivilDate::today().add_months(-12);
                                 this.chart_to_date = CivilDate::today();
@@ -2752,7 +2750,7 @@ impl FitnessView {
                                 cx.notify();
                             }),
                         ))
-                        .child(Button::new("fit-chart-all").label("All time").on_click(
+                        .child(Button::new("fit-chart-all").icon(LucideIcon::Infinity).label("All time").on_click(
                             cx.listener(|this, _, window, cx| {
                                 if let Some(db) = this.db.as_ref() {
                                     if let Ok(Some(date)) = db.earliest_process_date() {
@@ -3341,7 +3339,7 @@ impl FitnessView {
                             .child(div().text_sm().text_color(p.text_secondary).child("To:"))
                             .child(self.date_field("fit-w-to", DateTarget::WeightTo, &self.weight_to, window, p, cx))
                             .child(
-                                Button::new("fit-w-month").label("Last month").on_click(
+                                Button::new("fit-w-month").icon(LucideIcon::Calendar).label("Last month").on_click(
                                     cx.listener(|this, _, window, cx| {
                                         this.weight_from_date = CivilDate::today().add_months(-1);
                                         this.weight_to_date = CivilDate::today();
@@ -3353,7 +3351,7 @@ impl FitnessView {
                                 ),
                             )
                             .child(
-                                Button::new("fit-w-year").label("Last year").on_click(
+                                Button::new("fit-w-year").icon(LucideIcon::CalendarRange).label("Last year").on_click(
                                     cx.listener(|this, _, window, cx| {
                                         this.weight_from_date = CivilDate::today().add_months(-12);
                                         this.weight_to_date = CivilDate::today();
@@ -3365,7 +3363,7 @@ impl FitnessView {
                                 ),
                             )
                             .child(
-                                Button::new("fit-w-all").label("All time").on_click(
+                                Button::new("fit-w-all").icon(LucideIcon::Infinity).label("All time").on_click(
                                     cx.listener(|this, _, window, cx| {
                                         if let Some(db) = this.db.as_ref() {
                                             if let Ok(Some(date)) = db.earliest_weight_date() {

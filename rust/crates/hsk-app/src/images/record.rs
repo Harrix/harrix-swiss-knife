@@ -1,5 +1,6 @@
 //! ShareX-like region recording: pick a rectangle, then start/stop ffmpeg gdigrab.
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{TitleBar, h_flex, v_flex};
@@ -104,6 +105,7 @@ impl Render for RecordView {
                             .child(
                                 Button::new("record-start")
                                     .primary()
+                                    .icon(LucideIcon::CircleDot)
                                     .label("Record")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if this.ui.recording {
@@ -124,6 +126,7 @@ impl Render for RecordView {
                             )
                             .child(
                                 Button::new("record-stop")
+                                    .icon(LucideIcon::Square)
                                     .label("Stop")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         if !this.ui.recording {

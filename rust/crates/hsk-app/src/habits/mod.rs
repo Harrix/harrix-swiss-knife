@@ -509,7 +509,7 @@ impl HabitsView {
                                 h_flex()
                                     .gap_1()
                                     .child(
-                                        Button::new("hab-backup").ghost().label("Backup").on_click(
+                                        Button::new("hab-backup").ghost().icon(LucideIcon::Download).label("Backup").on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 this.backup(cx);
                                             }),
@@ -737,7 +737,7 @@ impl HabitsView {
                     .child(
                         Button::new("hab-prev-month")
                             .ghost()
-                            .label("‹")
+                            .icon(LucideIcon::ChevronLeft)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let shifted = CivilDate::new(this.view_year, this.view_month, 1)
                                     .add_months(-1);
@@ -755,7 +755,7 @@ impl HabitsView {
                     .child(
                         Button::new("hab-next-month")
                             .ghost()
-                            .label("›")
+                            .icon(LucideIcon::ChevronRight)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let shifted = CivilDate::new(this.view_year, this.view_month, 1)
                                     .add_months(1);
@@ -889,18 +889,21 @@ impl HabitsView {
                     .child(Input::new(&self.emoji_input).w(px(80.)))
                     .child(
                         Button::new("hab-add")
+                            .icon(LucideIcon::Plus)
                             .label("Add")
                             .on_click(cx.listener(|this, _, _, cx| this.add_habit(cx))),
                     )
                     .child(
                         Button::new("hab-save")
                             .ghost()
+                            .icon(LucideIcon::Save)
                             .label("Save selected")
                             .on_click(cx.listener(|this, _, _, cx| this.save_selected(cx))),
                     )
                     .child(
                         Button::new("hab-archive")
                             .ghost()
+                            .icon(LucideIcon::Archive)
                             .label("Archive")
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.archive_selected(true, cx)),
@@ -909,6 +912,7 @@ impl HabitsView {
                     .child(
                         Button::new("hab-unarchive")
                             .ghost()
+                            .icon(LucideIcon::ArchiveRestore)
                             .label("Unarchive")
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.archive_selected(false, cx)),
@@ -917,12 +921,14 @@ impl HabitsView {
                     .child(
                         Button::new("hab-delete")
                             .ghost()
+                            .icon(LucideIcon::Trash)
                             .label("Delete")
                             .on_click(cx.listener(|this, _, _, cx| this.delete_selected(cx))),
                     )
                     .child(
                         Button::new("hab-show-arch")
                             .ghost()
+                            .icon(LucideIcon::List)
                             .label(if self.show_archived {
                                 "Hide archived"
                             } else {
@@ -1029,7 +1035,7 @@ impl HabitsView {
                                             .child(
                                                 Button::new(("hab-del-proc", id as usize))
                                                     .ghost()
-                                                    .label("×")
+                                                    .icon(LucideIcon::X)
                                                     .on_click(cx.listener(
                                                         move |this, _, _, cx| {
                                                             if let Some(db) = this.db.as_ref() {
@@ -1058,7 +1064,7 @@ impl HabitsView {
                     .child(
                         Button::new("hab-prev-year")
                             .ghost()
-                            .label("‹")
+                            .icon(LucideIcon::ChevronLeft)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.chart_year -= 1;
                                 this.refresh_data();
@@ -1069,7 +1075,7 @@ impl HabitsView {
                     .child(
                         Button::new("hab-next-year")
                             .ghost()
-                            .label("›")
+                            .icon(LucideIcon::ChevronRight)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.chart_year += 1;
                                 this.refresh_data();

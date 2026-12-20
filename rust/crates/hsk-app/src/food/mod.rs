@@ -1260,6 +1260,7 @@ impl FoodView {
                             .child(
                                 Button::new("food-all")
                                     .ghost()
+                                    .icon(LucideIcon::ChartColumn)
                                     .label(if self.show_all {
                                         "Show last records"
                                     } else {
@@ -1279,6 +1280,7 @@ impl FoodView {
                             .child(
                                 Button::new("food-recipes")
                                     .ghost()
+                                    .icon(LucideIcon::CookingPot)
                                     .label("Recipes")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.show_recipes = !this.show_recipes;
@@ -1294,6 +1296,7 @@ impl FoodView {
                             .child(
                                 Button::new("food-add-item")
                                     .ghost()
+                                    .icon(LucideIcon::Plus)
                                     .label("Add Food Item")
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.add_catalog_item(cx)),
@@ -1301,42 +1304,53 @@ impl FoodView {
                             ),
                     )
                     .child(
-                        Button::new("food-save-item").ghost().label("Save item").on_click(
-                            cx.listener(|this, _, _, cx| this.save_selected_item(cx)),
-                        ),
+                        Button::new("food-save-item")
+                            .ghost()
+                            .icon(LucideIcon::Save)
+                            .label("Save item")
+                            .on_click(cx.listener(|this, _, _, cx| this.save_selected_item(cx))),
                     )
                     .child(
-                        Button::new("food-check").ghost().label("Check").on_click(
-                            cx.listener(|this, _, _, cx| this.toggle_check(cx)),
-                        ),
+                        Button::new("food-check")
+                            .ghost()
+                            .icon(LucideIcon::Search)
+                            .label("Check")
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_check(cx))),
                     )
                     .child(
                         Button::new("food-translate")
                             .ghost()
+                            .icon(LucideIcon::Sparkles)
                             .label("Translate")
                             .on_click(cx.listener(|this, _, _, cx| this.translate_food_names(cx))),
                     )
                     .child(
-                        Button::new("food-export").ghost().label("Export CSV").on_click(
-                            cx.listener(|this, _, _, cx| this.export_log_csv(cx)),
-                        ),
+                        Button::new("food-export")
+                            .ghost()
+                            .icon(LucideIcon::Upload)
+                            .label("Export CSV")
+                            .on_click(cx.listener(|this, _, _, cx| this.export_log_csv(cx))),
                     )
                     .child(
                         Button::new("food-export-json")
                             .ghost()
+                            .icon(LucideIcon::Upload)
                             .label("Export JSON")
                             .on_click(cx.listener(|this, _, _, cx| this.export_log_json(cx))),
                     )
                     .child(
                         Button::new("food-import-json")
                             .ghost()
+                            .icon(LucideIcon::Download)
                             .label("Import JSON")
                             .on_click(cx.listener(|this, _, _, cx| this.import_log_json(cx))),
                     )
                     .child(
-                        Button::new("food-photos").ghost().label("Open photos").on_click(
-                            cx.listener(|this, _, _, cx| this.open_photos(cx)),
-                        ),
+                        Button::new("food-photos")
+                            .ghost()
+                            .icon(LucideIcon::Camera)
+                            .label("Open photos")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_photos(cx))),
                     ),
             )
     }
@@ -1661,6 +1675,7 @@ impl FoodView {
                             .child(
                                 Button::new("food-save-log")
                                     .w_full()
+                                    .icon(LucideIcon::Save)
                                     .label("Save selected row")
                                     .on_click(cx.listener(|this, _, _, cx| this.apply_log_edit(cx))),
                             ),
@@ -1817,13 +1832,14 @@ impl FoodView {
                                         })),
                                 )
                                 .child(
-                                    Button::new("food-apply-filter").label("Apply").on_click(
+                                    Button::new("food-apply-filter").icon(LucideIcon::Check).label("Apply").on_click(
                                         cx.listener(|this, _, _, cx| this.reload_log(cx)),
                                     ),
                                 )
                                 .child(
                                     Button::new("food-clear-filter")
                                         .ghost()
+                                        .icon(LucideIcon::Broom)
                                         .label("Clear filter")
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.use_date_filter = false;
@@ -1938,6 +1954,7 @@ impl FoodView {
                     .child(
                         Button::new(format!("food-day-macros-{day}"))
                             .ghost()
+                            .icon(LucideIcon::ChartPie)
                             .label(macros_label)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.analyze_day_macros(day_for_btn.clone(), cx);
@@ -2224,7 +2241,7 @@ impl FoodView {
                                     .w_full()
                                     .gap_2()
                                     .items_center()
-                                    .child(Button::new("food-week").label("Last week").on_click(
+                                    .child(Button::new("food-week").icon(LucideIcon::CalendarDays).label("Last week").on_click(
                                         cx.listener(|this, _, window, cx| {
                                             let today = CivilDate::today();
                                             this.set_stats_range(
@@ -2235,7 +2252,7 @@ impl FoodView {
                                             );
                                         }),
                                     ))
-                                    .child(Button::new("food-month").label("Last month").on_click(
+                                    .child(Button::new("food-month").icon(LucideIcon::Calendar).label("Last month").on_click(
                                         cx.listener(|this, _, window, cx| {
                                             let today = CivilDate::today();
                                             this.set_stats_range(
@@ -2246,7 +2263,7 @@ impl FoodView {
                                             );
                                         }),
                                     ))
-                                    .child(Button::new("food-year").label("Last year").on_click(
+                                    .child(Button::new("food-year").icon(LucideIcon::CalendarRange).label("Last year").on_click(
                                         cx.listener(|this, _, window, cx| {
                                             let today = CivilDate::today();
                                             this.set_stats_range(
@@ -2257,7 +2274,7 @@ impl FoodView {
                                             );
                                         }),
                                     ))
-                                    .child(Button::new("food-all-time").label("All time").on_click(
+                                    .child(Button::new("food-all-time").icon(LucideIcon::Infinity).label("All time").on_click(
                                         cx.listener(|this, _, window, cx| {
                                             let today = CivilDate::today();
                                             let from = this

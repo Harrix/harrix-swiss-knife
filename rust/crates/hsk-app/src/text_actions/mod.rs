@@ -7,6 +7,7 @@ mod word_forms;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -731,6 +732,7 @@ impl Render for ResultView {
         let mut footer = h_flex().gap_2().child(
             Button::new("text-result-copy")
                 .primary()
+                .icon(LucideIcon::ClipboardCopy)
                 .label("Copy")
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
@@ -741,6 +743,7 @@ impl Render for ResultView {
         if is_multiline(&self.after.read(cx).value()) {
             footer = footer.child(
                 Button::new("text-result-single")
+                    .icon(LucideIcon::RemoveFormatting)
                     .label("To single line")
                     .on_click(cx.listener(|this, _, window, cx| {
                         let collapsed = collapse_to_single_line(&this.after.read(cx).value());
@@ -753,7 +756,7 @@ impl Render for ResultView {
         }
         if let Some(label) = self.buttons.rerun_label.clone() {
             let tx = self.tx.clone();
-            footer = footer.child(Button::new("text-result-rerun").label(label).on_click(
+            footer = footer.child(Button::new("text-result-rerun").icon(LucideIcon::RefreshCw).label(label).on_click(
                 cx.listener(move |this, _, window, cx| {
                     let current = this.after.read(cx).value().to_string();
                     let _ = tx.send((ResultAction::Rerun, current));
@@ -765,6 +768,7 @@ impl Render for ResultView {
             let tx = self.tx.clone();
             footer = footer.child(
                 Button::new("text-result-rewrite")
+                    .icon(LucideIcon::Sparkles)
                     .label("Rewrite with AI…")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let current = this.after.read(cx).value().to_string();
@@ -775,7 +779,7 @@ impl Render for ResultView {
         }
         if self.buttons.ask_ai {
             let tx = self.tx.clone();
-            footer = footer.child(Button::new("text-result-ask").label("Ask AI").on_click(
+            footer = footer.child(Button::new("text-result-ask").icon(LucideIcon::Sparkles).label("Ask AI").on_click(
                 cx.listener(move |this, _, window, cx| {
                     let current = this.after.read(cx).value().to_string();
                     let _ = tx.send((ResultAction::AskAi, current));
@@ -787,6 +791,7 @@ impl Render for ResultView {
             let tx = self.tx.clone();
             footer = footer.child(
                 Button::new("text-result-translate")
+                    .icon(LucideIcon::Languages)
                     .label("Translate")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let current = this.after.read(cx).value().to_string();
@@ -798,6 +803,7 @@ impl Render for ResultView {
         let tx_ok = self.tx.clone();
         footer = footer.child(
             Button::new("text-result-ok")
+                .icon(LucideIcon::CircleCheck)
                 .label("OK")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let current = this.after.read(cx).value().to_string();
