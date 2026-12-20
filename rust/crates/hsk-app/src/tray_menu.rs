@@ -15,7 +15,9 @@ use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
 use crate::catalog::Catalog;
-use crate::tray_menu_geom::{panel_rect, snap_logical, MenuLayout, MenuPlacement, MenuRect};
+use crate::tray_menu_geom::{
+    local_to, panel_rect, snap_logical, MenuLayout, MenuPlacement, MenuRect,
+};
 
 pub const WINDOW_TITLE: &str = "Tray menu";
 
@@ -124,6 +126,10 @@ pub struct TrayMenuView {
     window_handle: AnyWindowHandle,
     placement: MenuPlacement,
     layout: MenuLayout,
+    host: MenuRect,
+    region_layout: MenuLayout,
+    region_ready: bool,
+    pending_region: bool,
     last_window_bounds: Option<(i32, i32, i32, i32)>,
     suppress_hover_leave: bool,
     open_submenu: Option<usize>,
@@ -159,6 +165,7 @@ impl TrayMenuView {
                 cx.notify();
             }
         });
+        let host = Self::host_bounds(&items, &catalog, placement);
         Self {
             items,
             exit,
@@ -168,6 +175,10 @@ impl TrayMenuView {
             window_handle: window.window_handle(),
             placement,
             layout,
+            host,
+            region_layout: layout,
+            region_ready: false,
+            pending_region: false,
             last_window_bounds: None,
             suppress_hover_leave: false,
             open_submenu: None,
@@ -228,34 +239,8 @@ impl TrayMenuView {
         let mut layout = MenuLayout::new(main);
 
         if let Some(index) = self.open_submenu {
-            if let Some(item) = self.items.get(index) {
-                if !item.children.is_empty() {
-                    let (sub_w, sub_h) = Self::panel_size(&item.children, false);
-                    let sub_w = sub_w.min(area.width);
-                    let sub_h = sub_h.min(area.height);
-                    let right_x = main.right() - OVERLAP;
-                    let left_x = main.x - sub_w + OVERLAP;
-                    let space_right = area.right() - main.right();
-                    let space_left = main.x - area.x;
-                    let x = if right_x + sub_w <= area.right() {
-                        right_x
-                    } else if left_x >= area.x {
-                        left_x
-                    } else if space_right >= space_left {
-                        right_x
-                    } else {
-                        left_x
-                    };
-                    let scale = self.placement.scale;
-                    let x =
-                        snap_logical(x.clamp(area.x, (area.right() - sub_w).max(area.x)), scale);
-                    let y = snap_logical(
-                        Self::submenu_offset(&self.items, index)
-                            .clamp(area.y, (area.bottom() - sub_h).max(area.y)),
-                        scale,
-                    );
-                    layout.include_submenu(MenuRect::new(x, y, sub_w, sub_h));
-                }
+            if let Some(rect) = Self::submenu_rect(&self.items, index, self.placement) {
+                layout.include_submenu(rect);
             }
         }
 
@@ -268,14 +253,153 @@ impl TrayMenuView {
         layout
     }
 
+    fn submenu_rect(
+        items: &[MenuItem],
+        index: usize,
+        placement: MenuPlacement,
+    ) -> Option<MenuRect> {
+        let item = items.get(index)?;
+        if item.children.is_empty() {
+            return None;
+        }
+        let area = placement.logical_area();
+        let (main_w, main_h) = Self::panel_size(items, true);
+        let main = MenuRect::new(0., 0., main_w.min(area.width), main_h.min(area.height));
+        let (sub_w, sub_h) = Self::panel_size(&item.children, false);
+        let sub_w = sub_w.min(area.width);
+        let sub_h = sub_h.min(area.height);
+        let right_x = main.right() - OVERLAP;
+        let left_x = main.x - sub_w + OVERLAP;
+        let space_right = area.right() - main.right();
+        let space_left = main.x - area.x;
+        let x = if right_x + sub_w <= area.right() {
+            right_x
+        } else if left_x >= area.x {
+            left_x
+        } else if space_right >= space_left {
+            right_x
+        } else {
+            left_x
+        };
+        let scale = placement.scale;
+        let x = snap_logical(x.clamp(area.x, (area.right() - sub_w).max(area.x)), scale);
+        let y = snap_logical(
+            Self::submenu_offset(items, index).clamp(area.y, (area.bottom() - sub_h).max(area.y)),
+            scale,
+        );
+        Some(MenuRect::new(x, y, sub_w, sub_h))
+    }
+
+    fn tooltip_reserve(panel: MenuRect, area: MenuRect) -> MenuRect {
+        let width = 420.;
+        let left = (panel.x - TOOLTIP_GAP - width).max(area.x);
+        let right = (panel.right() + TOOLTIP_GAP + width).min(area.right());
+        MenuRect::new(
+            left,
+            panel.y.max(area.y),
+            (right - left).max(panel.width),
+            panel.height.min(area.height),
+        )
+    }
+
+    fn identity_size(
+        entries: usize,
+        labels: impl IntoIterator<Item = usize>,
+        area: MenuRect,
+    ) -> (f32, f32) {
+        let width = labels
+            .into_iter()
+            .map(|chars| chars as f32 * 7.6 + 52.)
+            .fold(220., f32::max)
+            .min(area.width);
+        let height = ((PAD + PANEL_BORDER) * 2. + entries as f32 * ROW_H).min(area.height);
+        (width, height)
+    }
+
+    fn max_identity_size(items: &[MenuItem], catalog: &Catalog, area: MenuRect) -> (f32, f32) {
+        let mut max_w: f32 = 0.;
+        let mut max_h: f32 = 0.;
+        let mut consider = |item: &MenuItem| {
+            if item.id.is_empty() || item.id == "OnExit" {
+                return;
+            }
+            let Some(entry) = catalog.by_id(&item.id) else {
+                return;
+            };
+            let title_len = item.title.chars().count() + if item.bold { 2 } else { 0 };
+            let mut labels = vec!["Copy menu title: ".chars().count() + title_len];
+            let mut rows = 1;
+            if !entry.identity_name.is_empty() {
+                labels.push(
+                    "Copy action name: ".chars().count() + entry.identity_name.chars().count(),
+                );
+                rows += 1;
+            }
+            if !entry.identity_class.is_empty() {
+                labels.push(
+                    "Copy action class: ".chars().count() + entry.identity_class.chars().count(),
+                );
+                rows += 1;
+            }
+            if !entry.identity_path.is_empty() {
+                labels.push(
+                    "Copy action path: ".chars().count() + entry.identity_path.chars().count(),
+                );
+                rows += 1;
+            }
+            let (width, height) = Self::identity_size(rows, labels, area);
+            max_w = max_w.max(width);
+            max_h = max_h.max(height);
+        };
+        for item in items {
+            consider(item);
+            for child in &item.children {
+                consider(child);
+            }
+        }
+        (max_w, max_h)
+    }
+
+    fn host_bounds(items: &[MenuItem], catalog: &Catalog, placement: MenuPlacement) -> MenuRect {
+        let area = placement.logical_area();
+        let (main_w, main_h) = Self::panel_size(items, true);
+        let main = MenuRect::new(0., 0., main_w.min(area.width), main_h.min(area.height));
+        let mut host = main;
+        for index in 0..items.len() {
+            if let Some(rect) = Self::submenu_rect(items, index, placement) {
+                host = host.union(rect);
+                host = host.union(Self::tooltip_reserve(rect, area));
+            }
+        }
+        host = host.union(Self::tooltip_reserve(main, area));
+        let (identity_w, identity_h) = Self::max_identity_size(items, catalog, area);
+        if identity_w > 0. && identity_h > 0. {
+            host = host.union(MenuRect::new(
+                main.x - identity_w,
+                main.y,
+                main.width + identity_w * 2.,
+                main.height.max(identity_h),
+            ));
+        }
+        let x = host.x.max(area.x);
+        let y = host.y.max(area.y);
+        MenuRect::new(
+            x,
+            y,
+            (host.right().min(area.right()) - x).max(main.width),
+            (host.bottom().min(area.bottom()) - y).max(main.height),
+        )
+    }
+
     fn flush_viewport(handle: AnyWindowHandle, cx: &mut App) {
         let _ = handle.update(cx, |_, window, cx| {
             window.bounds_changed(cx);
         });
     }
 
-    fn region_rects(&self, layout: MenuLayout, origin: MenuRect) -> Vec<(i32, i32, i32, i32, i32)> {
+    fn region_rects(&self, layout: MenuLayout) -> Vec<(i32, i32, i32, i32, i32)> {
         let scale = self.placement.scale;
+        let origin = self.host;
         let mut rects = Vec::with_capacity(4);
         let mut push_rect = |rect: MenuRect, radius: f32| {
             let (left, top, right, bottom) = panel_rect(rect, origin, scale);
@@ -294,7 +418,7 @@ impl TrayMenuView {
         rects
     }
 
-    /// Apply HWND bounds and the rounded region for the current menu state.
+    /// Apply the fixed HWND bounds and the rounded region for the current menu state.
     ///
     /// The returned flag is true when the native window size or position changed.
     /// The caller must then invoke `window.bounds_changed` in the same turn,
@@ -302,19 +426,11 @@ impl TrayMenuView {
     fn sync_layout(&mut self) -> (bool, bool) {
         let prev_bounds = self.layout.bounds;
         let next = self.calculate_layout();
-        let bounds = self.placement.window_bounds(next.bounds);
+        let bounds = self.placement.window_bounds(self.host);
         let window_resized = self.last_window_bounds != Some(bounds);
-        let shrinking = self
-            .last_window_bounds
-            .is_some_and(|(_, _, width, height)| bounds.2 < width || bounds.3 < height);
         self.layout = next;
         if prev_bounds != next.bounds {
             self.suppress_hover_leave = true;
-        }
-
-        if shrinking {
-            let rects = self.region_rects(next, prev_bounds);
-            let _ = hsk_win::set_gpui_popup_regions(&self.window_title, &rects);
         }
 
         let positioned = if !window_resized {
@@ -336,9 +452,42 @@ impl TrayMenuView {
             return (false, window_resized);
         }
 
-        let rects = self.region_rects(next, next.bounds);
-        let region_applied = hsk_win::set_gpui_popup_regions(&self.window_title, &rects);
-        (region_applied, window_resized)
+        let grew = Self::region_grew(self.region_layout, next);
+        if !self.region_ready || !grew {
+            let region_applied = self.apply_region(next);
+            (region_applied, window_resized)
+        } else {
+            self.pending_region = true;
+            (true, window_resized)
+        }
+    }
+
+    fn region_grew(prev: MenuLayout, next: MenuLayout) -> bool {
+        (next.submenu.is_some() && next.submenu != prev.submenu)
+            || (next.identity.is_some() && next.identity != prev.identity)
+            || (next.tooltip.is_some() && next.tooltip != prev.tooltip)
+    }
+
+    fn apply_region(&mut self, layout: MenuLayout) -> bool {
+        let rects = self.region_rects(layout);
+        let applied = hsk_win::set_gpui_popup_regions(&self.window_title, &rects);
+        if applied {
+            self.region_layout = layout;
+            self.region_ready = true;
+            self.pending_region = false;
+        }
+        applied
+    }
+
+    fn reveal_region_after_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.pending_region {
+            return;
+        }
+        cx.on_next_frame(window, |this, _, _| {
+            if this.pending_region {
+                let _ = this.apply_region(this.layout);
+            }
+        });
     }
 
     fn sync_layout_with_window(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -362,6 +511,7 @@ impl TrayMenuView {
         }
         let (main_w, main_h) = Self::panel_size(&self.items, true);
         self.placement = self.placement.with_scale(scale, main_w, main_h);
+        self.host = Self::host_bounds(&self.items, &self.catalog, self.placement);
         self.last_window_bounds = None;
         self.layout = self.calculate_layout();
     }
@@ -439,8 +589,8 @@ impl TrayMenuView {
         let Some((cursor_x, cursor_y)) = hsk_win::cursor_pos() else {
             return false;
         };
-        let (window_x, window_y, _, _) = self.placement.window_bounds(self.layout.bounds);
-        let local = self.layout.local(rect);
+        let (window_x, window_y, _, _) = self.placement.window_bounds(self.host);
+        let local = local_to(rect, self.host);
         let scale = self.placement.scale;
         let left = window_x + (local.x * scale).floor() as i32;
         let top = window_y + (local.y * scale).floor() as i32;
@@ -956,8 +1106,8 @@ impl TrayMenuView {
                     }
                     let local_x: f32 = position.x.into();
                     let local_y: f32 = position.y.into();
-                    let x = local_x + this.layout.bounds.x;
-                    let y = local_y + this.layout.bounds.y;
+                    let x = local_x + this.host.x;
+                    let y = local_y + this.host.y;
                     this.open_identity(&middle_id, &leaf_title, leaf_bold, x, y, window, cx);
                     this.arm_hover_suppression(cx);
                     cx.notify();
@@ -1026,19 +1176,21 @@ impl TrayMenuView {
 }
 
 impl Render for TrayMenuView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.reveal_region_after_paint(window, cx);
         let palette = self.palette();
         let layout = self.layout;
-        let main = layout.local(layout.main);
+        let host = self.host;
+        let main = local_to(layout.main, host);
         let submenu = self.open_submenu.and_then(|index| {
             self.items.get(index)?;
             let rect = layout.submenu?;
-            Some((index, layout.local(rect)))
+            Some((index, local_to(rect, host)))
         });
         let identity = self.identity.as_ref().and_then(|menu| {
             let rect = layout.identity?;
             Some((
-                layout.local(rect),
+                local_to(rect, host),
                 menu.entries.clone(),
                 menu.icon.clone(),
                 menu.height,
@@ -1046,7 +1198,7 @@ impl Render for TrayMenuView {
         });
         let tooltip = self.tooltip.as_ref().and_then(|tip| {
             let rect = layout.tooltip?;
-            Some((layout.local(rect), tip.text.clone()))
+            Some((local_to(rect, host), tip.text.clone()))
         });
         div()
             .id("tray-menu-root")
@@ -1368,7 +1520,8 @@ pub fn show(cx: &mut App, cursor_x: i32, cursor_y: i32) {
         main_h.min(logical_area.height),
     );
     let layout = MenuLayout::new(main);
-    let (phys_x, phys_y, phys_w, phys_h) = placement.window_bounds(layout.bounds);
+    let host = TrayMenuView::host_bounds(&items, &catalog, placement);
+    let (phys_x, phys_y, phys_w, phys_h) = placement.window_bounds(host);
     let bounds = Bounds::new(
         point(
             px(phys_x as f32 / placement.scale),

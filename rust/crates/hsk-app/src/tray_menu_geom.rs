@@ -74,13 +74,14 @@ impl MenuLayout {
         self.tooltip = Some(rect);
         self.bounds = self.bounds.union(rect);
     }
+}
 
-    pub(crate) fn local(self, rect: MenuRect) -> MenuRect {
-        MenuRect {
-            x: rect.x - self.bounds.x,
-            y: rect.y - self.bounds.y,
-            ..rect
-        }
+/// Convert a logical menu rectangle into coordinates relative to `origin`.
+pub(crate) fn local_to(rect: MenuRect, origin: MenuRect) -> MenuRect {
+    MenuRect {
+        x: rect.x - origin.x,
+        y: rect.y - origin.y,
+        ..rect
     }
 }
 
@@ -200,7 +201,7 @@ mod tests {
         let main = MenuRect::new(0., 0., 220., 480.);
         let mut layout = MenuLayout::new(main);
         layout.include_submenu(MenuRect::new(214., 120., 240., 180.));
-        let local = layout.local(main);
+        let local = local_to(main, layout.bounds);
         assert_eq!(local.x, 0.);
         assert_eq!(local.y, 0.);
         assert_eq!(layout.bounds.width, 454.);
@@ -213,7 +214,7 @@ mod tests {
         let main = MenuRect::new(0., 0., 220., 480.);
         let mut layout = MenuLayout::new(main);
         layout.include_submenu(MenuRect::new(-234., 100., 240., 180.));
-        let local = layout.local(main);
+        let local = local_to(main, layout.bounds);
         let (window_x, window_y, _, _) = placement.window_bounds(layout.bounds);
         assert_eq!(
             window_x + (local.x * placement.scale).round() as i32,
@@ -231,7 +232,7 @@ mod tests {
         let main = MenuRect::new(0., 0., 220., 480.);
         let mut layout = MenuLayout::new(main);
         layout.include_submenu(MenuRect::new(-234., 100., 240., 180.));
-        let local = layout.local(main);
+        let local = local_to(main, layout.bounds);
         let (window_x, window_y, _, _) = placement.window_bounds(layout.bounds);
         assert_eq!(
             window_x + (local.x * placement.scale).round() as i32,
@@ -275,7 +276,7 @@ mod tests {
         let main = MenuRect::new(0., 0., 220., 480.);
         let mut layout = MenuLayout::new(main);
         layout.include_tooltip(MenuRect::new(-308., 200., 300., 24.));
-        let local = layout.local(main);
+        let local = local_to(main, layout.bounds);
         let (window_x, _, _, _) = placement.window_bounds(layout.bounds);
         assert_eq!(
             window_x + (local.x * placement.scale).round() as i32,
@@ -288,5 +289,24 @@ mod tests {
         let main = MenuRect::new(0., 0., 220., 480.);
         assert_eq!(panel_rect(main, main, 1.), (0, 0, 220, 480));
         assert_eq!(panel_rect(main, main, 1.5), (0, 0, 330, 720));
+    }
+
+    #[test]
+    fn host_origin_keeps_main_panel_on_screen() {
+        let placement = MenuPlacement::new(1900, 1040, 220., 480., 1., (0, 0, 1920, 1040));
+        let main = MenuRect::new(0., 0., 220., 480.);
+        let host = MenuRect::new(-234., 0., 454., 480.);
+        let local = local_to(main, host);
+        let (window_x, window_y, width, height) = placement.window_bounds(host);
+        assert_eq!(width, 454);
+        assert_eq!(height, 480);
+        assert_eq!(
+            window_x + (local.x * placement.scale).round() as i32,
+            placement.main_x
+        );
+        assert_eq!(
+            window_y + (local.y * placement.scale).round() as i32,
+            placement.main_y
+        );
     }
 }
