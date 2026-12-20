@@ -875,7 +875,7 @@ impl QuickPasteView {
                             .text_sm()
                             .text_color(hexa(0xFF_FF_FF, 1.0))
                             .cursor_pointer()
-                            .hover(|style| style.bg(hexa(0x2A_56_87, 1.0)))
+                            .hover(|style| style.bg(crate::field_chrome::primary_button_hover()))
                             .on_click(cx.listener(|this, _, _, cx| this.paste_scripts(cx)))
                             .child("Add"),
                     ),

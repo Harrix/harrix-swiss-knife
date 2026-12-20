@@ -616,7 +616,7 @@ fn primary_button(
         .text_color(hexa(0xFF_FF_FF, 1.0))
         .when(!disabled, |el| {
             el.cursor_pointer()
-                .hover(|style| style.bg(hexa(0x2A_56_87, 1.0)))
+                .hover(|style| style.bg(crate::field_chrome::primary_button_hover()))
                 .on_click(on_click)
         })
         .child(label)

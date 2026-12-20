@@ -440,7 +440,7 @@ fn primary_ok(label: &'static str, on_click: impl Fn(&mut Window) + 'static) -> 
         .text_sm()
         .text_color(rgb(0xFF_FF_FF))
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(0x2A_56_87)))
+        .hover(|style| style.bg(crate::field_chrome::primary_button_hover()))
         .on_click(move |_, window, _| on_click(window))
         .child(Icon::new(LucideIcon::CircleCheck).text_color(rgb(0xFF_FF_FF)))
         .child(label)

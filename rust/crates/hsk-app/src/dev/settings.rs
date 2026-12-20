@@ -140,7 +140,9 @@ impl Render for SettingsView {
                                     .text_sm()
                                     .text_color(rgb(0xFF_FF_FF))
                                     .cursor_pointer()
-                                    .hover(|style| style.bg(rgb(0x2A_56_87)))
+                                    .hover(|style| {
+                                        style.bg(crate::field_chrome::primary_button_hover())
+                                    })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         match std::fs::write(
                                             &this.path,
