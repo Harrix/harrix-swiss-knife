@@ -23,6 +23,9 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
     if crate::files::run(cx, action_id) {
         return true;
     }
+    if crate::icons_actions::run(cx, action_id) {
+        return true;
+    }
     match action_id {
         "OnCommands" => {
             crate::show_or_open_window(cx);
@@ -71,35 +74,6 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
         }
         "OnOpenPhotosInViewer" => {
             show_now(cx, dark, "Open photos", open_photos(&root));
-            true
-        }
-        "OnCheckImages" => {
-            pick_folder_then(
-                cx,
-                root.clone(),
-                dark,
-                "Select Vector Icons repo",
-                move |cx, folder| {
-                    show_bg(cx, dark, "Check images", move || {
-                        crate::icons_jobs::check_images(&folder).unwrap_or_else(|e| e.to_string())
-                    });
-                },
-            );
-            true
-        }
-        "OnBeautifyAndOptimizeIcons" => {
-            pick_folder_then(
-                cx,
-                root.clone(),
-                dark,
-                "Select Vector Icons repo",
-                move |cx, folder| {
-                    show_bg(cx, dark, "Beautify icons", move || {
-                        crate::icons_jobs::beautify_and_optimize(&folder)
-                            .unwrap_or_else(|e| e.to_string())
-                    });
-                },
-            );
             true
         }
         "OnMoveMdIntoNamedFolders"

@@ -18,6 +18,7 @@ mod gallery_window;
 mod beat_saber;
 mod git_commit;
 mod clipboard_image;
+mod icons_actions;
 mod icons_catalog;
 mod icons_jobs;
 mod icons_model;
