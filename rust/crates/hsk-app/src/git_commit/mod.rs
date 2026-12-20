@@ -778,6 +778,7 @@ impl GitCommitView {
                         TabBar::new("git-tabs")
                             .underline()
                             .small()
+                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
                             .menu(true)
                             .w_full()
                             .selected_index(if self.page == Page::Commit { 0 } else { 1 })

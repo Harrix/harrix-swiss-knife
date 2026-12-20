@@ -373,6 +373,7 @@ impl BeatSaberView {
                         TabBar::new("bs-tabs")
                             .underline()
                             .small()
+                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
                             .menu(true)
                             .w_full()
                             .selected_index(match self.page {

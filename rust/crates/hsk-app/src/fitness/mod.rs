@@ -1690,6 +1690,7 @@ impl FitnessView {
         let p = self.palette();
         let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
         TitleBar::new()
+            .h(px(crate::caption_chrome::CAPTION_HIT_PX))
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
             .child(
@@ -1715,6 +1716,7 @@ impl FitnessView {
                         TabBar::new("fit-tabs")
                             .underline()
                             .small()
+                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
                             .menu(true)
                             .w_full()
                             .selected_index(self.page.index())

@@ -98,7 +98,7 @@ fn wrap_sized(
         .relative()
         .overflow_hidden()
         .rounded(radius)
-        .when(fill, |el| el.w_full().min_w_0())
+        .when(fill, |el| el.w_full().h_full().min_w_0())
         .when(!fill, |el| el.flex_shrink_0())
         .child(field.focus_bordered(false))
         .child(

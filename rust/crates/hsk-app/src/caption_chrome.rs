@@ -10,6 +10,8 @@ use gpui_kit::*;
 
 /// Caption row height / icon button size (Python `CAPTION_BUTTON_HEIGHT`).
 pub const CAPTION_HIT_PX: f32 = 32.;
+/// Compact caption control height (Python `CONTROL_HEIGHT_COMPACT`).
+pub const CAPTION_COMPACT_PX: f32 = 24.;
 /// Drawn app icon size (Python `CAPTION_ICON_SIZE`).
 pub const CAPTION_ICON_PX: f32 = 16.;
 
@@ -99,11 +101,16 @@ pub fn caption_title(title: &'static str, text_color: Hsla) -> impl IntoElement 
 
 /// Section tabs on the caption row. The strip shrinks before the toolbar buttons do.
 /// Clicks stay on the tabs and do not drag the window.
+///
+/// The 24px strip sits in the 32px caption with the same vertical inset as the
+/// Python compact search field.
 pub fn caption_tabs(tabs: impl IntoElement) -> impl IntoElement {
     div()
         .id("caption-tabs")
         .h(px(CAPTION_HIT_PX))
         .min_w(px(72.))
+        .flex()
+        .items_center()
         .flex_shrink_1()
         .overflow_hidden()
         .occlude()
@@ -112,5 +119,11 @@ pub fn caption_tabs(tabs: impl IntoElement) -> impl IntoElement {
             cx.stop_propagation();
             window.prevent_default();
         })
-        .child(tabs)
+        .child(
+            div()
+                .h(px(CAPTION_COMPACT_PX))
+                .w_full()
+                .overflow_hidden()
+                .child(tabs),
+        )
 }

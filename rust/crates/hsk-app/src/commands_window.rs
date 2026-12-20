@@ -409,6 +409,7 @@ impl CommandsView {
         let icon = self.caption_icon.clone();
         // Python caption: icon · title · search(flex) · Newest · theme | min max close
         TitleBar::new()
+            .h(px(crate::caption_chrome::CAPTION_HIT_PX))
             .bg(p.titlebar_bg)
             .border_color(gpui_kit::transparent_black())
             .child(
@@ -432,7 +433,9 @@ impl CommandsView {
                             .id("caption-search")
                             .flex_1()
                             .min_w(px(CAPTION_SEARCH_MIN_W))
-                            .max_h(px(24.))
+                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
+                            .max_h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
+                            .overflow_hidden()
                             .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(crate::field_chrome::wrap_fill(
