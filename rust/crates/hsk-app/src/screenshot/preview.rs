@@ -10,10 +10,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerState};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::{h_flex, v_flex, Selectable as _, Sizable as _, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, Selectable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -399,19 +398,16 @@ impl PreviewView {
                     ))
                     .child(crate::caption_chrome::caption_title(WINDOW_TITLE, p.text))
                     .child(crate::caption_chrome::caption_tabs(
-                        TabBar::new("shot-tabs")
-                            .underline()
-                            .small()
-                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
-                            .children(self.tabs.iter().enumerate().map(|(ix, tab)| {
-                                Tab::new()
-                                    .label(tab.title.clone())
-                                    .selected(ix == self.active)
-                            }))
-                            .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                                this.active = *ix;
-                                cx.notify();
-                            })),
+                        "shot-tabs",
+                        self.tabs.iter().map(|tab| tab.title.clone()),
+                        self.active,
+                        p.text.opacity(0.62),
+                        p.text,
+                        crate::caption_chrome::tab_accent(self.dark),
+                        cx.listener(|this, ix: &usize, _, cx| {
+                            this.active = *ix;
+                            cx.notify();
+                        }),
                     )),
             )
     }

@@ -21,7 +21,6 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, Icon, IndexPath, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1764,34 +1763,32 @@ impl FitnessView {
                     ))
                     .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
-                        TabBar::new("fit-tabs")
-                            .underline()
-                            .small()
-                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
-                            .menu(true)
-                            .w_full()
-                            .selected_index(self.page.index())
-                            .children([
-                                Tab::new().label("Sets"),
-                                Tab::new().label("Workouts"),
-                                Tab::new().label("Charts"),
-                                Tab::new().label("Exercises"),
-                                Tab::new().label("Weight"),
-                                Tab::new().label("Statistics"),
-                            ])
-                            .on_click(cx.listener(|this, index: &usize, window, cx| {
-                                this.page = Page::from_index(*index);
-                                if this.page == Page::Charts {
-                                    this.reload_chart(cx);
-                                }
-                                if this.page == Page::Weight {
-                                    this.reload_weight_chart(window, cx);
-                                }
-                                if this.page == Page::Statistics {
-                                    this.reload_statistics(cx);
-                                }
-                                cx.notify();
-                            })),
+                        "fit-tabs",
+                        [
+                            "Sets",
+                            "Workouts",
+                            "Charts",
+                            "Exercises",
+                            "Weight",
+                            "Statistics",
+                        ],
+                        self.page.index(),
+                        p.text_secondary,
+                        p.text,
+                        p.accent,
+                        cx.listener(|this, index: &usize, window, cx| {
+                            this.page = Page::from_index(*index);
+                            if this.page == Page::Charts {
+                                this.reload_chart(cx);
+                            }
+                            if this.page == Page::Weight {
+                                this.reload_weight_chart(window, cx);
+                            }
+                            if this.page == Page::Statistics {
+                                this.reload_statistics(cx);
+                            }
+                            cx.notify();
+                        }),
                     ))
                     .child(div().flex_1())
                     .child(

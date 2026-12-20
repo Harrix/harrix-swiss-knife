@@ -20,7 +20,6 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, Icon, IndexPath, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1250,25 +1249,23 @@ impl FoodView {
                     ))
                     .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
-                        TabBar::new("food-tabs")
-                            .underline()
-                            .small()
-                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
-                            .menu(true)
-                            .w_full()
-                            .selected_index(if self.page == Page::Food { 0 } else { 1 })
-                            .children([Tab::new().label("Food"), Tab::new().label("Charts")])
-                            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                this.page = if *index == 0 {
-                                    Page::Food
-                                } else {
-                                    Page::Charts
-                                };
-                                if this.page == Page::Charts {
-                                    this.reload_stats(cx);
-                                }
-                                cx.notify();
-                            })),
+                        "food-tabs",
+                        ["Food", "Charts"],
+                        if self.page == Page::Food { 0 } else { 1 },
+                        p.text_secondary,
+                        p.text,
+                        p.accent,
+                        cx.listener(|this, index: &usize, _, cx| {
+                            this.page = if *index == 0 {
+                                Page::Food
+                            } else {
+                                Page::Charts
+                            };
+                            if this.page == Page::Charts {
+                                this.reload_stats(cx);
+                            }
+                            cx.notify();
+                        }),
                     ))
                     .child(div().flex_1())
                     .child(

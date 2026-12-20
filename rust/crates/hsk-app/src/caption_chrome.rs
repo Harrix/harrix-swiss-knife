@@ -2,10 +2,12 @@
 //!
 //! Matches Python `win11_caption`: 32×32 hit target, 16×16 icon, bold title,
 //! vertically centered as a pair. The caption row is taller than the compact
-//! search and tabs so those controls keep their height and sit with a few
-//! pixels of space above and below.
+//! search so that field keeps its height and sits with a few pixels of space
+//! above and below. Caption tabs fill the row: labels share the title baseline,
+//! and the selected tab draws a primary underline under the label.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -19,6 +21,27 @@ pub const CAPTION_ROW_PX: f32 = 40.;
 pub const CAPTION_COMPACT_PX: f32 = 24.;
 /// Drawn app icon size (Python `CAPTION_ICON_SIZE`).
 pub const CAPTION_ICON_PX: f32 = 16.;
+/// Selected caption-tab underline (Python `TAB_INDICATOR_HEIGHT`).
+pub const TAB_INDICATOR_PX: f32 = 3.;
+/// Space between caption tabs (Python `_CAPTION_TAB_GAP`).
+const CAPTION_TAB_GAP_PX: f32 = 8.;
+/// Left inset of the first caption tab (Python `_CAPTION_TAB_HPAD`).
+const CAPTION_TAB_HPAD_PX: f32 = 12.;
+/// Caption-tab accent (Python `_TAB_ACTIVE_COLOR`).
+const TAB_ACCENT: u32 = 0x3A_78_BC;
+/// Dark caption-tab accent, matching Finance dark `accent`.
+const TAB_ACCENT_DARK: u32 = 0x8F_BB_E0;
+
+fn hexa(hex: u32, a: f32) -> Hsla {
+    let mut color = rgb(hex);
+    color.a = a;
+    color.into()
+}
+
+/// Primary underline color for the selected caption tab.
+pub fn tab_accent(dark: bool) -> Hsla {
+    hexa(if dark { TAB_ACCENT_DARK } else { TAB_ACCENT }, 1.0)
+}
 
 /// Prefer `logo.svg` next to `app.ico` so the caption stays sharp (ICO at 16px looks jaggy).
 pub fn caption_icon_path(app_ico: &PathBuf) -> PathBuf {
@@ -107,27 +130,78 @@ pub fn caption_title(title: impl Into<SharedString>, text_color: Hsla) -> impl I
 /// Section tabs on the caption row. The strip shrinks before the toolbar buttons do.
 /// Clicks stay on the tabs and do not drag the window.
 ///
-/// The 24px strip sits in the caption row with space above and below.
-pub fn caption_tabs(tabs: impl IntoElement) -> impl IntoElement {
-    div()
-        .id("caption-tabs")
+/// Labels sit on the same vertical center as the caption title. The selected
+/// tab draws a 3px primary underline under the label; idle tabs have no
+/// baseline. `on_click` receives the tab index.
+pub fn caption_tabs<L, C>(
+    id: impl Into<ElementId>,
+    labels: L,
+    selected: usize,
+    idle: Hsla,
+    active: Hsla,
+    accent: Hsla,
+    on_click: C,
+) -> impl IntoElement
+where
+    L: IntoIterator,
+    L::Item: Into<SharedString>,
+    C: Fn(&usize, &mut Window, &mut App) + 'static,
+{
+    let id = id.into();
+    let on_click = Rc::new(on_click);
+    let mut row = div()
+        .id(id.clone())
         .h(px(CAPTION_ROW_PX))
         .min_w(px(72.))
         .flex()
-        .items_center()
+        .flex_row()
+        .items_stretch()
         .flex_shrink_1()
         .overflow_hidden()
         .occlude()
+        .pl(px(CAPTION_TAB_HPAD_PX))
+        .gap(px(CAPTION_TAB_GAP_PX))
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             // TitleBar starts a window move unless the press prevents the default.
             cx.stop_propagation();
             window.prevent_default();
-        })
-        .child(
+        });
+    for (ix, label) in labels.into_iter().enumerate() {
+        let is_selected = ix == selected;
+        let on_click = on_click.clone();
+        row = row.child(
             div()
-                .h(px(CAPTION_COMPACT_PX))
-                .w_full()
-                .overflow_hidden()
-                .child(tabs),
-        )
+                .id(("caption-tab", ix))
+                .h_full()
+                .px(px(4.))
+                .relative()
+                .flex()
+                .items_center()
+                .flex_shrink_0()
+                .cursor_pointer()
+                .text_sm()
+                .whitespace_nowrap()
+                .text_color(if is_selected { active } else { idle })
+                .when(is_selected, |el| el.font_weight(FontWeight::SEMIBOLD))
+                .when(!is_selected, |el| {
+                    el.hover(|style| style.text_color(active))
+                })
+                .child(label.into())
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(TAB_INDICATOR_PX))
+                        .bg(if is_selected {
+                            accent
+                        } else {
+                            transparent_black()
+                        }),
+                )
+                .on_click(move |_, window, cx| on_click(&ix, window, cx)),
+        );
+    }
+    row
 }

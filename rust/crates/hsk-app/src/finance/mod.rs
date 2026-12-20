@@ -26,7 +26,6 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, Icon, IndexPath, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1834,34 +1833,32 @@ impl FinanceView {
                     ))
                     .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
-                        TabBar::new("fin-tabs")
-                            .underline()
-                            .small()
-                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
-                            .menu(true)
-                            .w_full()
-                            .selected_index(self.page.index())
-                            .children([
-                                Tab::new().label("Transactions"),
-                                Tab::new().label("Accounts"),
-                                Tab::new().label("Currency Exchange"),
-                                Tab::new().label("Exchange Rates"),
-                                Tab::new().label("Charts"),
-                                Tab::new().label("Reports"),
-                            ])
-                            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                this.page = Page::from_index(*index);
-                                if this.page == Page::Rates {
-                                    this.reload_rates(cx);
-                                }
-                                if this.page == Page::Charts {
-                                    this.reload_chart(cx);
-                                }
-                                if this.page == Page::Reports {
-                                    this.reload_report();
-                                }
-                                cx.notify();
-                            })),
+                        "fin-tabs",
+                        [
+                            "Transactions",
+                            "Accounts",
+                            "Currency Exchange",
+                            "Exchange Rates",
+                            "Charts",
+                            "Reports",
+                        ],
+                        self.page.index(),
+                        p.text_secondary,
+                        p.text,
+                        p.accent,
+                        cx.listener(|this, index: &usize, _, cx| {
+                            this.page = Page::from_index(*index);
+                            if this.page == Page::Rates {
+                                this.reload_rates(cx);
+                            }
+                            if this.page == Page::Charts {
+                                this.reload_chart(cx);
+                            }
+                            if this.page == Page::Reports {
+                                this.reload_report();
+                            }
+                            cx.notify();
+                        }),
                     ))
                     .child(div().flex_1())
                     .child(

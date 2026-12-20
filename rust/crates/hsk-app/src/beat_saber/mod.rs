@@ -20,7 +20,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, Sizable as _, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
@@ -371,36 +371,30 @@ impl BeatSaberView {
                         p.text,
                     ))
                     .child(crate::caption_chrome::caption_tabs(
-                        TabBar::new("bs-tabs")
-                            .underline()
-                            .small()
-                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
-                            .menu(true)
-                            .w_full()
-                            .selected_index(match self.page {
-                                Page::Albums => 0,
-                                Page::Scores => 1,
-                                Page::Charts => 2,
-                            })
-                            .children([
-                                Tab::new().label("Albums"),
-                                Tab::new().label("Scores"),
-                                Tab::new().label("Charts"),
-                            ])
-                            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                this.page = match *index {
-                                    1 => Page::Scores,
-                                    2 => Page::Charts,
-                                    _ => Page::Albums,
-                                };
-                                if this.page == Page::Scores {
-                                    this.reload_scores(cx);
-                                }
-                                if this.page == Page::Charts {
-                                    this.reload_charts();
-                                }
-                                cx.notify();
-                            })),
+                        "bs-tabs",
+                        ["Albums", "Scores", "Charts"],
+                        match self.page {
+                            Page::Albums => 0,
+                            Page::Scores => 1,
+                            Page::Charts => 2,
+                        },
+                        p.text_secondary,
+                        p.text,
+                        p.accent,
+                        cx.listener(|this, index: &usize, _, cx| {
+                            this.page = match *index {
+                                1 => Page::Scores,
+                                2 => Page::Charts,
+                                _ => Page::Albums,
+                            };
+                            if this.page == Page::Scores {
+                                this.reload_scores(cx);
+                            }
+                            if this.page == Page::Charts {
+                                this.reload_charts();
+                            }
+                            cx.notify();
+                        }),
                     ))
                     .child(div().flex_1()),
             )

@@ -11,10 +11,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::Radio;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex, Disableable as _, Icon, Sizable as _, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, Disableable as _, Icon, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -776,21 +775,19 @@ impl GitCommitView {
                         p.text,
                     ))
                     .child(crate::caption_chrome::caption_tabs(
-                        TabBar::new("git-tabs")
-                            .underline()
-                            .small()
-                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
-                            .menu(true)
-                            .w_full()
-                            .selected_index(if self.page == Page::Commit { 0 } else { 1 })
-                            .children([Tab::new().label("Commit"), Tab::new().label("Charts")])
-                            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                this.page = if *index == 0 { Page::Commit } else { Page::Charts };
-                                if this.page == Page::Charts {
-                                    this.load_charts(false, cx);
-                                }
-                                cx.notify();
-                            })),
+                        "git-tabs",
+                        ["Commit", "Charts"],
+                        if self.page == Page::Commit { 0 } else { 1 },
+                        p.text_secondary,
+                        p.text,
+                        p.accent,
+                        cx.listener(|this, index: &usize, _, cx| {
+                            this.page = if *index == 0 { Page::Commit } else { Page::Charts };
+                            if this.page == Page::Charts {
+                                this.load_charts(false, cx);
+                            }
+                            cx.notify();
+                        }),
                     ))
                     .child(div().flex_1()),
             )
