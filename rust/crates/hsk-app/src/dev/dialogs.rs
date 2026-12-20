@@ -519,6 +519,27 @@ pub fn pick_folder(
     .detach();
 }
 
+pub fn pick_files(
+    cx: &mut App,
+    prompt: &str,
+    then: impl FnOnce(&mut App, Vec<std::path::PathBuf>) + 'static,
+) {
+    let rx = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some(prompt.to_string().into()),
+    });
+    cx.spawn(async move |cx| {
+        let paths = match rx.await {
+            Ok(Ok(Some(paths))) => paths,
+            _ => Vec::new(),
+        };
+        let _ = cx.update(|cx| then(cx, paths));
+    })
+    .detach();
+}
+
 pub fn pick_file(
     cx: &mut App,
     prompt: &str,

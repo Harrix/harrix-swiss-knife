@@ -20,6 +20,9 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
     if crate::dev::run(cx, action_id) {
         return true;
     }
+    if crate::files::run(cx, action_id) {
+        return true;
+    }
     match action_id {
         "OnCommands" => {
             crate::show_or_open_window(cx);
@@ -70,21 +73,6 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             show_now(cx, dark, "Open photos", open_photos(&root));
             true
         }
-        "OnCloseAllAdobe" => {
-            show_bg(cx, dark, "Close all Adobe apps", close_adobe);
-            true
-        }
-        "OnLockDisks" => {
-            show_bg(cx, dark, "Lock disks", {
-                let root = root.clone();
-                move || lock_disks(&root)
-            });
-            true
-        }
-        "OnFlipSlashes" => {
-            flip_slashes_action(cx, dark);
-            true
-        }
         "OnCheckImages" => {
             pick_folder_then(
                 cx,
@@ -114,20 +102,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             );
             true
         }
-        "OnListFilesSimple"
-        | "OnListFilesSimpleIgnoreHiddenFolders"
-        | "OnTreeViewFolder"
-        | "OnTreeViewFolderIgnoreHiddenFolders"
-        | "OnListFilesCurrentFolder"
-        | "OnAllFilesToParentFolder"
-        | "OnRemoveEmptyFolders"
-        | "OnRenameDateInFilenames"
-        | "OnRenameFb2EpubPdfFiles"
-        | "OnRenameLargestImagesToFeaturedImage"
-        | "OnExtractZipArchives"
-        | "OnCheckFeaturedImage"
-        | "OnDiscardGitChanges"
-        | "OnMoveMdIntoNamedFolders"
+        "OnMoveMdIntoNamedFolders"
         | "OnCheckMd"
         | "OnBeautifyMd"
         | "OnRegenerateGMd"
@@ -149,12 +124,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
         | "OnNewUvNotebook"
         | "OnPublishPythonLibrary"
         | "OnOptimizeDialogReplace"
-        | "OnCombineForAI"
-        | "OnRenameFilesByMapping"
-        | "OnShrinkPdfBottomMargin"
-        | "OnOptimizeSelectedImages"
-        | "OnCleanTemporary"
-        | "OnCheckFeaturedImageInFolders" => {
+        | "OnOptimizeSelectedImages" => {
             run_folder_action(cx, root, dark, action_id);
             true
         }
@@ -181,7 +151,6 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
         | "OnRewriteTextWithAI"
         | "OnFixTextWithAIFromClipboard"
         | "OnAddRussianWordFormsWithAI"
-        | "OnNameGitCommitWithAI"
         | "OnSpeechToTextWithAI" => {
             run_text_ai(cx, root, dark, action_id);
             true
@@ -229,10 +198,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
         "OnSyncHarrixNotesExplorer"
         | "OnInstallHarrixNotesExplorerExtension"
         | "OnSyncSaveCommands"
-        | "OnBackupCursor"
-        | "OnCheckMusicBeePlaylists"
-        | "OnSyncChromeYandexBookmarks"
-        | "OnGitCommitMessage" => {
+        | "OnBackupCursor" => {
             run_tool_action(cx, root, dark, action_id);
             true
         }
@@ -388,58 +354,6 @@ fn clear_images(root: &Path) -> String {
     lines.join("\n")
 }
 
-fn close_adobe() -> String {
-    let script = "Get-CimInstance Win32_Process | Where-Object { ($_.ExecutablePath -and ($_.ExecutablePath -match '(?i)[/\\\\]Adobe[/\\\\]')) -or ($_.Name -match '(?i)^Adobe') -or ($_.Name -match '(?i)Creative Cloud') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output ('Stopped PID ' + $_.ProcessId + ' (' + $_.Name + ')') }";
-    run_powershell(script)
-}
-
-fn lock_disks(root: &Path) -> String {
-    let drives = cfg(root)
-        .get("block_drives")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    if drives.is_empty() {
-        return "❌ config \"block_drives\" is missing or empty.".into();
-    }
-    let commands = drives
-        .iter()
-        .filter_map(Value::as_str)
-        .map(|drive| format!("manage-bde -lock {drive}: -ForceDismount"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    match harrix_rslib::dev::run_powershell_script_as_admin(&commands) {
-        Ok(text) => text,
-        Err(err) => format!("❌ {err}"),
-    }
-}
-
-fn run_powershell(script: &str) -> String {
-    match Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            script,
-        ])
-        .output()
-    {
-        Ok(out) => {
-            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            if stdout.is_empty() && stderr.is_empty() {
-                "(no output)".into()
-            } else if stderr.is_empty() {
-                stdout
-            } else {
-                format!("{stdout}\n{stderr}")
-            }
-        }
-        Err(err) => format!("❌ {err}"),
-    }
-}
-
 fn run_cmd(cwd: Option<&Path>, program: &str, args: &[&str]) -> String {
     let mut cmd = Command::new(program);
     cmd.args(args);
@@ -464,64 +378,6 @@ fn run_cmd(cwd: Option<&Path>, program: &str, args: &[&str]) -> String {
         }
         Err(err) => format!("❌ {program}: {err}"),
     }
-}
-
-fn flip_slashes_action(cx: &mut App, dark: bool) {
-    let initial = clipboard_text(cx);
-    crate::text_result::prompt_text(cx, dark, "Flip slashes", &initial, move |cx, text| {
-        let converted = flip_slashes(&text);
-        crate::text_result::show_text(cx, dark, "Flip slashes", &converted);
-    });
-}
-
-fn flip_slashes(text: &str) -> String {
-    let mut protected = Vec::new();
-    let mut converted = String::new();
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        if let Some(scheme) = protocol_at(&chars, i) {
-            let mark = format!("\u{e000}{}\u{e000}", protected.len());
-            protected.push(scheme.clone());
-            converted.push_str(&mark);
-            i += scheme.chars().count();
-            continue;
-        }
-        converted.push(chars[i]);
-        i += 1;
-    }
-    converted = converted.replace("\\\\", "\u{e001}");
-    converted = converted
-        .replace('/', "\u{e002}")
-        .replace('\\', "/")
-        .replace('\u{e002}', "\\");
-    converted = converted.replace('\u{e001}', "\\");
-    for (index, original) in protected.iter().enumerate() {
-        converted = converted.replace(&format!("\u{e000}{index}\u{e000}"), original);
-    }
-    converted
-}
-
-fn protocol_at(chars: &[char], start: usize) -> Option<String> {
-    if !chars.get(start)?.is_ascii_alphabetic() {
-        return None;
-    }
-    let mut i = start + 1;
-    while i < chars.len()
-        && (chars[i].is_ascii_alphanumeric() || matches!(chars[i], '+' | '.' | '-'))
-    {
-        i += 1;
-    }
-    if chars.get(i) != Some(&':') {
-        return None;
-    }
-    if chars.get(i + 1) == Some(&'/') && chars.get(i + 2) == Some(&'/') {
-        return Some(chars[start..i + 3].iter().collect());
-    }
-    if chars.get(i + 1) == Some(&'\\') && chars.get(i + 2) == Some(&'\\') {
-        return Some(chars[start..i + 3].iter().collect());
-    }
-    None
 }
 
 fn heading_clipboard(cx: &mut App, dark: bool, increase: bool) {
@@ -559,33 +415,6 @@ fn run_folder_action(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
 
 fn folder_job(root: &Path, id: &str, folder: &Path) -> String {
     match id {
-        "OnListFilesSimple" => {
-            let list = harrix_rslib::file::list_files_simple(folder, false, true);
-            format!("{}\n\n{list}", folder.display())
-        }
-        "OnListFilesSimpleIgnoreHiddenFolders" => {
-            let list = harrix_rslib::file::list_files_simple(folder, true, true);
-            format!("{}\n\n{list}", folder.display())
-        }
-        "OnTreeViewFolder" => harrix_rslib::file::tree_view_folder(folder, false),
-        "OnTreeViewFolderIgnoreHiddenFolders" => harrix_rslib::file::tree_view_folder(folder, true),
-        "OnListFilesCurrentFolder" => current_folder_listing(folder),
-        "OnAllFilesToParentFolder" => harrix_rslib::file::all_to_parent_folder(folder),
-        "OnRemoveEmptyFolders" => harrix_rslib::file::remove_empty_folders(folder, None, false),
-        "OnRenameDateInFilenames" => {
-            harrix_rslib::file::rename_files_date_dd_mm_yyyy_to_yyyy_mm_dd(folder)
-        }
-        "OnRenameFb2EpubPdfFiles" => rename_books(folder),
-        "OnRenameLargestImagesToFeaturedImage" => {
-            harrix_rslib::file::rename_largest_images_to_featured(folder)
-                .unwrap_or_else(|e| format!("❌ {e}"))
-        }
-        "OnExtractZipArchives" => extract_zips(folder),
-        "OnCheckFeaturedImage" => match harrix_rslib::file::check_featured_image(folder) {
-            Ok((_, text)) => text,
-            Err(err) => format!("❌ {err}"),
-        },
-        "OnDiscardGitChanges" => discard_git(folder),
         "OnMoveMdIntoNamedFolders" => move_md_named(folder),
         "OnCheckMd" => check_md(folder),
         "OnBeautifyMd" => beautify_md(folder, false),
@@ -627,117 +456,7 @@ fn folder_job(root: &Path, id: &str, folder: &Path) -> String {
         }
         "OnPublishPythonLibrary" => run_cmd(Some(folder), "uv", &["publish"]),
         "OnOptimizeDialogReplace" => optimize_tree(root, folder, false, None),
-        "OnCombineForAI" => combine_for_ai(root, folder),
-        "OnRenameFilesByMapping" => {
-            format!(
-                "Select a mapping file after choosing the folder. Put mapping.txt in the folder as old<TAB>new.\n{}",
-                rename_mapping(folder)
-            )
-        }
-        "OnShrinkPdfBottomMargin" => shrink_pdfs(root, folder),
-        "OnCleanTemporary" => clean_temporary(folder),
-        "OnCheckFeaturedImageInFolders" => {
-            let mut lines = Vec::new();
-            for path in cfg_list(root, "paths_with_featured_image") {
-                match harrix_rslib::file::check_featured_image(&path) {
-                    Ok((_, text)) => lines.push(text),
-                    Err(err) => lines.push(format!("❌ {path}: {err}")),
-                }
-            }
-            if lines.is_empty() {
-                match harrix_rslib::file::check_featured_image(folder) {
-                    Ok((_, text)) => text,
-                    Err(err) => format!("❌ {err}"),
-                }
-            } else {
-                lines.join("\n")
-            }
-        }
         _ => format!("No folder job for {id}"),
-    }
-}
-
-fn current_folder_listing(folder: &Path) -> String {
-    let mut dirs = Vec::new();
-    let mut files = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if entry.path().is_dir() {
-                dirs.push(format!("{name}/"));
-            } else {
-                files.push(name);
-            }
-        }
-    }
-    dirs.sort();
-    files.sort();
-    dirs.extend(files);
-    format!("{}\n\n{}", folder.display(), dirs.join("\n"))
-}
-
-fn rename_books(folder: &Path) -> String {
-    let mut lines = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let ext = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let msg = match ext.as_str() {
-                "fb2" => harrix_rslib::file::rename_fb2_file(&path),
-                "epub" => harrix_rslib::file::rename_epub_file(&path),
-                "pdf" => harrix_rslib::file::rename_pdf_file(&path, true),
-                _ => continue,
-            };
-            lines.push(msg);
-        }
-    }
-    lines.join("\n")
-}
-
-fn extract_zips(folder: &Path) -> String {
-    let mut lines = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("zip") {
-                lines.push(harrix_rslib::file::extract_zip_archive(&path));
-            }
-        }
-    }
-    if lines.is_empty() {
-        "No ZIP archives found.".into()
-    } else {
-        lines.join("\n")
-    }
-}
-
-fn discard_git(folder: &Path) -> String {
-    let mut lines = Vec::new();
-    let mut repos = Vec::new();
-    if folder.join(".git").exists() {
-        repos.push(folder.to_path_buf());
-    }
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() && path.join(".git").exists() {
-                repos.push(path);
-            }
-        }
-    }
-    for repo in repos {
-        let reset = run_cmd(Some(&repo), "git", &["reset", "--hard", "HEAD"]);
-        let clean = run_cmd(Some(&repo), "git", &["clean", "-fd"]);
-        lines.push(format!("{}\n{reset}\n{clean}", repo.display()));
-    }
-    if lines.is_empty() {
-        format!("No git repositories found in {}", folder.display())
-    } else {
-        lines.join("\n\n")
     }
 }
 
@@ -845,96 +564,6 @@ fn list_movies_books(folder: &Path) -> String {
         String::new()
     });
     lines.join("\n")
-}
-
-fn combine_for_ai(root: &Path, folder: &Path) -> String {
-    let _ = root;
-    let mut files = Vec::new();
-    collect_text_files(folder, &mut files);
-    harrix_rslib::file::collect_text_files_to_markdown(&files, Some(folder))
-}
-
-fn collect_text_files(folder: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_text_files(&path, out);
-        } else {
-            out.push(path);
-        }
-    }
-}
-
-fn rename_mapping(folder: &Path) -> String {
-    let mapping = folder.join("mapping.txt");
-    if !mapping.is_file() {
-        return format!("❌ {} not found", mapping.display());
-    }
-    let Ok(text) = std::fs::read_to_string(&mapping) else {
-        return format!("❌ cannot read {}", mapping.display());
-    };
-    let mut map = std::collections::HashMap::new();
-    for line in text.lines() {
-        if let Some((old, new)) = line.split_once('\t') {
-            map.insert(old.trim().to_string(), new.trim().to_string());
-        }
-    }
-    harrix_rslib::file::rename_files_by_mapping(folder, &map)
-}
-
-fn shrink_pdfs(root: &Path, folder: &Path) -> String {
-    let mut lines = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("pdf") {
-                continue;
-            }
-            let out = path.with_extension("shrunk.pdf");
-            let ffmpeg = root.join("ffmpeg.exe");
-            let msg = run_cmd(
-                None,
-                &ffmpeg.to_string_lossy(),
-                &[
-                    "-y",
-                    "-i",
-                    &path.to_string_lossy(),
-                    "-vf",
-                    "crop=iw:ih-40:0:0",
-                    &out.to_string_lossy(),
-                ],
-            );
-            lines.push(format!("{} → {}\n{msg}", path.display(), out.display()));
-        }
-    }
-    lines.join("\n")
-}
-
-fn clean_temporary(folder: &Path) -> String {
-    let mut bytes = 0u64;
-    let mut count = 0u64;
-    fn walk(path: &Path, bytes: &mut u64, count: &mut u64) {
-        if let Ok(entries) = std::fs::read_dir(path) {
-            for entry in entries.flatten() {
-                let child = entry.path();
-                if child.is_dir() {
-                    walk(&child, bytes, count);
-                } else if let Ok(meta) = child.metadata() {
-                    *bytes += meta.len();
-                    *count += 1;
-                }
-            }
-        }
-    }
-    walk(folder, &mut bytes, &mut count);
-    format!(
-        "{} files, {}",
-        count,
-        harrix_rslib::file::format_byte_size(bytes as i64)
-    )
 }
 
 fn run_optimize(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
@@ -1177,7 +806,6 @@ fn text_ai_job(root: &Path, id: &str, text: &str) -> String {
     let prompt_key = match id {
         "OnRewriteTextWithAI" => "speech_answer",
         "OnAddRussianWordFormsWithAI" => "speech_answer",
-        "OnNameGitCommitWithAI" => "git_commit_subject",
         _ => "speech_answer",
     };
     let prompt = cfg(root)
@@ -1294,10 +922,6 @@ fn site_job(root: &Path, id: &str) -> String {
 }
 
 fn run_tool_action(cx: &mut App, root: PathBuf, dark: bool, action_id: &str) {
-    if action_id == "OnGitCommitMessage" {
-        crate::tracker_apps::open_git_commit(cx, root, dark);
-        return;
-    }
     let id = action_id.to_string();
     show_bg(cx, dark, action_id, move || tool_job(&root, &id));
 }
@@ -1314,12 +938,6 @@ fn tool_job(root: &Path, id: &str) -> String {
         ),
         "OnSyncSaveCommands" => run_cmd(Some(root), "hsk", &["vscode", "sync-save-commands"]),
         "OnBackupCursor" => run_cmd(Some(root), "hsk", &["vscode", "backup-cursor"]),
-        "OnCheckMusicBeePlaylists" => {
-            run_cmd(Some(root), "hsk", &["file", "check-musicbee-playlists"])
-        }
-        "OnSyncChromeYandexBookmarks" => {
-            run_cmd(Some(root), "hsk", &["file", "sync-chrome-yandex-bookmarks"])
-        }
         _ => format!("No tool job for {id}"),
     }
 }

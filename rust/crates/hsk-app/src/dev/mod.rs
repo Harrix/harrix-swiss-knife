@@ -1,7 +1,7 @@
 //! Native Dev tray actions — Python `actions/development` parity.
 
 mod data;
-mod dialogs;
+pub(crate) mod dialogs;
 mod http;
 mod install;
 mod lucide;

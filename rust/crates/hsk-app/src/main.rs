@@ -9,6 +9,7 @@ mod commands_window;
 mod config;
 mod dev;
 mod field_chrome;
+mod files;
 mod finance;
 mod fitness;
 mod fonts;
