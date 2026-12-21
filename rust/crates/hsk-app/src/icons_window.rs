@@ -146,6 +146,7 @@ pub struct IconsView {
     variants_scroll: ScrollHandle,
     thumbs: IconThumbCache,
     _search_sub: Subscription,
+    _f1_help: Subscription,
     sidebar_w: f32,
     variants_w: f32,
     folders_h: f32,
@@ -178,6 +179,21 @@ impl IconsView {
         });
         apply_theme(dark, cx);
         let lightbox_focus = cx.focus_handle();
+        let _f1_help = crate::app_menu::bind_f1_shortcuts(
+            cx,
+            window,
+            "Vector Icons",
+            [
+                "Grid\tCtrl+C\tCopy selected icon file(s) to the clipboard",
+                "Grid\tCtrl+V\tPaste SVG/AI/PDF/EPS files or SVG text into the open folder",
+                "Grid\tDelete\tDelete selected icons",
+                "Grid\tCtrl+D\tToggle favorites for selected icons",
+                "Grid\tCtrl+Shift+F\tToggle favorites for selected icons",
+                "Help\tF1\tShow this keyboard shortcuts help",
+            ]
+            .join("\n"),
+            |this: &Self| this.dark,
+        );
         let mut view = Self {
             caption_icon,
             search,
@@ -202,6 +218,7 @@ impl IconsView {
             variants_scroll: ScrollHandle::new(),
             thumbs: IconThumbCache::new(),
             _search_sub: search_sub,
+            _f1_help,
             sidebar_w: 200.,
             variants_w: 320.,
             folders_h: 220.,
@@ -313,8 +330,8 @@ impl IconsView {
                 })
                 .await;
             let _ = cx.update(|cx| match outcome {
-                Ok(text) => crate::text_result::show_text(cx, dark, "Vector Icons", &text),
-                Err(err) => crate::text_result::show_text(cx, dark, "Vector Icons", &err),
+                Ok(text) => crate::app_menu::show_text_dialog(cx, dark, "Vector Icons", &text),
+                Err(err) => crate::app_menu::show_text_dialog(cx, dark, "Vector Icons", &err),
             });
         })
         .detach();
@@ -518,12 +535,6 @@ impl IconsView {
         cx.notify();
     }
 
-    fn launch_classic(&mut self, cx: &mut Context<Self>) {
-        self.refresh(cx);
-        self.status = "Vector Icons catalog reloaded".into();
-        cx.notify();
-    }
-
     fn pick_folder(&mut self, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
@@ -577,7 +588,7 @@ impl IconsView {
         } else {
             self.snap.pinned.join("\n")
         };
-        crate::text_result::show_text(cx, self.dark, "Pinned folders", &text);
+        crate::app_menu::show_text_dialog(cx, self.dark, "Pinned folders", &text);
     }
 
     fn reveal_current(&mut self, cx: &mut Context<Self>) {
@@ -620,7 +631,7 @@ impl IconsView {
     }
 
     fn show_cache_stats(&self, cx: &mut Context<Self>) {
-        crate::text_result::show_text(cx, self.dark, "Cache statistics", &thumbs_cache_stats());
+        crate::app_menu::show_text_dialog(cx, self.dark, "Cache statistics", &thumbs_cache_stats());
     }
 
     fn render_app_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1072,14 +1083,6 @@ impl IconsView {
                         this.run_icons_job(true, cx);
                     })),
             )
-            .child(
-                Button::new("icons-classic")
-                    .ghost()
-                    .icon(gpui_kit::assets::IconName::AppWindow)
-                    .label("Classic…")
-                    .tooltip("Reload the native Vector Icons catalog")
-                    .on_click(cx.listener(|this, _, _, cx| this.launch_classic(cx))),
-            )
     }
 
     fn render_sidebar_list(
@@ -1257,14 +1260,38 @@ impl IconsView {
                 let view = view.clone();
                 menu.item(PopupMenuItem::new("Open").icon(IconName::FolderOpen).on_click({
                     let open_path = open_path.clone();
-                    move |_, _, _cx| {
-                        let _ = crate::icons_catalog::open_default(std::path::Path::new(&open_path));
+                    let view = view.clone();
+                    move |_, _, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            match crate::icons_catalog::open_default(std::path::Path::new(
+                                &open_path,
+                            )) {
+                                Ok(()) => {
+                                    this.status = format!("Opened `{open_path}`");
+                                }
+                                Err(err) => {
+                                    this.status = format!("Open failed: {err}");
+                                }
+                            }
+                            cx.notify();
+                        });
                     }
                 }))
                 .item(PopupMenuItem::new("Reveal in Explorer").icon(IconName::Folder).on_click({
                     let reveal_path = reveal_path.clone();
-                    move |_, _, _cx| {
-                        let _ = crate::icons_catalog::reveal(std::path::Path::new(&reveal_path));
+                    let view = view.clone();
+                    move |_, _, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            match crate::icons_catalog::reveal(std::path::Path::new(&reveal_path)) {
+                                Ok(()) => {
+                                    this.status = format!("Revealed `{reveal_path}`");
+                                }
+                                Err(err) => {
+                                    this.status = format!("Reveal failed: {err}");
+                                }
+                            }
+                            cx.notify();
+                        });
                     }
                 }))
                 .item(PopupMenuItem::new("Copy path").icon(IconName::Copy).on_click({
@@ -1303,13 +1330,27 @@ impl IconsView {
                 }))
                 .item(
                     PopupMenuItem::new("Open in Illustrator").icon(gpui_kit::assets::IconName::PenTool).on_click({
+                        let view = view.clone();
                         move |_, _, cx| {
-                            if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                                let _ = crate::icons_catalog::open_illustrator(
+                            let _ = view.update(cx, |this, cx| {
+                                let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
+                                    this.status = "Project root is unavailable".into();
+                                    cx.notify();
+                                    return;
+                                };
+                                match crate::icons_catalog::open_illustrator(
                                     &globals.project_root(),
                                     std::path::Path::new(&illustrator_path),
-                                );
-                            }
+                                ) {
+                                    Ok(()) => {
+                                        this.status = format!("Opened in Illustrator `{illustrator_path}`");
+                                    }
+                                    Err(err) => {
+                                        this.status = format!("Illustrator failed: {err}");
+                                    }
+                                }
+                                cx.notify();
+                            });
                         }
                     }),
                 )

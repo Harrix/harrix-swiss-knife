@@ -290,6 +290,7 @@ pub(crate) struct FoodView {
     items_w: f32,
     stats_w: f32,
     split_drag: Option<crate::splitter::Drag>,
+    _f1_help: Subscription,
 }
 
 #[derive(Clone)]
@@ -516,6 +517,13 @@ impl FoodView {
                 &[480., 1088.],
             )[0],
             split_drag: None,
+            _f1_help: crate::app_menu::bind_f1_shortcuts(
+                cx,
+                window,
+                "Food tracker",
+                crate::app_menu::tracker_shortcuts(&[]),
+                |this: &Self| this.dark,
+            ),
         };
         view.bind_log_scroll(cx);
         view.reload_all(cx);

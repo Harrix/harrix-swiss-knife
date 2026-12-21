@@ -179,6 +179,7 @@ struct HabitsView {
     habits_w: f32,
     charts_w: f32,
     split_drag: Option<crate::splitter::Drag>,
+    _f1_help: Subscription,
 }
 
 impl HabitsView {
@@ -252,6 +253,13 @@ impl HabitsView {
                 &[280., 1348.],
             )[0],
             split_drag: None,
+            _f1_help: crate::app_menu::bind_f1_shortcuts(
+                cx,
+                window,
+                "Habits tracker",
+                crate::app_menu::tracker_shortcuts(&[]),
+                |this: &Self| this.dark,
+            ),
         };
         view.reload(cx);
         view

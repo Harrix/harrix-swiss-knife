@@ -156,6 +156,7 @@ pub struct BeatSaberView {
     scores_preview_w: f32,
     chart_filter_w: f32,
     split_drag: Option<crate::splitter::Drag>,
+    _f1_help: Subscription,
 }
 
 impl BeatSaberView {
@@ -235,6 +236,13 @@ impl BeatSaberView {
             scores_preview_w: 360.,
             chart_filter_w: 200.,
             split_drag: None,
+            _f1_help: crate::app_menu::bind_f1_shortcuts(
+                cx,
+                window,
+                "Beat Saber tracker",
+                crate::app_menu::tracker_shortcuts(&[]),
+                |this: &Self| this.dark,
+            ),
         };
         view.reload_all();
         view

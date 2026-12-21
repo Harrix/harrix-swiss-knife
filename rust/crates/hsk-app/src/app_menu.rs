@@ -175,6 +175,38 @@ pub fn help_menu(
     }))
 }
 
+/// Show the shared keyboard-shortcuts dialog for `app_name`.
+pub fn show_shortcuts_help(cx: &mut App, dark: bool, app_name: &str, shortcuts: &str) {
+    show_text_dialog(
+        cx,
+        dark,
+        &format!("{app_name} — Keyboard shortcuts"),
+        shortcuts,
+    );
+}
+
+/// True when `event` is bare F1 (Help).
+pub fn is_f1_key(event: &KeystrokeEvent) -> bool {
+    event.keystroke.key.as_str() == "f1" && !event.keystroke.modifiers.modified()
+}
+
+/// Bind F1 in this window to the shortcuts dialog. Keep the subscription on the view.
+pub fn bind_f1_shortcuts<T: 'static>(
+    cx: &mut Context<T>,
+    window: &Window,
+    app_name: &'static str,
+    shortcuts: String,
+    dark: impl Fn(&T) -> bool + 'static,
+) -> Subscription {
+    let handle = window.window_handle();
+    cx.observe_keystrokes(move |this, event, window, cx| {
+        if window.window_handle() != handle || !is_f1_key(event) {
+            return;
+        }
+        show_shortcuts_help(cx, dark(this), app_name, &shortcuts);
+    })
+}
+
 /// Shared tracker shortcuts plus any app-specific rows.
 pub fn tracker_shortcuts(extra: &[(&str, &str, &str)]) -> String {
     let mut lines = vec![

@@ -21,6 +21,14 @@ use super::raster::{encode_jpeg, encode_png, resize_image, rgba_to_render_image,
 
 pub const WINDOW_TITLE: &str = "Screenshot";
 
+const PREVIEW_SHORTCUTS: [&str; 5] = [
+    "Edit\tCtrl+Z\tUndo the last annotation or resize",
+    "Edit\tCtrl+C\tCopy the current screenshot to the clipboard",
+    "File\tCtrl+S\tSave a dated PNG on the Desktop",
+    "Tools\tEsc\tCancel the draft tool / leave text entry",
+    "Help\tF1\tShow this keyboard shortcuts help",
+];
+
 const TOOLS: [(Tool, LucideIcon); 14] = [
     (Tool::Select, LucideIcon::MousePointer2),
     (Tool::Arrow, LucideIcon::ArrowRight),
@@ -49,6 +57,10 @@ struct TabShot {
     annotations: Vec<Annotation>,
     undo: Vec<(ShotImage, Vec<Annotation>)>,
     preview: Option<Arc<RenderImage>>,
+    /// Edits since last save (Python `dirty`).
+    dirty: bool,
+    /// True after a successful save (Python `is_saved`).
+    saved: bool,
 }
 
 pub struct PreviewView {
@@ -69,6 +81,10 @@ pub struct PreviewView {
     status: SharedString,
     canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
     focus: FocusHandle,
+    window_handle: AnyWindowHandle,
+    /// Skip the unsaved prompt once (AI close / confirmed Yes).
+    allow_close: bool,
+    _f1_help: Subscription,
 }
 
 impl PreviewView {
@@ -87,6 +103,14 @@ impl PreviewView {
             picker.set_value(color_hsla(color), window, cx);
             picker
         });
+        let window_handle = window.window_handle();
+        let _f1_help = crate::app_menu::bind_f1_shortcuts(
+            cx,
+            window,
+            "Screenshot",
+            PREVIEW_SHORTCUTS.join("\n"),
+            |this: &Self| this.dark,
+        );
         let mut view = Self {
             dark,
             caption_icon,
@@ -105,6 +129,9 @@ impl PreviewView {
             status: SharedString::default(),
             canvas_bounds: Rc::new(Cell::new(Bounds::default())),
             focus: cx.focus_handle(),
+            window_handle,
+            allow_close: false,
+            _f1_help,
         };
         view.push_image(image);
         view
@@ -118,11 +145,75 @@ impl PreviewView {
             annotations: Vec::new(),
             undo: Vec::new(),
             preview: None,
+            dirty: false,
+            saved: false,
         };
         refresh_preview(&mut tab);
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
         self.step = 1;
+    }
+
+    fn needs_close_confirm(&self) -> bool {
+        // Python `preview_needs_close_confirm`: one tab → only if dirty; several → any unsaved.
+        if self.tabs.len() <= 1 {
+            return self.tabs.first().is_some_and(|tab| tab.dirty);
+        }
+        self.tabs
+            .iter()
+            .any(|tab| tab.dirty || !tab.saved)
+    }
+
+    fn close_confirm_message(&self) -> String {
+        if self.tabs.len() <= 1 {
+            "This screenshot has unsaved changes. Close anyway?".into()
+        } else {
+            "There are unsaved screenshots. Close the window anyway?".into()
+        }
+    }
+
+    fn prompt_close(&mut self, cx: &mut Context<Self>) {
+        let dark = self.dark;
+        let message = self.close_confirm_message();
+        let entity = cx.entity();
+        let handle = self.window_handle;
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            dark,
+            "Close screenshot editor",
+            &message,
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                let _ = entity.update(cx, |this, _| {
+                    this.allow_close = true;
+                });
+                let _ = handle.update(cx, |_, window, _| {
+                    window.remove_window();
+                });
+            },
+        );
+    }
+
+    fn mark_saved(&mut self) {
+        if let Some(tab) = self.tab_mut() {
+            tab.dirty = false;
+            tab.saved = true;
+        }
+    }
+
+    fn install_close_guard(entity: Entity<Self>, window: &Window, cx: &mut App) {
+        window.on_window_should_close(cx, move |_window, cx| {
+            entity.update(cx, |this, cx| {
+                if this.allow_close || !this.needs_close_confirm() {
+                    true
+                } else {
+                    this.prompt_close(cx);
+                    false
+                }
+            })
+        });
     }
 
     fn tab(&self) -> Option<&TabShot> {
@@ -140,6 +231,7 @@ impl PreviewView {
         if let Some(tab) = self.tab_mut() {
             tab.undo.push((tab.base.clone(), tab.annotations.clone()));
             tab.annotations.push(draft);
+            tab.dirty = true;
             refresh_preview(tab);
         }
     }
@@ -161,6 +253,7 @@ impl PreviewView {
             tab.base = cropped.clone();
             tab.original = cropped;
             tab.annotations.clear();
+            tab.dirty = true;
             refresh_preview(tab);
         }
     }
@@ -231,7 +324,10 @@ impl PreviewView {
         let _ = std::fs::create_dir_all(&desktop);
         let path = next_dated_path(&desktop, ext);
         match write_shot(&image, &path, &self.project_root, avif_quality) {
-            Ok(()) => self.status = format!("Saved {}", path.display()).into(),
+            Ok(()) => {
+                self.mark_saved();
+                self.status = format!("Saved {}", path.display()).into();
+            }
             Err(err) => self.status = format!("Save failed: {err}").into(),
         }
     }
@@ -249,7 +345,10 @@ impl PreviewView {
             };
             let _ = this.update(cx, |this, cx| {
                 match write_shot(&image, &path, &root, false) {
-                    Ok(()) => this.status = format!("Saved {}", path.display()).into(),
+                    Ok(()) => {
+                        this.mark_saved();
+                        this.status = format!("Saved {}", path.display()).into();
+                    }
                     Err(err) => this.status = format!("Save failed: {err}").into(),
                 }
                 cx.notify();
@@ -303,6 +402,7 @@ impl Render for PreviewView {
                     }
                     "z" if event.keystroke.modifiers.control => this.undo(),
                     "c" if event.keystroke.modifiers.control => this.copy_clipboard(cx),
+                    "s" if event.keystroke.modifiers.control => this.save_desktop(false),
                     _ => {}
                 }
                 let _ = window;
@@ -408,7 +508,24 @@ impl PreviewView {
                             this.active = *ix;
                             cx.notify();
                         }),
-                    )),
+                    ))
+                    .child(div().flex_1())
+                    .child(crate::app_menu::menu_bar_items(vec![
+                        crate::app_menu::menu_button("shot-menu-help", "Help", {
+                            let root = self.project_root.clone();
+                            let dark = self.dark;
+                            move |menu, _, _| {
+                                crate::app_menu::help_menu(
+                                    menu,
+                                    "Screenshot",
+                                    "Annotate and save screenshots.",
+                                    PREVIEW_SHORTCUTS.join("\n"),
+                                    root.clone(),
+                                    dark,
+                                )
+                            }
+                        }),
+                    ])),
             )
     }
 
@@ -692,12 +809,17 @@ impl PreviewView {
 
     fn close_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() <= 1 {
-            window.remove_window();
-        } else {
-            self.tabs.remove(self.active);
-            self.active = self.active.min(self.tabs.len() - 1);
-            cx.notify();
+            if self.allow_close || !self.needs_close_confirm() {
+                self.allow_close = true;
+                window.remove_window();
+            } else {
+                self.prompt_close(cx);
+            }
+            return;
         }
+        self.tabs.remove(self.active);
+        self.active = self.active.min(self.tabs.len() - 1);
+        cx.notify();
     }
 
     fn reduce_half(&mut self) {
@@ -736,6 +858,7 @@ impl PreviewView {
             tab.base = resized.clone();
             tab.original = resized;
             tab.annotations.clear();
+            tab.dirty = true;
             refresh_preview(tab);
             self.status = format!("{width}×{height}").into();
         }
@@ -789,6 +912,8 @@ impl PreviewView {
             None,
             ask_note,
         );
+        // Python suppresses the unsaved prompt when an AI action consumes the shot.
+        self.allow_close = true;
         self.close_tab(window, cx);
     }
 
@@ -1243,6 +1368,7 @@ pub fn open_preview_window(
         let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
         let view =
             cx.new(|cx| PreviewView::new(dark, caption_icon, project_root, image, window, cx));
+        PreviewView::install_close_guard(view.clone(), window, cx);
         let focus = view.read(cx).focus.clone();
         window.focus(&focus, cx);
         view

@@ -388,6 +388,7 @@ pub(crate) struct FinanceView {
     charts_w: f32,
     reports_w: f32,
     split_drag: Option<crate::splitter::Drag>,
+    _f1_help: Subscription,
 }
 
 impl FinanceView {
@@ -712,6 +713,13 @@ impl FinanceView {
                 &[300., 1268.],
             )[0],
             split_drag: None,
+            _f1_help: crate::app_menu::bind_f1_shortcuts(
+                cx,
+                window,
+                "Finance tracker",
+                crate::app_menu::tracker_shortcuts(&[]),
+                |this: &Self| this.dark,
+            ),
         };
         view.bind_tx_scroll(cx);
         view.reload_all(window, cx);

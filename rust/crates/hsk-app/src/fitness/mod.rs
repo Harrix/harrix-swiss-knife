@@ -429,6 +429,7 @@ struct FitnessView {
     charts_w: f32,
     catalog_w: f32,
     split_drag: Option<crate::splitter::Drag>,
+    _f1_help: Subscription,
 }
 
 #[derive(Clone)]
@@ -692,6 +693,24 @@ impl FitnessView {
                 &[640., 640.],
             )[0],
             split_drag: None,
+            _f1_help: crate::app_menu::bind_f1_shortcuts(
+                cx,
+                window,
+                "Fitness tracker",
+                crate::app_menu::tracker_shortcuts(&[
+                    (
+                        "Workouts",
+                        "Delete",
+                        "Remove selected items in the workout sets table",
+                    ),
+                    (
+                        "Lightbox",
+                        "Space",
+                        "Start or pause the timer in the exercise lightbox",
+                    ),
+                ]),
+                |this: &Self| this.dark,
+            ),
         };
         view.bind_process_scroll(cx);
         view.reload_all(window, cx);
