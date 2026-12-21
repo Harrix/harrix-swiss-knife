@@ -399,6 +399,23 @@ impl CommandsView {
         .detach();
     }
 
+    /// Python `showEvent`: refresh Recent and refocus the caption search.
+    pub fn on_reshow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+            self.recent_ids = crate::native_prefs::recent_ids(&globals.project_root(), 8);
+            let prefs = globals.prefs.lock().clone();
+            self.newest_first = prefs.newest_first();
+            self.show_on_startup = prefs.show_on_startup;
+            self.dark = prefs.dark();
+        }
+        self.refresh_recent_limit(window);
+        self.search.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        cx.notify();
+    }
+
     fn persist_theme(&mut self, cx: &mut Context<Self>) {
         let theme = if self.dark { "dark" } else { "light" };
         if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
@@ -589,38 +606,29 @@ impl CommandsView {
             .gap_0p5()
             .p_2();
 
+        // Python Fluent list: real menu sections only (no All / Recent rows; Recent is cards-only).
+        // Newest sort still inserts section headers as the group changes.
         if self.newest_first {
-            list = list.child(self.section_header_row(
-                "Newest".into(),
-                visible,
-                focused.as_deref() == Some("Newest") || focused.is_none(),
-                "Newest".into(),
-                &p,
-                cx,
-            ));
+            let mut last_group: Option<String> = None;
             for item in self.visible_items() {
+                let group = item.display_group().to_string();
+                if last_group.as_deref() != Some(group.as_str()) {
+                    let count = self.group_count(&group);
+                    let is_sel = focused.as_deref() == Some(group.as_str())
+                        || (focused.is_none() && last_group.is_none());
+                    list = list.child(self.section_header_row(
+                        group.clone(),
+                        count,
+                        is_sel,
+                        group.clone(),
+                        &p,
+                        cx,
+                    ));
+                    last_group = Some(group);
+                }
                 list = list.child(self.command_list_row(item, &p, cx));
             }
         } else {
-            list = list.child(self.section_header_row(
-                "All".into(),
-                visible,
-                focused.is_none(),
-                "All".into(),
-                &p,
-                cx,
-            ));
-            if self.show_recent_strip() {
-                let n = self.recent_items().len();
-                list = list.child(self.section_header_row(
-                    "Recent".into(),
-                    n,
-                    focused.as_deref() == Some("Recent"),
-                    "Recent".into(),
-                    &p,
-                    cx,
-                ));
-            }
             for group in groups {
                 let items: Vec<CatalogItem> = self
                     .catalog
@@ -963,7 +971,8 @@ impl CommandsView {
             .h(px(CARD_H))
             .flex_shrink_0()
             .flex_grow_0()
-            .gap_3()
+            // Python FluentCommandCard: CARD_ICON_SIZE + SPACE_L (40 + 16).
+            .gap_4()
             .px_3()
             .py_2()
             .items_center()
@@ -1045,7 +1054,7 @@ impl CommandsView {
     fn render_section_grid(
         &self,
         section_id: &str,
-        heading: String,
+        heading: Option<String>,
         items: &[CatalogItem],
         card_w: f32,
         cols: usize,
@@ -1076,14 +1085,16 @@ impl CommandsView {
             .gap_2()
             .w_full()
             .mb(px(CARD_GAP * 2.))
-            .child(
-                div()
-                    .flex_none()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .child(heading),
-            )
+            .when_some(heading, |el, heading| {
+                el.child(
+                    div()
+                        .flex_none()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(heading),
+                )
+            })
             .child(rows)
     }
 
@@ -1114,14 +1125,16 @@ impl CommandsView {
                 .child("No matching commands")
         };
 
-        if self.newest_first {
+        let searching = !self.query.trim().is_empty();
+        if self.newest_first || searching {
+            // Python: Newest and active search use one flat FluentCardGrid (no section title).
             let items: Vec<CatalogItem> = self.visible_items().into_iter().cloned().collect();
             if items.is_empty() {
                 body = body.child(empty());
             } else {
                 body = body.child(self.render_section_grid(
-                    "newest",
-                    format!("Newest ({})", items.len()),
+                    if self.newest_first { "newest" } else { "search" },
+                    None,
                     &items,
                     card_w,
                     cols,
@@ -1135,7 +1148,7 @@ impl CommandsView {
                 if !recent.is_empty() {
                     body = body.child(self.render_section_grid(
                         "recent",
-                        format!("Recent ({})", recent.len()),
+                        Some(format!("Recent ({})", recent.len())),
                         &recent,
                         card_w,
                         cols,
@@ -1160,7 +1173,7 @@ impl CommandsView {
                     }
                     body = body.child(self.render_section_grid(
                         &group,
-                        format!("{group} ({})", items.len()),
+                        Some(format!("{group} ({})", items.len())),
                         &items,
                         card_w,
                         cols,
@@ -1262,24 +1275,22 @@ fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderI
 }
 
 fn command_item_tooltip(item: &CatalogItem, newest_first: bool) -> String {
-    let tooltip = if item.cli_available {
-        if item.cli_copy.is_empty() || item.cli_copy == "hsk" {
-            "Available via hsk (see --help)".to_string()
-        } else {
-            item.cli_copy.clone()
-        }
-    } else {
-        String::new()
-    };
-    if newest_first && item.missing_added_at {
-        if tooltip.is_empty() {
-            "No added date".into()
-        } else {
-            format!("{tooltip}\nNo added date")
-        }
-    } else {
-        tooltip
+    let mut parts: Vec<String> = Vec::new();
+    let description = item.description.trim();
+    if !description.is_empty() {
+        parts.push(description.to_string());
     }
+    if item.cli_available {
+        if item.cli_copy.is_empty() || item.cli_copy == "hsk" {
+            parts.push("Available via hsk (see --help)".into());
+        } else {
+            parts.push(item.cli_copy.clone());
+        }
+    }
+    if newest_first && item.missing_added_at {
+        parts.push("No added date".into());
+    }
+    parts.join("\n")
 }
 
 pub fn open_commands_window(
@@ -1288,7 +1299,7 @@ pub fn open_commands_window(
     recent_ids: Vec<String>,
     icon_path: PathBuf,
     cx: &mut App,
-) -> Task<anyhow::Result<AnyWindowHandle>> {
+) -> Task<anyhow::Result<(AnyWindowHandle, Entity<CommandsView>)>> {
     let mut options = TitleBar::window_options();
     options.window_bounds = Some(crate::window_placement::app_window_bounds(cx));
     options.window_background = WindowBackgroundAppearance::MicaBackdrop;
@@ -1306,7 +1317,7 @@ pub fn open_commands_window(
         cx.new(|cx| CommandsView::new(catalog, prefs, recent_ids, caption_icon, window, cx))
     });
     cx.spawn(async move |_| {
-        let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
-        Ok(handle)
+        let (handle, view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        Ok((handle, view))
     })
 }

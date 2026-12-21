@@ -83,6 +83,7 @@ pub struct AppGlobals {
     icon_path: std::path::PathBuf,
     project_root: std::path::PathBuf,
     window: ParkingMutex<Option<AnyWindowHandle>>,
+    commands_view: ParkingMutex<Option<Entity<commands_window::CommandsView>>>,
     icons_window: ParkingMutex<Option<AnyWindowHandle>>,
     about_window: ParkingMutex<Option<AnyWindowHandle>>,
     gallery_window: ParkingMutex<Option<AnyWindowHandle>>,
@@ -137,13 +138,14 @@ fn mutex_name() -> String {
 }
 
 pub(crate) fn show_or_open_window(cx: &mut App) {
-    let existing = cx
-        .try_global::<AppGlobals>()
-        .and_then(|g| g.window.lock().clone());
-    if let Some(handle) = existing {
+    let existing = cx.try_global::<AppGlobals>().and_then(|g| {
+        Some((g.window.lock().clone()?, g.commands_view.lock().clone()?))
+    });
+    if let Some((handle, view)) = existing {
         let _ = hsk_win::show_gpui_window(commands_window::WINDOW_TITLE);
         let activated = handle
-            .update(cx, |_, window, _| {
+            .update(cx, |_, window, cx| {
+                let _ = view.update(cx, |this, cx| this.on_reshow(window, cx));
                 window.activate_window();
             })
             .is_ok();
@@ -152,6 +154,7 @@ pub(crate) fn show_or_open_window(cx: &mut App) {
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
             *globals.window.lock() = None;
+            *globals.commands_view.lock() = None;
         }
     }
 
@@ -164,10 +167,11 @@ pub(crate) fn show_or_open_window(cx: &mut App) {
     let recent = native_prefs::recent_ids(&globals.project_root(), 8);
     let open = open_commands_window(catalog, prefs, recent, icon_path, cx);
     cx.spawn(async move |cx| match open.await {
-        Ok(handle) => {
+        Ok((handle, view)) => {
             let _ = cx.update(|cx| {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.window.lock() = Some(handle);
+                    *globals.commands_view.lock() = Some(view);
                 }
             });
         }
@@ -753,7 +757,31 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     if native_actions::run(cx, action_id) {
         return;
     }
-    eprintln!("unknown action: {action_id}");
+    // Python parity: every catalog card still runs. Fall back to the rust_bridge
+    // worker for actions that are not yet implemented natively.
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        eprintln!("unknown action: {action_id}");
+        return;
+    };
+    let root = globals.project_root();
+    let dark = globals.dark();
+    let id = action_id.to_string();
+    cx.spawn(async move |cx| {
+        let outcome = std::thread::spawn(move || worker::run_action_once(&root, &id))
+            .join()
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("worker thread panicked")));
+        if let Err(err) = outcome {
+            let _ = cx.update(|cx| {
+                crate::text_result::show_text(
+                    cx,
+                    dark,
+                    "Action failed",
+                    &format!("{err:#}"),
+                );
+            });
+        }
+    })
+    .detach();
 }
 
 fn main() {
@@ -808,6 +836,7 @@ fn run() -> Result<()> {
                 icon_path: icon,
                 project_root: project_root.clone(),
                 window: ParkingMutex::new(None),
+                commands_view: ParkingMutex::new(None),
                 icons_window: ParkingMutex::new(None),
                 about_window: ParkingMutex::new(None),
                 gallery_window: ParkingMutex::new(None),
