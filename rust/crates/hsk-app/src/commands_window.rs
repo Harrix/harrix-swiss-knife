@@ -435,13 +435,15 @@ impl CommandsView {
                                 cx.stop_propagation();
                                 window.prevent_default();
                             })
-                            .child(crate::field_chrome::wrap_fill(
+                            .child(crate::field_chrome::wrap_fill_tip(
                                 &self.search,
                                 window,
                                 cx,
                                 Input::new(&self.search)
                                     .small()
                                     .prefix(crate::field_chrome::search_prefix(cx)),
+                                None,
+                                "Clear",
                             )),
                     )
                     .child(

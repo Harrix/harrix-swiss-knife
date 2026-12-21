@@ -171,6 +171,10 @@ impl BeatSaberView {
             Some(window),
             cx,
         );
+        window.on_window_should_close(cx, |_window, _cx| {
+            hsk_win::hide_gpui_window(WINDOW_TITLE);
+            false
+        });
         crate::fonts::apply_ui_font(cx);
         let config = crate::config::load_app_config(&project_root).unwrap_or(VALUE_NULL);
         let db_path = resolve_db_path(&config);
@@ -904,7 +908,7 @@ impl BeatSaberView {
         });
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_header(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let summary = format!(
             "Official songs: {} | PC clears: {} (Full Combo {}) | Quest clears: {} (Full Combo {}) | Missing Standard (best): {} | Sync runs: {}",
@@ -923,7 +927,7 @@ impl BeatSaberView {
             .pt_2()
             .child(div().text_sm().text_color(p.text).child(summary))
             .when(self.page == Page::Scores, |el| {
-                el.child(self.render_score_filters(cx)).child(
+                el.child(self.render_score_filters(window, cx)).child(
                     div()
                         .text_xs()
                         .text_color(p.text_secondary)
@@ -940,7 +944,7 @@ impl BeatSaberView {
             })
     }
 
-    fn render_score_filters(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_score_filters(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         v_flex()
             .gap_2()
@@ -962,11 +966,14 @@ impl BeatSaberView {
                         div()
                             .id("bs-scores-search")
                             .w(px(220.))
-                            .tooltip(crate::tooltip::hover("Filter Scores by song title or pack name"))
-                            .child(crate::field_chrome::with_clear(
+                            .child(crate::field_chrome::wrap_tip(
                                 &self.search,
+                                window,
                                 cx,
-                                Input::new(&self.search).prefix(crate::field_chrome::search_prefix(cx)),
+                                Input::new(&self.search)
+                                    .prefix(crate::field_chrome::search_prefix(cx)),
+                                Some("Filter Scores by song title or pack name"),
+                                "Clear",
                             )),
                     )
                     .when(self.score_mode != ScoreMode::Places, |el| {
@@ -1861,7 +1868,7 @@ impl Render for BeatSaberView {
             .bg(p.window_bg)
             .child(self.render_titlebar(window, cx))
             .when(self.page != Page::Charts, |el| {
-                el.child(self.render_header(cx))
+                el.child(self.render_header(window, cx))
             })
             .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
     }

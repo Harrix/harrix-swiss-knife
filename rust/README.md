@@ -1,12 +1,11 @@
 # Harrix Swiss Knife — Rust tray experiment
 
-Hybrid shell: **Rust** owns the system tray and a GPUI Commands window; a long-lived **Python** worker still runs existing `On*` actions over local JSON-lines TCP.
+Native shell: **Rust** owns the system tray, global hotkeys, and GPUI app Windows. Catalog `On*` actions run in-process (no Python worker for the tray path).
 
 ## Requirements
 
 - Rust toolchain (stable; edition 2021)
-- Project venv with Harrix Swiss Knife installed editable (`.venv`)
-- Windows (tray + worker path are Windows-first)
+- Windows (tray, hotkeys, and window helpers are Windows-first)
 
 ## Run
 
@@ -17,25 +16,22 @@ cd rust
 cargo run -p hsk-app
 ```
 
-This starts `hsk_tray`, which spawns:
-
-```text
-.venv\Scripts\python.exe -m harrix_swiss_knife.rust_bridge --host 127.0.0.1 --port <ephemeral>
-```
+This starts `hsk_tray`.
 
 ### Environment overrides
 
 | Variable | Purpose |
 | --- | --- |
 | `HSK_ROOT` | Repository root (auto-detected from `Cargo.toml` / `pyproject.toml` when unset) |
-| `HSK_PYTHON` | Python interpreter for the worker (default: `.venv\Scripts\python.exe`) |
 
 ## Behaviour
 
 - Left-click tray → show the GPUI Commands window (sidebar + search + cards)
-- Right-click tray → native menu with nested groups / actions (same catalog as Python)
-- Search / click a card (or a tray menu item) to run an action (IPC → Python `On*`)
-- **Quit** stops the Rust process and asks the Python worker to shut down
+- Right-click tray → GPUI Fluent tray menu with nested groups / actions (same catalog as Python)
+- Search / click a card (or a tray menu item) to run a native action
+- Global hotkeys from `config.json` `hotkeys[]` (Quick launcher, screenshots, Quick paste, …)
+- App Windows hide on close and reopen with state (trackers, Icons, Git commit, Maintenance, Quick paste, …)
+- **Quit** stops the Rust process
 - Second `hsk_tray` launch activates the existing instance
 - Classic `python src/harrix_swiss_knife/main.py` tray remains available as the non-experiment path
 
@@ -43,13 +39,12 @@ This starts `hsk_tray`, which spawns:
 
 | Crate | Role |
 | --- | --- |
-| `hsk-win` | Win32 tray + single-instance activate port |
-| `hsk-app` | Binary `hsk_tray`: GPUI UI, worker lifecycle, IPC client |
+| `hsk-win` | Win32 tray, hotkeys, single-instance, window helpers |
+| `hsk-app` | Binary `hsk_tray`: GPUI UI and native catalog actions |
 
 UI stack: public [`gpui-kit`](https://crates.io/crates/gpui-kit) 1.x (same family as rustyfiles; no vendored `gpui-pre-windows` fork in this experiment).
 
-## Follow-ups (not in v1)
+## Follow-ups
 
-- Nested tray menu from catalog
-- Global hotkeys from `config.json`
-- Hide-on-close window residency polish / Fluent card grid parity
+- Tray submenu flicker / hover geometry polish (`PROMPT_tray_menu_submenu_flicker.md`)
+- Fluent card grid / per-app deep parity (Finance auto-save, Fitness chart styles, Icons extras, …)

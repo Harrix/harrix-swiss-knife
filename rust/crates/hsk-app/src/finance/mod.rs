@@ -2168,10 +2168,12 @@ impl FinanceView {
                             )
                             .child(Self::labeled(
                                 "Description:",
-                                crate::field_chrome::with_clear_tip(
+                                crate::field_chrome::wrap_tip(
                                     &self.description_input,
+                                    window,
                                     cx,
                                     Input::new(&self.description_input).w_full(),
+                                    None,
                                     "Clear description",
                                 ),
                                 p,
@@ -2221,10 +2223,13 @@ impl FinanceView {
                             )
                             .child(Self::labeled(
                                 "Tags:",
-                                crate::field_chrome::with_clear(
+                                crate::field_chrome::wrap_tip(
                                     &self.tag_input,
+                                    window,
                                     cx,
                                     Input::new(&self.tag_input).w_full(),
+                                    Some("Choose tags"),
+                                    "Clear",
                                 ),
                                 p,
                             ))
@@ -2367,17 +2372,15 @@ impl FinanceView {
                     .gap_2()
                     .items_center()
                     .child(
-                        div()
-                            .id("fin-search")
-                            .flex_1()
-                            .tooltip(crate::tooltip::hover("Filters the Description column only"))
-                            .child(crate::field_chrome::with_clear_tip(
-                                &self.search_input,
-                                cx,
-                                Input::new(&self.search_input)
-                                    .prefix(crate::field_chrome::search_prefix(cx)),
-                                "Clear filter",
-                            )),
+                        div().id("fin-search").flex_1().child(crate::field_chrome::wrap_fill_tip(
+                            &self.search_input,
+                            window,
+                            cx,
+                            Input::new(&self.search_input)
+                                .prefix(crate::field_chrome::search_prefix(cx)),
+                            Some("Filters the Description column only"),
+                            "Clear filter",
+                        )),
                     )
                     .child(
                         Button::new("fin-filter")
@@ -3068,8 +3071,9 @@ impl FinanceView {
                         )
                         .child(Self::labeled(
                             "Description:",
-                            crate::field_chrome::with_clear(
+                            crate::field_chrome::wrap(
                                 &self.exchange_desc,
+                                window,
                                 cx,
                                 Input::new(&self.exchange_desc),
                             ),

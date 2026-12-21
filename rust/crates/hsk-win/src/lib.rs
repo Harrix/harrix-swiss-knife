@@ -15,7 +15,7 @@ pub mod window_vis;
 
 pub use app_icon::apply_to_windows as apply_window_icons;
 pub use drag_move::{install_smooth_window_drag, shutdown_smooth_window_drag};
-pub use hotkey::{shutdown_action_hotkey, spawn_action_hotkey};
+pub use hotkey::{shutdown_action_hotkey, spawn_action_hotkey, spawn_action_hotkeys};
 pub use menu_icon::emoji_to_bgra;
 pub use screen_capture::{
     capture_all_screens, capture_screen, list_screens, monitor_rect_at, virtual_screen_bounds,

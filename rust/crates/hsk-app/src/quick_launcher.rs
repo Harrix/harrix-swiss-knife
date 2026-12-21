@@ -151,19 +151,9 @@ fn markdown_sort_key(title: &str) -> String {
 }
 
 pub fn quick_launcher_hotkey(project_root: &Path) -> Option<String> {
-    let value = crate::config::load_app_config(project_root)?;
-    let hotkeys = value.get("hotkeys")?.as_array()?;
-    for entry in hotkeys {
-        if entry.get("action").and_then(|v| v.as_str()) == Some("OnQuickLauncher") {
-            return entry
-                .get("hotkeys")
-                .and_then(|v| v.as_array())
-                .and_then(|list| list.first())
-                .and_then(|v| v.as_str())
-                .map(str::to_string);
-        }
-    }
-    None
+    crate::action_hotkeys::load_hotkeys_for_action(project_root, "OnQuickLauncher")
+        .into_iter()
+        .next()
 }
 
 struct LauncherView {

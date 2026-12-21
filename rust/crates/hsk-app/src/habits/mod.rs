@@ -1022,13 +1022,15 @@ impl HabitsView {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(div().w(px(220.)).child(crate::field_chrome::with_clear(
+                    .child(div().w(px(220.)).child(crate::field_chrome::wrap(
                         &self.name_input,
+                        window,
                         cx,
                         Input::new(&self.name_input),
                     )))
-                    .child(div().w(px(80.)).child(crate::field_chrome::with_clear(
+                    .child(div().w(px(80.)).child(crate::field_chrome::wrap(
                         &self.emoji_input,
+                        window,
                         cx,
                         Input::new(&self.emoji_input),
                     )))

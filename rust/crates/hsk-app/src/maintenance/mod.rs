@@ -264,6 +264,10 @@ impl MaintenanceView {
             Some(window),
             cx,
         );
+        window.on_window_should_close(cx, |_window, _cx| {
+            hsk_win::hide_gpui_window(WINDOW_TITLE);
+            false
+        });
         crate::fonts::apply_ui_font(cx);
         let show_update_hsk = load_temp_bool(&project_root, SHOW_UPDATE_HSK_KEY).unwrap_or(false);
         cx.spawn(async move |this, cx| {

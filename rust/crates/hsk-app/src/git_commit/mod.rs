@@ -159,7 +159,10 @@ impl GitCommitView {
             cx,
         );
         crate::fonts::apply_ui_font(cx);
-        window.on_window_should_close(cx, |_window, _cx| true);
+        window.on_window_should_close(cx, |_window, _cx| {
+            hsk_win::hide_gpui_window(WINDOW_TITLE);
+            false
+        });
         let subject = cx.new(|cx| InputState::new(window, cx).placeholder("Commit message"));
         cx.subscribe(&subject, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -844,7 +847,7 @@ impl GitCommitView {
             )
     }
 
-    fn render_commit_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_commit_page(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let push_visible = self.statuses.iter().any(|row| row.unpushed > 0 && !row.is_local());
         let is_local = self.current().is_some_and(RepoStatus::is_local);
@@ -961,7 +964,15 @@ impl GitCommitView {
                             cx.notify();
                         }),
                     ))
-                    .child(self.render_middle(&p, cx, is_local, can_commit, can_push, files_empty))
+                    .child(self.render_middle(
+                        window,
+                        &p,
+                        cx,
+                        is_local,
+                        can_commit,
+                        can_push,
+                        files_empty,
+                    ))
                     .child(crate::splitter::handle(
                         "git-h1",
                         p.accent,
@@ -1106,6 +1117,7 @@ impl GitCommitView {
 
     fn render_middle(
         &self,
+        window: &Window,
         p: &Palette,
         cx: &mut Context<Self>,
         is_local: bool,
@@ -1300,8 +1312,9 @@ impl GitCommitView {
                     .text_color(p.text_secondary)
                     .child("Commit title"),
             )
-            .child(crate::field_chrome::with_clear(
+            .child(crate::field_chrome::wrap(
                 &self.subject,
+                window,
                 cx,
                 Input::new(&self.subject),
             ))
@@ -1820,7 +1833,7 @@ impl Render for GitCommitView {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
         let page = match self.page {
-            Page::Commit => self.render_commit_page(cx).into_any_element(),
+            Page::Commit => self.render_commit_page(window, cx).into_any_element(),
             Page::Charts => self.render_charts(cx).into_any_element(),
         };
         v_flex()

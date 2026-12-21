@@ -122,6 +122,10 @@ impl QuickPasteView {
             Some(window),
             cx,
         );
+        window.on_window_should_close(cx, |_window, _cx| {
+            let _ = hsk_win::hide_gpui_window(WINDOW_TITLE);
+            false
+        });
         crate::fonts::apply_ui_font(cx);
         let config = crate::config::load_app_config(&project_root).unwrap_or(serde_json::Value::Null);
         let db_path = config
@@ -584,7 +588,7 @@ impl QuickPasteView {
         }
     }
 
-    fn render_snippets(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_snippets(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         v_flex()
             .size_full()
@@ -592,10 +596,13 @@ impl QuickPasteView {
             .px_4()
             .pt_2()
             .pb_3()
-            .child(crate::field_chrome::with_clear(
+            .child(crate::field_chrome::wrap_fill_tip(
                 &self.search,
+                window,
                 cx,
                 Input::new(&self.search).prefix(crate::field_chrome::search_prefix(cx)),
+                None,
+                "Clear",
             ))
             .when(!self.status.is_empty(), |el| {
                 el.child(div().text_xs().text_color(p.text_secondary).child(self.status.clone()))
@@ -883,7 +890,7 @@ impl QuickPasteView {
             .child(list)
     }
 
-    fn render_scripts(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_scripts(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .size_full()
             .gap_2()
@@ -894,8 +901,9 @@ impl QuickPasteView {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(div().flex_1().child(crate::field_chrome::with_clear(
+                    .child(div().flex_1().child(crate::field_chrome::wrap_fill(
                         &self.scripts,
+                        window,
                         cx,
                         Input::new(&self.scripts),
                     )))
@@ -1013,12 +1021,12 @@ impl QuickPasteView {
 }
 
 impl Render for QuickPasteView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let page = if self.page == 1 {
-            self.render_scripts(cx).into_any_element()
+            self.render_scripts(window, cx).into_any_element()
         } else {
-            self.render_snippets(cx).into_any_element()
+            self.render_snippets(window, cx).into_any_element()
         };
         v_flex()
             .id("quick-paste-root")

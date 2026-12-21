@@ -1,6 +1,7 @@
 //! Rust tray shell + GPUI windows; catalog actions run natively.
 
 mod about_window;
+mod action_hotkeys;
 mod app_menu;
 mod ai;
 mod ai_screenshot_fab;
@@ -820,8 +821,14 @@ fn run() -> Result<()> {
                 tray_menu_window: ParkingMutex::new(None),
             });
 
-            if let Some(hotkey) = quick_launcher::quick_launcher_hotkey(&project_root) {
-                hsk_win::spawn_action_hotkey(hotkey, "OnQuickLauncher".into());
+            let hotkey_bindings: Vec<(String, String)> = action_hotkeys::load_action_hotkeys(
+                &project_root,
+            )
+            .into_iter()
+            .map(|b| (b.hotkey, b.action))
+            .collect();
+            if !hotkey_bindings.is_empty() {
+                hsk_win::spawn_action_hotkeys(hotkey_bindings);
             }
 
             if open_on_startup {
