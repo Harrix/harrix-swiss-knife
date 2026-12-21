@@ -4689,20 +4689,20 @@ impl FinanceView {
                     ))
                     .item(crate::app_menu::view_item(
                         "Translate Transactions with AI",
-                        LucideIcon::Bot,
+                        LucideIcon::Sparkles,
                         view.clone(),
                         |this, _, cx| this.translate_descriptions(cx),
                     ))
                     .separator()
                     .item(crate::app_menu::view_item(
                         "Categories",
-                        LucideIcon::Tags,
+                        LucideIcon::Tag,
                         view.clone(),
                         |this, _, cx| this.show_categories_catalog(cx),
                     ))
                     .item(crate::app_menu::view_item(
                         "Currencies",
-                        LucideIcon::Coins,
+                        LucideIcon::ArrowLeftRight,
                         view.clone(),
                         |this, _, cx| this.show_currencies_catalog(cx),
                     ))
@@ -4757,7 +4757,7 @@ impl FinanceView {
                     .separator()
                     .item(
                         PopupMenuItem::new("Presentation mode")
-                            .icon(LucideIcon::Presentation)
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Presentation))
                             .checked(presentation)
                             .on_click({
                                 let view = view.clone();

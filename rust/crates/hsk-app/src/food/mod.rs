@@ -3930,7 +3930,7 @@ impl FoodView {
                     .separator()
                     .item(crate::app_menu::view_item(
                         "Translate with AI",
-                        LucideIcon::Bot,
+                        LucideIcon::Sparkles,
                         view.clone(),
                         |this, _, cx| this.translate_food_names(cx),
                     ))
@@ -3993,7 +3993,7 @@ impl FoodView {
                     .separator()
                     .item(
                         PopupMenuItem::new("Presentation mode")
-                            .icon(LucideIcon::Presentation)
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Presentation))
                             .checked(presentation)
                             .on_click({
                                 let view = view.clone();

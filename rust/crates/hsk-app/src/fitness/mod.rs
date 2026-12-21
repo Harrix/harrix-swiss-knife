@@ -5028,7 +5028,7 @@ impl FitnessView {
                     .separator()
                     .item(
                         PopupMenuItem::new("Presentation mode")
-                            .icon(LucideIcon::Presentation)
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Presentation))
                             .checked(presentation)
                             .on_click({
                                 let view = view.clone();

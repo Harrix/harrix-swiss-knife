@@ -1,54 +1,75 @@
 //! Tracker File / Commands / Help menus on the caption row, left of the tabs.
 //!
-//! Python moves the app `QMenuBar` onto the tab row with bold labels and a
-//! vertical separator. These helpers draw the same chrome with GPUI dropdowns.
+//! Python moves the app `QMenuBar` onto the tab row with a vertical separator.
+//! These helpers draw the same chrome with GPUI popovers, regular-weight labels,
+//! hover switching, and Lucide colors from the Python menu.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::Icon;
 use gpui_kit::*;
 
 use crate::caption_chrome::{CAPTION_COMPACT_PX, CAPTION_ROW_PX};
 
-/// Bold File / Commands / Help strip plus the Python tab-row separator.
-pub fn menu_bar(
-    file: impl IntoElement,
-    commands: impl IntoElement,
-    help: impl IntoElement,
-) -> impl IntoElement {
-    div()
-        .id("app-menu-bar")
-        .h(px(CAPTION_ROW_PX))
-        .flex()
-        .items_center()
-        .flex_shrink_0()
-        .gap_0()
-        .occlude()
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
-            cx.stop_propagation();
-            window.prevent_default();
-        })
-        .child(file)
-        .child(commands)
-        .child(help)
-        .child(div().w(px(1.)).h(px(18.)).mx_1().bg(rgb(0xDB_DB_DB)))
+thread_local! {
+    static MENU_DARK: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Compact bold menu-bar button that opens `build`.
+type MenuBuilder = Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
+
+/// One top-level File / Commands / Help trigger.
+pub struct AppMenuButton {
+    id: &'static str,
+    label: &'static str,
+    build: MenuBuilder,
+}
+
+#[derive(Default)]
+struct AppMenuBarState {
+    open: Option<&'static str>,
+}
+
+#[derive(Default)]
+struct DropdownMenuState {
+    menu: Option<Entity<PopupMenu>>,
+}
+
+/// File / Commands / Help strip plus the Python tab-row separator.
+pub fn menu_bar(
+    file: AppMenuButton,
+    commands: AppMenuButton,
+    help: AppMenuButton,
+) -> impl IntoElement {
+    AppMenuBar {
+        file,
+        commands,
+        help,
+    }
+}
+
+/// Compact menu-bar button that opens `build`.
 pub fn menu_button(
     id: &'static str,
     label: &'static str,
     build: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-) -> impl IntoElement {
-    div()
-        .h(px(CAPTION_COMPACT_PX))
-        .flex()
-        .items_center()
-        .font_weight(FontWeight::BOLD)
-        .child(Button::new(id).ghost().label(label).dropdown_menu(build))
+) -> AppMenuButton {
+    AppMenuButton {
+        id,
+        label,
+        build: Rc::new(build),
+    }
+}
+
+/// Colored Lucide icon matching Python `lucide_color_for`.
+pub fn menu_icon(icon: LucideIcon) -> Icon {
+    Icon::new(icon).text_color(lucide_menu_color(icon))
 }
 
 /// Menu row that runs `run` on the host view.
@@ -59,7 +80,7 @@ pub fn view_item<V: 'static>(
     run: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
 ) -> PopupMenuItem {
     PopupMenuItem::new(label)
-        .icon(icon)
+        .icon(menu_icon(icon))
         .on_click(move |_, window, cx| {
             let _ = view.update(cx, |this, cx| run(this, window, cx));
         })
@@ -72,7 +93,7 @@ pub fn app_item(
     run: impl Fn(&mut Window, &mut App) + 'static,
 ) -> PopupMenuItem {
     PopupMenuItem::new(label)
-        .icon(icon)
+        .icon(menu_icon(icon))
         .on_click(move |_, window, cx| run(window, cx))
 }
 
@@ -250,4 +271,186 @@ impl Render for TextDialog {
                     .child(self.body.clone()),
             )
     }
+}
+
+#[derive(IntoElement)]
+struct AppMenuBar {
+    file: AppMenuButton,
+    commands: AppMenuButton,
+    help: AppMenuButton,
+}
+
+impl RenderOnce for AppMenuBar {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        MENU_DARK.set(Theme::global(cx).is_dark());
+        let bar_state =
+            window.use_keyed_state("app-menu-bar", cx, |_, _| AppMenuBarState::default());
+        let open = bar_state.read(cx).open;
+        let file_open = open == Some(self.file.id);
+        let commands_open = open == Some(self.commands.id);
+        let help_open = open == Some(self.help.id);
+        div()
+            .id("app-menu-bar")
+            .h(px(CAPTION_ROW_PX))
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap_0()
+            .font_weight(FontWeight::NORMAL)
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                cx.stop_propagation();
+                window.prevent_default();
+            })
+            .child(render_menu_button(
+                self.file,
+                file_open,
+                bar_state.clone(),
+                window,
+                cx,
+            ))
+            .child(render_menu_button(
+                self.commands,
+                commands_open,
+                bar_state.clone(),
+                window,
+                cx,
+            ))
+            .child(render_menu_button(
+                self.help, help_open, bar_state, window, cx,
+            ))
+            .child(div().w(px(1.)).h(px(18.)).mx_1().bg(rgb(0xDB_DB_DB)))
+    }
+}
+
+fn render_menu_button(
+    button: AppMenuButton,
+    open: bool,
+    bar_state: Entity<AppMenuBarState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let id = button.id;
+    let menu_state = window.use_keyed_state(id, cx, |_, _| DropdownMenuState::default());
+    if !open {
+        menu_state.update(cx, |state, _| {
+            state.menu = None;
+        });
+    }
+    let builder = button.build.clone();
+    let hover_state = bar_state.clone();
+    let change_state = bar_state;
+    div()
+        .id(SharedString::from(format!("{id}-hover")))
+        .h(px(CAPTION_COMPACT_PX))
+        .flex()
+        .items_center()
+        .font_weight(FontWeight::NORMAL)
+        .on_hover(move |hovered, window, cx| {
+            if !*hovered {
+                return;
+            }
+            let switched = hover_state.update(cx, |state, cx| {
+                if state.open.is_some() && state.open != Some(id) {
+                    state.open = Some(id);
+                    cx.notify();
+                    true
+                } else {
+                    false
+                }
+            });
+            if switched {
+                window.refresh();
+            }
+        })
+        .child(
+            Popover::new(SharedString::from(format!("popover:{id}")))
+                .appearance(false)
+                .overlay_closable(false)
+                .open(open)
+                .on_open_change(move |is_open, window, cx| {
+                    change_state.update(cx, |state, cx| {
+                        if *is_open {
+                            state.open = Some(id);
+                        } else if state.open == Some(id) {
+                            state.open = None;
+                        }
+                        cx.notify();
+                    });
+                    window.refresh();
+                })
+                .trigger(
+                    Button::new(id)
+                        .ghost()
+                        .label(button.label)
+                        .font_weight(FontWeight::NORMAL),
+                )
+                .content(move |_, window, cx| {
+                    let menu = match menu_state.read(cx).menu.clone() {
+                        Some(menu) => menu,
+                        None => {
+                            let builder = builder.clone();
+                            let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+                                builder(menu, window, cx)
+                            });
+                            menu_state.update(cx, |state, _| {
+                                state.menu = Some(menu.clone());
+                            });
+                            menu.focus_handle(cx).focus(window, cx);
+
+                            let popover_state = cx.entity().downgrade();
+                            window
+                                .subscribe(&menu, cx, {
+                                    let menu_state = menu_state.downgrade();
+                                    move |_, _: &DismissEvent, window, cx| {
+                                        if let Some(popover_state) = popover_state.upgrade() {
+                                            popover_state.update(cx, |state, cx| {
+                                                state.dismiss(window, cx);
+                                            });
+                                        }
+                                        _ = menu_state.update(cx, |state, _| {
+                                            state.menu = None;
+                                        });
+                                    }
+                                })
+                                .detach();
+
+                            menu
+                        }
+                    };
+                    div()
+                        .font_weight(FontWeight::NORMAL)
+                        .child(menu)
+                        .into_any_element()
+                }),
+        )
+}
+
+fn lucide_menu_color(icon: LucideIcon) -> Hsla {
+    let path = icon.path();
+    let name = path
+        .as_ref()
+        .trim_start_matches("icons/")
+        .trim_end_matches(".svg");
+    let dark = MENU_DARK.get();
+    let hex = match name {
+        "archive-restore" | "check" | "circle-check" | "download" | "plus" | "save"
+        | "square-check" | "arrow-up-from-line" | "upload" => 0x4C_AF_50,
+        "ban" | "circle-x" | "trash" | "x" => 0xCC_58_4C,
+        "info" | "link" | "search" | "settings" | "sparkles" => 0x3A_78_BC,
+        "clipboard-copy" | "clipboard-list" | "clipboard-paste" | "copy" => 0x79_B1_D1,
+        "refresh-cw" | "rotate-ccw" | "rotate-cw" | "undo-2" | "broom" | "eraser" => {
+            if dark {
+                0x79_B1_D1
+            } else {
+                0x03_83_87
+            }
+        }
+        "edit" | "pencil" | "scissors" | "square-pen" => 0xFF_A0_00,
+        "alert-triangle" | "star" | "trophy" => 0xEE_C6_46,
+        "coffee" | "cup-soda" | "cooking-pot" | "salad" => 0x2A_56_87,
+        _ if dark => 0xE8_EA_ED,
+        _ => 0x12_2A_3A,
+    };
+    rgb(hex).into()
 }
