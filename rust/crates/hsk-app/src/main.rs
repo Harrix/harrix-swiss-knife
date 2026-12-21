@@ -61,6 +61,7 @@ mod tray_menu_geom;
 mod window_placement;
 mod worker;
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use about_window::open_about_window;
@@ -98,8 +99,8 @@ pub struct AppGlobals {
     quick_paste_view: ParkingMutex<Option<Entity<quick_paste::QuickPasteView>>>,
     launcher_window: ParkingMutex<Option<AnyWindowHandle>>,
     pub(crate) tray_menu_window: ParkingMutex<Option<AnyWindowHandle>>,
-    /// When set, the next tracker open should enable presentation mode.
-    pub(crate) pending_presentation: ParkingMutex<Option<String>>,
+    /// Tracker action ids that should open next in presentation mode.
+    pub(crate) pending_presentation: ParkingMutex<HashSet<String>>,
 }
 
 impl AppGlobals {
@@ -166,7 +167,7 @@ pub(crate) fn show_or_open_window(cx: &mut App) {
     let catalog = globals.catalog.clone();
     let prefs = globals.prefs.lock().clone();
     let icon_path = globals.icon_path.clone();
-    let recent = native_prefs::recent_ids(&globals.project_root(), 8);
+    let recent = native_prefs::recent_ids(&globals.project_root(), 32);
     let open = open_commands_window(catalog, prefs, recent, icon_path, cx);
     cx.spawn(async move |cx| match open.await {
         Ok((handle, view)) => {
@@ -681,7 +682,10 @@ fn toggle_quick_launcher(cx: &mut App) {
 /// Ask the next open of `action_id` (tracker) to start in presentation mode.
 pub(crate) fn request_presentation_launch(cx: &mut App, action_id: &str) {
     if let Some(globals) = cx.try_global::<AppGlobals>() {
-        *globals.pending_presentation.lock() = Some(action_id.to_string());
+        globals
+            .pending_presentation
+            .lock()
+            .insert(action_id.to_string());
     }
 }
 
@@ -690,13 +694,7 @@ pub(crate) fn take_presentation_launch(cx: &App, action_id: &str) -> bool {
     let Some(globals) = cx.try_global::<AppGlobals>() else {
         return false;
     };
-    let mut pending = globals.pending_presentation.lock();
-    if pending.as_deref() == Some(action_id) {
-        *pending = None;
-        true
-    } else {
-        false
-    }
+    globals.pending_presentation.lock().remove(action_id)
 }
 
 pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
@@ -874,7 +872,7 @@ fn run() -> Result<()> {
                 quick_paste_view: ParkingMutex::new(None),
                 launcher_window: ParkingMutex::new(None),
                 tray_menu_window: ParkingMutex::new(None),
-                pending_presentation: ParkingMutex::new(None),
+                pending_presentation: ParkingMutex::new(HashSet::new()),
             });
 
             let hotkey_bindings: Vec<(String, String)> = action_hotkeys::load_action_hotkeys(

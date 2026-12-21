@@ -153,9 +153,107 @@ pub fn record_gui(root: &Path, class_name: &str) {
 }
 
 fn now_stamp() -> String {
-    let date = crate::soft_calendar::CivilDate::today();
-    format!(
-        "{:04}-{:02}-{:02}T00:00:00",
-        date.year, date.month, date.day
-    )
+    // Match Python `datetime.now(UTC).astimezone().isoformat(timespec="seconds")`.
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct SystemTime {
+            year: u16,
+            month: u16,
+            day_of_week: u16,
+            day: u16,
+            hour: u16,
+            minute: u16,
+            second: u16,
+            milliseconds: u16,
+        }
+        #[repr(C)]
+        struct TimeZoneInformation {
+            bias: i32,
+            standard_name: [u16; 32],
+            standard_date: SystemTime,
+            standard_bias: i32,
+            daylight_name: [u16; 32],
+            daylight_date: SystemTime,
+            daylight_bias: i32,
+        }
+        extern "system" {
+            fn GetLocalTime(time: *mut SystemTime);
+            fn GetTimeZoneInformation(info: *mut TimeZoneInformation) -> u32;
+        }
+        const TIME_ZONE_ID_INVALID: u32 = 0xffff_ffff;
+        const TIME_ZONE_ID_DAYLIGHT: u32 = 2; // STANDARD=1, UNKNOWN=0
+        let mut local = SystemTime {
+            year: 0,
+            month: 0,
+            day_of_week: 0,
+            day: 0,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            milliseconds: 0,
+        };
+        let mut zone = TimeZoneInformation {
+            bias: 0,
+            standard_name: [0; 32],
+            standard_date: SystemTime {
+                year: 0,
+                month: 0,
+                day_of_week: 0,
+                day: 0,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                milliseconds: 0,
+            },
+            standard_bias: 0,
+            daylight_name: [0; 32],
+            daylight_date: SystemTime {
+                year: 0,
+                month: 0,
+                day_of_week: 0,
+                day: 0,
+                hour: 0,
+                minute: 0,
+                second: 0,
+                milliseconds: 0,
+            },
+            daylight_bias: 0,
+        };
+        let zone_id = unsafe {
+            GetLocalTime(&mut local);
+            GetTimeZoneInformation(&mut zone)
+        };
+        // UTC = local + total_bias; ISO offset is the inverse.
+        let mut total_bias = zone.bias;
+        if zone_id != TIME_ZONE_ID_INVALID {
+            if zone_id == TIME_ZONE_ID_DAYLIGHT {
+                total_bias += zone.daylight_bias;
+            } else {
+                total_bias += zone.standard_bias;
+            }
+        }
+        let offset_min = -total_bias;
+        let sign = if offset_min >= 0 { '+' } else { '-' };
+        let abs = offset_min.unsigned_abs();
+        return format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{sign}{:02}:{:02}",
+            local.year,
+            local.month,
+            local.day,
+            local.hour,
+            local.minute,
+            local.second,
+            abs / 60,
+            abs % 60
+        );
+    }
+    #[cfg(not(windows))]
+    {
+        let date = crate::soft_calendar::CivilDate::today();
+        format!(
+            "{:04}-{:02}-{:02}T00:00:00+00:00",
+            date.year, date.month, date.day
+        )
+    }
 }

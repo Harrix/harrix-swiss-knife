@@ -46,6 +46,8 @@ const CAUTION_BG_LIGHT: u32 = 0xFFF4_CE;
 const CAUTION_BG_DARK: u32 = 0x4D3B_00;
 const NAME_PREVIEW_MAX: usize = 40;
 const TRACKER_LAUNCHERS: &[&str] = &["OnFinance", "OnFitness", "OnFood", "OnHabits"];
+/// Keep a wide Recent cache; column count slices at render (Python `_recent_column_count`).
+const RECENT_CACHE_LIMIT: usize = 32;
 const ICON_COLOR_LIGHT: &str = "#111111";
 const ICON_COLOR_DARK: &str = "#e8eaed";
 
@@ -313,10 +315,11 @@ impl CommandsView {
         !self.newest_first && self.query.trim().is_empty() && !self.recent_ids.is_empty()
     }
 
-    fn recent_items(&self) -> Vec<&CatalogItem> {
+    fn recent_items(&self, limit: usize) -> Vec<&CatalogItem> {
         self.recent_ids
             .iter()
             .filter_map(|id| self.catalog.by_id(id))
+            .take(limit.max(1))
             .collect()
     }
 
@@ -362,7 +365,7 @@ impl CommandsView {
         ordered
     }
 
-    fn scroll_to_section(&mut self, title: &str, cx: &mut Context<Self>) {
+    fn scroll_to_section(&mut self, title: &str, window: &Window, cx: &mut Context<Self>) {
         self.focused_section = if title == "All" {
             None
         } else {
@@ -370,6 +373,24 @@ impl CommandsView {
         };
         if title == "All" {
             self.cards_scroll.set_offset(point(px(0.), px(0.)));
+            cx.notify();
+            return;
+        }
+        let searching = !self.query.trim().is_empty();
+        if self.newest_first || searching {
+            // Flat grid: scroll to the row that holds the section's first card.
+            if title == "Recent" {
+                self.cards_scroll.scroll_to_top_of_item(0);
+                cx.notify();
+                return;
+            }
+            let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - 32.).max(CARD_BASE_W);
+            let card_w = resolve_card_width(pane_w);
+            let cols = (((pane_w + CARD_GAP) / (card_w + CARD_GAP)).floor() as usize).max(1);
+            let items = self.visible_items();
+            if let Some(pos) = items.iter().position(|item| item.display_group() == title) {
+                self.cards_scroll.scroll_to_top_of_item(pos / cols);
+            }
             cx.notify();
             return;
         }
@@ -381,11 +402,6 @@ impl CommandsView {
                 return;
             }
             ix = 1;
-        }
-        if self.newest_first {
-            self.cards_scroll.scroll_to_top_of_item(0);
-            cx.notify();
-            return;
         }
         for group in self.list_groups() {
             if group == title {
@@ -405,7 +421,10 @@ impl CommandsView {
             let _ = cx.update(|cx| crate::run_action_id(cx, &id));
             let _ = this.update(cx, |this, cx| {
                 if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                    this.recent_ids = crate::native_prefs::recent_ids(&globals.project_root(), 8);
+                    this.recent_ids = crate::native_prefs::recent_ids(
+                        &globals.project_root(),
+                        RECENT_CACHE_LIMIT,
+                    );
                 }
                 cx.notify();
             });
@@ -415,19 +434,33 @@ impl CommandsView {
 
     /// Python `showEvent`: refresh Recent and refocus the caption search.
     pub fn on_reshow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut theme_changed = false;
         if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-            self.recent_ids = crate::native_prefs::recent_ids(&globals.project_root(), 8);
+            self.recent_ids =
+                crate::native_prefs::recent_ids(&globals.project_root(), RECENT_CACHE_LIMIT);
             let prefs = globals.prefs.lock().clone();
             self.newest_first = prefs.newest_first();
             self.show_on_startup = prefs.show_on_startup;
-            self.dark = prefs.dark();
+            let dark = prefs.dark();
+            theme_changed = dark != self.dark;
+            self.dark = dark;
         }
-        self.refresh_recent_limit(window);
+        if theme_changed {
+            self.refresh_theme_chrome(cx);
+        }
         self.search.update(cx, |input, cx| {
             input.focus(window, cx);
             input.select_all(window, cx);
         });
         cx.notify();
+    }
+
+    fn refresh_theme_chrome(&mut self, cx: &mut Context<Self>) {
+        self.card_icons =
+            raster_catalog_icons(&self.catalog.items, CARD_ICON_RASTER_PX, self.dark);
+        self.list_icons =
+            raster_catalog_icons(&self.catalog.items, LIST_ICON_RASTER_PX, self.dark);
+        apply_commands_theme(self.dark, cx);
     }
 
     fn persist_theme(&mut self, cx: &mut Context<Self>) {
@@ -437,11 +470,7 @@ impl CommandsView {
             self.dark = prefs.dark();
             sync_app_prefs(prefs, cx);
         }
-        self.card_icons =
-            raster_catalog_icons(&self.catalog.items, CARD_ICON_RASTER_PX, self.dark);
-        self.list_icons =
-            raster_catalog_icons(&self.catalog.items, LIST_ICON_RASTER_PX, self.dark);
-        apply_commands_theme(self.dark, cx);
+        self.refresh_theme_chrome(cx);
         cx.notify();
     }
 
@@ -464,11 +493,8 @@ impl CommandsView {
         cx.notify();
     }
 
-    fn refresh_recent_limit(&mut self, window: &Window) {
-        let limit = self.recent_column_limit(window);
-        if self.recent_ids.len() > limit {
-            self.recent_ids.truncate(limit);
-        }
+    fn recent_display_limit(&self, window: &Window) -> usize {
+        self.recent_column_limit(window)
     }
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -756,8 +782,8 @@ impl CommandsView {
             .when(selected, |el| el.bg(selection))
             .when(!selected, |el| el.hover(|el| el.bg(hover)))
             .tooltip(crate::tooltip::hover(format!("Scroll to {label}")))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.scroll_to_section(&scroll_target, cx);
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.scroll_to_section(&scroll_target, window, cx);
             }))
             .child(
                 div()
@@ -813,10 +839,10 @@ impl CommandsView {
         let accent = p.accent_text;
         let text = p.text;
         let selected = self.selected_id.as_deref() == Some(item.id.as_str());
-        let caution = item.missing_added_at && self.newest_first;
+        let caution = item.missing_added_at;
         let caution_bg = p.caution_bg;
         let menu_item = item.clone();
-        let list_tip = command_item_tooltip(item, self.newest_first);
+        let list_tip = command_item_tooltip(item);
 
         h_flex()
             .id(SharedString::from(format!("list-{}", item.id)))
@@ -1042,7 +1068,7 @@ impl CommandsView {
         let pressed = self.pressed_card_id.as_deref() == Some(item.id.as_str());
         let tile_bg = if pressed {
             p.tile_pressed
-        } else if item.missing_added_at && self.newest_first {
+        } else if item.missing_added_at {
             p.caution_bg
         } else {
             p.tile_bg
@@ -1241,23 +1267,34 @@ impl CommandsView {
         let searching = !self.query.trim().is_empty();
         if self.newest_first || searching {
             // Python: Newest and active search use one flat FluentCardGrid (no section title).
+            // One scroll child per row so sidebar section clicks can scroll to a group.
             let items: Vec<CatalogItem> = self.visible_items().into_iter().cloned().collect();
             if items.is_empty() {
                 body = body.child(empty());
             } else {
-                body = body.child(self.render_section_grid(
-                    if self.newest_first { "newest" } else { "search" },
-                    None,
-                    &items,
-                    card_w,
-                    cols,
-                    &p,
-                    cx,
-                ));
+                let section_id = if self.newest_first { "newest" } else { "search" };
+                let cols = cols.max(1);
+                for (row_ix, chunk) in items.chunks(cols).enumerate() {
+                    let mut row = h_flex()
+                        .id(SharedString::from(format!("flat-{section_id}-{row_ix}")))
+                        .gap(px(CARD_GAP))
+                        .w_full()
+                        .flex_none()
+                        .items_start();
+                    for item in chunk {
+                        row = row.child(self.render_card(item, card_w, &p, cx));
+                    }
+                    body = body.child(row);
+                }
             }
         } else {
             if self.show_recent_strip() {
-                let recent: Vec<CatalogItem> = self.recent_items().into_iter().cloned().collect();
+                let recent_limit = self.recent_display_limit(window);
+                let recent: Vec<CatalogItem> = self
+                    .recent_items(recent_limit)
+                    .into_iter()
+                    .cloned()
+                    .collect();
                 if !recent.is_empty() {
                     body = body.child(self.render_section_grid(
                         "recent",
@@ -1319,7 +1356,6 @@ impl CommandsView {
 
 impl Render for CommandsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.refresh_recent_limit(window);
         let p = self.palette();
         let identity = self
             .identity_popup
@@ -1405,7 +1441,7 @@ fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderI
     ]))))
 }
 
-fn command_item_tooltip(item: &CatalogItem, newest_first: bool) -> String {
+fn command_item_tooltip(item: &CatalogItem) -> String {
     let mut parts: Vec<String> = Vec::new();
     let description = item.description.trim();
     if !description.is_empty() {
@@ -1418,7 +1454,7 @@ fn command_item_tooltip(item: &CatalogItem, newest_first: bool) -> String {
             parts.push(item.cli_copy.clone());
         }
     }
-    if newest_first && item.missing_added_at {
+    if item.missing_added_at {
         parts.push("No added date".into());
     }
     parts.join("\n")

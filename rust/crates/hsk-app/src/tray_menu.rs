@@ -48,6 +48,7 @@ const ICON_CACHE_LIMIT: usize = 512;
 const CLI_MARK: &str = "ꟲᴸᴵ";
 const CLI_TOOLTIP_DEFAULT: &str = "Available via hsk (see --help)";
 const NAME_PREVIEW_MAX: usize = 40;
+const TRACKER_LAUNCHERS: &[&str] = &["OnFinance", "OnFitness", "OnFood", "OnHabits"];
 
 type CachedIcon = Option<Arc<RenderImage>>;
 
@@ -103,9 +104,18 @@ fn rgba_u32(value: u32) -> Rgba {
 }
 
 #[derive(Clone)]
+enum IdentityKind {
+    Copy(String),
+    RunPresentation(String),
+    RunAllTrackers,
+    RunAllTrackersPresentation,
+    ShowUsageStats(String),
+}
+
+#[derive(Clone)]
 struct IdentityEntry {
     label: String,
-    value: String,
+    kind: IdentityKind,
 }
 
 struct IdentityMenu {
@@ -114,6 +124,7 @@ struct IdentityMenu {
     width: f32,
     height: f32,
     entries: Vec<IdentityEntry>,
+    /// Shared leading icon for copy rows; action rows use Lucide glyphs.
     icon: Option<Arc<RenderImage>>,
 }
 
@@ -365,6 +376,32 @@ impl TrayMenuView {
             let (width, height) = Self::identity_size(rows, labels, area);
             max_w = max_w.max(width);
             max_h = max_h.max(height);
+
+            // Right-click action menu (CLI / usage / tracker extras).
+            let mut action_labels: Vec<usize> = Vec::new();
+            let mut action_rows = 0usize;
+            if TRACKER_LAUNCHERS.contains(&entry.identity_class.as_str()) {
+                action_labels.push("Open in presentation mode".chars().count());
+                action_labels.push("Open all trackers".chars().count());
+                action_labels
+                    .push("Open all trackers in presentation mode".chars().count());
+                action_rows += 3;
+            }
+            if entry.cli_available && !entry.cli_copy.is_empty() {
+                action_labels.push(
+                    "Copy CLI command: ".chars().count() + entry.cli_copy.chars().count(),
+                );
+                action_rows += 1;
+            }
+            if !entry.identity_class.is_empty() {
+                action_labels.push("Show in Action usage stats".chars().count());
+                action_rows += 1;
+            }
+            if action_rows > 0 {
+                let (width, height) = Self::identity_size(action_rows, action_labels, area);
+                max_w = max_w.max(width);
+                max_h = max_h.max(height);
+            }
         };
         for item in items {
             consider(item);
@@ -770,51 +807,17 @@ impl TrayMenuView {
         }
     }
 
-    fn open_identity(
+    fn place_identity_menu(
         &mut self,
-        id: &str,
-        title: &str,
-        bold: bool,
+        entries: Vec<IdentityEntry>,
+        icon: Option<Arc<RenderImage>>,
         x: f32,
         y: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(item) = self.catalog.by_id(id) else {
+        if entries.is_empty() {
             return;
-        };
-        let menu_title = if bold {
-            format!("★ {title}")
-        } else {
-            title.to_string()
-        };
-        let mut entries = vec![IdentityEntry {
-            label: format!(
-                "Copy menu title: {}",
-                preview(&menu_title, NAME_PREVIEW_MAX)
-            ),
-            value: menu_title,
-        }];
-        if !item.identity_name.is_empty() {
-            entries.push(IdentityEntry {
-                label: format!(
-                    "Copy action name: {}",
-                    preview(&item.identity_name, NAME_PREVIEW_MAX)
-                ),
-                value: item.identity_name.clone(),
-            });
-        }
-        if !item.identity_class.is_empty() {
-            entries.push(IdentityEntry {
-                label: format!("Copy action class: {}", item.identity_class),
-                value: item.identity_class.clone(),
-            });
-        }
-        if !item.identity_path.is_empty() {
-            entries.push(IdentityEntry {
-                label: format!("Copy action path: {}", item.identity_path),
-                value: item.identity_path.clone(),
-            });
         }
         let area = self.placement.logical_area();
         let width = entries
@@ -845,9 +848,105 @@ impl TrayMenuView {
             width,
             height,
             entries,
-            icon: clipboard_icon(),
+            icon,
         });
         let _ = self.sync_layout_with_window(window, cx);
+    }
+
+    fn open_identity(
+        &mut self,
+        id: &str,
+        title: &str,
+        bold: bool,
+        x: f32,
+        y: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(item) = self.catalog.by_id(id) else {
+            return;
+        };
+        let menu_title = if bold {
+            format!("★ {title}")
+        } else {
+            title.to_string()
+        };
+        let mut entries = vec![IdentityEntry {
+            label: format!(
+                "Copy menu title: {}",
+                preview(&menu_title, NAME_PREVIEW_MAX)
+            ),
+            kind: IdentityKind::Copy(menu_title),
+        }];
+        if !item.identity_name.is_empty() {
+            entries.push(IdentityEntry {
+                label: format!(
+                    "Copy action name: {}",
+                    preview(&item.identity_name, NAME_PREVIEW_MAX)
+                ),
+                kind: IdentityKind::Copy(item.identity_name.clone()),
+            });
+        }
+        if !item.identity_class.is_empty() {
+            entries.push(IdentityEntry {
+                label: format!("Copy action class: {}", item.identity_class),
+                kind: IdentityKind::Copy(item.identity_class.clone()),
+            });
+        }
+        if !item.identity_path.is_empty() {
+            entries.push(IdentityEntry {
+                label: format!("Copy action path: {}", item.identity_path),
+                kind: IdentityKind::Copy(item.identity_path.clone()),
+            });
+        }
+        self.place_identity_menu(entries, clipboard_icon(), x, y, window, cx);
+    }
+
+    /// Python tray right-click: CLI copy, usage stats, tracker presentation / open-all.
+    fn open_action_menu(
+        &mut self,
+        id: &str,
+        x: f32,
+        y: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(item) = self.catalog.by_id(id) else {
+            return;
+        };
+        let mut entries = Vec::new();
+        let class = item.identity_class.as_str();
+        let is_tracker = TRACKER_LAUNCHERS.contains(&class);
+        if is_tracker {
+            entries.push(IdentityEntry {
+                label: "Open in presentation mode".into(),
+                kind: IdentityKind::RunPresentation(item.id.clone()),
+            });
+            entries.push(IdentityEntry {
+                label: "Open all trackers".into(),
+                kind: IdentityKind::RunAllTrackers,
+            });
+            entries.push(IdentityEntry {
+                label: "Open all trackers in presentation mode".into(),
+                kind: IdentityKind::RunAllTrackersPresentation,
+            });
+        }
+        if item.cli_available && !item.cli_copy.is_empty() {
+            entries.push(IdentityEntry {
+                label: format!(
+                    "Copy CLI command: {}",
+                    preview(&item.cli_copy, NAME_PREVIEW_MAX)
+                ),
+                kind: IdentityKind::Copy(item.cli_copy.clone()),
+            });
+        }
+        if !item.identity_class.is_empty() {
+            entries.push(IdentityEntry {
+                label: "Show in Action usage stats".into(),
+                kind: IdentityKind::ShowUsageStats(item.id.clone()),
+            });
+        }
+        self.place_identity_menu(entries, clipboard_icon(), x, y, window, cx);
     }
 
     fn activate_leaf(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -898,6 +997,7 @@ impl TrayMenuView {
         on_hover: impl Fn(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static,
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         on_middle: impl Fn(&mut Self, Point<Pixels>, &mut Window, &mut Context<Self>) + 'static,
+        on_right: impl Fn(&mut Self, Point<Pixels>, &mut Window, &mut Context<Self>) + 'static,
     ) -> AnyElement {
         let title = if item.bold {
             format!("★ {}", item.title)
@@ -931,6 +1031,13 @@ impl TrayMenuView {
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     on_middle(this, event.position, window, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    on_right(this, event.position, window, cx);
                 }),
             )
             .child(
@@ -1043,6 +1150,7 @@ impl TrayMenuView {
             let hover_id = leaf_id.clone();
             let click_id = leaf_id.clone();
             let middle_id = leaf_id.clone();
+            let right_id = leaf_id.clone();
             let leave_id = leaf_id.clone();
             let leaf_title = item.title.clone();
             let leaf_bold = item.bold;
@@ -1136,6 +1244,18 @@ impl TrayMenuView {
                     this.arm_hover_suppression(cx);
                     cx.notify();
                 },
+                move |this, position, window, cx| {
+                    if is_submenu || right_id.is_empty() || right_id == "OnExit" {
+                        return;
+                    }
+                    let local_x: f32 = position.x.into();
+                    let local_y: f32 = position.y.into();
+                    let x = local_x + this.host.x;
+                    let y = local_y + this.host.y;
+                    this.open_action_menu(&right_id, x, y, window, cx);
+                    this.arm_hover_suppression(cx);
+                    cx.notify();
+                },
             ));
         }
         if main {
@@ -1160,6 +1280,7 @@ impl TrayMenuView {
                 |this, window, cx| {
                     this.activate_leaf("OnExit".into(), window, cx);
                 },
+                |_, _, _, _| {},
                 |_, _, _, _| {},
             ));
         }
@@ -1342,7 +1463,8 @@ fn identity_panel(
         .flex()
         .flex_col();
     for (index, entry) in entries.into_iter().enumerate() {
-        let value = entry.value;
+        let kind = entry.kind;
+        let show_copy_icon = matches!(kind, IdentityKind::Copy(_));
         col = col.child(
             div()
                 .id(SharedString::from(format!("identity-{index}")))
@@ -1359,20 +1481,70 @@ fn identity_panel(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
-                        cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
                         this.identity = None;
-                        let _ = this.sync_layout_with_window(window, cx);
-                        cx.notify();
-                        this.arm_hover_suppression(cx);
+                        match &kind {
+                            IdentityKind::Copy(value) => {
+                                cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+                                let _ = this.sync_layout_with_window(window, cx);
+                                cx.notify();
+                                this.arm_hover_suppression(cx);
+                            }
+                            IdentityKind::RunPresentation(id) => {
+                                let id = id.clone();
+                                window.remove_window();
+                                cx.spawn(async move |_, cx| {
+                                    let _ = cx.update(|cx| {
+                                        crate::request_presentation_launch(cx, &id);
+                                        crate::run_action_id(cx, &id);
+                                    });
+                                })
+                                .detach();
+                            }
+                            IdentityKind::RunAllTrackers => {
+                                window.remove_window();
+                                cx.spawn(async move |_, cx| {
+                                    let _ = cx.update(|cx| {
+                                        for id in TRACKER_LAUNCHERS {
+                                            crate::run_action_id(cx, id);
+                                        }
+                                    });
+                                })
+                                .detach();
+                            }
+                            IdentityKind::RunAllTrackersPresentation => {
+                                window.remove_window();
+                                cx.spawn(async move |_, cx| {
+                                    let _ = cx.update(|cx| {
+                                        for id in TRACKER_LAUNCHERS {
+                                            crate::request_presentation_launch(cx, id);
+                                            crate::run_action_id(cx, id);
+                                        }
+                                    });
+                                })
+                                .detach();
+                            }
+                            IdentityKind::ShowUsageStats(id) => {
+                                let id = id.clone();
+                                window.remove_window();
+                                cx.spawn(async move |_, cx| {
+                                    let _ = cx.update(|cx| {
+                                        crate::native_actions::show_usage_stats(cx, &id);
+                                    });
+                                })
+                                .detach();
+                            }
+                        }
                     }),
                 )
-                .when_some(icon.clone(), |el, image| {
-                    el.child(
-                        img(image)
-                            .w(px(16.))
-                            .h(px(16.))
-                            .object_fit(ObjectFit::Contain),
-                    )
+                .when(show_copy_icon, |el| {
+                    el.when_some(icon.clone(), |el, image| {
+                        el.child(
+                            img(image)
+                                .w(px(16.))
+                                .h(px(16.))
+                                .object_fit(ObjectFit::Contain),
+                        )
+                    })
                 })
                 .child(
                     div()

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1930,6 +1930,7 @@ fn open_usage(cx: &mut App, root: &Path, dark: bool, select_class: Option<&str>)
                 rows,
                 summary,
                 selected,
+                dark,
             })
         },
     );
@@ -1950,10 +1951,53 @@ struct UsageView {
     rows: Vec<UsageRow>,
     summary: String,
     selected: usize,
+    dark: bool,
+}
+
+impl UsageView {
+    fn run_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.rows.get(self.selected) else {
+            return;
+        };
+        let id = row.id.clone();
+        // Close first so the launched action is not nested under the stats window.
+        window.remove_window();
+        cx.spawn(async move |_, cx| {
+            let _ = cx.update(|cx| crate::run_action_id(cx, &id));
+        })
+        .detach();
+    }
+
+    fn copy_selected(&self, cx: &mut Context<Self>) {
+        let Some(row) = self.rows.get(self.selected) else {
+            return;
+        };
+        let last = if row.last.is_empty() {
+            "—"
+        } else {
+            row.last.as_str()
+        };
+        let text = format!(
+            "{}\t{}\t{}\t{}\t{}\t{last}",
+            row.count, row.title, row.category, row.gui, row.cli
+        );
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+    }
 }
 
 impl Render for UsageView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let selection_bg = if self.dark {
+            rgb(0x2A_3A_4C)
+        } else {
+            rgb(0xEA_F1_F8)
+        };
+        let selection_border = rgb(0x3A_78_BC);
+        let hover_bg = if self.dark {
+            rgb(0x2C_2C_2C)
+        } else {
+            rgb(0xF3_F7_FB)
+        };
         let mut list = v_flex()
             .id("usage-list")
             .flex_1()
@@ -1971,7 +2015,6 @@ impl Render for UsageView {
                 "{:>4}  {}  [{}]  (gui={} cli={}, last {last})",
                 row.count, row.title, row.category, row.gui, row.cli
             );
-            let id = row.id.clone();
             let selected = index == self.selected;
             list = list.child(
                 div()
@@ -1981,15 +2024,15 @@ impl Render for UsageView {
                     .rounded_md()
                     .text_sm()
                     .when(selected, |el| {
-                        el.bg(rgb(0xEA_F1_F8))
+                        el.bg(selection_bg)
                             .border_1()
-                            .border_color(rgb(0x3A_78_BC))
+                            .border_color(selection_border)
                     })
-                    .when(!selected, |el| el.hover(|style| style.bg(rgb(0xF3_F7_FB))))
+                    .when(!selected, |el| el.hover(|style| style.bg(hover_bg)))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = index;
-                        crate::run_action_id(cx, &id);
+                        cx.notify();
                     }))
                     .child(label),
             );
@@ -2000,12 +2043,33 @@ impl Render for UsageView {
             .child(div().px_3().py_2().text_sm().child(self.summary.clone()))
             .child(list)
             .child(
-                h_flex().p_3().child(
-                    Button::new("usage-close")
-                        .icon(LucideIcon::X)
-                        .label("Close")
-                        .on_click(|_, window, _| window.remove_window()),
-                ),
+                h_flex()
+                    .p_3()
+                    .gap_2()
+                    .child(
+                        Button::new("usage-close")
+                            .icon(LucideIcon::X)
+                            .label("Close")
+                            .on_click(|_, window, _| window.remove_window()),
+                    )
+                    .child(
+                        Button::new("usage-copy")
+                            .icon(LucideIcon::ClipboardCopy)
+                            .label("Copy")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.copy_selected(cx);
+                            })),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("usage-run")
+                            .icon(LucideIcon::Play)
+                            .label("Run")
+                            .primary()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.run_selected(window, cx);
+                            })),
+                    ),
             )
     }
 }
