@@ -44,6 +44,10 @@ const CAPTION_SEARCH_MIN_W: f32 = 160.;
 pub const WINDOW_TITLE: &str = "Commands - Harrix Swiss Knife";
 const CAUTION_BG_LIGHT: u32 = 0xFFF4_CE;
 const CAUTION_BG_DARK: u32 = 0x4D3B_00;
+const NAME_PREVIEW_MAX: usize = 40;
+const TRACKER_LAUNCHERS: &[&str] = &["OnFinance", "OnFitness", "OnFood", "OnHabits"];
+const ICON_COLOR_LIGHT: &str = "#111111";
+const ICON_COLOR_DARK: &str = "#e8eaed";
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -53,6 +57,7 @@ struct Palette {
     content_bg: Hsla,
     tile_bg: Hsla,
     tile_hover: Hsla,
+    tile_pressed: Hsla,
     border: Hsla,
     text: Hsla,
     text_secondary: Hsla,
@@ -72,6 +77,7 @@ impl Palette {
             content_bg: hexa(0xFF_FF_FF, 0.50),
             tile_bg: hexa(0xFF_FF_FF, 0.70),
             tile_hover: hexa(0xF9_F9_F9, 0.50),
+            tile_pressed: hexa(0xF0_F0_F0, 0.70),
             border: hexa(0x00_00_00, 0.07),
             text: hexa(0x00_00_00, 0.90),
             text_secondary: hexa(0x00_00_00, 0.62),
@@ -90,6 +96,7 @@ impl Palette {
             content_bg: hexa(0x14_14_14, 0.45),
             tile_bg: hexa(0xFF_FF_FF, 0.0512),
             tile_hover: hexa(0xFF_FF_FF, 0.0837),
+            tile_pressed: hexa(0xFF_FF_FF, 0.12),
             border: hexa(0xFF_FF_FF, 0.08),
             text: hexa(0xFF_FF_FF, 0.94),
             text_secondary: hexa(0xFF_FF_FF, 0.70),
@@ -166,6 +173,10 @@ pub struct CommandsView {
     search: Entity<InputState>,
     query: String,
     focused_section: Option<String>,
+    /// Last clicked/run command id (Fluent list selection chrome).
+    selected_id: Option<String>,
+    /// Card id while left mouse button is held (pressed fill).
+    pressed_card_id: Option<String>,
     dark: bool,
     newest_first: bool,
     show_on_startup: bool,
@@ -219,13 +230,15 @@ impl CommandsView {
         });
         let dark = prefs.dark();
         apply_commands_theme(dark, cx);
-        let card_icons = raster_catalog_icons(&catalog.items, CARD_ICON_RASTER_PX);
-        let list_icons = raster_catalog_icons(&catalog.items, LIST_ICON_RASTER_PX);
+        let card_icons = raster_catalog_icons(&catalog.items, CARD_ICON_RASTER_PX, dark);
+        let list_icons = raster_catalog_icons(&catalog.items, LIST_ICON_RASTER_PX, dark);
         Self {
             catalog,
             search,
             query: String::new(),
             focused_section: None,
+            selected_id: None,
+            pressed_card_id: None,
             dark,
             newest_first: prefs.newest_first(),
             show_on_startup: prefs.show_on_startup,
@@ -386,6 +399,7 @@ impl CommandsView {
     }
 
     fn run_action(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.selected_id = Some(id.to_string());
         let id = id.to_string();
         cx.spawn(async move |this, cx| {
             let _ = cx.update(|cx| crate::run_action_id(cx, &id));
@@ -423,6 +437,10 @@ impl CommandsView {
             self.dark = prefs.dark();
             sync_app_prefs(prefs, cx);
         }
+        self.card_icons =
+            raster_catalog_icons(&self.catalog.items, CARD_ICON_RASTER_PX, self.dark);
+        self.list_icons =
+            raster_catalog_icons(&self.catalog.items, LIST_ICON_RASTER_PX, self.dark);
         apply_commands_theme(self.dark, cx);
         cx.notify();
     }
@@ -614,8 +632,7 @@ impl CommandsView {
                 let group = item.display_group().to_string();
                 if last_group.as_deref() != Some(group.as_str()) {
                     let count = self.group_count(&group);
-                    let is_sel = focused.as_deref() == Some(group.as_str())
-                        || (focused.is_none() && last_group.is_none());
+                    let is_sel = focused.as_deref() == Some(group.as_str());
                     list = list.child(self.section_header_row(
                         group.clone(),
                         count,
@@ -792,7 +809,10 @@ impl CommandsView {
     ) -> impl IntoElement {
         let id = item.id.clone();
         let hover = p.hover;
+        let selection = p.selection;
+        let accent = p.accent_text;
         let text = p.text;
+        let selected = self.selected_id.as_deref() == Some(item.id.as_str());
         let caution = item.missing_added_at && self.newest_first;
         let caution_bg = p.caution_bg;
         let menu_item = item.clone();
@@ -809,8 +829,10 @@ impl CommandsView {
             .items_center()
             .rounded_md()
             .cursor_pointer()
-            .when(caution, |el| el.bg(caution_bg))
-            .hover(|el| el.bg(hover))
+            .relative()
+            .when(caution && !selected, |el| el.bg(caution_bg))
+            .when(selected, |el| el.bg(selection))
+            .when(!selected, |el| el.hover(|el| el.bg(hover)))
             .when(!list_tip.is_empty(), |el| {
                 el.tooltip(crate::tooltip::hover(list_tip.clone()))
             })
@@ -834,6 +856,18 @@ impl CommandsView {
                     this.open_shortcut_menu(&menu_item, event.position, window, cx);
                 }),
             )
+            .when(selected, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .left(px(4.))
+                        .top(px(4.))
+                        .bottom(px(4.))
+                        .w(px(3.))
+                        .rounded_full()
+                        .bg(accent),
+                )
+            })
             .child(
                 div()
                     .w(px(LIST_ICON_PX))
@@ -856,34 +890,47 @@ impl CommandsView {
         _window: &mut Window,
         _menu_cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
+        use gpui_kit::assets::IconName as LucideIcon;
         let title = item.title.clone();
         let mut menu = menu.item(
-            PopupMenuItem::new(format!("Copy menu title: {title}"))
-                .icon(IconName::Copy)
-                .on_click(move |_, _, cx| copy_text(cx, title.clone())),
+            PopupMenuItem::new(format!(
+                "Copy menu title: {}",
+                preview_label(&title, NAME_PREVIEW_MAX)
+            ))
+            .icon(crate::app_menu::menu_icon(LucideIcon::ClipboardCopy))
+            .on_click(move |_, _, cx| copy_text(cx, title.clone())),
         );
         if !item.identity_name.is_empty() {
             let name = item.identity_name.clone();
             menu = menu.item(
-                PopupMenuItem::new(format!("Copy action name: {name}"))
-                    .icon(IconName::Copy)
-                    .on_click(move |_, _, cx| copy_text(cx, name.clone())),
+                PopupMenuItem::new(format!(
+                    "Copy action name: {}",
+                    preview_label(&name, NAME_PREVIEW_MAX)
+                ))
+                .icon(crate::app_menu::menu_icon(LucideIcon::ClipboardCopy))
+                .on_click(move |_, _, cx| copy_text(cx, name.clone())),
             );
         }
         if !item.identity_class.is_empty() {
             let class = item.identity_class.clone();
             menu = menu.item(
-                PopupMenuItem::new(format!("Copy action class: {class}"))
-                    .icon(IconName::Copy)
-                    .on_click(move |_, _, cx| copy_text(cx, class.clone())),
+                PopupMenuItem::new(format!(
+                    "Copy action class: {}",
+                    preview_label(&class, NAME_PREVIEW_MAX)
+                ))
+                .icon(crate::app_menu::menu_icon(LucideIcon::ClipboardCopy))
+                .on_click(move |_, _, cx| copy_text(cx, class.clone())),
             );
         }
         if !item.identity_path.is_empty() {
             let path = item.identity_path.clone();
             menu = menu.item(
-                PopupMenuItem::new(format!("Copy action path: {path}"))
-                    .icon(IconName::Copy)
-                    .on_click(move |_, _, cx| copy_text(cx, path.clone())),
+                PopupMenuItem::new(format!(
+                    "Copy action path: {}",
+                    preview_label(&path, NAME_PREVIEW_MAX)
+                ))
+                .icon(crate::app_menu::menu_icon(LucideIcon::ClipboardCopy))
+                .on_click(move |_, _, cx| copy_text(cx, path.clone())),
             );
         }
         menu
@@ -896,28 +943,72 @@ impl CommandsView {
         _menu_cx: &mut Context<PopupMenu>,
         stats_id: String,
     ) -> PopupMenu {
+        use gpui_kit::assets::IconName as LucideIcon;
         let mut menu = menu;
         let mut has_items = false;
-        if !item.cli_copy.is_empty() {
-            let cmd = item.cli_copy.clone();
+        let class = item.identity_class.as_str();
+        let is_tracker = TRACKER_LAUNCHERS.contains(&class);
+        if is_tracker {
+            let launch_id = item.id.clone();
             menu = menu.item(
-                PopupMenuItem::new(format!("Copy CLI command: {cmd}"))
-                    .icon(IconName::SquareTerminal)
-                    .on_click(move |_, _, cx| copy_text(cx, cmd.clone())),
+                PopupMenuItem::new("Open in presentation mode")
+                    .icon(crate::app_menu::menu_icon(LucideIcon::Presentation))
+                    .on_click(move |_, _, cx| {
+                        crate::request_presentation_launch(cx, &launch_id);
+                        crate::run_action_id(cx, &launch_id);
+                    }),
+            );
+            menu = menu.separator();
+            menu = menu.item(
+                PopupMenuItem::new("Open all trackers")
+                    .icon(crate::app_menu::menu_icon(LucideIcon::LayoutGrid))
+                    .on_click(|_, _, cx| {
+                        for id in TRACKER_LAUNCHERS {
+                            crate::run_action_id(cx, id);
+                        }
+                    }),
+            );
+            menu = menu.item(
+                PopupMenuItem::new("Open all trackers in presentation mode")
+                    .icon(crate::app_menu::menu_icon(LucideIcon::MonitorPlay))
+                    .on_click(|_, _, cx| {
+                        for id in TRACKER_LAUNCHERS {
+                            crate::request_presentation_launch(cx, id);
+                            crate::run_action_id(cx, id);
+                        }
+                    }),
             );
             has_items = true;
         }
-        let sid = stats_id;
-        if has_items {
-            menu = menu.separator();
+        if item.cli_available && !item.cli_copy.is_empty() {
+            if has_items {
+                menu = menu.separator();
+            }
+            let cmd = item.cli_copy.clone();
+            menu = menu.item(
+                PopupMenuItem::new(format!(
+                    "Copy CLI command: {}",
+                    preview_label(&cmd, NAME_PREVIEW_MAX)
+                ))
+                .icon(crate::app_menu::menu_icon(LucideIcon::SquareTerminal))
+                .on_click(move |_, _, cx| copy_text(cx, cmd.clone())),
+            );
+            has_items = true;
         }
-        menu.item(
-            PopupMenuItem::new("Show in Action usage stats")
-                .icon(IconName::ChartPie)
-                .on_click(move |_, _, cx| {
-                    crate::native_actions::show_usage_stats(cx, &sid);
-                }),
-        )
+        if !item.identity_class.is_empty() {
+            if has_items {
+                menu = menu.separator();
+            }
+            let sid = stats_id;
+            menu = menu.item(
+                PopupMenuItem::new("Show in Action usage stats")
+                    .icon(crate::app_menu::menu_icon(LucideIcon::ChartColumn))
+                    .on_click(move |_, _, cx| {
+                        crate::native_actions::show_usage_stats(cx, &sid);
+                    }),
+            );
+        }
+        menu
     }
 
     fn render_card(
@@ -948,7 +1039,10 @@ impl CommandsView {
         let description = item.description.trim().to_string();
         let desc_lines = if overline.is_empty() { 2 } else { 1 };
 
-        let tile_bg = if item.missing_added_at && self.newest_first {
+        let pressed = self.pressed_card_id.as_deref() == Some(item.id.as_str());
+        let tile_bg = if pressed {
+            p.tile_pressed
+        } else if item.missing_added_at && self.newest_first {
             p.caution_bg
         } else {
             p.tile_bg
@@ -959,6 +1053,7 @@ impl CommandsView {
         let muted = p.text_secondary;
         let accent = p.accent_text;
         let menu_item = item.clone();
+        let press_id = item.id.clone();
         let card_tip = [overline.as_str(), item.title.as_str(), description.as_str()]
             .into_iter()
             .filter(|part| !part.is_empty())
@@ -986,8 +1081,26 @@ impl CommandsView {
                 el.tooltip(crate::tooltip::hover(card_tip.clone()))
             })
             .on_click(cx.listener(move |this, _, _, cx| {
+                this.pressed_card_id = None;
                 this.run_action(&id, cx);
             }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener({
+                    let press_id = press_id.clone();
+                    move |this, _, _, cx| {
+                        this.pressed_card_id = Some(press_id.clone());
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.pressed_card_id = None;
+                    cx.notify();
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener({
@@ -1245,23 +1358,41 @@ impl Render for CommandsView {
 fn raster_catalog_icons(
     items: &[CatalogItem],
     raster_px: u32,
+    dark: bool,
 ) -> HashMap<String, Arc<RenderImage>> {
     let mut icons = HashMap::new();
     for item in items {
         if item.icon_svg.is_empty() || icons.contains_key(&item.icon_svg) {
             continue;
         }
-        if let Some(image) = raster_svg_icon(&item.icon_svg, raster_px) {
+        if let Some(image) = raster_svg_icon(&item.icon_svg, raster_px, dark) {
             icons.insert(item.icon_svg.clone(), image);
         }
     }
     icons
 }
 
-fn raster_svg_icon(path: &str, raster_px: u32) -> Option<Arc<RenderImage>> {
+fn raster_svg_icon(path: &str, raster_px: u32, dark: bool) -> Option<Arc<RenderImage>> {
     let data = std::fs::read(path).ok()?;
-    let (w, h, rgba) = hsk_win::svg_bytes_to_rgba_scaled(&data, raster_px, 1.0)?;
+    let color = if dark {
+        ICON_COLOR_DARK
+    } else {
+        ICON_COLOR_LIGHT
+    };
+    let (w, h, rgba) =
+        hsk_win::svg_bytes_to_rgba_scaled_color(&data, raster_px, 1.0, color)?;
     rgba_to_render_image(w, h, rgba)
+}
+
+fn preview_label(text: &str, max_len: usize) -> String {
+    let trimmed = text.trim();
+    if trimmed.chars().count() <= max_len {
+        trimmed.to_string()
+    } else {
+        let mut out: String = trimmed.chars().take(max_len).collect();
+        out.push('…');
+        out
+    }
 }
 
 fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderImage>> {

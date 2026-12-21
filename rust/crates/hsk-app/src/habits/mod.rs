@@ -1869,6 +1869,12 @@ fn ticktick_token(project_root: &std::path::Path) -> Option<String> {
 impl Render for HabitsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
+        if !self.presentation_mode && crate::take_presentation_launch(cx, "OnHabits") {
+            let view = cx.entity();
+            window.defer(cx, move |_, cx| {
+                let _ = view.update(cx, |this, cx| this.set_presentation_mode(true, cx));
+            });
+        }
         let p = self.palette();
         let page = match self.page {
             Page::Dashboard => self.render_dashboard(&p, cx).into_any_element(),

@@ -3991,6 +3991,12 @@ impl FoodView {
 impl Render for FoodView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
+        if !self.presentation_mode && crate::take_presentation_launch(cx, "OnFood") {
+            let view = cx.entity();
+            window.defer(cx, move |_, cx| {
+                let _ = view.update(cx, |this, cx| this.set_presentation_mode(true, cx));
+            });
+        }
         crate::ai_screenshot_fab::set_food_page(cx, self.page == Page::Food);
         let p = self.palette();
         let kind = self.current_filter_kind(cx);

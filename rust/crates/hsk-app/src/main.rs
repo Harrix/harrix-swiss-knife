@@ -98,6 +98,8 @@ pub struct AppGlobals {
     quick_paste_view: ParkingMutex<Option<Entity<quick_paste::QuickPasteView>>>,
     launcher_window: ParkingMutex<Option<AnyWindowHandle>>,
     pub(crate) tray_menu_window: ParkingMutex<Option<AnyWindowHandle>>,
+    /// When set, the next tracker open should enable presentation mode.
+    pub(crate) pending_presentation: ParkingMutex<Option<String>>,
 }
 
 impl AppGlobals {
@@ -676,6 +678,27 @@ fn toggle_quick_launcher(cx: &mut App) {
     .detach();
 }
 
+/// Ask the next open of `action_id` (tracker) to start in presentation mode.
+pub(crate) fn request_presentation_launch(cx: &mut App, action_id: &str) {
+    if let Some(globals) = cx.try_global::<AppGlobals>() {
+        *globals.pending_presentation.lock() = Some(action_id.to_string());
+    }
+}
+
+/// Consume a pending presentation launch for `action_id` (one-shot).
+pub(crate) fn take_presentation_launch(cx: &App, action_id: &str) -> bool {
+    let Some(globals) = cx.try_global::<AppGlobals>() else {
+        return false;
+    };
+    let mut pending = globals.pending_presentation.lock();
+    if pending.as_deref() == Some(action_id) {
+        *pending = None;
+        true
+    } else {
+        false
+    }
+}
+
 pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     if let Some(globals) = cx.try_global::<AppGlobals>() {
         native_prefs::record_gui(&globals.project_root(), action_id);
@@ -851,6 +874,7 @@ fn run() -> Result<()> {
                 quick_paste_view: ParkingMutex::new(None),
                 launcher_window: ParkingMutex::new(None),
                 tray_menu_window: ParkingMutex::new(None),
+                pending_presentation: ParkingMutex::new(None),
             });
 
             let hotkey_bindings: Vec<(String, String)> = action_hotkeys::load_action_hotkeys(

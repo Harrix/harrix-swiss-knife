@@ -5146,6 +5146,14 @@ impl FitnessView {
 impl Render for FitnessView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
+        if !self.presentation_mode && crate::take_presentation_launch(cx, "OnFitness") {
+            let view = cx.entity();
+            window.defer(cx, move |window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    this.set_presentation_mode(true, window, cx);
+                });
+            });
+        }
         let p = self.palette();
         let page = match self.page {
             Page::Sets => self.render_sets(window, &p, cx).into_any_element(),

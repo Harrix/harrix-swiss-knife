@@ -14,6 +14,7 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::Icon;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::caption_chrome::{CAPTION_COMPACT_PX, CAPTION_ROW_PX};
@@ -395,7 +396,15 @@ fn render_menu_button(
                     Button::new(id)
                         .ghost()
                         .label(button.label)
-                        .font_weight(FontWeight::NORMAL),
+                        .font_weight(FontWeight::NORMAL)
+                        // Win11 QMenuBar::item:selected plate while the menu is open.
+                        .when(open, |btn| {
+                            btn.bg(rgb(if Theme::global(cx).is_dark() {
+                                0x3A_3A_3A
+                            } else {
+                                0xE5_E5_E5
+                            }))
+                        }),
                 )
                 .content(move |_, window, cx| {
                     let menu = match menu_state.read(cx).menu.clone() {

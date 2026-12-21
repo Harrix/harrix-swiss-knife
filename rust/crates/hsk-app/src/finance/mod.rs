@@ -4953,6 +4953,14 @@ impl FinanceView {
 impl Render for FinanceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
+        if !self.presentation_mode && crate::take_presentation_launch(cx, "OnFinance") {
+            let view = cx.entity();
+            window.defer(cx, move |window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    this.set_presentation_mode(true, window, cx);
+                });
+            });
+        }
         crate::ai_screenshot_fab::set_finance_page(cx, self.page == Page::Transactions);
         let p = self.palette();
         let page = match self.page {

@@ -26,12 +26,23 @@ pub fn svg_bytes_to_rgba_scaled(
     size: u32,
     content_scale: f32,
 ) -> Option<(u32, u32, Vec<u8>)> {
+    svg_bytes_to_rgba_scaled_color(data, size, content_scale, "#111111")
+}
+
+/// Like [`svg_bytes_to_rgba_scaled`], but sets Lucide `currentColor` to `color_css`
+/// (e.g. `#111111` light / `#e8eaed` dark — Python `themed_icon` / `text_primary`).
+pub fn svg_bytes_to_rgba_scaled_color(
+    data: &[u8],
+    size: u32,
+    content_scale: f32,
+    color_css: &str,
+) -> Option<(u32, u32, Vec<u8>)> {
     if size == 0 {
         return None;
     }
     let content_scale = content_scale.clamp(0.05, 1.0);
     let mut opts = resvg::usvg::Options::default();
-    opts.style_sheet = Some("svg { color: #111111; }".into());
+    opts.style_sheet = Some(format!("svg {{ color: {color_css}; }}"));
     let tree = resvg::usvg::Tree::from_data(data, &opts).ok()?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
     let svg = tree.size();

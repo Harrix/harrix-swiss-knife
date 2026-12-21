@@ -22,7 +22,9 @@ pub use screen_capture::{
     work_area_at, CapturedScreen, ScreenInfo,
 };
 pub use single_instance::{claim_instance, InstanceRole};
-pub use svg_raster::{svg_bytes_to_rgba, svg_bytes_to_rgba_scaled, svg_file_to_rgba};
+pub use svg_raster::{
+    svg_bytes_to_rgba, svg_bytes_to_rgba_scaled, svg_bytes_to_rgba_scaled_color, svg_file_to_rgba,
+};
 pub use system_menu::{
     install_caption_system_menu, popup_system_menu, popup_system_menu_for_title,
     shutdown_caption_system_menu,
