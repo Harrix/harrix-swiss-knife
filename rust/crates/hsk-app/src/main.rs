@@ -12,6 +12,7 @@ mod commands_window;
 mod config;
 mod dev;
 mod field_chrome;
+mod tooltip;
 mod files;
 mod finance;
 mod fitness;

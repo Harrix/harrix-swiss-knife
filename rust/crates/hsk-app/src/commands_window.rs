@@ -454,6 +454,7 @@ impl CommandsView {
                                 Checkbox::new("newest-first")
                                     .label("Newest first")
                                     .checked(newest)
+                                    .tooltip("Sort commands by date added instead of menu structure")
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                         this.persist_sort(*checked, cx);
@@ -685,6 +686,7 @@ impl CommandsView {
             .cursor_pointer()
             .when(selected, |el| el.bg(selection))
             .when(!selected, |el| el.hover(|el| el.bg(hover)))
+            .tooltip(crate::tooltip::hover(format!("Scroll to {label}")))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.scroll_to_section(&scroll_target, cx);
             }))
@@ -716,6 +718,7 @@ impl CommandsView {
         let caution = item.missing_added_at && self.newest_first;
         let caution_bg = p.caution_bg;
         let menu_item = item.clone();
+        let list_tip = command_item_tooltip(item, self.newest_first);
 
         h_flex()
             .id(SharedString::from(format!("list-{}", item.id)))
@@ -730,6 +733,9 @@ impl CommandsView {
             .cursor_pointer()
             .when(caution, |el| el.bg(caution_bg))
             .hover(|el| el.bg(hover))
+            .when(!list_tip.is_empty(), |el| {
+                el.tooltip(crate::tooltip::hover(list_tip.clone()))
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run_action(&id, cx);
             }))
@@ -852,6 +858,11 @@ impl CommandsView {
         let muted = p.text_secondary;
         let accent = p.accent_text;
         let menu_item = item.clone();
+        let card_tip = [overline.as_str(), item.title.as_str(), description.as_str()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
 
         h_flex()
             .id(SharedString::from(format!("card-{}", item.id)))
@@ -869,6 +880,9 @@ impl CommandsView {
             .bg(tile_bg)
             .cursor_pointer()
             .hover(|el| el.bg(tile_hover))
+            .when(!card_tip.is_empty(), |el| {
+                el.tooltip(crate::tooltip::hover(card_tip.clone()))
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.run_action(&id, cx);
             }))
@@ -1104,6 +1118,27 @@ impl Render for CommandsView {
                     .with_priority(gpui_kit::base::POPUP_PRIORITY),
                 )
             })
+    }
+}
+
+fn command_item_tooltip(item: &CatalogItem, newest_first: bool) -> String {
+    let tooltip = if item.cli_available {
+        if item.cli_copy.is_empty() || item.cli_copy == "hsk" {
+            "Available via hsk (see --help)".to_string()
+        } else {
+            item.cli_copy.clone()
+        }
+    } else {
+        String::new()
+    };
+    if newest_first && item.missing_added_at {
+        if tooltip.is_empty() {
+            "No added date".into()
+        } else {
+            format!("{tooltip}\nNo added date")
+        }
+    } else {
+        tooltip
     }
 }
 

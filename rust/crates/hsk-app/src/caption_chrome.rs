@@ -65,6 +65,20 @@ pub fn caption_icon_path(app_ico: &PathBuf) -> PathBuf {
     }
 }
 
+/// Caption tooltip matching Python `_caption_icon_tooltip`.
+pub fn caption_window_tooltip(window_title: &str) -> String {
+    let title = window_title.trim();
+    if title.is_empty() || title == "Harrix Swiss Knife" {
+        return "Harrix Swiss Knife".into();
+    }
+    let suffix = "- Harrix Swiss Knife";
+    if title.ends_with(suffix) {
+        title.to_string()
+    } else {
+        format!("{title} - Harrix Swiss Knife")
+    }
+}
+
 /// Caption app icon: opens the system menu; centered in a 32×32 hit target.
 ///
 /// `window_title` must match the HWND title (same string as `TitleBar` / `hide_gpui_window`).
@@ -74,6 +88,7 @@ pub fn caption_icon_button(
     window_title: &'static str,
 ) -> impl IntoElement {
     let has_icon = icon.is_file();
+    let tip = caption_window_tooltip(window_title);
     div()
         .id("caption-icon")
         .flex()
@@ -83,6 +98,7 @@ pub fn caption_icon_button(
         .justify_center()
         .occlude()
         .cursor_default()
+        .tooltip(crate::tooltip::hover(tip))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             // Keep TitleBar from starting a window move; open the menu after
             // GPUI finishes this event (TrackPopupMenu blocks and must not
@@ -124,6 +140,8 @@ pub fn caption_icon_button(
 
 /// Bold window title next to the caption icon (Python caption title is bold).
 pub fn caption_title(title: impl Into<SharedString>, text_color: Hsla) -> impl IntoElement {
+    let title = title.into();
+    let tip = caption_window_tooltip(title.as_ref());
     div()
         .id("caption-title")
         .flex_shrink_0()
@@ -136,7 +154,8 @@ pub fn caption_title(title: impl Into<SharedString>, text_color: Hsla) -> impl I
         .whitespace_nowrap()
         .overflow_hidden()
         .text_ellipsis()
-        .child(title.into())
+        .tooltip(crate::tooltip::hover(tip))
+        .child(title)
 }
 
 /// Section tabs on the caption row. The strip shrinks before the toolbar buttons do.

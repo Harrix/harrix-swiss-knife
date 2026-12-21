@@ -131,6 +131,7 @@ impl OverlayView {
         id: &'static str,
         icon: LucideIcon,
         label: &'static str,
+        tooltip: &'static str,
         checked: bool,
         cx: &mut Context<Self>,
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
@@ -142,7 +143,7 @@ impl OverlayView {
             .when(!collapsed, |button| button.label(label))
             .when(checked, |button| button.primary())
             .selected(checked)
-            .tooltip(label)
+            .tooltip(tooltip)
             .on_click(cx.listener(move |this, _, window, cx| {
                 on_click(this, window, cx);
                 cx.notify();
@@ -310,6 +311,11 @@ impl OverlayView {
                     LucideIcon::PanelLeftClose
                 },
                 if self.collapsed { "Expand" } else { "Collapse" },
+                if self.collapsed {
+                    "Expand tools panel"
+                } else {
+                    "Collapse tools panel"
+                },
                 false,
                 cx,
                 |this, _, _| this.collapsed = !this.collapsed,
@@ -320,6 +326,7 @@ impl OverlayView {
                         "shot-desktop",
                         LucideIcon::AppWindow,
                         "Desktop",
+                        "Desktop — interact with other windows (OpenBoard-style)",
                         false,
                         cx,
                         |this, window, cx| this.finish(OverlayResult::Arrange, window, cx),
@@ -328,6 +335,7 @@ impl OverlayView {
                         "shot-adjust",
                         LucideIcon::Move,
                         "Adjust",
+                        "Adjust region after select (Enter confirms)",
                         self.options.adjust,
                         cx,
                         |this, _, _| this.options.adjust = !this.options.adjust,
@@ -336,6 +344,7 @@ impl OverlayView {
                         "shot-guides",
                         LucideIcon::Ruler,
                         "Guides",
+                        "Composition guides: thirds, diagonal, size, and angle",
                         self.options.guides,
                         cx,
                         |this, _, _| this.options.guides = !this.options.guides,
@@ -344,6 +353,7 @@ impl OverlayView {
                         "shot-keep",
                         LucideIcon::Eye,
                         "Show Harrix app",
+                        "Keep Harrix Swiss Knife windows visible in the screenshot",
                         self.options.keep_windows,
                         cx,
                         |this, window, cx| {
@@ -355,6 +365,7 @@ impl OverlayView {
                         "shot-clip",
                         LucideIcon::ClipboardCopy,
                         "Clipboard only",
+                        "Clipboard only (skip preview)",
                         self.options.clipboard_only,
                         cx,
                         |this, _, _| {
@@ -368,6 +379,7 @@ impl OverlayView {
                         "shot-ocr",
                         LucideIcon::Languages,
                         "OCR + translate",
+                        "OCR + translate (skip preview)",
                         self.options.ocr_translate,
                         cx,
                         |this, _, _| {
@@ -381,6 +393,11 @@ impl OverlayView {
                         "shot-cancel",
                         LucideIcon::X,
                         "Cancel",
+                        if self.options.pick_region {
+                            "Cancel"
+                        } else {
+                            "Cancel screenshot"
+                        },
                         false,
                         cx,
                         |this, window, cx| this.finish(OverlayResult::Cancel, window, cx),

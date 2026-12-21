@@ -1195,6 +1195,7 @@ impl FoodView {
         let calendar_icon = div()
             .id(format!("{id}-cal"))
             .cursor_pointer()
+            .tooltip(crate::tooltip::hover("Open calendar"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
             .child(
@@ -1205,6 +1206,7 @@ impl FoodView {
         let chevron = div()
             .id(format!("{id}-chevron"))
             .cursor_pointer()
+            .tooltip(crate::tooltip::hover("Open calendar"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
             .child(
@@ -1551,6 +1553,13 @@ impl FoodView {
                 el.bg(p.selection).border_1().border_color(p.accent)
             })
             .when(!selected, |el| el.hover(|el| el.bg(p.hover)))
+            .tooltip(crate::tooltip::hover({
+                let mut parts = vec![name.clone()];
+                if !kcal_label.is_empty() {
+                    parts.push(kcal_label.clone());
+                }
+                parts.join(" · ")
+            }))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(item) = this.items.iter().find(|item| item.id == id).cloned() {
                     this.fill_from_item(&item, window, cx);
@@ -1649,6 +1658,7 @@ impl FoodView {
                                     .w_full()
                                     .child(
                                         div()
+                                            .id("food-item-now")
                                             .text_sm()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(if self.selected_item.is_some() {
@@ -1656,6 +1666,11 @@ impl FoodView {
                                             } else {
                                                 p.text_secondary
                                             })
+                                            .tooltip(crate::tooltip::hover(if self.selected_item.is_some() {
+                                                item_title.clone()
+                                            } else {
+                                                "Choose a food item in the adjacent panel".into()
+                                            }))
                                             .child(item_title),
                                     )
                                     .when(!item_hint.is_empty(), |el| {
@@ -1680,11 +1695,13 @@ impl FoodView {
                                             .child("Description:"),
                                     )
                                     .child(div().flex_1().min_w_0().child(
-                                        crate::field_chrome::wrap(
+                                        crate::field_chrome::wrap_tip(
                                             &self.name_input,
                                             window,
                                             cx,
                                             Input::new(&self.name_input),
+                                            Some("Food or drink name"),
+                                            "Clear food name input",
                                         ),
                                     )),
                             )
@@ -1742,7 +1759,7 @@ impl FoodView {
                                         Button::new("food-portion")
                                             .ghost()
                                             .icon(LucideIcon::Calculator)
-                                            .tooltip("From portion")
+                                            .tooltip("From portion: enter weight and portion calories to compute kcal/100g")
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.portion_open = true;
                                                 cx.notify();
@@ -1798,6 +1815,7 @@ impl FoodView {
                                     .w_full()
                                     .icon(LucideIcon::Sparkles)
                                     .label("kcal with AI")
+                                    .tooltip("Look up calories, drink flag, weight, and entry mode via AI from the food name")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.kcal_with_ai(window, cx);
                                     })),
@@ -1842,6 +1860,7 @@ impl FoodView {
                                     .w_full()
                                     .icon(LucideIcon::ChartPie)
                                     .label("Analyze macros")
+                                    .tooltip("Analyze missing or outdated day macros for the current week, then open the week report")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.analyze_week_macros(cx);
                                     })),
@@ -1897,13 +1916,24 @@ impl FoodView {
                     .h_full()
                     .flex_shrink_0()
                     .gap_1()
-                    .child(div().text_sm().text_color(p.text).child("Food item"))
-                    .child(crate::field_chrome::wrap(
+                    .child(
+                        div()
+                            .id("food-items-header")
+                            .text_sm()
+                            .text_color(p.text)
+                            .tooltip(crate::tooltip::hover(
+                                "Select a catalog item for the new food log entry",
+                            ))
+                            .child("Food item"),
+                    )
+                    .child(crate::field_chrome::wrap_tip(
                         &self.catalog_search,
                         window,
                         cx,
                         Input::new(&self.catalog_search)
                             .prefix(crate::field_chrome::search_prefix(cx)),
+                        None,
+                        "Clear catalog search",
                     ))
                     .child(self.render_food_items(catalog_ids, p, cx)),
             )
@@ -1932,12 +1962,14 @@ impl FoodView {
                             .w_full()
                             .gap_2()
                             .items_center()
-                            .child(div().flex_1().min_w_0().child(crate::field_chrome::wrap(
+                            .child(div().flex_1().min_w_0().child(crate::field_chrome::wrap_tip(
                                 &self.filter_name,
                                 window,
                                 cx,
                                 Input::new(&self.filter_name)
                                     .prefix(crate::field_chrome::search_prefix(cx)),
+                                Some("Filters Name and English Name"),
+                                "Clear filter",
                             )))
                             .child(
                                 Button::new("food-filter-toggle")
@@ -1964,27 +1996,43 @@ impl FoodView {
                                 .w_full()
                                 .gap_2()
                                 .items_center()
-                                .child(Select::new(&self.filter_type).w(px(120.)))
-                                .child(self.date_field(
-                                    "food-filter-from",
-                                    DateTarget::FilterFrom,
-                                    &self.filter_from,
-                                    window,
-                                    p,
-                                    cx,
-                                ))
+                                .child(
+                                    div()
+                                        .id("food-filter-type")
+                                        .tooltip(crate::tooltip::hover("Type"))
+                                        .child(Select::new(&self.filter_type).w(px(120.))),
+                                )
+                                .child(
+                                    div()
+                                        .id("food-filter-from-tip")
+                                        .tooltip(crate::tooltip::hover("From date"))
+                                        .child(self.date_field(
+                                            "food-filter-from",
+                                            DateTarget::FilterFrom,
+                                            &self.filter_from,
+                                            window,
+                                            p,
+                                            cx,
+                                        )),
+                                )
                                 .child(div().text_sm().text_color(p.text_secondary).child("to"))
-                                .child(self.date_field(
-                                    "food-filter-to",
-                                    DateTarget::FilterTo,
-                                    &self.filter_to,
-                                    window,
-                                    p,
-                                    cx,
-                                ))
+                                .child(
+                                    div()
+                                        .id("food-filter-to-tip")
+                                        .tooltip(crate::tooltip::hover("To date"))
+                                        .child(self.date_field(
+                                            "food-filter-to",
+                                            DateTarget::FilterTo,
+                                            &self.filter_to,
+                                            window,
+                                            p,
+                                            cx,
+                                        )),
+                                )
                                 .child(
                                     Checkbox::new("food-date-filter")
                                         .label("Use date")
+                                        .tooltip("Filter by date range")
                                         .checked(self.use_date_filter)
                                         .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                             this.use_date_filter = *checked;
@@ -2001,6 +2049,7 @@ impl FoodView {
                                         .ghost()
                                         .icon(LucideIcon::Broom)
                                         .label("Clear filter")
+                                        .tooltip("Clear filter")
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.use_date_filter = false;
                                             this.filter_name.update(cx, |input, cx| {
@@ -2722,6 +2771,7 @@ impl FoodView {
                     Button::new("food-cal-prev")
                         .ghost()
                         .icon(LucideIcon::ChevronLeft)
+                        .tooltip("Previous month")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cal.shift_months(-1);
                             cx.notify();
@@ -2739,6 +2789,7 @@ impl FoodView {
                     Button::new("food-cal-next")
                         .ghost()
                         .icon(LucideIcon::ChevronRight)
+                        .tooltip("Next month")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cal.shift_months(1);
                             cx.notify();

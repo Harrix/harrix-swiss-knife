@@ -46,6 +46,7 @@ pub fn close_button() -> impl IntoElement {
         .justify_center()
         .occlude()
         .cursor_default()
+        .tooltip(crate::tooltip::hover("Close"))
         .hover(|style| style.bg(rgb(0xC4_2B_1C)).text_color(rgb(0xFF_FF_FF)))
         .window_control_area(WindowControlArea::Close)
         .on_mouse_down(MouseButton::Left, |_, window, cx| {

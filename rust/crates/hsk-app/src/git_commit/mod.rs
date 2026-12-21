@@ -855,7 +855,28 @@ impl GitCommitView {
                 .is_some_and(|row| !row.is_local() && row.unpushed > 0);
         let files_empty = self.current().is_none_or(|row| row.files.is_empty());
         let unpushed_note = self.current().filter(|row| row.files.is_empty() && row.unpushed > 0);
-
+        let push_all_tip = {
+            let pushable: Vec<_> = self
+                .statuses
+                .iter()
+                .filter(|row| row.unpushed > 0 && !row.is_local())
+                .collect();
+            if pushable.is_empty() {
+                "Push every listed repository that has commits not on the remote".to_string()
+            } else {
+                let repo_noun = if pushable.len() == 1 {
+                    "repository"
+                } else {
+                    "repositories"
+                };
+                let commit_total: i32 = pushable.iter().map(|row| row.unpushed).sum();
+                let commit_noun = if commit_total == 1 { "commit" } else { "commits" };
+                format!(
+                    "Push {} {repo_noun} ({commit_total} {commit_noun} not on the remote)",
+                    pushable.len()
+                )
+            }
+        };
         v_flex()
             .size_full()
             .px_4()
@@ -879,6 +900,7 @@ impl GitCommitView {
                         Button::new("git-add")
                             .icon(LucideIcon::FolderPlus)
                             .label("Add repositories")
+                            .tooltip("Add a repository or a folder to config.json")
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, _, cx| this.add_repositories(cx))),
                     )
@@ -886,6 +908,7 @@ impl GitCommitView {
                         Button::new("git-check")
                             .icon(LucideIcon::RefreshCw)
                             .label("Check")
+                            .tooltip("Re-check the selected repository")
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, _, cx| this.check_current(cx))),
                     )
@@ -893,6 +916,7 @@ impl GitCommitView {
                         Button::new("git-check-all")
                             .icon(LucideIcon::RefreshCw)
                             .label("Check all repositories")
+                            .tooltip("Scan every repository under paths_git_roots")
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
                     )
@@ -901,6 +925,7 @@ impl GitCommitView {
                             Button::new("git-push-all")
                                 .icon(LucideIcon::ArrowUpFromLine)
                                 .label("Push all repositories")
+                                .tooltip(push_all_tip.clone())
                                 .disabled(self.busy)
                                 .on_click(cx.listener(|this, _, _, cx| this.run_push_all(cx))),
                         )
@@ -1064,6 +1089,7 @@ impl GitCommitView {
 
     fn render_summary(&self, p: &Palette) -> impl IntoElement {
         v_flex()
+            .id("git-commit-summary")
             .w_full()
             .gap_2()
             .p_2()
@@ -1071,6 +1097,9 @@ impl GitCommitView {
             .border_1()
             .border_color(p.border)
             .bg(p.tile_bg)
+            .tooltip(crate::tooltip::hover(
+                "Commits created today and yesterday on local branches. Public and private are GitHub repositories.",
+            ))
             .child(day_card("Today", &self.summary.today, true, p))
             .child(day_card("Yesterday", &self.summary.yesterday, false, p))
     }
@@ -1084,6 +1113,32 @@ impl GitCommitView {
         can_push: bool,
         files_empty: bool,
     ) -> impl IntoElement {
+        let commit_push_tip = if can_commit {
+            if is_local {
+                "Local repositories are not pushed"
+            } else {
+                "Commit selected files, then push all unpushed commits"
+            }
+        } else if self.busy {
+            "Busy"
+        } else if self.current().is_none() {
+            "Select a repository"
+        } else if self.checked_paths().is_empty() {
+            "Select files to commit"
+        } else if self.subject.read(cx).value().trim().is_empty() {
+            "Enter a commit message"
+        } else {
+            "Cannot commit"
+        };
+        let push_tip = match self.current() {
+            None => "Select a repository".to_string(),
+            Some(row) if row.is_local() => "Local repositories are not pushed".into(),
+            Some(row) if row.unpushed <= 0 => "Nothing to push".into(),
+            Some(row) => {
+                let noun = if row.unpushed == 1 { "commit" } else { "commits" };
+                format!("Push {} {noun}", row.unpushed)
+            }
+        };
         let files = self.current().map(|row| row.files.clone()).unwrap_or_default();
         let mut file_list = v_flex().w_full();
         for (index, file) in files.iter().enumerate() {
@@ -1287,6 +1342,7 @@ impl GitCommitView {
                                 .primary()
                                 .icon(LucideIcon::ArrowUpFromLine)
                                 .label("Commit & push")
+                                .tooltip(commit_push_tip)
                                 .disabled(!can_commit)
                                 .on_click(cx.listener(|this, _, _, cx| this.run_commit(true, cx))),
                         )
@@ -1307,6 +1363,7 @@ impl GitCommitView {
                             let mut button = Button::new("git-push")
                                 .icon(LucideIcon::ArrowUpFromLine)
                                 .label("Push")
+                                .tooltip(push_tip.clone())
                                 .disabled(!can_push)
                                 .on_click(cx.listener(|this, _, _, cx| this.run_push(cx)));
                             if can_push && files_empty {
@@ -1363,6 +1420,7 @@ impl GitCommitView {
                         .primary()
                         .icon(LucideIcon::ArrowUpFromLine)
                         .label(format!("Push {} {noun}", status.unpushed))
+                        .tooltip(format!("Push {} {noun}", status.unpushed))
                         .disabled(!can_push)
                         .on_click(cx.listener(|this, _, _, cx| this.run_push(cx))),
                 );
@@ -1499,6 +1557,7 @@ impl GitCommitView {
                             .child(
                                 Button::new("git-period-prev")
                                     .icon(LucideIcon::ChevronLeft)
+                                    .tooltip("Previous period")
                                     .disabled(!can_prev)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.step_period(-1);
@@ -1508,6 +1567,7 @@ impl GitCommitView {
                             .child(
                                 Button::new("git-period-next")
                                     .icon(LucideIcon::ChevronRight)
+                                    .tooltip("Next period")
                                     .disabled(!can_next)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.step_period(1);

@@ -1809,6 +1809,20 @@ impl FinanceView {
         cx.notify();
     }
 
+    fn category_caption_tooltip(&self) -> String {
+        let pinned = self.pinned_category.as_deref() == self.selected_category.as_deref()
+            && self.selected_category.is_some();
+        if pinned {
+            return "Category is fixed — it stays selected after Add. Click X to unpin.".into();
+        }
+        if let Some(name) = self.selected_category.as_ref() {
+            if let Some(category) = self.categories.iter().find(|c| c.name == *name) {
+                return format!("Category: {}", category_label(category));
+            }
+        }
+        "Choose a category in the adjacent panel".into()
+    }
+
     fn group(title: &'static str, p: &Palette, body: impl IntoElement) -> impl IntoElement {
         // Match Python quiet `QGroupBox`: heading above the fields, no card frame.
         v_flex()
@@ -1888,6 +1902,7 @@ impl FinanceView {
         let calendar_icon = div()
             .id(format!("{id}-cal"))
             .cursor_pointer()
+            .tooltip(crate::tooltip::hover("Open calendar"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
             .child(
@@ -1898,6 +1913,7 @@ impl FinanceView {
         let chevron = div()
             .id(format!("{id}-chevron"))
             .cursor_pointer()
+            .tooltip(crate::tooltip::hover("Open calendar"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
             .child(
@@ -2143,17 +2159,20 @@ impl FinanceView {
                             .gap_2()
                             .child(
                                 div()
+                                    .id("fin-category-now")
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
+                                    .tooltip(crate::tooltip::hover(self.category_caption_tooltip()))
                                     .child(category_caption),
                             )
                             .child(Self::labeled(
                                 "Description:",
-                                crate::field_chrome::with_clear(
+                                crate::field_chrome::with_clear_tip(
                                     &self.description_input,
                                     cx,
                                     Input::new(&self.description_input).w_full(),
+                                    "Clear description",
                                 ),
                                 p,
                             ))
@@ -2278,9 +2297,13 @@ impl FinanceView {
                     .gap_2()
                     .child(
                         div()
+                            .id("fin-categories-header")
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
+                            .tooltip(crate::tooltip::hover(
+                                "Select the category for the new transaction",
+                            ))
                             .child("Transaction category"),
                     )
                     .child(self.render_category_list(p, cx)),
@@ -2343,12 +2366,19 @@ impl FinanceView {
                     .w_full()
                     .gap_2()
                     .items_center()
-                    .child(div().flex_1().child(crate::field_chrome::with_clear(
-                        &self.search_input,
-                        cx,
-                        Input::new(&self.search_input)
-                            .prefix(crate::field_chrome::search_prefix(cx)),
-                    )))
+                    .child(
+                        div()
+                            .id("fin-search")
+                            .flex_1()
+                            .tooltip(crate::tooltip::hover("Filters the Description column only"))
+                            .child(crate::field_chrome::with_clear_tip(
+                                &self.search_input,
+                                cx,
+                                Input::new(&self.search_input)
+                                    .prefix(crate::field_chrome::search_prefix(cx)),
+                                "Clear filter",
+                            )),
+                    )
                     .child(
                         Button::new("fin-filter")
                             .icon(LucideIcon::ListFilter)
@@ -2380,35 +2410,66 @@ impl FinanceView {
                         .w_full()
                         .gap_2()
                         .flex_wrap()
-                        .child(div().w(px(140.)).child(Select::new(&self.filter_type)))
-                        .child(div().w(px(180.)).child(Select::new(&self.filter_category)))
-                        .child(div().w(px(150.)).child(Select::new(&self.filter_currency)))
+                        .child(
+                            div()
+                                .id("fin-filter-type")
+                                .w(px(140.))
+                                .tooltip(crate::tooltip::hover("Type"))
+                                .child(Select::new(&self.filter_type)),
+                        )
+                        .child(
+                            div()
+                                .id("fin-filter-category")
+                                .w(px(180.))
+                                .tooltip(crate::tooltip::hover("Category"))
+                                .child(Select::new(&self.filter_category)),
+                        )
+                        .child(
+                            div()
+                                .id("fin-filter-currency")
+                                .w(px(150.))
+                                .tooltip(crate::tooltip::hover("Currency"))
+                                .child(Select::new(&self.filter_currency)),
+                        )
                         .child(
                             Checkbox::new("fin-use-date")
                                 .label("Use date")
+                                .tooltip("Filter by date range")
                                 .checked(self.use_date_filter)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.use_date_filter = !this.use_date_filter;
                                     this.reload_transactions(cx);
                                 })),
                         )
-                        .child(div().w(px(148.)).child(self.date_field(
-                            "fin-filter-from",
-                            DateTarget::FilterFrom,
-                            &self.filter_from,
-                            window,
-                            p,
-                            cx,
-                        )))
+                        .child(
+                            div()
+                                .id("fin-filter-from-tip")
+                                .w(px(148.))
+                                .tooltip(crate::tooltip::hover("From date"))
+                                .child(self.date_field(
+                                    "fin-filter-from",
+                                    DateTarget::FilterFrom,
+                                    &self.filter_from,
+                                    window,
+                                    p,
+                                    cx,
+                                )),
+                        )
                         .child(div().text_sm().text_color(p.text_secondary).child("to"))
-                        .child(div().w(px(148.)).child(self.date_field(
-                            "fin-filter-to",
-                            DateTarget::FilterTo,
-                            &self.filter_to,
-                            window,
-                            p,
-                            cx,
-                        ))),
+                        .child(
+                            div()
+                                .id("fin-filter-to-tip")
+                                .w(px(148.))
+                                .tooltip(crate::tooltip::hover("To date"))
+                                .child(self.date_field(
+                                    "fin-filter-to",
+                                    DateTarget::FilterTo,
+                                    &self.filter_to,
+                                    window,
+                                    p,
+                                    cx,
+                                )),
+                        ),
                 )
             })
     }
@@ -2985,7 +3046,7 @@ impl FinanceView {
                                 .items_center()
                                 .child(div().w(px(90.)).text_sm().child("Rate:"))
                                 .child(div().flex_1().child(NumberInput::new(&self.exchange_rate)))
-                                .child(Button::new("fin-calc-to").icon(LucideIcon::Calculator).label("Calculate to").on_click(
+                                .child(Button::new("fin-calc-to").icon(LucideIcon::Calculator).label("Calculate to").tooltip("Set To = From * Rate").on_click(
                                     cx.listener(|this, _, window, cx| {
                                         this.calculate_exchange_to(window, cx);
                                     }),
@@ -3933,6 +3994,7 @@ impl FinanceView {
                     Button::new("fin-cal-prev")
                         .ghost()
                         .icon(LucideIcon::ChevronLeft)
+                        .tooltip("Previous month")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cal.shift_months(-1);
                             cx.notify();
@@ -3950,6 +4012,7 @@ impl FinanceView {
                     Button::new("fin-cal-next")
                         .ghost()
                         .icon(LucideIcon::ChevronRight)
+                        .tooltip("Next month")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cal.shift_months(1);
                             cx.notify();

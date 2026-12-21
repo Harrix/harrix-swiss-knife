@@ -1723,6 +1723,7 @@ impl FitnessView {
         let calendar_icon = div()
             .id(format!("{id}-cal"))
             .cursor_pointer()
+            .tooltip(crate::tooltip::hover("Open calendar"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
             .child(
@@ -1733,6 +1734,7 @@ impl FitnessView {
         let chevron = div()
             .id(format!("{id}-chevron"))
             .cursor_pointer()
+            .tooltip(crate::tooltip::hover("Open calendar"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| this.open_date_popup(target, cx)))
             .child(
@@ -2120,6 +2122,11 @@ impl FitnessView {
                 el.bg(p.selection).border_1().border_color(p.accent)
             })
             .when(!is_selected, |el| el.hover(|el| el.bg(p.hover)))
+            .when(extra.contains("(+"), |el| {
+                el.tooltip(crate::tooltip::hover(
+                    "Remaining toward today's daily goal in this exercise's units — not the number of sets",
+                ))
+            })
             .on_click(cx.listener(move |this, _, window, cx| {
                 pick(this, pick_name.clone(), window, cx);
             }))
@@ -2219,8 +2226,14 @@ impl FitnessView {
                             .gap_2()
                             .child(
                                 div()
+                                    .id("fit-exercise-now")
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(p.text)
+                                    .tooltip(crate::tooltip::hover(if selected.is_some() {
+                                        title.clone()
+                                    } else {
+                                        "Choose an exercise in the adjacent panel".into()
+                                    }))
                                     .child(title),
                             )
                             .child(
@@ -2313,7 +2326,11 @@ impl FitnessView {
                             .items_center()
                             .justify_center()
                             .child(if let Some(name) = selected {
-                                self.thumb(name, true, 140.)
+                                div()
+                                    .id("fit-exercise-preview")
+                                    .tooltip(crate::tooltip::hover("Double-click to open in lightbox"))
+                                    .child(self.thumb(name, true, 140.))
+                                    .into_any_element()
                             } else {
                                 div()
                                     .text_sm()
@@ -2358,14 +2375,17 @@ impl FitnessView {
                     .child(
                         Button::new("fit-select-exercise")
                             .icon(LucideIcon::Dumbbell)
-                            .label("Select exercise"),
+                            .label("Select exercise")
+                            .tooltip("Select the exercise for the new set"),
                     )
-                    .child(crate::field_chrome::wrap(
+                    .child(crate::field_chrome::wrap_tip(
                         &self.exercise_filter,
                         window,
                         cx,
                         Input::new(&self.exercise_filter)
                             .prefix(crate::field_chrome::search_prefix(cx)),
+                        None,
+                        "Clear filter",
                     ))
                     .child(self.render_exercise_list(
                         "fit-sets-ex",
@@ -2402,15 +2422,29 @@ impl FitnessView {
                             .w_full()
                             .gap_2()
                             .items_center()
-                            .child(div().flex_1().child(crate::field_chrome::wrap(
+                            .child(div().flex_1().child(crate::field_chrome::wrap_tip(
                                 &self.process_search,
                                 window,
                                 cx,
                                 Input::new(&self.process_search)
                                     .prefix(crate::field_chrome::search_prefix(cx)),
+                                None,
+                                "Clear search",
                             )))
-                            .child(div().w(px(180.)).child(Select::new(&self.filter_exercise)))
-                            .child(div().w(px(140.)).child(Select::new(&self.filter_type)))
+                            .child(
+                                div()
+                                    .id("fit-filter-exercise")
+                                    .w(px(180.))
+                                    .tooltip(crate::tooltip::hover("Exercise"))
+                                    .child(Select::new(&self.filter_exercise)),
+                            )
+                            .child(
+                                div()
+                                    .id("fit-filter-type")
+                                    .w(px(140.))
+                                    .tooltip(crate::tooltip::hover("Type"))
+                                    .child(Select::new(&self.filter_type)),
+                            )
                             .child(
                                 Button::new("fit-process-filter")
                                     .icon(LucideIcon::ListFilter)
@@ -2432,26 +2466,37 @@ impl FitnessView {
                                 .gap_2()
                                 .items_center()
                                 .child(div().text_sm().text_color(p.text_secondary).child("From:"))
-                                .child(self.date_field(
-                                    "fit-filter-from",
-                                    DateTarget::FilterFrom,
-                                    &self.filter_from,
-                                    window,
-                                    p,
-                                    cx,
-                                ))
+                                .child(
+                                    div()
+                                        .id("fit-filter-from-tip")
+                                        .tooltip(crate::tooltip::hover("From date"))
+                                        .child(self.date_field(
+                                            "fit-filter-from",
+                                            DateTarget::FilterFrom,
+                                            &self.filter_from,
+                                            window,
+                                            p,
+                                            cx,
+                                        )),
+                                )
                                 .child(div().text_sm().text_color(p.text_secondary).child("To:"))
-                                .child(self.date_field(
-                                    "fit-filter-to",
-                                    DateTarget::FilterTo,
-                                    &self.filter_to,
-                                    window,
-                                    p,
-                                    cx,
-                                ))
+                                .child(
+                                    div()
+                                        .id("fit-filter-to-tip")
+                                        .tooltip(crate::tooltip::hover("To date"))
+                                        .child(self.date_field(
+                                            "fit-filter-to",
+                                            DateTarget::FilterTo,
+                                            &self.filter_to,
+                                            window,
+                                            p,
+                                            cx,
+                                        )),
+                                )
                                 .child(
                                     Checkbox::new("fit-use-date-filter")
                                         .label("Date filter")
+                                        .tooltip("Filter by date range")
                                         .checked(self.process_date_filter)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.process_date_filter = !this.process_date_filter;
@@ -2669,6 +2714,7 @@ impl FitnessView {
                                     .primary()
                                     .icon(LucideIcon::Sparkles)
                                     .label("New")
+                                    .tooltip("Generate a workout with AI")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.generate_workout(window, cx);
                                     })),
@@ -2677,6 +2723,7 @@ impl FitnessView {
                                 Button::new("fit-workout-empty")
                                     .icon(LucideIcon::File)
                                     .label("Empty")
+                                    .tooltip("Create an empty workout")
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.create_empty_workout(cx)),
                                     ),
@@ -2713,6 +2760,7 @@ impl FitnessView {
                                 Button::new("fit-workout-add-ex")
                                     .icon(LucideIcon::Dumbbell)
                                     .label("Add exercise")
+                                    .tooltip("Add one or more exercises from the Select Exercise dialog")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.add_exercise_to_workout(cx);
                                     })),
@@ -4204,6 +4252,7 @@ impl FitnessView {
                     Button::new("fit-cal-prev")
                         .ghost()
                         .icon(LucideIcon::ChevronLeft)
+                        .tooltip("Previous month")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cal.shift_months(-1);
                             cx.notify();
@@ -4221,6 +4270,7 @@ impl FitnessView {
                     Button::new("fit-cal-next")
                         .ghost()
                         .icon(LucideIcon::ChevronRight)
+                        .tooltip("Next month")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cal.shift_months(1);
                             cx.notify();

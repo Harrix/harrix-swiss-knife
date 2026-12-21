@@ -592,7 +592,7 @@ impl HabitsView {
                                 h_flex()
                                     .gap_1()
                                     .child(
-                                        Button::new("hab-backup").ghost().icon(LucideIcon::Download).label("Backup").on_click(
+                                        Button::new("hab-backup").ghost().icon(LucideIcon::Download).label("Backup").tooltip("Save a copy of the TickTick database and habits JSON").on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 this.backup(cx);
                                             }),
@@ -647,8 +647,12 @@ impl HabitsView {
                     .gap_2()
                     .child(
                         h_flex()
+                            .id("hab-week-row")
                             .gap_2()
                             .items_center()
+                            .tooltip(crate::tooltip::hover(
+                                "Shared progress for the last seven days (ending today): completed habits ÷ all habits.",
+                            ))
                             .child(div().text_sm().child("Habit"))
                             .child(div().flex_1())
                             .children(week.iter().map(|day| {
@@ -665,9 +669,14 @@ impl HabitsView {
                                     })
                                     .count();
                                 div()
+                                    .id(SharedString::from(format!("hab-week-head-{}", day.format())))
                                     .w(px(36.))
                                     .text_xs()
                                     .text_color(p.text_secondary)
+                                    .tooltip(crate::tooltip::hover(format!(
+                                        "{}: {done} of {habit_count} habits done",
+                                        WEEKDAYS[weekday_mon0(*day) as usize]
+                                    )))
                                     .child(format!(
                                         "{}\n{done}/{habit_count}",
                                         WEEKDAYS[weekday_mon0(*day) as usize]
@@ -749,6 +758,7 @@ impl HabitsView {
             })
             .when(!selected, |el| el.hover(|style| style.bg(p.hover)))
             .cursor_pointer()
+            .tooltip(crate::tooltip::hover(habit.name.clone()))
             .on_click(cx.listener(move |this, _, _, cx| this.select_habit(id, cx)))
             .child(div().w(px(28.)).child(habit.emoji.clone()))
             .child(
@@ -855,6 +865,7 @@ impl HabitsView {
                         Button::new("hab-prev-month")
                             .ghost()
                             .icon(LucideIcon::ChevronLeft)
+                            .tooltip("Previous month")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let shifted = CivilDate::new(this.view_year, this.view_month, 1)
                                     .add_months(-1);
@@ -864,15 +875,24 @@ impl HabitsView {
                                 cx.notify();
                             })),
                     )
-                    .child(div().text_sm().child(format!(
-                        "{} {}",
-                        MONTHS_FULL[(self.view_month as usize).saturating_sub(1)],
-                        self.view_year
-                    )))
+                    .child(
+                        div()
+                            .id("hab-cal-title")
+                            .text_sm()
+                            .tooltip(crate::tooltip::hover(
+                                "Double-click for the current month. Right-click to choose a year or fill empty days.",
+                            ))
+                            .child(format!(
+                                "{} {}",
+                                MONTHS_FULL[(self.view_month as usize).saturating_sub(1)],
+                                self.view_year
+                            )),
+                    )
                     .child(
                         Button::new("hab-next-month")
                             .ghost()
                             .icon(LucideIcon::ChevronRight)
+                            .tooltip("Next month")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let shifted = CivilDate::new(this.view_year, this.view_month, 1)
                                     .add_months(1);
@@ -1231,6 +1251,7 @@ impl HabitsView {
                         Button::new("hab-prev-year")
                             .ghost()
                             .icon(LucideIcon::ChevronLeft)
+                            .tooltip("Previous year")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.chart_year -= 1;
                                 this.refresh_data();
@@ -1242,6 +1263,7 @@ impl HabitsView {
                         Button::new("hab-next-year")
                             .ghost()
                             .icon(LucideIcon::ChevronRight)
+                            .tooltip("Next year")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.chart_year += 1;
                                 this.refresh_data();

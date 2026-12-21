@@ -127,11 +127,13 @@ impl Render for SettingsView {
                                 Button::new("settings-cancel")
                                     .icon(LucideIcon::X)
                                     .label("Close")
+                                    .tooltip("Close")
                                     .on_click(|_, window, _| window.remove_window()),
                             )
                             .child(
                                 div()
                                     .id("settings-save")
+                                    .tooltip(crate::tooltip::hover("Save this setting to config.json"))
                                     .h(px(32.))
                                     .px_3()
                                     .flex()

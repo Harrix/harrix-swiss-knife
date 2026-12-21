@@ -434,7 +434,11 @@ impl PreviewView {
             Button::new("tool-snap")
                 .ghost()
                 .icon(LucideIcon::Magnet)
-                .tooltip("Snap to edges (Shift: hold to snap angles)")
+                .tooltip(if self.snap {
+                    "Snap to edges (Alt: hold to disable)"
+                } else {
+                    "Snap to edges — off (click to enable)"
+                })
                 .selected(self.snap)
                 .when(self.snap, |button| button.primary())
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -466,7 +470,7 @@ impl PreviewView {
         Button::new("tool-color")
             .ghost()
             .icon(LucideIcon::Palette)
-            .tooltip(format!("Tool color {current}"))
+            .tooltip(format!("Color ({current})"))
             .dropdown_menu(move |menu, _, _| {
                 let mut menu = menu;
                 for hex in PALETTE {
@@ -589,6 +593,7 @@ impl PreviewView {
                         Button::new("shot-ask-main")
                             .icon(LucideIcon::MessageCircleQuestionMark)
                             .label("Ask AI")
+                            .tooltip("Send the screenshot to AI for an answer. Main: send now. Arrow: add a note first.")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.run_ai(window, cx, "OnAskScreenshotWithAI", false);
                             })),
@@ -615,6 +620,7 @@ impl PreviewView {
                         Button::new("shot-recognize-main")
                             .icon(LucideIcon::ScanText)
                             .label("Recognize")
+                            .tooltip("Recognize text or a table. Main: AI text. Arrow: AI, OCR, or translate.")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.run_ai(window, cx, "OnRecognizeTextWithAI", false);
                             })),
@@ -630,6 +636,7 @@ impl PreviewView {
                         Button::new("shot-reduce-main")
                             .icon(LucideIcon::Shrink)
                             .label("Reduce size")
+                            .tooltip("Reduce the screenshot pixel size. Main: half. Arrow: 1024 px or custom.")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.reduce_half();
                                 cx.notify();
@@ -926,6 +933,11 @@ fn save_split(
             Button::new(SharedString::from(format!("{id}-main")))
                 .icon(icon)
                 .label(label)
+                .tooltip(if save_as {
+                    "Choose a format, then pick where to save the screenshot."
+                } else {
+                    "Save as YYYY-MM-DD_NN in Desktop/Screenshots. Choose PNG, JPEG, or AVIF."
+                })
                 .on_click({
                     let view = view.clone();
                     move |_, _, cx| {

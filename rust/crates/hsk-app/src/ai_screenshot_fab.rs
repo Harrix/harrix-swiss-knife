@@ -666,6 +666,10 @@ impl Render for FabView {
                     .px(px(if labeled { LABELED_H_PAD as f32 } else { 0. }))
                     .cursor_pointer()
                     .hover(|el| el.bg(rgb(0xF3_F7_FB)))
+                    .tooltip(crate::tooltip::hover(format!(
+                        "Capture screen region for {} Add with AI · drag to move",
+                        caption
+                    )))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _event: &MouseDownEvent, _, cx| {

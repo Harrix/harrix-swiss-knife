@@ -1416,6 +1416,7 @@ impl GalleryView {
                     Button::new("t-num-minus")
                         .ghost()
                         .icon(LucideIcon::Minus)
+                        .tooltip("Decrease")
                         .disabled(!minus_enabled)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.text_number = (this.text_number - 1.).clamp(0., 100.);
@@ -1438,6 +1439,7 @@ impl GalleryView {
                     Button::new("t-num-plus")
                         .ghost()
                         .icon(LucideIcon::Plus)
+                        .tooltip("Increase")
                         .disabled(!plus_enabled)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.text_number = (this.text_number + 1.).clamp(0., 100.);

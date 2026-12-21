@@ -800,13 +800,15 @@ impl IconsView {
                                 cx.stop_propagation();
                                 window.prevent_default();
                             })
-                            .child(crate::field_chrome::wrap_fill(
+                            .child(crate::field_chrome::wrap_fill_tip(
                                 &self.search,
                                 window,
                                 cx,
                                 Input::new(&self.search)
                                     .small()
                                     .prefix(crate::field_chrome::search_prefix(cx)),
+                                None,
+                                "Clear search",
                             )),
                     )
                     .child(self.render_app_menus(cx))
@@ -849,6 +851,9 @@ impl IconsView {
                             .ghost()
                             .label("Open folder")
                             .icon(IconName::FolderOpen)
+                            .tooltip(
+                                "Open icons library root. This is separate from the Folders filter in the left pane.",
+                            )
                             .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
                     )
                     .dropdown_menu({
@@ -956,6 +961,7 @@ impl IconsView {
                 Button::new("icons-size-down")
                     .ghost()
                     .icon(IconName::Minus)
+                    .tooltip("Decrease")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next = size.saturating_sub(8).max(64);
                         this.set_pref("icon_size", serde_json::json!(next), cx);
@@ -963,14 +969,17 @@ impl IconsView {
             )
             .child(
                 div()
+                    .id("icons-size-value")
                     .text_xs()
                     .text_color(p.text)
+                    .tooltip(crate::tooltip::hover("Double-click to type an icon size"))
                     .child(format!("{size}px")),
             )
             .child(
                 Button::new("icons-size-up")
                     .ghost()
                     .icon(IconName::Plus)
+                    .tooltip("Increase")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next = (size + 8).min(256);
                         this.set_pref("icon_size", serde_json::json!(next), cx);
@@ -1072,6 +1081,7 @@ impl IconsView {
                     .hover(|el| el.bg(p.hover))
                     .text_sm()
                     .text_color(p.text)
+                    .tooltip(crate::tooltip::hover(label.clone()))
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| handler(this, pick.clone(), cx))),
             );
@@ -1083,11 +1093,17 @@ impl IconsView {
             .border_color(p.border)
             .child(
                 div()
+                    .id(SharedString::from(format!("{id}-title")))
                     .px_2()
                     .py_1()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text_secondary)
+                    .tooltip(crate::tooltip::hover(if title == "Folders" {
+                        "Filter icons by repository folder. Separate from the library Folder combo above."
+                    } else {
+                        "Filter icons by category. Clears the folder filter when applied."
+                    }))
                     .child(title.to_string()),
             )
             .child(
@@ -1139,6 +1155,10 @@ impl IconsView {
             .id(SharedString::from(format!("tile-{id}")))
             .w(px(tile_w))
             .flex_none()
+            .tooltip(crate::tooltip::hover(format!(
+                "{}\n{}\n{}",
+                family.title, family.id, tile.path
+            )))
             .child(
                 v_flex()
                     .w(px(tile_w))
@@ -1385,6 +1405,7 @@ impl IconsView {
                         .border_color(p.border)
                         .bg(p.tile_bg)
                         .cursor_pointer()
+                        .tooltip(crate::tooltip::hover(path.clone()))
                         .child(self.icon_image(&path, 96., cx))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let paths = this
@@ -1406,6 +1427,7 @@ impl IconsView {
                         .flex_none()
                         .cursor_pointer()
                         .hover(|el| el.bg(p.hover))
+                        .tooltip(crate::tooltip::hover(path.clone()))
                         .child(self.icon_image(&path, 40., cx))
                         .child(
                             div()
@@ -1523,6 +1545,7 @@ impl IconsView {
         &self,
         id: &'static str,
         icon: IconName,
+        tooltip: &'static str,
         on_press: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -1536,6 +1559,7 @@ impl IconsView {
             .cursor_pointer()
             .bg(hexa(0x28_28_28, 0.49))
             .hover(|style| style.bg(hexa(0x28_28_28, 0.75)))
+            .tooltip(crate::tooltip::hover(tooltip))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.lightbox_focus.focus(window, cx);
@@ -1629,6 +1653,7 @@ impl IconsView {
             self.lightbox_icon_button(
                 "icons-lightbox-prev",
                 IconName::ChevronLeft,
+                "Previous (Left arrow)",
                 |this, cx| this.step_lightbox(-1, cx),
                 cx,
             )
@@ -1638,6 +1663,7 @@ impl IconsView {
             self.lightbox_icon_button(
                 "icons-lightbox-next",
                 IconName::ChevronRight,
+                "Next (Right arrow)",
                 |this, cx| this.step_lightbox(1, cx),
                 cx,
             )
@@ -1743,6 +1769,11 @@ impl IconsView {
                     .child(self.lightbox_icon_button(
                         "icons-lightbox-backdrop",
                         backdrop_icon,
+                        if self.lightbox_light {
+                            "Switch to black backdrop"
+                        } else {
+                            "Switch to white backdrop"
+                        },
                         |this, cx| {
                             this.lightbox_light = !this.lightbox_light;
                             cx.notify();
@@ -1758,6 +1789,7 @@ impl IconsView {
                     .child(self.lightbox_icon_button(
                         "icons-lightbox-close",
                         IconName::Close,
+                        "Close",
                         |this, cx| this.close_lightbox(cx),
                         cx,
                     )),
@@ -1973,8 +2005,12 @@ impl Render for IconsView {
                             .child(div().text_xs().text_color(p.text_secondary).child(status))
                             .child(
                                 div()
+                                    .id("icons-count")
                                     .text_xs()
                                     .text_color(p.text_secondary)
+                                    .tooltip(crate::tooltip::hover(
+                                        "Tiles are the visible grid entries for the current View. Families are logical icons. Catalog total is everything in the open library.",
+                                    ))
                                     .child(format!("{count} shown")),
                             ),
                     ),

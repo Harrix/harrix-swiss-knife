@@ -412,11 +412,20 @@ impl BeatSaberView {
         let pad = notification_badge_pad(edge);
         let slot = edge + pad;
         let badge = badge_diameter(edge);
+        let key = path
+            .as_ref()
+            .and_then(|item| item.to_str())
+            .unwrap_or("cover")
+            .to_string();
         div()
+            .id(SharedString::from(format!("bs-cover-{key}-{edge}")))
             .relative()
             .w(px(slot))
             .h(px(slot))
             .flex_shrink_0()
+            .when(show_badge, |el| {
+                el.tooltip(crate::tooltip::hover("New clears from recent device syncs"))
+            })
             .child(
                 div()
                     .absolute()
@@ -949,15 +958,22 @@ impl BeatSaberView {
                             .child("Difficulty"),
                     )
                     .children(diff_chips(self, cx))
-                    .child(div().w(px(220.)).child(crate::field_chrome::with_clear(
-                        &self.search,
-                        cx,
-                        Input::new(&self.search).prefix(crate::field_chrome::search_prefix(cx)),
-                    )))
+                    .child(
+                        div()
+                            .id("bs-scores-search")
+                            .w(px(220.))
+                            .tooltip(crate::tooltip::hover("Filter Scores by song title or pack name"))
+                            .child(crate::field_chrome::with_clear(
+                                &self.search,
+                                cx,
+                                Input::new(&self.search).prefix(crate::field_chrome::search_prefix(cx)),
+                            )),
+                    )
                     .when(self.score_mode != ScoreMode::Places, |el| {
                         el.child(
                             Checkbox::new("strict-ss")
                                 .label("Strict SS Full Combo")
+                                .tooltip("Missing mode override: require SS Full Combo for every difficulty, ignoring the Clear goal from Settings.")
                                 .checked(self.require_fc)
                                 .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                     this.require_fc = *checked;
@@ -971,7 +987,23 @@ impl BeatSaberView {
                     }),
             )
             .child(
-                TabBar::new("score-modes")
+                div()
+                    .id("score-modes-tip")
+                    .tooltip(crate::tooltip::hover(match self.score_mode {
+                        ScoreMode::History => {
+                            "Recent clear events from sync and import history."
+                        }
+                        ScoreMode::Missing => {
+                            "Highlight charts you still need; already cleared rows stay visible but pale."
+                        }
+                        ScoreMode::Compare => {
+                            "Compare PC and Quest ranks; charts with no clear on either stay pale."
+                        }
+                        ScoreMode::Places => {
+                            "Leaderboard places imported from screenshots, with freshness against local dat scores."
+                        }
+                    }))
+                    .child(TabBar::new("score-modes")
                     .underline()
                     .selected_index(match self.score_mode {
                         ScoreMode::History => 0,
@@ -995,6 +1027,7 @@ impl BeatSaberView {
                         this.reload_scores(cx);
                         cx.notify();
                     })),
+                    ),
             )
     }
 
@@ -1194,6 +1227,7 @@ impl BeatSaberView {
             hexa(0x00_00_00, 0.06)
         };
         h_flex()
+            .id(SharedString::from(format!("bs-song-{}", song.level_id)))
             .gap_3()
             .px_4()
             .py_3()
@@ -1202,6 +1236,7 @@ impl BeatSaberView {
             .border_1()
             .border_color(card_stroke)
             .bg(card_bg)
+            .tooltip(crate::tooltip::hover(song_card_tooltip(song)))
             .child(self.cover_slot(cover, SONG_COVER, song.is_new))
             .child(
                 v_flex()
@@ -1405,6 +1440,11 @@ impl BeatSaberView {
                     .min_h_0()
                     .h_full()
                     .overflow_y_scroll()
+                    .when(self.score_mode == ScoreMode::Places, |el| {
+                        el.tooltip(crate::tooltip::hover(
+                            "Double-click a row to open the saved screenshot.",
+                        ))
+                    })
                     .child(table),
             )
             .when(self.score_mode == ScoreMode::Places, |el| {
@@ -1683,6 +1723,7 @@ impl BeatSaberView {
                     .child(
                         Button::new("year-prev")
                             .icon(LucideIcon::ChevronLeft)
+                            .tooltip("Previous year")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.heatmap_year -= 1;
                                 cx.notify();
@@ -1692,6 +1733,7 @@ impl BeatSaberView {
                     .child(
                         Button::new("year-next")
                             .icon(LucideIcon::ChevronRight)
+                            .tooltip("Next year")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.heatmap_year += 1;
                                 cx.notify();
@@ -2164,6 +2206,24 @@ fn metric(label: &str, value: String, p: &Palette) -> impl IntoElement {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(value),
         )
+}
+
+fn song_card_tooltip(song: &PackSong) -> String {
+    let mut lines = vec![song.title.clone()];
+    if song.charts.is_empty() {
+        lines.push("No charts yet".into());
+    } else {
+        for chart in &song.charts {
+            let pc = source_rank_label(chart.pc.as_ref());
+            let quest = source_rank_label(chart.quest.as_ref());
+            if pc == "—" && quest == "—" {
+                lines.push(format!("{}: —", chart.label));
+            } else {
+                lines.push(format!("{}: PC {pc} · Quest {quest}", chart.label));
+            }
+        }
+    }
+    lines.join("\n")
 }
 
 fn raster_file(path: &Path) -> Option<Arc<RenderImage>> {

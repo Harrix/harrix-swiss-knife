@@ -27,19 +27,19 @@ pub enum Tool {
 impl Tool {
     pub fn tip(self) -> &'static str {
         match self {
-            Self::Select => "Select / view",
-            Self::Arrow => "Arrow",
-            Self::Rectangle => "Rectangle",
-            Self::Ellipse => "Ellipse",
-            Self::Step => "Step",
-            Self::Line => "Line",
+            Self::Select => "Select / view (Shift+click: several)",
+            Self::Arrow => "Arrow (Shift: 0° / 45°)",
+            Self::Rectangle => "Rectangle (Shift: square)",
+            Self::Ellipse => "Ellipse (Shift: circle)",
+            Self::Step => "Step — numbered circles",
+            Self::Line => "Line (Shift: 0° / 45°)",
             Self::Pen => "Pen",
-            Self::Highlight => "Highlight",
-            Self::Blur => "Blur",
-            Self::Pixelate => "Pixelate",
-            Self::Eraser => "Smart eraser",
+            Self::Highlight => "Highlight (Shift: square)",
+            Self::Blur => "Blur (Shift: square)",
+            Self::Pixelate => "Pixelate (Shift: square)",
+            Self::Eraser => "Smart eraser (Shift: square)",
             Self::Text => "Text",
-            Self::Eyedropper => "Eyedropper",
+            Self::Eyedropper => "Eyedropper — click a pixel to copy HEX and open color formats",
             Self::Crop => "Crop",
         }
     }

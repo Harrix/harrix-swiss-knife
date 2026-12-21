@@ -330,7 +330,7 @@ impl LauncherView {
                                 Button::new("launcher-help")
                                     .ghost()
                                     .icon(LucideIcon::Menu)
-                                    .tooltip("Keyboard shortcuts")
+                                    .tooltip("Menu")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.help_open = !this.help_open;
                                         cx.notify();
@@ -363,6 +363,7 @@ impl LauncherView {
             .bg(if selected { p.selection } else { p.tile_bg })
             .cursor_pointer()
             .hover(|el| el.bg(p.tile_hover))
+            .tooltip(crate::tooltip::hover(title.clone()))
             .child(icon)
             .child(
                 div()
@@ -554,6 +555,7 @@ impl Render for LauncherView {
                                     Button::new("launcher-help-close")
                                         .label("Close")
                                         .icon(LucideIcon::X)
+                                        .tooltip("Close")
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.help_open = false;
                                             cx.notify();

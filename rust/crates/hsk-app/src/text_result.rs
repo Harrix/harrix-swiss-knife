@@ -32,12 +32,13 @@ impl Render for ResultView {
                     })
                     .child(
                         h_flex().gap_2().child(
-                            Button::new("result-copy").primary().icon(LucideIcon::ClipboardCopy).label("Copy").on_click(
+                            Button::new("result-copy").primary().icon(LucideIcon::ClipboardCopy).label("Copy").tooltip("Copy").on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                                     this.extra = "Copied".into();
                                     cx.notify();
-                                })),
+                                }),
+                            ),
                         ),
                     ),
             )

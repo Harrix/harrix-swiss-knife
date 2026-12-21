@@ -109,6 +109,16 @@ pub fn search_prefix(cx: &App) -> Icon {
 /// suffix: compact caption fields clip the suffix hit target, so a click on
 /// the glyph would land in the text instead of clearing it.
 pub fn with_clear(state: &Entity<InputState>, cx: &App, field: Input) -> impl IntoElement {
+    with_clear_tip(state, cx, field, "Clear")
+}
+
+/// Same as [`with_clear`], with a Python-matching clear tooltip.
+pub fn with_clear_tip(
+    state: &Entity<InputState>,
+    cx: &App,
+    field: Input,
+    clear_tip: impl Into<SharedString>,
+) -> impl IntoElement {
     let show_clear = !state.read(cx).value().is_empty();
     let field = field.cleanable(false).w_full();
     let field = if show_clear {
@@ -120,11 +130,12 @@ pub fn with_clear(state: &Entity<InputState>, cx: &App, field: Input) -> impl In
         .relative()
         .w_full()
         .child(field)
-        .when(show_clear, |el| el.child(clear_hit(state)))
+        .when(show_clear, |el| el.child(clear_hit(state, clear_tip)))
 }
 
-fn clear_hit(state: &Entity<InputState>) -> impl IntoElement {
+fn clear_hit(state: &Entity<InputState>, clear_tip: impl Into<SharedString>) -> impl IntoElement {
     let state = state.clone();
+    let clear_tip = clear_tip.into();
     div()
         .id(("hsk-line-clear", state.entity_id()))
         .absolute()
@@ -137,6 +148,7 @@ fn clear_hit(state: &Entity<InputState>) -> impl IntoElement {
         .justify_center()
         .occlude()
         .cursor_pointer()
+        .tooltip(crate::tooltip::hover(clear_tip))
         .on_mouse_down(MouseButton::Left, {
             let state = state.clone();
             move |_, window, cx| {
@@ -168,7 +180,19 @@ pub fn wrap(
     cx: &App,
     field: Input,
 ) -> impl IntoElement {
-    wrap_sized(state, window, cx, field, false, true)
+    wrap_sized(state, window, cx, field, false, true, None, "Clear")
+}
+
+/// Same as [`wrap`], with optional field and clear tooltips from Python.
+pub fn wrap_tip(
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+    field: Input,
+    field_tip: Option<&'static str>,
+    clear_tip: &'static str,
+) -> impl IntoElement {
+    wrap_sized(state, window, cx, field, false, true, field_tip, clear_tip)
 }
 
 /// Same as [`wrap`], stretched to the parent width (caption search, full-width forms).
@@ -178,7 +202,19 @@ pub fn wrap_fill(
     cx: &App,
     field: Input,
 ) -> impl IntoElement {
-    wrap_sized(state, window, cx, field, true, true)
+    wrap_sized(state, window, cx, field, true, true, None, "Clear")
+}
+
+/// Same as [`wrap_fill`], with optional field and clear tooltips from Python.
+pub fn wrap_fill_tip(
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+    field: Input,
+    field_tip: Option<&'static str>,
+    clear_tip: &'static str,
+) -> impl IntoElement {
+    wrap_sized(state, window, cx, field, true, true, field_tip, clear_tip)
 }
 
 /// Fluent underline without the clear button (dates, passwords).
@@ -188,7 +224,7 @@ pub fn wrap_plain(
     cx: &App,
     field: Input,
 ) -> impl IntoElement {
-    wrap_sized(state, window, cx, field, false, false)
+    wrap_sized(state, window, cx, field, false, false, None, "Clear")
 }
 
 /// Same as [`wrap_plain`], stretched to the parent width.
@@ -198,7 +234,7 @@ pub fn wrap_fill_plain(
     cx: &App,
     field: Input,
 ) -> impl IntoElement {
-    wrap_sized(state, window, cx, field, true, false)
+    wrap_sized(state, window, cx, field, true, false, None, "Clear")
 }
 
 fn wrap_sized(
@@ -208,6 +244,8 @@ fn wrap_sized(
     field: Input,
     fill: bool,
     clearable: bool,
+    field_tip: Option<&'static str>,
+    clear_tip: &'static str,
 ) -> impl IntoElement {
     let focused = state.read(cx).focus_handle(cx).is_focused(window);
     let dark = Theme::global(cx).is_dark();
@@ -233,8 +271,9 @@ fn wrap_sized(
         .rounded(radius)
         .when(fill, |el| el.w_full().h_full().min_w_0())
         .when(!fill, |el| el.flex_shrink_0())
+        .when_some(field_tip, |el, tip| el.tooltip(crate::tooltip::hover(tip)))
         .child(field)
-        .when(show_clear, |el| el.child(clear_hit(state)))
+        .when(show_clear, |el| el.child(clear_hit(state, clear_tip)))
         .child(
             div()
                 .absolute()

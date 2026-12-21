@@ -274,6 +274,7 @@ impl Render for AboutView {
                                         Button::new("about-copy")
                                             .label("Copy")
                                             .icon(IconName::Copy)
+                                            .tooltip("Copy")
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.copy_about(cx);
                                             })),

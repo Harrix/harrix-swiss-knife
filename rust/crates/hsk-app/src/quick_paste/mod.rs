@@ -465,6 +465,7 @@ impl QuickPasteView {
                 Button::new("qp-menu")
                     .ghost()
                     .icon(LucideIcon::Menu)
+                    .tooltip("Menu")
                     .dropdown_menu(move |menu, _, _| {
                         let menu = menu
                             .item(menu_action("Add phrase", view.clone(), |this, cx| {
@@ -527,6 +528,11 @@ impl QuickPasteView {
                 Button::new("qp-theme")
                     .ghost()
                     .icon(if self.dark { LucideIcon::Sun } else { LucideIcon::Moon })
+                    .tooltip(if self.dark {
+                        "Switch to light theme"
+                    } else {
+                        "Switch to dark theme"
+                    })
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.dark = !this.dark;
                         let theme = if this.dark { "dark" } else { "light" };
@@ -640,6 +646,9 @@ impl QuickPasteView {
                     .cursor_pointer()
                     .hover(|style| style.bg(p.hover))
                     .when(!matched, |el| el.opacity(0.45))
+                    .when(!item.hint.is_empty(), |el| {
+                        el.tooltip(crate::tooltip::hover(item.hint.clone()))
+                    })
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| {
                         this.selected = Some(id);
                         this.active_zone = ZONE_PHRASE;
@@ -669,6 +678,7 @@ impl QuickPasteView {
                     Button::new("add-filter-phrase")
                         .icon(LucideIcon::Plus)
                         .label(self.query.trim().to_string())
+                        .tooltip(format!("Add phrase: {}", self.query.trim()))
                         .on_click(cx.listener(|this, _, _, cx| this.add_filter_phrase(cx))),
                 )
             })
@@ -703,6 +713,16 @@ impl QuickPasteView {
                     .cursor_pointer()
                     .hover(|style| style.bg(p.hover))
                     .when(!matched, |el| el.opacity(0.45))
+                    .tooltip(crate::tooltip::hover(if zone == ZONE_SYMBOL {
+                        let hint = item.hint.trim_matches(['[', ']']).to_string();
+                        if hint.is_empty() {
+                            item.value.clone()
+                        } else {
+                            hint
+                        }
+                    } else {
+                        item.value.clone()
+                    }))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, window, cx| {
                         this.selected = Some(id);
                         this.activate_zone(zone, window, cx);
@@ -753,6 +773,7 @@ impl QuickPasteView {
                         .child(
                             Button::new(SharedString::from(format!("ai-emoji-{index}")))
                                 .label(emoji.clone())
+                                .tooltip(emoji.clone())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.paste_value(emoji_paste.clone(), None, cx);
                                 })),
@@ -762,6 +783,7 @@ impl QuickPasteView {
                                 Button::new(SharedString::from(format!("ai-add-{index}")))
                                     .ghost()
                                     .icon(LucideIcon::Plus)
+                                    .tooltip("Add to emoji list")
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.db.add_item(ZONE_EMOJI, &emoji_add, "");
                                         this.reload();
@@ -775,6 +797,7 @@ impl QuickPasteView {
                 Button::new("ai-close")
                     .ghost()
                     .icon(LucideIcon::X)
+                    .tooltip("Close suggestions")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.ai_emoji.clear();
                         cx.notify();
@@ -806,6 +829,11 @@ impl QuickPasteView {
                     .cursor_pointer()
                     .hover(|style| style.bg(p.hover))
                     .when(!matched, |el| el.opacity(0.45))
+                    .tooltip(crate::tooltip::hover(if item.hint.is_empty() {
+                        item.value.clone()
+                    } else {
+                        item.hint.clone()
+                    }))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, window, cx| {
                         this.selected = Some(id);
                         this.activate_zone(ZONE_COLOR, window, cx);
@@ -931,6 +959,7 @@ impl QuickPasteView {
                     .bg(p.tile_bg)
                     .cursor_pointer()
                     .hover(|style| style.bg(p.hover))
+                    .tooltip(crate::tooltip::hover(format!("{title} {label}")))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let current = this.scripts.read(cx).value().to_string();
                         this.scripts.update(cx, |input, cx| {
