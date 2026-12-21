@@ -1,6 +1,8 @@
 //! GPUI Commands window: Python HSK structure + rustyfiles Win11 Mica chrome.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
@@ -13,6 +15,8 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use image::{Frame, RgbaImage};
+use smallvec::SmallVec;
 
 struct IdentityPopup {
     menu: Entity<PopupMenu>,
@@ -28,6 +32,12 @@ const CARD_BASE_W: f32 = 320.;
 const CARD_H: f32 = 88.;
 const CARD_GAP: f32 = 8.;
 const CARD_MIN_SCALE: f32 = 0.82;
+/// Python Fluent `CARD_ICON_SIZE` for command cards.
+const CARD_ICON_PX: f32 = 40.;
+const CARD_ICON_RASTER_PX: u32 = 80;
+/// Compact list-row glyph (Python usage-stats / list ~18px).
+const LIST_ICON_PX: f32 = 18.;
+const LIST_ICON_RASTER_PX: u32 = 36;
 /// Space reserved for min/max/close (TitleBar draws them after children).
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 const CAPTION_SEARCH_MIN_W: f32 = 160.;
@@ -162,6 +172,10 @@ pub struct CommandsView {
     recent_ids: Vec<String>,
     /// App icon for the caption row (`app.ico` / `logo.svg`).
     caption_icon: PathBuf,
+    /// Rasterized Lucide SVGs keyed by `CatalogItem.icon_svg` path (card size).
+    card_icons: HashMap<String, Arc<RenderImage>>,
+    /// Compact list-row rasters for the same SVG paths.
+    list_icons: HashMap<String, Arc<RenderImage>>,
     cards_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
     /// Middle-click identity / CLI / usage menu (not right-click).
@@ -205,6 +219,8 @@ impl CommandsView {
         });
         let dark = prefs.dark();
         apply_commands_theme(dark, cx);
+        let card_icons = raster_catalog_icons(&catalog.items, CARD_ICON_RASTER_PX);
+        let list_icons = raster_catalog_icons(&catalog.items, LIST_ICON_RASTER_PX);
         Self {
             catalog,
             search,
@@ -215,6 +231,8 @@ impl CommandsView {
             show_on_startup: prefs.show_on_startup,
             recent_ids,
             caption_icon,
+            card_icons,
+            list_icons,
             cards_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
             identity_popup: None,
@@ -703,6 +721,37 @@ impl CommandsView {
             )
     }
 
+    fn action_icon(&self, item: &CatalogItem, card: bool) -> AnyElement {
+        let (cache, size) = if card {
+            (&self.card_icons, CARD_ICON_PX)
+        } else {
+            (&self.list_icons, LIST_ICON_PX)
+        };
+        if let Some(raster) = cache.get(&item.icon_svg) {
+            return img(raster.clone())
+                .size(px(size))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element();
+        }
+        let fallback = if item.icon.is_empty() {
+            if card {
+                "⚙️"
+            } else {
+                "•"
+            }
+        } else {
+            item.icon.as_str()
+        };
+        div()
+            .size(px(size))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(if card { 28. } else { 14. }))
+            .child(fallback.to_string())
+            .into_any_element()
+    }
+
     fn command_list_row(
         &self,
         item: &CatalogItem,
@@ -710,11 +759,6 @@ impl CommandsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let id = item.id.clone();
-        let icon = if item.icon.is_empty() {
-            "•".to_string()
-        } else {
-            item.icon.clone()
-        };
         let hover = p.hover;
         let text = p.text;
         let caution = item.missing_added_at && self.newest_first;
@@ -748,7 +792,12 @@ impl CommandsView {
                     this.open_identity_menu(&menu_item, event.position, window, cx);
                 }),
             )
-            .child(div().w(px(18.)).flex_shrink_0().text_sm().child(icon))
+            .child(
+                div()
+                    .w(px(LIST_ICON_PX))
+                    .flex_shrink_0()
+                    .child(self.action_icon(item, false)),
+            )
             .child(
                 div()
                     .flex_shrink_0()
@@ -824,11 +873,6 @@ impl CommandsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let id = item.id.clone();
-        let icon = if item.icon.is_empty() {
-            "⚙️".to_string()
-        } else {
-            item.icon.clone()
-        };
         // Match Python FluentCommandCard: overline above title (section · Added …).
         let show_meta = self.newest_first || !self.query.trim().is_empty();
         let mut overline_parts: Vec<String> = Vec::new();
@@ -895,7 +939,12 @@ impl CommandsView {
                     this.open_identity_menu(&menu_item, event.position, window, cx);
                 }),
             )
-            .child(div().text_2xl().w(px(40.)).flex_shrink_0().child(icon))
+            .child(
+                div()
+                    .w(px(CARD_ICON_PX))
+                    .flex_shrink_0()
+                    .child(self.action_icon(item, true)),
+            )
             .child(
                 v_flex()
                     .gap_0()
@@ -1121,6 +1170,38 @@ impl Render for CommandsView {
                 )
             })
     }
+}
+
+fn raster_catalog_icons(
+    items: &[CatalogItem],
+    raster_px: u32,
+) -> HashMap<String, Arc<RenderImage>> {
+    let mut icons = HashMap::new();
+    for item in items {
+        if item.icon_svg.is_empty() || icons.contains_key(&item.icon_svg) {
+            continue;
+        }
+        if let Some(image) = raster_svg_icon(&item.icon_svg, raster_px) {
+            icons.insert(item.icon_svg.clone(), image);
+        }
+    }
+    icons
+}
+
+fn raster_svg_icon(path: &str, raster_px: u32) -> Option<Arc<RenderImage>> {
+    let data = std::fs::read(path).ok()?;
+    let (w, h, rgba) = hsk_win::svg_bytes_to_rgba_scaled(&data, raster_px, 1.0)?;
+    rgba_to_render_image(w, h, rgba)
+}
+
+fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderImage>> {
+    for px in rgba.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    let buffer = RgbaImage::from_raw(w, h, rgba)?;
+    Some(Arc::new(RenderImage::new(SmallVec::from_const([
+        Frame::new(buffer),
+    ]))))
 }
 
 fn command_item_tooltip(item: &CatalogItem, newest_first: bool) -> String {

@@ -988,6 +988,29 @@ impl FinanceDb {
         Ok(rows.filter_map(Result::ok).collect())
     }
 
+    /// Exact stored rate for `currency_code` on `date`, if any (Python `get_currency_exchange_rate_by_date`).
+    pub fn rate_exact(&self, currency_code: &str, date: &str) -> Result<Option<f64>> {
+        if currency_code == "USD" {
+            return Ok(Some(1.0));
+        }
+        let currency = self
+            .currency_by_code(currency_code)
+            .ok()
+            .flatten()
+            .context("currency")?;
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT rate FROM exchange_rates
+                 WHERE _id_currency = ?1 AND date = ?2
+                 LIMIT 1",
+                params![currency.id, date],
+                |row| row.get::<_, Option<f64>>(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
     pub fn update_rate(&self, currency_code: &str, date: &str, rate: f64) -> Result<()> {
         let currency = self
             .currency_by_code(currency_code)
@@ -1091,7 +1114,11 @@ impl FinanceDb {
         Ok(())
     }
 
-    pub fn category_id_by_name_and_type(&self, name: &str, category_type: i64) -> Result<Option<i64>> {
+    pub fn category_id_by_name_and_type(
+        &self,
+        name: &str,
+        category_type: i64,
+    ) -> Result<Option<i64>> {
         Ok(self
             .conn
             .query_row(
@@ -1278,7 +1305,13 @@ impl FinanceDb {
              JOIN categories c ON c._id = t._id_categories",
         )?;
         let rows = stmt.query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
         })?;
         Ok(rows.filter_map(Result::ok).collect())
     }

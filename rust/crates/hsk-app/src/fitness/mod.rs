@@ -3152,6 +3152,10 @@ impl FitnessView {
                         false,
                         None,
                         None,
+                        matches!(
+                            self.chart_kind,
+                            ChartKind::CompareLast | ChartKind::CompareSame
+                        ),
                         p,
                     )),
             )
@@ -3738,6 +3742,7 @@ impl FitnessView {
                             true,
                             hline,
                             footer,
+                            false,
                             p,
                         )
                     }),
@@ -4122,6 +4127,7 @@ impl FitnessView {
         fit_y: bool,
         hline: Option<f64>,
         footer: Option<String>,
+        compare_style: bool,
         p: &Palette,
     ) -> impl IntoElement {
         let by_day = axis == ChartAxis::Day;
@@ -4203,7 +4209,19 @@ impl FitnessView {
                                         hexa(0xCC_58_4C, 0.85),
                                     );
                                 }
-                                for (i, (_, points)) in paint.iter().enumerate() {
+                                // Python compare charts: older months dashed first, current solid on top.
+                                let order: Vec<usize> = if compare_style && paint.len() > 1 {
+                                    (1..paint.len()).chain(std::iter::once(0)).collect()
+                                } else {
+                                    (0..paint.len()).collect()
+                                };
+                                for i in order {
+                                    let Some((_, points)) = paint.get(i) else {
+                                        continue;
+                                    };
+                                    let color = hexa(COMPARE_COLORS[i % COMPARE_COLORS.len()], 1.0);
+                                    let current = compare_style && i == 0;
+                                    let dashed = compare_style && i != 0;
                                     paint_polyline(
                                         window,
                                         bounds,
@@ -4211,7 +4229,10 @@ impl FitnessView {
                                         y_min,
                                         y_max,
                                         by_day,
-                                        hexa(COMPARE_COLORS[i % COMPARE_COLORS.len()], 1.0),
+                                        color,
+                                        dashed,
+                                        if current { 2.4 } else { 1.8 },
+                                        compare_style,
                                     );
                                 }
                             },
@@ -5366,6 +5387,8 @@ fn paint_axes(window: &mut Window, bounds: Bounds<Pixels>, y_min: f64, y_max: f6
     }
 }
 
+const COMPARE_MARKER_MAX_POINTS: usize = 10;
+
 fn paint_polyline(
     window: &mut Window,
     bounds: Bounds<Pixels>,
@@ -5374,6 +5397,9 @@ fn paint_polyline(
     y_max: f64,
     by_day: bool,
     color: Hsla,
+    dashed: bool,
+    width: f32,
+    draw_markers: bool,
 ) {
     if points.is_empty() {
         return;
@@ -5387,7 +5413,7 @@ fn paint_polyline(
                 .ok()
                 .is_some_and(|day| (1..=31).contains(&day))
         });
-    let mut builder = PathBuilder::stroke(px(1.8));
+    let mut coords = Vec::with_capacity(points.len());
     for (i, (label, value)) in points.iter().enumerate() {
         let x = if day_axis {
             let day = label.parse::<f32>().unwrap_or(1.0).clamp(1.0, 31.0);
@@ -5398,14 +5424,45 @@ fn paint_polyline(
             left + (right - left) * (i as f32 / (n - 1.0))
         };
         let y = y_to_px(*value, y_min, y_max, top, bottom);
+        coords.push((x, y));
+    }
+    let mut builder = PathBuilder::stroke(px(width));
+    if dashed {
+        builder = builder.dash_array(&[px(6.), px(4.)]);
+    }
+    for (i, (x, y)) in coords.iter().enumerate() {
         if i == 0 {
-            builder.move_to(point(px(x), px(y)));
+            builder.move_to(point(px(*x), px(*y)));
         } else {
-            builder.line_to(point(px(x), px(y)));
+            builder.line_to(point(px(*x), px(*y)));
         }
     }
     if let Ok(path) = builder.build() {
         window.paint_path(path, color);
+    }
+    if draw_markers && coords.len() <= COMPARE_MARKER_MAX_POINTS {
+        for (x, y) in coords {
+            let mut marker = PathBuilder::fill();
+            let r = 2.6_f32;
+            marker.move_to(point(px(x + r), px(y)));
+            marker.arc_to(
+                point(px(r), px(r)),
+                px(0.),
+                false,
+                false,
+                point(px(x - r), px(y)),
+            );
+            marker.arc_to(
+                point(px(r), px(r)),
+                px(0.),
+                false,
+                false,
+                point(px(x + r), px(y)),
+            );
+            if let Ok(path) = marker.build() {
+                window.paint_path(path, color);
+            }
+        }
     }
 }
 

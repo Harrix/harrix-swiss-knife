@@ -322,7 +322,6 @@ pub(crate) struct FinanceView {
     selected_account: Option<i64>,
     #[allow(dead_code)]
     selected_exchange: Option<i64>,
-    #[allow(dead_code)]
     selected_rate: Option<i64>,
     selected_report: usize,
     filter_open: bool,
@@ -566,7 +565,6 @@ impl FinanceView {
             }
         })
         .detach();
-
         let db_path = resolve_finance_db_path(&project_root);
         let config = crate::config::load_app_config(&project_root);
         let tx_limit = config
@@ -1181,6 +1179,59 @@ impl FinanceView {
             self.total_income = income;
             self.total_expense = expenses;
         }
+    }
+
+    /// Fill Update Rate fields from a rates-table row (Python spinbox + date edit).
+    fn select_rate_row(&mut self, rate_id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.rates.iter().find(|row| row.id == rate_id).cloned() else {
+            return;
+        };
+        self.selected_rate = Some(rate_id);
+        let code = row.to_code.clone();
+        let date = row.date.clone();
+        let stored = row.rate;
+        self.select_rates_currency(&code, window, cx);
+        self.rate_update_date
+            .update(cx, |state, cx| state.set_value(date, window, cx));
+        self.rate_update_value.update(cx, |state, cx| {
+            state.set_value(format!("{stored:.6}"), window, cx);
+        });
+        cx.notify();
+    }
+
+    fn select_rates_currency(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mut codes = vec!["All currencies".to_string()];
+        codes.extend(
+            self.currencies
+                .iter()
+                .filter(|currency| currency.code != "USD")
+                .map(|currency| currency.code.clone()),
+        );
+        let Some(ix) = codes.iter().position(|value| value == code) else {
+            return;
+        };
+        self.rates_currency.update(cx, |state, cx| {
+            state.set_selected_index(Some(IndexPath::new(ix)), window, cx);
+        });
+    }
+
+    /// Load stored rate into Update Rate when the date picker changes (Python `on_exchange_item_update_changed`).
+    fn sync_rate_update_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let code = Self::selected_text(&self.rates_currency, cx);
+        if code.is_empty() || code.starts_with("All") {
+            return;
+        }
+        let date = self.rate_update_date.read(cx).value().to_string();
+        if date.trim().is_empty() {
+            return;
+        }
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let stored = db.rate_exact(&code, &date).ok().flatten().unwrap_or(0.0);
+        self.rate_update_value.update(cx, |state, cx| {
+            state.set_value(format!("{stored:.6}"), window, cx);
+        });
     }
 
     fn reload_rates(&mut self, cx: &mut Context<Self>) {
@@ -1804,6 +1855,9 @@ impl FinanceView {
                 DateTarget::ChartTo => &self.chart_to,
             };
             state.update(cx, |input, cx| input.set_value(value, window, cx));
+            if matches!(target, DateTarget::RateUpdate) {
+                self.sync_rate_update_value(window, cx);
+            }
         }
         self.date_popup = None;
         cx.notify();
@@ -3487,12 +3541,22 @@ impl FinanceView {
                         "fin-rates-table",
                         &self.rates_scroll,
                         v_flex().w_full().children(self.rates.iter().map(|row| {
+                                let id = row.id;
+                                let selected = self.selected_rate == Some(id);
                                 h_flex()
-                                    .id(format!("fin-rate-{}", row.id))
+                                    .id(format!("fin-rate-{id}"))
                                     .w_full()
                                     .px_2()
                                     .py_1()
                                     .gap_2()
+                                    .cursor_pointer()
+                                    .when(selected, |el| {
+                                        el.bg(p.selection).border_1().border_color(p.accent)
+                                    })
+                                    .when(!selected, |el| el.hover(|s| s.bg(p.hover)))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.select_rate_row(id, window, cx);
+                                    }))
                                     .child(div().w(px(48.)).text_sm().child(row.to_code.clone()))
                                     .child(div().w(px(48.)).text_sm().child(row.from_code.clone()))
                                     .child(
