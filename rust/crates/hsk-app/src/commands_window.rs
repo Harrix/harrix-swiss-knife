@@ -439,7 +439,9 @@ impl CommandsView {
                                 &self.search,
                                 window,
                                 cx,
-                                Input::new(&self.search).small(),
+                                Input::new(&self.search)
+                                    .small()
+                                    .prefix(crate::field_chrome::search_prefix(cx)),
                             )),
                     )
                     .child(

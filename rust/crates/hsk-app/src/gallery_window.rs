@@ -1368,9 +1368,6 @@ impl GalleryView {
     }
 
     fn render_text_boxes(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let search_icon = Icon::new(LucideIcon::Search)
-            .with_size(px(14.))
-            .text_color(self.palette().text_secondary);
         Self::text_flow([
             crate::field_chrome::wrap(
                 &self.text_line,
@@ -1385,7 +1382,7 @@ impl GalleryView {
                 cx,
                 Input::new(&self.text_search)
                     .w(px(TEXT_FIELD_W))
-                    .prefix(search_icon),
+                    .prefix(crate::field_chrome::search_prefix(cx)),
             )
             .into_any_element(),
             crate::field_chrome::wrap_plain(
@@ -1486,7 +1483,7 @@ impl GalleryView {
                         .child(crate::field_chrome::with_clear(
                             &filter,
                             cx,
-                            Input::new(&filter),
+                            Input::new(&filter).prefix(crate::field_chrome::search_prefix(cx)),
                         ))
                         .child(div().h(px(220.)).child(tree_view(
                             &tree_state,
@@ -1676,7 +1673,7 @@ impl GalleryView {
                 filter,
                 window,
                 cx,
-                Input::new(filter),
+                Input::new(filter).prefix(crate::field_chrome::search_prefix(cx)),
             ))
             .child(
                 div()

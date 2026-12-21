@@ -2346,7 +2346,8 @@ impl FinanceView {
                     .child(div().flex_1().child(crate::field_chrome::with_clear(
                         &self.search_input,
                         cx,
-                        Input::new(&self.search_input),
+                        Input::new(&self.search_input)
+                            .prefix(crate::field_chrome::search_prefix(cx)),
                     )))
                     .child(
                         Button::new("fin-filter")

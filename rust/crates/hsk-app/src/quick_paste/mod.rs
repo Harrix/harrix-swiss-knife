@@ -589,7 +589,7 @@ impl QuickPasteView {
             .child(crate::field_chrome::with_clear(
                 &self.search,
                 cx,
-                Input::new(&self.search),
+                Input::new(&self.search).prefix(crate::field_chrome::search_prefix(cx)),
             ))
             .when(!self.status.is_empty(), |el| {
                 el.child(div().text_xs().text_color(p.text_secondary).child(self.status.clone()))

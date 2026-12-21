@@ -33,6 +33,10 @@ const IDLE_BOTTOM_DARK: u32 = 0xA0_A0_A0;
 const CLEAR_RED: u32 = 0xCC_58_4C;
 /// Python `_LINE_EDIT_CLEAR_ICON_SIZE`.
 const CLEAR_ICON_PX: f32 = 14.;
+/// Python Fluent `ICON_SIZE` for the leading search glyph.
+const SEARCH_ICON_PX: f32 = 16.;
+/// Python light `palette.text_secondary`.
+const SEARCH_ICON: u32 = 0x5C_63_70;
 
 fn hexa(hex: u32, a: f32) -> Hsla {
     let mut c = rgb(hex);
@@ -81,6 +85,20 @@ pub fn apply_to_theme(cx: &mut App) {
 const CLEAR_PAD_PX: f32 = 22.;
 /// Hit target around the 14px Lucide `x`.
 const CLEAR_HIT_PX: f32 = 22.;
+
+/// Leading Lucide search glyph for search and filter fields.
+///
+/// Matches Python `FluentSearchLineEdit`: muted `search` at the Fluent icon size.
+pub fn search_prefix(cx: &App) -> Icon {
+    let color = if Theme::global(cx).is_dark() {
+        hexa(0xFF_FF_FF, 0.70)
+    } else {
+        rgb(SEARCH_ICON).into()
+    };
+    Icon::new(LucideIcon::Search)
+        .with_size(px(SEARCH_ICON_PX))
+        .text_color(color)
+}
 
 /// Attach the shared Lucide red clear button to an ordinary text field.
 ///

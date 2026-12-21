@@ -2364,7 +2364,8 @@ impl FitnessView {
                         &self.exercise_filter,
                         window,
                         cx,
-                        Input::new(&self.exercise_filter),
+                        Input::new(&self.exercise_filter)
+                            .prefix(crate::field_chrome::search_prefix(cx)),
                     ))
                     .child(self.render_exercise_list(
                         "fit-sets-ex",
@@ -2405,7 +2406,8 @@ impl FitnessView {
                                 &self.process_search,
                                 window,
                                 cx,
-                                Input::new(&self.process_search),
+                                Input::new(&self.process_search)
+                                    .prefix(crate::field_chrome::search_prefix(cx)),
                             )))
                             .child(div().w(px(180.)).child(Select::new(&self.filter_exercise)))
                             .child(div().w(px(140.)).child(Select::new(&self.filter_type)))

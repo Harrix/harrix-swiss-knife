@@ -952,7 +952,7 @@ impl BeatSaberView {
                     .child(div().w(px(220.)).child(crate::field_chrome::with_clear(
                         &self.search,
                         cx,
-                        Input::new(&self.search),
+                        Input::new(&self.search).prefix(crate::field_chrome::search_prefix(cx)),
                     )))
                     .when(self.score_mode != ScoreMode::Places, |el| {
                         el.child(

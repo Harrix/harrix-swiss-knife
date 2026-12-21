@@ -1902,7 +1902,8 @@ impl FoodView {
                         &self.catalog_search,
                         window,
                         cx,
-                        Input::new(&self.catalog_search),
+                        Input::new(&self.catalog_search)
+                            .prefix(crate::field_chrome::search_prefix(cx)),
                     ))
                     .child(self.render_food_items(catalog_ids, p, cx)),
             )
@@ -1935,7 +1936,8 @@ impl FoodView {
                                 &self.filter_name,
                                 window,
                                 cx,
-                                Input::new(&self.filter_name),
+                                Input::new(&self.filter_name)
+                                    .prefix(crate::field_chrome::search_prefix(cx)),
                             )))
                             .child(
                                 Button::new("food-filter-toggle")
