@@ -138,6 +138,183 @@ pub fn toggle_favorites(project_root: &Path, ids: &[String]) -> Result<IconsSnap
     snapshot(project_root, &root)
 }
 
+/// Permanently delete one icon family from the open library (Python `delete_icon_family`).
+pub fn delete_family(project_root: &Path, family_id: &str) -> Result<IconsSnapshot> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    let catalog = load_catalog(&root)?;
+    let Some(family) = catalog.iter().find(|item| item.id == family_id) else {
+        anyhow::bail!("Icon `{family_id}` was not found");
+    };
+    if is_note_repo(&root) {
+        delete_note_family(&root, family)?;
+        remove_family_from_catalog_json(&root, family_id)?;
+    } else {
+        delete_flat_family(&root, family)?;
+    }
+    remove_favorites(project_root, &[family_id.to_string()])?;
+    snapshot(project_root, &root)
+}
+
+/// Drop favorite markers for `ids` without toggling others.
+pub fn remove_favorites(project_root: &Path, ids: &[String]) -> Result<()> {
+    let Some(root) = last_folder(project_root) else {
+        return Ok(());
+    };
+    let key = folder_key(&root);
+    let mut map = temp_object(project_root, "vector_icons_favorites");
+    let current: Vec<String> = map
+        .get(&key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .filter(|id| !ids.iter().any(|drop| drop == id))
+                .collect()
+        })
+        .unwrap_or_default();
+    map.insert(key, json!(current));
+    let _ = harrix_rslib::dev::config_update_value(
+        "vector_icons_favorites",
+        Value::Object(map),
+        &config_path(project_root),
+        true,
+    );
+    Ok(())
+}
+
+fn is_note_repo(root: &Path) -> bool {
+    root.join("catalog.json").is_file() && root.join("icons").is_dir()
+}
+
+fn delete_flat_family(root: &Path, family: &RawFamily) -> Result<()> {
+    let mut paths = Vec::new();
+    let featured = join_repo(root, &family.folder, &family.featured);
+    if featured.is_file() {
+        paths.push(featured);
+    }
+    for (file, _) in &family.variants {
+        let path = join_repo(root, &family.folder, file);
+        if path.is_file() {
+            paths.push(path);
+        }
+    }
+    let mut unique = Vec::new();
+    let mut seen = BTreeSet::new();
+    for path in paths {
+        let resolved = path.canonicalize().unwrap_or(path);
+        ensure_path_inside_root(&resolved, root)?;
+        if seen.insert(resolved.display().to_string()) {
+            unique.push(resolved);
+        }
+    }
+    if unique.is_empty() {
+        anyhow::bail!("No files to delete for `{}`", family.id);
+    }
+    for path in unique {
+        std::fs::remove_file(&path)
+            .with_context(|| format!("Failed to delete {}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn delete_note_family(root: &Path, family: &RawFamily) -> Result<()> {
+    let folder = family.folder.trim().replace('\\', "/");
+    if folder.is_empty() || folder == "." || folder == "icons" || Path::new(&folder).components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        anyhow::bail!("Refusing to delete unsafe folder `{}`", family.folder);
+    }
+    let note_dir = (root.join(&folder)).canonicalize().unwrap_or_else(|_| root.join(&folder));
+    let icons_root = (root.join("icons"))
+        .canonicalize()
+        .unwrap_or_else(|_| root.join("icons"));
+    if !note_dir.starts_with(&icons_root) || note_dir == icons_root {
+        anyhow::bail!("Icon folder is outside icons/: {}", note_dir.display());
+    }
+    if !note_dir.is_dir() {
+        anyhow::bail!("Icon folder not found: {}", note_dir.display());
+    }
+    if !is_icon_note_dir(&note_dir) {
+        anyhow::bail!("Refusing to delete non-note folder `{}`", family.folder);
+    }
+    std::fs::remove_dir_all(&note_dir)
+        .with_context(|| format!("Failed to delete {}", note_dir.display()))?;
+    remove_empty_parents(note_dir.parent().unwrap_or(&icons_root), &icons_root);
+    Ok(())
+}
+
+fn is_icon_note_dir(path: &Path) -> bool {
+    if !path.is_dir() {
+        return false;
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if path.join(format!("{name}.md")).is_file() || path.join("img").is_dir() {
+        return true;
+    }
+    std::fs::read_dir(path)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            entry.path().is_file()
+                && matches!(
+                    entry
+                        .path()
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .map(|ext| ext.to_ascii_lowercase())
+                        .as_deref(),
+                    Some("svg" | "ai" | "pdf" | "eps")
+                )
+        })
+}
+
+fn remove_empty_parents(start: &Path, stop: &Path) {
+    let mut current = start.to_path_buf();
+    let limit = stop.to_path_buf();
+    while current != limit && current.starts_with(&limit) {
+        let Ok(mut entries) = std::fs::read_dir(&current) else {
+            return;
+        };
+        if entries.next().is_some() {
+            return;
+        }
+        let parent = current.parent().map(Path::to_path_buf);
+        if std::fs::remove_dir(&current).is_err() {
+            return;
+        }
+        match parent {
+            Some(parent) => current = parent,
+            None => return,
+        }
+    }
+}
+
+fn ensure_path_inside_root(path: &Path, root: &Path) -> Result<()> {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    if !path.starts_with(&root) || path == root {
+        anyhow::bail!("Refusing to delete path outside folder: {}", path.display());
+    }
+    Ok(())
+}
+
+fn remove_family_from_catalog_json(root: &Path, family_id: &str) -> Result<()> {
+    let catalog_path = root.join("catalog.json");
+    if !catalog_path.is_file() {
+        return Ok(());
+    }
+    let text = std::fs::read_to_string(&catalog_path)?;
+    let mut value: Value = serde_json::from_str(&text)?;
+    let Some(icons) = value.get_mut("icons").and_then(Value::as_array_mut) else {
+        return Ok(());
+    };
+    icons.retain(|item| item.get("id").and_then(Value::as_str) != Some(family_id));
+    let pretty = serde_json::to_string_pretty(&value)?;
+    std::fs::write(&catalog_path, format!("{pretty}\n"))?;
+    Ok(())
+}
+
 /// Remember the last selected family.
 pub fn remember_selection(project_root: &Path, family_id: &str) {
     let Some(root) = last_folder(project_root) else {

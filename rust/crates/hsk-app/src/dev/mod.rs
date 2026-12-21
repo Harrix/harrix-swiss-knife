@@ -21,6 +21,16 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UsageSort {
+    Count,
+    Action,
+    Category,
+    Gui,
+    Cli,
+    LastUsed,
+}
+
 use crate::android::proc;
 use dialogs::{CheckItem, ChoiceItem, DialogResult};
 
@@ -1926,11 +1936,19 @@ fn open_usage(cx: &mut App, root: &Path, dark: bool, select_class: Option<&str>)
                 cx,
             );
             crate::fonts::apply_ui_font(cx);
-            cx.new(|_cx| UsageView {
-                rows,
-                summary,
-                selected,
-                dark,
+            cx.new(|_cx| {
+                let mut view = UsageView {
+                    rows,
+                    summary,
+                    selected,
+                    dark,
+                    sort: UsageSort::Count,
+                    sort_ascending: false,
+                    list_scroll: ScrollHandle::new(),
+                    scroll_pending: true,
+                };
+                view.apply_sort();
+                view
             })
         },
     );
@@ -1952,9 +1970,55 @@ struct UsageView {
     summary: String,
     selected: usize,
     dark: bool,
+    sort: UsageSort,
+    sort_ascending: bool,
+    list_scroll: ScrollHandle,
+    scroll_pending: bool,
 }
 
 impl UsageView {
+    fn apply_sort(&mut self) {
+        let selected_id = self.rows.get(self.selected).map(|row| row.id.clone());
+        let ascending = self.sort_ascending;
+        self.rows.sort_by(|a, b| {
+            let primary = match self.sort {
+                UsageSort::Count => a.count.cmp(&b.count),
+                UsageSort::Action => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
+                UsageSort::Category => a.category.to_lowercase().cmp(&b.category.to_lowercase()),
+                UsageSort::Gui => a.gui.cmp(&b.gui),
+                UsageSort::Cli => a.cli.cmp(&b.cli),
+                UsageSort::LastUsed => a.last.cmp(&b.last),
+            };
+            let ordered = if ascending {
+                primary
+            } else {
+                primary.reverse()
+            };
+            ordered.then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+        });
+        if let Some(id) = selected_id {
+            self.selected = self
+                .rows
+                .iter()
+                .position(|row| row.id == id)
+                .unwrap_or(0);
+        }
+    }
+
+    fn set_sort(&mut self, column: UsageSort, cx: &mut Context<Self>) {
+        if self.sort == column {
+            self.sort_ascending = !self.sort_ascending;
+        } else {
+            self.sort = column;
+            self.sort_ascending = !matches!(
+                column,
+                UsageSort::Count | UsageSort::Gui | UsageSort::Cli | UsageSort::LastUsed
+            );
+        }
+        self.apply_sort();
+        cx.notify();
+    }
+
     fn run_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.rows.get(self.selected) else {
             return;
@@ -1983,10 +2047,36 @@ impl UsageView {
         );
         cx.write_to_clipboard(ClipboardItem::new_string(text));
     }
+
+    fn header_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        column: UsageSort,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let active = self.sort == column;
+        let mark = if !active {
+            ""
+        } else if self.sort_ascending {
+            " ↑"
+        } else {
+            " ↓"
+        };
+        Button::new(id)
+            .ghost()
+            .label(format!("{label}{mark}"))
+            .on_click(cx.listener(move |this, _, _, cx| this.set_sort(column, cx)))
+    }
 }
 
 impl Render for UsageView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.scroll_pending {
+            let selected = self.selected;
+            self.list_scroll.scroll_to_top_of_item(selected);
+            self.scroll_pending = false;
+        }
         let selection_bg = if self.dark {
             rgb(0x2A_3A_4C)
         } else {
@@ -2003,6 +2093,7 @@ impl Render for UsageView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.list_scroll)
             .gap_1()
             .p_2();
         for (index, row) in self.rows.iter().enumerate() {
@@ -2041,6 +2132,28 @@ impl Render for UsageView {
             .size_full()
             .child(TitleBar::new().child("Show action usage stats - Harrix Swiss Knife"))
             .child(div().px_3().py_2().text_sm().child(self.summary.clone()))
+            .child(
+                h_flex()
+                    .px_3()
+                    .pb_1()
+                    .gap_1()
+                    .child(self.header_button("usage-h-count", "Count", UsageSort::Count, cx))
+                    .child(self.header_button("usage-h-action", "Action", UsageSort::Action, cx))
+                    .child(self.header_button(
+                        "usage-h-category",
+                        "Category",
+                        UsageSort::Category,
+                        cx,
+                    ))
+                    .child(self.header_button("usage-h-gui", "GUI", UsageSort::Gui, cx))
+                    .child(self.header_button("usage-h-cli", "CLI", UsageSort::Cli, cx))
+                    .child(self.header_button(
+                        "usage-h-last",
+                        "Last used",
+                        UsageSort::LastUsed,
+                        cx,
+                    )),
+            )
             .child(list)
             .child(
                 h_flex()

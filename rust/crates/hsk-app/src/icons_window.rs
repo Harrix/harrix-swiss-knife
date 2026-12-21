@@ -139,6 +139,7 @@ pub struct IconsView {
     lightbox_light: bool,
     lightbox_drag: Option<LightboxDrag>,
     lightbox_focus: FocusHandle,
+    grid_focus: FocusHandle,
     status: String,
     grid_scroll: ScrollHandle,
     folder_scroll: ScrollHandle,
@@ -179,6 +180,7 @@ impl IconsView {
         });
         apply_theme(dark, cx);
         let lightbox_focus = cx.focus_handle();
+        let grid_focus = cx.focus_handle();
         let _f1_help = crate::app_menu::bind_f1_shortcuts(
             cx,
             window,
@@ -211,6 +213,7 @@ impl IconsView {
             lightbox_light: true,
             lightbox_drag: None,
             lightbox_focus,
+            grid_focus,
             status: String::new(),
             grid_scroll: ScrollHandle::new(),
             folder_scroll: ScrollHandle::new(),
@@ -528,6 +531,138 @@ impl IconsView {
 
     fn selected_family(&self) -> Option<&IconFamily> {
         self.selected.as_deref().and_then(|id| self.snap.family(id))
+    }
+
+    fn copy_selected_file(&mut self, cx: &mut Context<Self>) {
+        let Some(family) = self.selected_family() else {
+            self.status = "Select an icon to copy".into();
+            cx.notify();
+            return;
+        };
+        let path = if !family.featured_path.is_empty() {
+            family.featured_path.clone()
+        } else {
+            family
+                .variants
+                .iter()
+                .map(|variant| variant.path.clone())
+                .find(|path| !path.is_empty())
+                .unwrap_or_default()
+        };
+        if path.is_empty() {
+            self.status = "No file path for the selected icon".into();
+            cx.notify();
+            return;
+        }
+        match crate::clipboard_image::write_file(cx, Path::new(&path)) {
+            Ok(()) => self.status = format!("Copied `{}`", Path::new(&path).file_name().and_then(|n| n.to_str()).unwrap_or(&path)),
+            Err(err) => self.status = format!("Copy failed: {err}"),
+        }
+        cx.notify();
+    }
+
+    fn toggle_selected_favorite(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected.clone() else {
+            self.status = "Select an icon to favorite".into();
+            cx.notify();
+            return;
+        };
+        let Some(root) = self.project_root(cx) else {
+            return;
+        };
+        match crate::icons_catalog::toggle_favorites(&root, &[id]) {
+            Ok(snap) => self.apply_snap(snap, cx),
+            Err(err) => {
+                self.status = format!("Favorite failed: {err}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn confirm_delete_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(family) = self.selected_family().cloned() else {
+            self.status = "Select an icon to delete".into();
+            cx.notify();
+            return;
+        };
+        let dark = self.dark;
+        let root = Path::new(&self.snap.root);
+        let is_note = root.join("catalog.json").is_file() && root.join("icons").is_dir();
+        let detail = if is_note {
+            format!(
+                "This will permanently remove the note folder `{}` and all variants.",
+                family.folder
+            )
+        } else {
+            "This will permanently remove the icon file(s) from disk.".into()
+        };
+        let message = format!(
+            "Delete icon `{}` ({})?\n\n{detail}",
+            family.title, family.id
+        );
+        let id = family.id.clone();
+        let view = cx.entity();
+        crate::dev::dialogs::open_yes_no(cx, dark, "Vector Icons", &message, move |cx, result| {
+            if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| this.delete_family(&id, cx));
+        });
+    }
+
+    fn delete_family(&mut self, family_id: &str, cx: &mut Context<Self>) {
+        let Some(root) = self.project_root(cx) else {
+            return;
+        };
+        match crate::icons_catalog::delete_family(&root, family_id) {
+            Ok(snap) => {
+                if self.selected.as_deref() == Some(family_id) {
+                    self.selected = None;
+                }
+                self.apply_snap(snap, cx);
+                self.status = format!("Deleted `{family_id}`");
+                cx.notify();
+            }
+            Err(err) => {
+                self.status = format!("Delete failed: {err}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn handle_grid_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.lightbox.is_some() {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        let mods = &event.keystroke.modifiers;
+        if key == "c" && mods.control && !mods.alt && !mods.shift {
+            self.copy_selected_file(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if key == "delete" || key == "backspace" {
+            self.confirm_delete_selected(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if key == "d" && mods.control && !mods.alt && !mods.shift {
+            self.toggle_selected_favorite(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if key == "f" && mods.control && mods.shift && !mods.alt {
+            self.toggle_selected_favorite(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if key == "f" && mods.control && !mods.shift && !mods.alt {
+            self.search.update(cx, |input, cx| {
+                input.focus(window, cx);
+                input.select_all(window, cx);
+            });
+            cx.stop_propagation();
+        }
     }
 
     fn toggle_theme(&mut self, cx: &mut Context<Self>) {
@@ -1231,8 +1366,9 @@ impl IconsView {
                 "{}\n{}\n{}",
                 family.title, family.id, tile.path
             )))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
                 this.selected = Some(id.clone());
+                this.grid_focus.focus(window, cx);
                 if let Some(root) = this.project_root(cx) {
                     crate::icons_catalog::remember_selection(&root, &id);
                 }
@@ -1241,6 +1377,7 @@ impl IconsView {
             .on_mouse_down(MouseButton::Left, {
                 let path = path.clone();
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.grid_focus.focus(window, cx);
                     if event.click_count >= 2 {
                         let paths = this
                             .visible_tiles()
@@ -1255,6 +1392,7 @@ impl IconsView {
             .context_menu(move |menu, _window, _menu_cx| {
                 let open_path = menu_path.clone();
                 let fav_id = menu_id.clone();
+                let delete_id = menu_id.clone();
                 let reveal_path = menu_path.clone();
                 let illustrator_path = menu_path.clone();
                 let view = view.clone();
@@ -1325,6 +1463,16 @@ impl IconsView {
                                     }
                                 }
                             }
+                        });
+                    }
+                }))
+                .item(PopupMenuItem::new("Delete").icon(gpui_kit::assets::IconName::Trash).on_click({
+                    let delete_id = delete_id.clone();
+                    let view = view.clone();
+                    move |_, _, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            this.selected = Some(delete_id.clone());
+                            this.confirm_delete_selected(cx);
                         });
                     }
                 }))
@@ -1400,6 +1548,7 @@ impl IconsView {
 
         let mut body = div()
             .id("icons-grid-scroll")
+            .track_focus(&self.grid_focus)
             .size_full()
             .flex()
             .flex_col()
@@ -1407,6 +1556,9 @@ impl IconsView {
             .overflow_y_scroll()
             .track_scroll(&self.grid_scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                this.handle_grid_key(event, window, cx);
+            }))
             .bg(p.content_bg);
 
         if tiles.is_empty() {
