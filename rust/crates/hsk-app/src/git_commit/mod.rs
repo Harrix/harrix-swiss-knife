@@ -1245,7 +1245,11 @@ impl GitCommitView {
                     .text_color(p.text_secondary)
                     .child("Commit title"),
             )
-            .child(Input::new(&self.subject))
+            .child(crate::field_chrome::with_clear(
+                &self.subject,
+                cx,
+                Input::new(&self.subject),
+            ))
             .child(
                 div()
                     .text_sm()

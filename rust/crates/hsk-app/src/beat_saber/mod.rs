@@ -949,7 +949,11 @@ impl BeatSaberView {
                             .child("Difficulty"),
                     )
                     .children(diff_chips(self, cx))
-                    .child(div().w(px(220.)).child(Input::new(&self.search)))
+                    .child(div().w(px(220.)).child(crate::field_chrome::with_clear(
+                        &self.search,
+                        cx,
+                        Input::new(&self.search),
+                    )))
                     .when(self.score_mode != ScoreMode::Places, |el| {
                         el.child(
                             Checkbox::new("strict-ss")

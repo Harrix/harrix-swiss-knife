@@ -796,12 +796,15 @@ impl IconsView {
                             .max_h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
                             .overflow_hidden()
                             .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                cx.stop_propagation();
+                                window.prevent_default();
+                            })
                             .child(crate::field_chrome::wrap_fill(
                                 &self.search,
                                 window,
                                 cx,
-                                Input::new(&self.search).small().cleanable(true),
+                                Input::new(&self.search).small(),
                             )),
                     )
                     .child(self.render_app_menus(cx))

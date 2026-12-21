@@ -586,7 +586,11 @@ impl QuickPasteView {
             .px_4()
             .pt_2()
             .pb_3()
-            .child(Input::new(&self.search))
+            .child(crate::field_chrome::with_clear(
+                &self.search,
+                cx,
+                Input::new(&self.search),
+            ))
             .when(!self.status.is_empty(), |el| {
                 el.child(div().text_xs().text_color(p.text_secondary).child(self.status.clone()))
             })
@@ -862,7 +866,11 @@ impl QuickPasteView {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(div().flex_1().child(Input::new(&self.scripts)))
+                    .child(div().flex_1().child(crate::field_chrome::with_clear(
+                        &self.scripts,
+                        cx,
+                        Input::new(&self.scripts),
+                    )))
                     .child(
                         div()
                             .id("scripts-add")

@@ -1912,7 +1912,7 @@ impl FinanceView {
             .on_prepaint(move |bounds, _, cx| {
                 entity.update(cx, |this, _| this.date_bounds = bounds);
             })
-            .child(crate::field_chrome::wrap_fill(
+            .child(crate::field_chrome::wrap_fill_plain(
                 state,
                 window,
                 cx,
@@ -2150,7 +2150,11 @@ impl FinanceView {
                             )
                             .child(Self::labeled(
                                 "Description:",
-                                Input::new(&self.description_input).w_full(),
+                                crate::field_chrome::with_clear(
+                                    &self.description_input,
+                                    cx,
+                                    Input::new(&self.description_input).w_full(),
+                                ),
                                 p,
                             ))
                             .child(
@@ -2198,7 +2202,11 @@ impl FinanceView {
                             )
                             .child(Self::labeled(
                                 "Tags:",
-                                Input::new(&self.tag_input).w_full(),
+                                crate::field_chrome::with_clear(
+                                    &self.tag_input,
+                                    cx,
+                                    Input::new(&self.tag_input).w_full(),
+                                ),
                                 p,
                             ))
                             .child(
@@ -2335,7 +2343,11 @@ impl FinanceView {
                     .w_full()
                     .gap_2()
                     .items_center()
-                    .child(div().flex_1().child(Input::new(&self.search_input)))
+                    .child(div().flex_1().child(crate::field_chrome::with_clear(
+                        &self.search_input,
+                        cx,
+                        Input::new(&self.search_input),
+                    )))
                     .child(
                         Button::new("fin-filter")
                             .icon(LucideIcon::ListFilter)
@@ -2994,7 +3006,11 @@ impl FinanceView {
                         )
                         .child(Self::labeled(
                             "Description:",
-                            Input::new(&self.exchange_desc),
+                            crate::field_chrome::with_clear(
+                                &self.exchange_desc,
+                                cx,
+                                Input::new(&self.exchange_desc),
+                            ),
                             p,
                         ))
                         .child(

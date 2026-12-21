@@ -1218,7 +1218,7 @@ impl FoodView {
             .on_prepaint(move |bounds, _, cx| {
                 entity.update(cx, |this, _| this.date_bounds = bounds);
             })
-            .child(crate::field_chrome::wrap(
+            .child(crate::field_chrome::wrap_plain(
                 state,
                 window,
                 cx,

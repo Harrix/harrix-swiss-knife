@@ -1,12 +1,16 @@
 //! Fluent field and control chrome.
 //!
 //! Text fields match Python `line_edit_qss` (accent underline on focus).
+//! Ordinary text inputs also get the shared Lucide red clear button from
+//! Python `FluentLineEdit` / `install_line_edit_clear_button`.
 //! Checked controls match Fluent `palette.accent`: the kit default primary is
 //! near-black (`neutral-900`), which paints checkboxes, radios, switches, and
 //! primary buttons black. Primary buttons hover to the lighter Fluent accent.
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::theme::Theme;
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -25,6 +29,10 @@ const ACCENT_BUTTON_ACTIVE: u32 = 0x61_93_C9;
 /// Idle bottom stroke (stronger than side borders in Fluent).
 const IDLE_BOTTOM: u32 = 0x8A_8A_8A;
 const IDLE_BOTTOM_DARK: u32 = 0xA0_A0_A0;
+/// Python `LUCIDE_COLOR_RED` for the line-edit clear glyph.
+const CLEAR_RED: u32 = 0xCC_58_4C;
+/// Python `_LINE_EDIT_CLEAR_ICON_SIZE`.
+const CLEAR_ICON_PX: f32 = 14.;
 
 fn hexa(hex: u32, a: f32) -> Hsla {
     let mut c = rgb(hex);
@@ -69,7 +77,70 @@ pub fn apply_to_theme(cx: &mut App) {
     });
 }
 
-/// Wrap a configured [`Input`] with Fluent focus underline (all text fields).
+/// Space reserved on the right so text does not run under the clear glyph.
+const CLEAR_PAD_PX: f32 = 22.;
+/// Hit target around the 14px Lucide `x`.
+const CLEAR_HIT_PX: f32 = 22.;
+
+/// Attach the shared Lucide red clear button to an ordinary text field.
+///
+/// The glyph is visible only while the field has text. Date fields keep their
+/// calendar suffix and skip this helper; number fields stay on `NumberInput`.
+///
+/// The button is overlaid on the field rather than passed as an [`Input`]
+/// suffix: compact caption fields clip the suffix hit target, so a click on
+/// the glyph would land in the text instead of clearing it.
+pub fn with_clear(state: &Entity<InputState>, cx: &App, field: Input) -> impl IntoElement {
+    let show_clear = !state.read(cx).value().is_empty();
+    let field = field.cleanable(false).w_full();
+    let field = if show_clear {
+        field.pr(px(CLEAR_PAD_PX))
+    } else {
+        field
+    };
+    div()
+        .relative()
+        .w_full()
+        .child(field)
+        .when(show_clear, |el| el.child(clear_hit(state)))
+}
+
+fn clear_hit(state: &Entity<InputState>) -> impl IntoElement {
+    let state = state.clone();
+    div()
+        .id(("hsk-line-clear", state.entity_id()))
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right(px(2.))
+        .w(px(CLEAR_HIT_PX))
+        .flex()
+        .items_center()
+        .justify_center()
+        .occlude()
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, {
+            let state = state.clone();
+            move |_, window, cx| {
+                // Caption TitleBar starts a window move on press; Windows then
+                // swallows the release, so clearing has to happen on mouse down.
+                window.prevent_default();
+                cx.stop_propagation();
+                state.update(cx, |input, cx| {
+                    input.clean(window, cx);
+                    input.focus(window, cx);
+                });
+                window.refresh();
+            }
+        })
+        .child(
+            Icon::new(LucideIcon::X)
+                .with_size(px(CLEAR_ICON_PX))
+                .text_color(rgb(CLEAR_RED)),
+        )
+}
+
+/// Wrap a configured [`Input`] with Fluent focus underline and the clear button.
 ///
 /// The underline matches the input width and stops short of the rounded
 /// corners, so it stays inside the field outline.
@@ -79,7 +150,7 @@ pub fn wrap(
     cx: &App,
     field: Input,
 ) -> impl IntoElement {
-    wrap_sized(state, window, cx, field, false)
+    wrap_sized(state, window, cx, field, false, true)
 }
 
 /// Same as [`wrap`], stretched to the parent width (caption search, full-width forms).
@@ -89,7 +160,27 @@ pub fn wrap_fill(
     cx: &App,
     field: Input,
 ) -> impl IntoElement {
-    wrap_sized(state, window, cx, field, true)
+    wrap_sized(state, window, cx, field, true, true)
+}
+
+/// Fluent underline without the clear button (dates, passwords).
+pub fn wrap_plain(
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+    field: Input,
+) -> impl IntoElement {
+    wrap_sized(state, window, cx, field, false, false)
+}
+
+/// Same as [`wrap_plain`], stretched to the parent width.
+pub fn wrap_fill_plain(
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+    field: Input,
+) -> impl IntoElement {
+    wrap_sized(state, window, cx, field, true, false)
 }
 
 fn wrap_sized(
@@ -98,6 +189,7 @@ fn wrap_sized(
     cx: &App,
     field: Input,
     fill: bool,
+    clearable: bool,
 ) -> impl IntoElement {
     let focused = state.read(cx).focus_handle(cx).is_focused(window);
     let dark = Theme::global(cx).is_dark();
@@ -108,16 +200,23 @@ fn wrap_sized(
         hexa(IDLE_BOTTOM, 0.85)
     };
     let radius = Theme::global(cx).radius;
+    let show_clear = clearable && !state.read(cx).value().is_empty();
+    let field = field.cleanable(false).focus_bordered(false);
     let field = if fill { field.w_full() } else { field };
+    let field = if show_clear {
+        field.pr(px(CLEAR_PAD_PX))
+    } else {
+        field
+    };
 
     div()
         .id(("fluent-field", state.entity_id()))
         .relative()
-        .overflow_hidden()
         .rounded(radius)
         .when(fill, |el| el.w_full().h_full().min_w_0())
         .when(!fill, |el| el.flex_shrink_0())
-        .child(field.focus_bordered(false))
+        .child(field)
+        .when(show_clear, |el| el.child(clear_hit(state)))
         .child(
             div()
                 .absolute()

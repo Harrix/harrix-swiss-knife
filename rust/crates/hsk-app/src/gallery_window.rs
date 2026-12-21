@@ -1376,9 +1376,7 @@ impl GalleryView {
                 &self.text_line,
                 window,
                 cx,
-                Input::new(&self.text_line)
-                    .w(px(TEXT_FIELD_W))
-                    .cleanable(true),
+                Input::new(&self.text_line).w(px(TEXT_FIELD_W)),
             )
             .into_any_element(),
             crate::field_chrome::wrap(
@@ -1387,11 +1385,10 @@ impl GalleryView {
                 cx,
                 Input::new(&self.text_search)
                     .w(px(TEXT_FIELD_W))
-                    .prefix(search_icon)
-                    .cleanable(true),
+                    .prefix(search_icon),
             )
             .into_any_element(),
-            crate::field_chrome::wrap(
+            crate::field_chrome::wrap_plain(
                 &self.text_password,
                 window,
                 cx,
@@ -1482,11 +1479,15 @@ impl GalleryView {
                         .label(self.text_tree_label.clone())
                         .icon(LucideIcon::ListTree),
                 )
-                .content(move |_, _, _| {
+                .content(move |_, _, cx| {
                     v_flex()
                         .w(px(240.))
                         .gap_2()
-                        .child(Input::new(&filter).cleanable(true))
+                        .child(crate::field_chrome::with_clear(
+                            &filter,
+                            cx,
+                            Input::new(&filter),
+                        ))
                         .child(div().h(px(220.)).child(tree_view(
                             &tree_state,
                             |ix, entry, selected, _, _| {
@@ -1675,7 +1676,7 @@ impl GalleryView {
                 filter,
                 window,
                 cx,
-                Input::new(filter).cleanable(true),
+                Input::new(filter),
             ))
             .child(
                 div()
@@ -3351,8 +3352,15 @@ impl GalleryView {
                     .label("Input")
                     .on_click(move |_, window, cx| {
                         let input = input.clone();
-                        window.open_dialog(cx, move |dialog, _, _| {
-                            dialog.title("Rename").child(Input::new(&input)).footer(
+                        window.open_dialog(cx, move |dialog, _, cx| {
+                            dialog
+                                .title("Rename")
+                                .child(crate::field_chrome::with_clear(
+                                    &input,
+                                    cx,
+                                    Input::new(&input),
+                                ))
+                                .footer(
                                 DialogFooter::new()
                                     .child(Button::new("dlg-in-cancel").icon(LucideIcon::X).label("Cancel").on_click(
                                         |_, window, cx| {
@@ -4587,7 +4595,7 @@ impl GalleryView {
             .on_prepaint(move |bounds, _, cx| {
                 entity.update(cx, |this, _| this.date_field_bounds = bounds);
             })
-            .child(crate::field_chrome::wrap(
+            .child(crate::field_chrome::wrap_plain(
                 &self.apps_date_input,
                 window,
                 cx,

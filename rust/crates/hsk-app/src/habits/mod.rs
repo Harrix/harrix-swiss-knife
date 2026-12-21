@@ -1002,8 +1002,16 @@ impl HabitsView {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(Input::new(&self.name_input).w(px(220.)))
-                    .child(Input::new(&self.emoji_input).w(px(80.)))
+                    .child(div().w(px(220.)).child(crate::field_chrome::with_clear(
+                        &self.name_input,
+                        cx,
+                        Input::new(&self.name_input),
+                    )))
+                    .child(div().w(px(80.)).child(crate::field_chrome::with_clear(
+                        &self.emoji_input,
+                        cx,
+                        Input::new(&self.emoji_input),
+                    )))
                     .child(
                         Button::new("hab-add")
                             .icon(LucideIcon::Plus)
