@@ -1369,17 +1369,105 @@ impl IconsView {
             .bg(p.content_bg);
 
         if tiles.is_empty() {
+            let has_folder = !self.snap.root.is_empty();
+            let has_search = !self.query.trim().is_empty();
+            let has_meta = self.folder_filter.is_some() || self.category_filter.is_some();
+            let (message, primary, secondary) = if !has_folder {
+                (
+                    "No icons folder is open.\nUse File → Open folder… or configure path_vector_icons."
+                        .to_string(),
+                    Some("Open folder…"),
+                    None,
+                )
+            } else if has_search && has_meta {
+                (
+                    "No icons match the current search and meta filter.".into(),
+                    Some("Clear search"),
+                    Some("Clear all filters"),
+                )
+            } else if has_search {
+                (
+                    "No icons match the current search.".into(),
+                    Some("Clear search"),
+                    None,
+                )
+            } else if has_meta {
+                (
+                    "No icons match the current meta filter.".into(),
+                    Some("Clear filter"),
+                    None,
+                )
+            } else {
+                (
+                    "No icons in this view.\nTry another folder or category, or add vector images."
+                        .into(),
+                    None,
+                    None,
+                )
+            };
             body = body.child(
-                div()
+                v_flex()
                     .flex_none()
                     .p_8()
-                    .text_sm()
-                    .text_color(p.text_secondary)
-                    .child(if self.snap.root.is_empty() {
-                        "Open an icons folder to begin.".to_string()
-                    } else {
-                        "No icons match the current filters.".into()
-                    }),
+                    .gap_3()
+                    .items_start()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.text_secondary)
+                            .child(message),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .when_some(primary, |el, label| {
+                                el.child(
+                                    Button::new("icons-empty-primary")
+                                        .primary()
+                                        .icon(match label {
+                                            "Open folder…" => LucideIcon::FolderOpen,
+                                            "Clear search" => LucideIcon::SearchX,
+                                            _ => LucideIcon::ListFilter,
+                                        })
+                                        .label(label)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            match label {
+                                                "Open folder…" => this.pick_folder(cx),
+                                                "Clear search" => {
+                                                    this.query.clear();
+                                                    this.search.update(cx, |input, cx| {
+                                                        input.set_value("", window, cx);
+                                                    });
+                                                    cx.notify();
+                                                }
+                                                "Clear filter" => {
+                                                    this.folder_filter = None;
+                                                    this.category_filter = None;
+                                                    cx.notify();
+                                                }
+                                                _ => {}
+                                            }
+                                        })),
+                                )
+                            })
+                            .when_some(secondary, |el, label| {
+                                el.child(
+                                    Button::new("icons-empty-secondary")
+                                        .ghost()
+                                        .icon(LucideIcon::ListFilter)
+                                        .label(label)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.query.clear();
+                                            this.search.update(cx, |input, cx| {
+                                                input.set_value("", window, cx);
+                                            });
+                                            this.folder_filter = None;
+                                            this.category_filter = None;
+                                            cx.notify();
+                                        })),
+                                )
+                            }),
+                    ),
             );
         } else {
             let total_rows = tiles.len().div_ceil(cols);

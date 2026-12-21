@@ -168,6 +168,8 @@ struct HabitsView {
     name_input: Entity<InputState>,
     emoji_input: Entity<InputState>,
     emoji_picker_open: bool,
+    detail_menu_open: bool,
+    all_comments: Option<Vec<(String, String)>>,
     dashboard_scroll: ScrollHandle,
     table_scroll: ScrollHandle,
     process_scroll: ScrollHandle,
@@ -231,6 +233,8 @@ impl HabitsView {
             name_input: cx.new(|cx| InputState::new(window, cx).placeholder("Habit name")),
             emoji_input: cx.new(|cx| InputState::new(window, cx).placeholder("Emoji")),
             emoji_picker_open: false,
+            detail_menu_open: false,
+            all_comments: None,
             dashboard_scroll: ScrollHandle::new(),
             table_scroll: ScrollHandle::new(),
             process_scroll: ScrollHandle::new(),
@@ -503,6 +507,79 @@ impl HabitsView {
             self.selected = None;
         }
         self.refresh_data();
+        cx.notify();
+    }
+
+    fn show_all_comments(&mut self, cx: &mut Context<Self>) {
+        let Some(habit) = self.selected_habit().cloned() else {
+            return;
+        };
+        if !self.comments.is_configured() {
+            self.status =
+                "Habit comments folder is not configured. Set path_habit_comments or path_notes."
+                    .into();
+            cx.notify();
+            return;
+        }
+        let items = self
+            .comments
+            .comments_for_habit(habit.id)
+            .into_iter()
+            .map(|item| (item.date, item.text))
+            .collect::<Vec<_>>();
+        if items.is_empty() {
+            self.status = format!("No comments yet for {}.", habit.name);
+            self.all_comments = None;
+        } else {
+            self.all_comments = Some(items);
+        }
+        self.detail_menu_open = false;
+        cx.notify();
+    }
+
+    fn assign_sport_habit(&mut self, cx: &mut Context<Self>) {
+        let Some(habit) = self.selected_habit().cloned() else {
+            return;
+        };
+        let path = self.project_root.join("config").join("config.json");
+        if let Err(err) = harrix_rslib::dev::config_update_value(
+            "habits_sport_habit_name",
+            serde_json::json!(habit.name),
+            &path,
+            false,
+        ) {
+            self.status = format!("❌ {err}");
+        } else {
+            self.status = format!("Sport habit assigned: {}", habit.name);
+            self.detail_menu_open = false;
+        }
+        cx.notify();
+    }
+
+    fn sport_habit_name(&self) -> String {
+        crate::config::load_app_config(&self.project_root)
+            .and_then(|config| {
+                config
+                    .get("habits_sport_habit_name")
+                    .and_then(|value| value.as_str())
+                    .map(|text| text.trim().to_string())
+            })
+            .unwrap_or_default()
+    }
+
+    fn edit_selected_from_detail(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(habit) = self.selected_habit().cloned() else {
+            return;
+        };
+        self.page = Page::Habits;
+        self.detail_menu_open = false;
+        self.name_input.update(cx, |input, cx| {
+            input.set_value(habit.name.clone(), window, cx);
+        });
+        self.emoji_input.update(cx, |input, cx| {
+            input.set_value(habit.emoji.clone(), window, cx);
+        });
+        self.status = format!("Edit «{}» above, then Save selected.", habit.name);
         cx.notify();
     }
 
@@ -853,6 +930,13 @@ impl HabitsView {
         } else {
             (month_done * 100) / elapsed as usize
         };
+        let sport_name = self.sport_habit_name();
+        let show_assign_sport = !habit.name.trim().is_empty()
+            && !habit
+                .name
+                .trim()
+                .eq_ignore_ascii_case(sport_name.trim());
+        let hover = p.hover;
         v_flex()
             .gap_2()
             .child(
@@ -860,7 +944,25 @@ impl HabitsView {
                     .gap_2()
                     .items_center()
                     .child(div().text_2xl().child(habit.emoji.clone()))
-                    .child(div().text_lg().child(habit.name.clone())),
+                    .child(div().flex_1().text_lg().child(habit.name.clone()))
+                    .child({
+                        let view = cx.entity();
+                        Popover::new("hab-detail-more")
+                            .open(self.detail_menu_open)
+                            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                                this.detail_menu_open = *open;
+                                cx.notify();
+                            }))
+                            .trigger(
+                                Button::new("hab-detail-more-btn")
+                                    .ghost()
+                                    .icon(LucideIcon::Ellipsis)
+                                    .tooltip("Habit actions"),
+                            )
+                            .content(move |_, _, _| {
+                                habit_detail_menu(view.clone(), show_assign_sport)
+                            })
+                    }),
             )
             .child(h_flex().gap_2().children([
                 stat_card("Monthly", &month_done.to_string(), p),
@@ -915,10 +1017,24 @@ impl HabitsView {
             )
             .child(self.render_month_grid(habit.id, p, cx))
             .child(
-                div()
-                    .text_xs()
-                    .text_color(p.text_secondary)
-                    .child(format!("Habit Log on {from}")),
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(format!("Habit Log on {from}")),
+                    )
+                    .child(
+                        Button::new("hab-all-comments")
+                            .ghost()
+                            .icon(LucideIcon::MessageSquare)
+                            .label("All comments…")
+                            .tooltip("Show every comment for this habit")
+                            .on_click(cx.listener(|this, _, _, cx| this.show_all_comments(cx))),
+                    ),
             )
             .child(if self.month_comments.is_empty() {
                 div()
@@ -937,7 +1053,10 @@ impl HabitsView {
                         div()
                             .id(SharedString::from(format!("hab-cmt-{date}")))
                             .text_sm()
+                            .rounded(px(4.))
+                            .px_1()
                             .cursor_pointer()
+                            .hover(|el| el.bg(hover))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.edit_comment(date.clone(), cx);
                             }))
@@ -945,6 +1064,109 @@ impl HabitsView {
                     }))
                     .into_any_element()
             })
+            .into_any_element()
+    }
+
+    fn render_all_comments_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let Some(items) = self.all_comments.as_ref() else {
+            return div().into_any_element();
+        };
+        let habit_name = self
+            .selected_habit()
+            .map(|habit| habit.name.clone())
+            .unwrap_or_else(|| "Habit".into());
+        let rows: Vec<AnyElement> = items
+            .iter()
+            .enumerate()
+            .map(|(index, (date, text))| {
+                let date_label = date.clone();
+                let date_click = date.clone();
+                h_flex()
+                    .id(("hab-all-cmt", index))
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .gap_2()
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .hover(|el| el.bg(p.hover))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.all_comments = None;
+                        this.edit_comment(date_click.clone(), cx);
+                    }))
+                    .child(
+                        div()
+                            .w(px(110.))
+                            .text_sm()
+                            .text_color(p.text_secondary)
+                            .child(date_label),
+                    )
+                    .child(div().flex_1().text_sm().child(preview(text)))
+                    .into_any_element()
+            })
+            .collect();
+        div()
+            .id("hab-all-cmt-backdrop")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(hsla(0., 0., 0., 0.35))
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.all_comments = None;
+                cx.notify();
+            }))
+            .child(
+                v_flex()
+                    .id("hab-all-cmt-dialog")
+                    .w(px(640.))
+                    .h(px(420.))
+                    .bg(p.content_bg)
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.border)
+                    .cursor_default()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .px_3()
+                            .py_2()
+                            .items_center()
+                            .justify_between()
+                            .border_b_1()
+                            .border_color(p.border)
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(format!("Comments · {habit_name}")),
+                            )
+                            .child(
+                                Button::new("hab-all-cmt-close")
+                                    .ghost()
+                                    .icon(LucideIcon::X)
+                                    .label("Close")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.all_comments = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("hab-all-cmt-list")
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scroll()
+                            .p_2()
+                            .child(v_flex().w_full().gap_1().children(rows)),
+                    ),
+            )
             .into_any_element()
     }
 
@@ -1679,19 +1901,28 @@ impl Render for HabitsView {
             Page::Charts => self.render_charts(&p, cx).into_any_element(),
             Page::TickTick => self.render_ticktick(&p).into_any_element(),
         };
-        v_flex()
+        let show_all_comments = self.all_comments.is_some();
+        div()
+            .relative()
             .size_full()
-            .bg(p.window_bg)
-            .child(self.render_titlebar(window, cx))
-            .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
             .child(
-                div()
-                    .px_3()
-                    .py_1()
-                    .text_xs()
-                    .text_color(p.text_secondary)
-                    .child(self.status.clone()),
+                v_flex()
+                    .size_full()
+                    .bg(p.window_bg)
+                    .child(self.render_titlebar(window, cx))
+                    .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+                    .child(
+                        div()
+                            .px_3()
+                            .py_1()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(self.status.clone()),
+                    ),
             )
+            .when(show_all_comments, |el| {
+                el.child(self.render_all_comments_overlay(cx))
+            })
     }
 }
 
@@ -1719,6 +1950,73 @@ fn preview(text: &str) -> String {
     } else {
         flat.chars().take(72).collect::<String>() + "…"
     }
+}
+
+fn habit_detail_menu(view: Entity<HabitsView>, show_assign_sport: bool) -> AnyElement {
+    let mut items = v_flex().w(px(220.)).p_1().gap_0();
+    items = items.child({
+        let view = view.clone();
+        Button::new("hab-detail-edit")
+            .ghost()
+            .w_full()
+            .icon(LucideIcon::Pencil)
+            .label("Edit habit")
+            .on_click(move |_, window, cx| {
+                view.update(cx, |this, cx| this.edit_selected_from_detail(window, cx));
+            })
+    });
+    items = items.child({
+        let view = view.clone();
+        Button::new("hab-detail-comments")
+            .ghost()
+            .w_full()
+            .icon(LucideIcon::MessageSquare)
+            .label("All comments…")
+            .on_click(move |_, _, cx| {
+                view.update(cx, |this, cx| this.show_all_comments(cx));
+            })
+    });
+    items = items.child({
+        let view = view.clone();
+        Button::new("hab-detail-archive")
+            .ghost()
+            .w_full()
+            .icon(LucideIcon::Archive)
+            .label("Archive habit")
+            .on_click(move |_, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.detail_menu_open = false;
+                    this.archive_selected(true, cx);
+                });
+            })
+    });
+    if show_assign_sport {
+        items = items.child({
+            let view = view.clone();
+            Button::new("hab-detail-sport")
+                .ghost()
+                .w_full()
+                .icon(LucideIcon::PersonStanding)
+                .label("Assign as sport habit")
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |this, cx| this.assign_sport_habit(cx));
+                })
+        });
+    }
+    items = items.child({
+        Button::new("hab-detail-delete")
+            .ghost()
+            .w_full()
+            .icon(LucideIcon::Trash)
+            .label("Delete habit")
+            .on_click(move |_, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.detail_menu_open = false;
+                    this.delete_selected(cx);
+                });
+            })
+    });
+    items.into_any_element()
 }
 
 fn habit_emoji_grid(view: Entity<HabitsView>, hover: Hsla) -> AnyElement {

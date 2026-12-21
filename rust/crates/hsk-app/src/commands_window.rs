@@ -178,7 +178,7 @@ pub struct CommandsView {
     list_icons: HashMap<String, Arc<RenderImage>>,
     cards_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
-    /// Middle-click identity / CLI / usage menu (not right-click).
+    /// Middle-click identity menu, or right-click CLI / usage menu.
     identity_popup: Option<IdentityPopup>,
     _search_sub: Subscription,
 }
@@ -247,11 +247,35 @@ impl CommandsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let menu_item = item.clone();
+        let menu = PopupMenu::build(window, cx, move |menu, window, menu_cx| {
+            Self::build_identity_menu(menu, &menu_item, window, menu_cx)
+        });
+        self.show_item_popup(menu, position, window, cx);
+    }
+
+    fn open_shortcut_menu(
+        &mut self,
+        item: &CatalogItem,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let stats_id = item.id.clone();
         let menu_item = item.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, menu_cx| {
-            Self::build_item_menu(menu, &menu_item, window, menu_cx, stats_id)
+            Self::build_shortcut_menu(menu, &menu_item, window, menu_cx, stats_id)
         });
+        self.show_item_popup(menu, position, window, cx);
+    }
+
+    fn show_item_popup(
+        &mut self,
+        menu: Entity<PopupMenu>,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if menu.read(cx).is_empty() {
             return;
         }
@@ -787,9 +811,19 @@ impl CommandsView {
             }))
             .on_mouse_down(
                 MouseButton::Middle,
+                cx.listener({
+                    let menu_item = menu_item.clone();
+                    move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_identity_menu(&menu_item, event.position, window, cx);
+                    }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_identity_menu(&menu_item, event.position, window, cx);
+                    this.open_shortcut_menu(&menu_item, event.position, window, cx);
                 }),
             )
             .child(
@@ -808,12 +842,11 @@ impl CommandsView {
             )
     }
 
-    fn build_item_menu(
+    fn build_identity_menu(
         menu: PopupMenu,
         item: &CatalogItem,
         _window: &mut Window,
-        menu_cx: &mut Context<PopupMenu>,
-        stats_id: String,
+        _menu_cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
         let title = item.title.clone();
         let mut menu = menu.item(
@@ -845,18 +878,32 @@ impl CommandsView {
                     .on_click(move |_, _, cx| copy_text(cx, path.clone())),
             );
         }
+        menu
+    }
+
+    fn build_shortcut_menu(
+        menu: PopupMenu,
+        item: &CatalogItem,
+        _window: &mut Window,
+        _menu_cx: &mut Context<PopupMenu>,
+        stats_id: String,
+    ) -> PopupMenu {
+        let mut menu = menu;
+        let mut has_items = false;
         if !item.cli_copy.is_empty() {
             let cmd = item.cli_copy.clone();
-            menu = menu.separator().item(
+            menu = menu.item(
                 PopupMenuItem::new(format!("Copy CLI command: {cmd}"))
                     .icon(IconName::SquareTerminal)
                     .on_click(move |_, _, cx| copy_text(cx, cmd.clone())),
             );
+            has_items = true;
         }
-        // Usage stats via AppGlobals — PopupMenu can't reach CommandsView directly.
-        let _ = menu_cx;
         let sid = stats_id;
-        menu.separator().item(
+        if has_items {
+            menu = menu.separator();
+        }
+        menu.item(
             PopupMenuItem::new("Show in Action usage stats")
                 .icon(IconName::ChartPie)
                 .on_click(move |_, _, cx| {
@@ -934,9 +981,19 @@ impl CommandsView {
             }))
             .on_mouse_down(
                 MouseButton::Middle,
+                cx.listener({
+                    let menu_item = menu_item.clone();
+                    move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_identity_menu(&menu_item, event.position, window, cx);
+                    }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_identity_menu(&menu_item, event.position, window, cx);
+                    this.open_shortcut_menu(&menu_item, event.position, window, cx);
                 }),
             )
             .child(
