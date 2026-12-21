@@ -18,12 +18,13 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, EnumWindows, GetClassNameW, GetCursorPos, GetWindowLongW, GetWindowTextW,
-    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SetForegroundWindow,
-    SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
-    SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
+    DestroyWindow, EnumWindows, GetClassNameW, GetCursorPos, GetWindowLongW, GetWindowRect,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE,
+    HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
+    WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
 };
 
 struct FindByTitle {
@@ -274,20 +275,67 @@ pub fn set_gpui_window_hit_rects(title: &str, rects: &[(i32, i32, i32, i32)]) ->
     }
 }
 
-/// Move and size a GPUI window in physical screen pixels.
+/// Move and size a normal GPUI app window (not stay-on-top).
+///
+/// Use [`place_gpui_topmost_window`] for FABs, tray popups, and capture overlays.
 pub fn place_gpui_window(title: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
+    place_gpui_window_z(title, x, y, width, height, false)
+}
+
+/// Move and size a stay-on-top GPUI window (FAB / tray / screenshot overlay).
+pub fn place_gpui_topmost_window(title: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
+    place_gpui_window_z(title, x, y, width, height, true)
+}
+
+fn place_gpui_window_z(
+    title: &str,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    topmost: bool,
+) -> bool {
     let Some(hwnd) = gpui_hwnd_for_title(title) else {
         return false;
     };
     unsafe {
+        let insert_after = if topmost {
+            HWND_TOPMOST
+        } else {
+            HWND_NOTOPMOST
+        };
         SetWindowPos(
             hwnd,
-            Some(HWND_TOPMOST),
+            Some(insert_after),
             x,
             y,
             width.max(1),
             height.max(1),
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+        .is_ok()
+    }
+}
+
+/// Drop stay-on-top from a titled GPUI window (app chrome must not cover the desktop).
+pub fn clear_gpui_window_topmost(title: &str) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let cleared = ex_style & !WS_EX_TOPMOST.0;
+        if cleared != ex_style {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, cleared as i32);
+        }
+        SetWindowPos(
+            hwnd,
+            Some(HWND_NOTOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         )
         .is_ok()
     }

@@ -416,7 +416,7 @@ fn place_single(cx: &App, app: FabApp, use_default: bool) {
     }
     let menu = menu_open(cx, app);
     let height = window_height(menu);
-    let _ = hsk_win::place_gpui_window(
+    let _ = hsk_win::place_gpui_topmost_window(
         app.window_title(),
         x,
         y,
@@ -432,7 +432,7 @@ fn place_in_stack(app: FabApp, width: i32, stack_index: usize, stack_count: usiz
     let left = ax + aw - width - EDGE_MARGIN;
     let top = ay + ah / 2 - total / 2 + stack_index as i32 * (FAB_SIZE as i32 + STACK_GAP);
     let (x, y) = clamp_pos(left, top, width, FAB_SIZE as i32, ax, ay, aw, ah);
-    let _ = hsk_win::place_gpui_window(app.window_title(), x, y, width, FAB_SIZE as i32);
+    let _ = hsk_win::place_gpui_topmost_window(app.window_title(), x, y, width, FAB_SIZE as i32);
     clip_fab(app, true, false);
 }
 
@@ -444,7 +444,7 @@ fn raise_fab(app: FabApp, menu: bool) {
             h.min(FAB_SIZE as i32).max(1)
         };
         let width = if menu { w.max(MENU_W) } else { w };
-        let _ = hsk_win::place_gpui_window(app.window_title(), x, y, width, height);
+        let _ = hsk_win::place_gpui_topmost_window(app.window_title(), x, y, width, height);
     }
 }
 
@@ -624,6 +624,10 @@ fn conceal_for_capture() -> Vec<&'static str> {
 fn restore_after_capture(hidden: &[&'static str]) {
     for title in hidden {
         let _ = hsk_win::show_gpui_window(title);
+        // App windows must not stay TOPMOST after capture hide/show; only FABs do.
+        if *title == crate::finance::WINDOW_TITLE || *title == crate::food::WINDOW_TITLE {
+            let _ = hsk_win::clear_gpui_window_topmost(title);
+        }
     }
 }
 
@@ -760,7 +764,7 @@ impl FabView {
         }
         self.drag_moved = true;
         let width = fab_width(self.app, self.labeled);
-        let _ = hsk_win::place_gpui_window(
+        let _ = hsk_win::place_gpui_topmost_window(
             self.app.window_title(),
             ox + (x - px0),
             oy + (y - py0),
@@ -812,7 +816,7 @@ fn resize_for_menu(app: FabApp, labeled: bool, menu: bool) {
     let (x, y) = hsk_win::gpui_window_rect(app.window_title())
         .map(|(x, y, _, _)| (x, y))
         .unwrap_or_else(|| default_pos_for(app, fab_width(app, labeled)));
-    let _ = hsk_win::place_gpui_window(app.window_title(), x, y, width, window_height(menu));
+    let _ = hsk_win::place_gpui_topmost_window(app.window_title(), x, y, width, window_height(menu));
     clip_fab(app, labeled, menu);
 }
 
@@ -823,7 +827,7 @@ fn finish_drag(cx: &mut App, app: FabApp, labeled: bool) {
     };
     let (ax, ay, aw, ah) = work_area_for_point(x, y);
     let (left, top) = clamp_pos(x, y, width, FAB_SIZE as i32, ax, ay, aw, ah);
-    let _ = hsk_win::place_gpui_window(app.window_title(), left, top, width, FAB_SIZE as i32);
+    let _ = hsk_win::place_gpui_topmost_window(app.window_title(), left, top, width, FAB_SIZE as i32);
     clip_fab(app, labeled, false);
     if let Some(hub) = cx.try_global::<FabHub>() {
         save_pos(&hub.root, app, left, top);

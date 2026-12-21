@@ -220,7 +220,7 @@ fn open_overlay(cx: &mut App, grabs: Vec<(hsk_win::ScreenInfo, hsk_win::Captured
         cx.spawn(async move |cx| {
             let _ = open.await;
             let _ = cx.update(|_cx| {
-                let _ = hsk_win::place_gpui_window(OVERLAY_TITLE, vx, vy, vw, vh);
+                let _ = hsk_win::place_gpui_topmost_window(OVERLAY_TITLE, vx, vy, vw, vh);
                 let _ = hsk_win::activate_gpui_window(OVERLAY_TITLE);
             });
         })
@@ -334,7 +334,7 @@ fn open_arrange(cx: &mut App) {
     cx.spawn(async move |cx| {
         let _ = open.await;
         let _ = cx.update(|_| {
-            let _ = hsk_win::place_gpui_window(ARRANGE_TITLE, 24, 180, 180, 140);
+            let _ = hsk_win::place_gpui_topmost_window(ARRANGE_TITLE, 24, 180, 180, 140);
             let _ = hsk_win::activate_gpui_window(ARRANGE_TITLE);
         });
     })

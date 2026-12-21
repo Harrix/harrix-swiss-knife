@@ -299,6 +299,8 @@ fn show_or_open_food_window(cx: &mut App) {
         .and_then(|g| g.food_window.lock().clone());
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(food::WINDOW_TITLE);
+        // Match Python: Food is a normal app window, not always-on-top.
+        let _ = hsk_win::clear_gpui_window_topmost(food::WINDOW_TITLE);
         let activated = handle
             .update(cx, |_, window, _| {
                 window.activate_window();
@@ -583,6 +585,7 @@ fn show_or_open_finance_window(cx: &mut App) {
         .and_then(|g| g.finance_window.lock().clone());
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(finance::WINDOW_TITLE);
+        let _ = hsk_win::clear_gpui_window_topmost(finance::WINDOW_TITLE);
         let activated = handle
             .update(cx, |_, window, _| {
                 window.activate_window();

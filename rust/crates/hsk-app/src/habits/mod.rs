@@ -670,32 +670,7 @@ impl HabitsView {
                         }),
                     ))
                     .child(div().flex_1())
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                h_flex()
-                                    .gap_1()
-                                    .child(
-                                        Button::new("hab-backup").ghost().icon(LucideIcon::Download).label("Backup").tooltip("Save a copy of the TickTick database and habits JSON").on_click(
-                                            cx.listener(|this, _, _, cx| {
-                                                this.backup(cx);
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        Button::new("hab-refresh")
-                                            .ghost()
-                                            .icon(LucideIcon::RefreshCw)
-                                            .tooltip("Refresh")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.reload(cx);
-                                            })),
-                                    ),
-                            ),
-                    )
+                    // Match Python caption: menus only (Backup / Refresh live under Commands).
                     .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_theme_toggle(
                         "hab-theme",

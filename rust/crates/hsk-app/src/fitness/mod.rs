@@ -1878,21 +1878,7 @@ impl FitnessView {
                         }),
                     ))
                     .child(div().flex_1())
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Button::new("fit-refresh")
-                                    .ghost()
-                                    .icon(LucideIcon::RefreshCw)
-                                    .tooltip("Refresh")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.reload_all(window, cx);
-                                    })),
-                            ),
-                    )
+                    // Match Python caption: File / Commands / Help only (Refresh is in Commands).
                     .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_theme_toggle(
                         "fit-theme",

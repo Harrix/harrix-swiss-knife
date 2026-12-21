@@ -5031,8 +5031,11 @@ pub fn open_finance_window(
         crate::ai_screenshot_fab::attach_finance(view.clone(), cx);
         view
     });
-    cx.spawn(async move |_| {
+    cx.spawn(async move |cx| {
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        let _ = cx.update(|_cx| {
+            let _ = hsk_win::clear_gpui_window_topmost(WINDOW_TITLE);
+        });
         Ok(handle)
     })
 }
