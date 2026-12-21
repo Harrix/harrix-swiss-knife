@@ -15,7 +15,7 @@ use db::{
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
@@ -180,6 +180,7 @@ struct HabitsView {
     charts_w: f32,
     split_drag: Option<crate::splitter::Drag>,
     _f1_help: Subscription,
+    _keys: Subscription,
 }
 
 impl HabitsView {
@@ -260,7 +261,29 @@ impl HabitsView {
                 crate::app_menu::tracker_shortcuts(&[]),
                 |this: &Self| this.dark,
             ),
+            _keys: {
+                let handle = window.window_handle();
+                cx.observe_keystrokes(move |this, event, window, cx| {
+                    if window.window_handle() != handle {
+                        return;
+                    }
+                    let key = event.keystroke.key.as_str();
+                    let mods = &event.keystroke.modifiers;
+                    if key == "c" && mods.control && !mods.alt && !mods.shift {
+                        if this.any_form_input_focused(window, cx) {
+                            return;
+                        }
+                        this.copy_selected_habit(cx);
+                    }
+                })
+            },
         };
+        cx.subscribe_in(&view.name_input, window, |this, _, event, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.add_habit(cx);
+            }
+        })
+        .detach();
         view.reload(cx);
         view
     }
@@ -462,6 +485,26 @@ impl HabitsView {
                 cx.notify();
             });
         });
+    }
+
+    fn any_form_input_focused(&self, window: &Window, cx: &App) -> bool {
+        [&self.name_input, &self.emoji_input]
+            .into_iter()
+            .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    fn copy_selected_habit(&mut self, cx: &mut Context<Self>) {
+        let Some(habit) = self.selected_habit() else {
+            return;
+        };
+        let text = if habit.emoji.trim().is_empty() {
+            habit.name.clone()
+        } else {
+            format!("{}\t{}", habit.emoji, habit.name)
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.status = "Copied selected habit".into();
+        cx.notify();
     }
 
     fn add_habit(&mut self, cx: &mut Context<Self>) {

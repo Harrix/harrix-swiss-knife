@@ -389,6 +389,7 @@ pub(crate) struct FinanceView {
     reports_w: f32,
     split_drag: Option<crate::splitter::Drag>,
     _f1_help: Subscription,
+    _keys: Subscription,
 }
 
 impl FinanceView {
@@ -565,6 +566,30 @@ impl FinanceView {
             }
         })
         .detach();
+        cx.subscribe_in(&description_input, window, |this, _, event, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.add_transaction(cx);
+            }
+        })
+        .detach();
+        cx.subscribe_in(&amount_input, window, |this, _, event, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.add_transaction(cx);
+            }
+        })
+        .detach();
+        cx.subscribe_in(&date_input, window, |this, _, event, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.add_transaction(cx);
+            }
+        })
+        .detach();
+        cx.subscribe_in(&tag_input, window, |this, _, event, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.add_transaction(cx);
+            }
+        })
+        .detach();
         let db_path = resolve_finance_db_path(&project_root);
         let config = crate::config::load_app_config(&project_root);
         let tx_limit = config
@@ -717,9 +742,38 @@ impl FinanceView {
                 cx,
                 window,
                 "Finance tracker",
-                crate::app_menu::tracker_shortcuts(&[]),
+                crate::app_menu::tracker_shortcuts(&[
+                    (
+                        "Receipt",
+                        "Ctrl+V",
+                        "Paste clipboard image into Add with AI when no form field is focused",
+                    ),
+                ]),
                 |this: &Self| this.dark,
             ),
+            _keys: {
+                let handle = window.window_handle();
+                cx.observe_keystrokes(move |this, event, window, cx| {
+                    if window.window_handle() != handle {
+                        return;
+                    }
+                    let key = event.keystroke.key.as_str();
+                    let mods = &event.keystroke.modifiers;
+                    if key == "c" && mods.control && !mods.alt && !mods.shift {
+                        if this.any_form_input_focused(window, cx) {
+                            return;
+                        }
+                        this.copy_selected_tx(cx);
+                        return;
+                    }
+                    if key == "v" && mods.control && !mods.alt && !mods.shift {
+                        if this.any_form_input_focused(window, cx) {
+                            return;
+                        }
+                        this.paste_receipt(cx);
+                    }
+                })
+            },
         };
         view.bind_tx_scroll(cx);
         view.reload_all(window, cx);
@@ -1742,6 +1796,55 @@ impl FinanceView {
         } else {
             self.status = parts.join(" · ");
         }
+    }
+
+    fn any_form_input_focused(&self, window: &Window, cx: &App) -> bool {
+        [
+            &self.description_input,
+            &self.amount_input,
+            &self.date_input,
+            &self.tag_input,
+            &self.search_input,
+            &self.filter_from,
+            &self.filter_to,
+            &self.exchange_from_amount,
+            &self.exchange_to_amount,
+            &self.exchange_rate,
+            &self.exchange_fee,
+            &self.exchange_desc,
+            &self.exchange_date,
+            &self.rates_from,
+            &self.rates_to,
+            &self.rate_days,
+            &self.rate_update_date,
+            &self.rate_update_value,
+            &self.chart_from,
+            &self.chart_to,
+            &self.compare_input,
+        ]
+        .into_iter()
+        .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    fn copy_selected_tx(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_tx else {
+            return;
+        };
+        let Some(row) = self.transactions.iter().find(|row| row.id == id) else {
+            return;
+        };
+        let text = format!(
+            "{}\t{}\t{}\t{}\t{}\t{}",
+            row.day(),
+            row.description,
+            format_amount(row.amount_major(), true, 2),
+            row.category_name,
+            row.currency_code,
+            row.tag
+        );
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.status = "Copied selected transaction".into();
+        cx.notify();
     }
 
     fn add_transaction(&mut self, cx: &mut Context<Self>) {

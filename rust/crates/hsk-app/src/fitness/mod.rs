@@ -430,6 +430,7 @@ struct FitnessView {
     catalog_w: f32,
     split_drag: Option<crate::splitter::Drag>,
     _f1_help: Subscription,
+    _keys: Subscription,
 }
 
 #[derive(Clone)]
@@ -560,6 +561,12 @@ impl FitnessView {
         cx.subscribe(&process_search, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.reload_process(cx);
+            }
+        })
+        .detach();
+        cx.subscribe_in(&count_input, window, |this, _, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.add_set(window, cx);
             }
         })
         .detach();
@@ -711,6 +718,22 @@ impl FitnessView {
                 ]),
                 |this: &Self| this.dark,
             ),
+            _keys: {
+                let handle = window.window_handle();
+                cx.observe_keystrokes(move |this, event, window, cx| {
+                    if window.window_handle() != handle {
+                        return;
+                    }
+                    let key = event.keystroke.key.as_str();
+                    let mods = &event.keystroke.modifiers;
+                    if key == "c" && mods.control && !mods.alt && !mods.shift {
+                        if this.any_form_input_focused(window, cx) {
+                            return;
+                        }
+                        this.copy_selected_process(cx);
+                    }
+                })
+            },
         };
         view.bind_process_scroll(cx);
         view.reload_all(window, cx);
@@ -1552,6 +1575,42 @@ impl FitnessView {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
+    }
+
+    fn any_form_input_focused(&self, window: &Window, cx: &App) -> bool {
+        [
+            &self.count_input,
+            &self.date_input,
+            &self.exercise_filter,
+            &self.process_search,
+            &self.filter_from,
+            &self.filter_to,
+            &self.chart_from,
+            &self.chart_to,
+            &self.compare_input,
+            &self.weight_value,
+        ]
+        .into_iter()
+        .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    fn copy_selected_process(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_process else {
+            return;
+        };
+        let Some(row) = self.process.iter().find(|row| row.id == id) else {
+            return;
+        };
+        let text = format!(
+            "{}\t{}\t{}\t{}",
+            row.day(),
+            row.exercise_name,
+            row.type_name,
+            row.quantity_label()
+        );
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.status = "Copied selected set".into();
+        cx.notify();
     }
 
     fn add_set(&mut self, window: &mut Window, cx: &mut Context<Self>) {

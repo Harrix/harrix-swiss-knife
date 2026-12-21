@@ -291,6 +291,7 @@ pub(crate) struct FoodView {
     stats_w: f32,
     split_drag: Option<crate::splitter::Drag>,
     _f1_help: Subscription,
+    _keys: Subscription,
 }
 
 #[derive(Clone)]
@@ -393,21 +394,30 @@ impl FoodView {
             )
         });
 
-        cx.subscribe(&name_input, |_, _, event: &InputEvent, cx| {
+        cx.subscribe_in(&name_input, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
             }
-        })
-        .detach();
-        cx.subscribe(&weight_input, |_, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.add_log(window, cx);
             }
         })
         .detach();
-        cx.subscribe(&kcal_input, |_, _, event: &InputEvent, cx| {
+        cx.subscribe_in(&weight_input, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
+            }
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.add_log(window, cx);
+            }
+        })
+        .detach();
+        cx.subscribe_in(&kcal_input, window, |this, _, event, window, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.add_log(window, cx);
             }
         })
         .detach();
@@ -524,6 +534,22 @@ impl FoodView {
                 crate::app_menu::tracker_shortcuts(&[]),
                 |this: &Self| this.dark,
             ),
+            _keys: {
+                let handle = window.window_handle();
+                cx.observe_keystrokes(move |this, event, window, cx| {
+                    if window.window_handle() != handle {
+                        return;
+                    }
+                    let key = event.keystroke.key.as_str();
+                    let mods = &event.keystroke.modifiers;
+                    if key == "c" && mods.control && !mods.alt && !mods.shift {
+                        if this.any_form_input_focused(window, cx) {
+                            return;
+                        }
+                        this.copy_selected_log(cx);
+                    }
+                })
+            },
         };
         view.bind_log_scroll(cx);
         view.reload_all(cx);
@@ -978,6 +1004,41 @@ impl FoodView {
                 input.set_value(format!("{kcal:.1}"), window, cx);
             });
         }
+        cx.notify();
+    }
+
+    fn any_form_input_focused(&self, window: &Window, cx: &App) -> bool {
+        [
+            &self.name_input,
+            &self.weight_input,
+            &self.kcal_input,
+            &self.date_input,
+            &self.catalog_search,
+            &self.filter_name,
+            &self.portion_weight,
+            &self.portion_kcal,
+        ]
+        .into_iter()
+        .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    fn copy_selected_log(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_log else {
+            return;
+        };
+        let Some(row) = self.log.iter().find(|row| row.id == id) else {
+            return;
+        };
+        let text = format!(
+            "{}\t{}\t{}\t{:.0}\t{}",
+            row.day(),
+            row.name,
+            row.weight.map(|w| format!("{w}")).unwrap_or_default(),
+            row.kcal(),
+            if row.is_drink { "drink" } else { "food" }
+        );
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.status = "Copied selected log row".into();
         cx.notify();
     }
 

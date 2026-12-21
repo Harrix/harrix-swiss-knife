@@ -533,6 +533,36 @@ impl IconsView {
         self.selected.as_deref().and_then(|id| self.snap.family(id))
     }
 
+    fn paste_from_clipboard(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.project_root(cx) else {
+            self.status = "No icons folder is open".into();
+            cx.notify();
+            return;
+        };
+        let sources = clipboard_vector_sources(cx);
+        if sources.is_empty() {
+            self.status =
+                "Clipboard has no SVG/AI/PDF/EPS files (or SVG text) to paste".into();
+            cx.notify();
+            return;
+        }
+        match crate::icons_catalog::paste_flat_vectors(&root, &sources) {
+            Ok((snap, count)) => {
+                self.apply_snap(snap, cx);
+                self.status = if count == 1 {
+                    "Pasted 1 vector file".into()
+                } else {
+                    format!("Pasted {count} vector files")
+                };
+                cx.notify();
+            }
+            Err(err) => {
+                self.status = format!("{err:#}");
+                cx.notify();
+            }
+        }
+    }
+
     fn copy_selected_file(&mut self, cx: &mut Context<Self>) {
         let Some(family) = self.selected_family() else {
             self.status = "Select an icon to copy".into();
@@ -638,6 +668,11 @@ impl IconsView {
         let mods = &event.keystroke.modifiers;
         if key == "c" && mods.control && !mods.alt && !mods.shift {
             self.copy_selected_file(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if key == "v" && mods.control && !mods.alt && !mods.shift {
+            self.paste_from_clipboard(cx);
             cx.stop_propagation();
             return;
         }
@@ -804,6 +839,13 @@ impl IconsView {
                             LucideIcon::Pin,
                             view.clone(),
                             |this, _, cx| this.pin_current(cx),
+                        ))
+                        .separator()
+                        .item(crate::app_menu::view_item(
+                            "Paste vectors from clipboard",
+                            LucideIcon::Clipboard,
+                            view.clone(),
+                            |this, _, cx| this.paste_from_clipboard(cx),
                         ));
                     let pinned_paths = pinned.clone();
                     let pinned_view = view.clone();
@@ -2386,6 +2428,58 @@ pub fn open_icons_window(
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
         Ok(handle)
     })
+}
+
+fn clipboard_vector_sources(cx: &App) -> Vec<PathBuf> {
+    let Some(item) = cx.read_from_clipboard() else {
+        return Vec::new();
+    };
+    let mut paths = Vec::new();
+    let mut svg_text: Option<String> = None;
+    for entry in item.entries() {
+        match entry {
+            ClipboardEntry::ExternalPaths(external) => {
+                paths.extend(external.paths().iter().cloned());
+            }
+            ClipboardEntry::String(text) => {
+                let trimmed = text.text.trim();
+                let lowered = trimmed.to_ascii_lowercase();
+                if lowered.starts_with("<svg") || lowered.starts_with("<?xml") {
+                    svg_text = Some(trimmed.to_string());
+                }
+            }
+            ClipboardEntry::Image(image) if image.format == ImageFormat::Svg => {
+                if let Ok(text) = std::str::from_utf8(&image.bytes) {
+                    let trimmed = text.trim();
+                    if !trimmed.is_empty() {
+                        svg_text = Some(trimmed.to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if !paths.is_empty() {
+        return paths;
+    }
+    let Some(text) = svg_text else {
+        return Vec::new();
+    };
+    let dir = std::env::temp_dir().join(format!(
+        "hsk-icons-paste-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    ));
+    if std::fs::create_dir_all(&dir).is_err() {
+        return Vec::new();
+    }
+    let target = dir.join("pasted-icon.svg");
+    if std::fs::write(&target, text).is_err() {
+        return Vec::new();
+    }
+    vec![target]
 }
 
 fn thumbs_cache_dir() -> PathBuf {

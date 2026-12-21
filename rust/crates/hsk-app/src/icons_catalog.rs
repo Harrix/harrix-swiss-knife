@@ -155,6 +155,50 @@ pub fn delete_family(project_root: &Path, family_id: &str) -> Result<IconsSnapsh
     snapshot(project_root, &root)
 }
 
+/// Copy vector files into the open flat icons folder (rename on collision).
+///
+/// Note repositories need the Add Vector Image dialog; this returns an error for them.
+pub fn paste_flat_vectors(project_root: &Path, sources: &[PathBuf]) -> Result<(IconsSnapshot, usize)> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    if is_note_repo(&root) {
+        anyhow::bail!(
+            "Paste into note libraries needs File → Add Vector Image… for each file"
+        );
+    }
+    let expanded = expand_vector_sources(sources);
+    if expanded.is_empty() {
+        anyhow::bail!("Clipboard has no SVG/AI/PDF/EPS files to paste");
+    }
+    let mut copied = 0usize;
+    for source in &expanded {
+        let Some(name) = source.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let stem = source
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("pasted-icon");
+        let suffix = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| format!(".{}", e.to_ascii_lowercase()))
+            .unwrap_or_else(|| ".svg".into());
+        let preferred = root.join(name);
+        let dest = if preferred.exists() {
+            unique_flat_dest(&root, stem, &suffix)
+        } else {
+            preferred
+        };
+        std::fs::copy(source, &dest)
+            .with_context(|| format!("Failed to copy {name}"))?;
+        copied += 1;
+    }
+    if copied == 0 {
+        anyhow::bail!("Clipboard has no SVG/AI/PDF/EPS files to paste");
+    }
+    Ok((snapshot(project_root, &root)?, copied))
+}
+
 /// Drop favorite markers for `ids` without toggling others.
 pub fn remove_favorites(project_root: &Path, ids: &[String]) -> Result<()> {
     let Some(root) = last_folder(project_root) else {
@@ -597,6 +641,56 @@ fn scan_flat(root: &Path) -> Result<Vec<RawFamily>> {
         });
     }
     Ok(families)
+}
+
+fn expand_vector_sources(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut raw = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            collect_flat(path, &mut raw);
+        } else if is_vector_file(path) {
+            raw.push(path.clone());
+        }
+    }
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for path in raw {
+        let key = path
+            .canonicalize()
+            .unwrap_or_else(|_| path.clone())
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        if seen.insert(key) {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn is_vector_file(path: &Path) -> bool {
+    path.is_file()
+        && matches!(
+            path.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .as_deref(),
+            Some("svg" | "ai" | "pdf" | "eps")
+        )
+}
+
+fn unique_flat_dest(dest_dir: &Path, stem: &str, suffix: &str) -> PathBuf {
+    let first = dest_dir.join(format!("{stem}_new{suffix}"));
+    if !first.exists() {
+        return first;
+    }
+    let mut index = 2usize;
+    loop {
+        let candidate = dest_dir.join(format!("{stem}_new{index}{suffix}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        index += 1;
+    }
 }
 
 fn collect_flat(dir: &Path, out: &mut Vec<PathBuf>) {
