@@ -564,7 +564,6 @@ impl HabitsView {
                         },
                         p.text,
                     ))
-                    .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
                         "hab-tabs",
                         ["Dashboard", "Habits", "Charts", "TickTick"],
@@ -604,7 +603,8 @@ impl HabitsView {
                                             })),
                                     ),
                             ),
-                    ),
+                    )
+                    .child(self.render_app_menus(cx)),
             )
     }
 

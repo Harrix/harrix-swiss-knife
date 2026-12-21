@@ -1948,7 +1948,6 @@ impl FinanceView {
                         },
                         p.text,
                     ))
-                    .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
                         "fin-tabs",
                         [
@@ -1977,7 +1976,8 @@ impl FinanceView {
                             cx.notify();
                         }),
                     ))
-                    .child(div().flex_1()),
+                    .child(div().flex_1())
+                    .child(self.render_app_menus(cx)),
             )
     }
 

@@ -1842,7 +1842,6 @@ impl FitnessView {
                         },
                         p.text,
                     ))
-                    .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
                         "fit-tabs",
                         [
@@ -1886,7 +1885,8 @@ impl FitnessView {
                                         this.reload_all(window, cx);
                                     })),
                             ),
-                    ),
+                    )
+                    .child(self.render_app_menus(cx)),
             )
     }
 

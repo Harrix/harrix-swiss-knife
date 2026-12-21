@@ -1316,7 +1316,6 @@ impl FoodView {
                         },
                         p.text,
                     ))
-                    .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_tabs(
                         "food-tabs",
                         ["Food", "Charts"],
@@ -1449,7 +1448,8 @@ impl FoodView {
                             .icon(LucideIcon::Camera)
                             .label("Open photos")
                             .on_click(cx.listener(|this, _, _, cx| this.open_photos(cx))),
-                    ),
+                    )
+                    .child(self.render_app_menus(cx)),
             )
     }
 

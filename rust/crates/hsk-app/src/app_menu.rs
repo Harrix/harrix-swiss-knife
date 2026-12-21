@@ -1,8 +1,8 @@
-//! Tracker File / Commands / Help menus on the caption row, left of the tabs.
+//! Tracker File / Commands / Help menus on the caption row, before the window buttons.
 //!
-//! Python moves the app `QMenuBar` onto the tab row with a vertical separator.
-//! These helpers draw the same chrome with GPUI popovers, regular-weight labels,
-//! hover switching, and Lucide colors from the Python menu.
+//! The left side keeps the icon, title, and tabs. These helpers draw the menu
+//! strip on the right with GPUI popovers, regular-weight labels, hover
+//! switching, and Lucide colors from the Python menu.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -302,6 +302,7 @@ impl RenderOnce for AppMenuBar {
                 cx.stop_propagation();
                 window.prevent_default();
             })
+            .child(div().w(px(1.)).h(px(18.)).mx_1().bg(rgb(0xDB_DB_DB)))
             .child(render_menu_button(
                 self.file,
                 file_open,
@@ -319,7 +320,6 @@ impl RenderOnce for AppMenuBar {
             .child(render_menu_button(
                 self.help, help_open, bar_state, window, cx,
             ))
-            .child(div().w(px(1.)).h(px(18.)).mx_1().bg(rgb(0xDB_DB_DB)))
     }
 }
 
@@ -365,6 +365,7 @@ fn render_menu_button(
         })
         .child(
             Popover::new(SharedString::from(format!("popover:{id}")))
+                .anchor(Anchor::TopRight)
                 .appearance(false)
                 .overlay_closable(false)
                 .open(open)
