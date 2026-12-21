@@ -1337,117 +1337,126 @@ impl FoodView {
                     ))
                     .child(div().flex_1())
                     .child(
-                        div()
-                            .flex_shrink_0()
-                            .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        h_flex()
+                            .id("food-caption-actions")
+                            .min_w_0()
+                            .flex_shrink(1.)
+                            .overflow_hidden()
+                            .gap_2()
+                            .items_center()
                             .child(
-                                Button::new("food-refresh")
-                                    .ghost()
-                                    .icon(LucideIcon::RefreshCw)
-                                    .tooltip("Refresh")
-                                    .on_click(cx.listener(|this, _, _, cx| this.reload_all(cx))),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Button::new("food-all")
-                                    .ghost()
-                                    .icon(LucideIcon::ChartColumn)
-                                    .label(if self.show_all {
-                                        "Show last records"
-                                    } else {
-                                        "Show all records"
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.show_all = !this.show_all;
-                                        this.reload_log(cx);
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Button::new("food-recipes")
-                                    .ghost()
-                                    .icon(LucideIcon::CookingPot)
-                                    .label("Recipes")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.show_recipes = !this.show_recipes;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Button::new("food-add-item")
-                                    .ghost()
-                                    .icon(LucideIcon::Plus)
-                                    .label("Add Food Item")
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.add_catalog_item(cx)),
+                                div()
+                                    .flex_shrink_0()
+                                    .occlude()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .child(
+                                        Button::new("food-refresh")
+                                            .ghost()
+                                            .icon(LucideIcon::RefreshCw)
+                                            .tooltip("Refresh")
+                                            .on_click(cx.listener(|this, _, _, cx| this.reload_all(cx))),
                                     ),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .occlude()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .child(
+                                        Button::new("food-all")
+                                            .ghost()
+                                            .icon(LucideIcon::ChartColumn)
+                                            .label(if self.show_all {
+                                                "Show last records"
+                                            } else {
+                                                "Show all records"
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.show_all = !this.show_all;
+                                                this.reload_log(cx);
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .occlude()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .child(
+                                        Button::new("food-recipes")
+                                            .ghost()
+                                            .icon(LucideIcon::CookingPot)
+                                            .label("Recipes")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.show_recipes = !this.show_recipes;
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .occlude()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .child(
+                                        Button::new("food-add-item")
+                                            .ghost()
+                                            .icon(LucideIcon::Plus)
+                                            .label("Add Food Item")
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.add_catalog_item(cx)),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                Button::new("food-save-item")
+                                    .ghost()
+                                    .icon(LucideIcon::Save)
+                                    .label("Save item")
+                                    .on_click(cx.listener(|this, _, _, cx| this.save_selected_item(cx))),
+                            )
+                            .child(
+                                Button::new("food-check")
+                                    .ghost()
+                                    .icon(LucideIcon::Search)
+                                    .label("Check")
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_check(cx))),
+                            )
+                            .child(
+                                Button::new("food-translate")
+                                    .ghost()
+                                    .icon(LucideIcon::Sparkles)
+                                    .label("Translate")
+                                    .on_click(cx.listener(|this, _, _, cx| this.translate_food_names(cx))),
+                            )
+                            .child(
+                                Button::new("food-export")
+                                    .ghost()
+                                    .icon(LucideIcon::Upload)
+                                    .label("Export CSV")
+                                    .on_click(cx.listener(|this, _, _, cx| this.export_log_csv(cx))),
+                            )
+                            .child(
+                                Button::new("food-export-json")
+                                    .ghost()
+                                    .icon(LucideIcon::Upload)
+                                    .label("Export JSON")
+                                    .on_click(cx.listener(|this, _, _, cx| this.export_log_json(cx))),
+                            )
+                            .child(
+                                Button::new("food-import-json")
+                                    .ghost()
+                                    .icon(LucideIcon::Download)
+                                    .label("Import JSON")
+                                    .on_click(cx.listener(|this, _, _, cx| this.import_log_json(cx))),
+                            )
+                            .child(
+                                Button::new("food-photos")
+                                    .ghost()
+                                    .icon(LucideIcon::Camera)
+                                    .label("Open photos")
+                                    .on_click(cx.listener(|this, _, _, cx| this.open_photos(cx))),
                             ),
-                    )
-                    .child(
-                        Button::new("food-save-item")
-                            .ghost()
-                            .icon(LucideIcon::Save)
-                            .label("Save item")
-                            .on_click(cx.listener(|this, _, _, cx| this.save_selected_item(cx))),
-                    )
-                    .child(
-                        Button::new("food-check")
-                            .ghost()
-                            .icon(LucideIcon::Search)
-                            .label("Check")
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_check(cx))),
-                    )
-                    .child(
-                        Button::new("food-translate")
-                            .ghost()
-                            .icon(LucideIcon::Sparkles)
-                            .label("Translate")
-                            .on_click(cx.listener(|this, _, _, cx| this.translate_food_names(cx))),
-                    )
-                    .child(
-                        Button::new("food-export")
-                            .ghost()
-                            .icon(LucideIcon::Upload)
-                            .label("Export CSV")
-                            .on_click(cx.listener(|this, _, _, cx| this.export_log_csv(cx))),
-                    )
-                    .child(
-                        Button::new("food-export-json")
-                            .ghost()
-                            .icon(LucideIcon::Upload)
-                            .label("Export JSON")
-                            .on_click(cx.listener(|this, _, _, cx| this.export_log_json(cx))),
-                    )
-                    .child(
-                        Button::new("food-import-json")
-                            .ghost()
-                            .icon(LucideIcon::Download)
-                            .label("Import JSON")
-                            .on_click(cx.listener(|this, _, _, cx| this.import_log_json(cx))),
-                    )
-                    .child(
-                        Button::new("food-photos")
-                            .ghost()
-                            .icon(LucideIcon::Camera)
-                            .label("Open photos")
-                            .on_click(cx.listener(|this, _, _, cx| this.open_photos(cx))),
                     )
                     .child(self.render_app_menus(cx)),
             )

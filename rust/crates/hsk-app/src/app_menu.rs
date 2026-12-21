@@ -1,4 +1,4 @@
-//! Tracker File / Commands / Help menus on the caption row, before the window buttons.
+//! App menus on the caption row, before the window buttons.
 //!
 //! The left side keeps the icon, title, and tabs. These helpers draw the menu
 //! strip on the right with GPUI popovers, regular-weight labels, hover
@@ -47,11 +47,12 @@ pub fn menu_bar(
     commands: AppMenuButton,
     help: AppMenuButton,
 ) -> impl IntoElement {
-    AppMenuBar {
-        file,
-        commands,
-        help,
-    }
+    menu_bar_items(vec![file, commands, help])
+}
+
+/// Caption menu strip for any number of top-level menus.
+pub fn menu_bar_items(items: Vec<AppMenuButton>) -> impl IntoElement {
+    AppMenuBar { items }
 }
 
 /// Compact menu-bar button that opens `build`.
@@ -72,6 +73,13 @@ pub fn menu_icon(icon: LucideIcon) -> Icon {
     Icon::new(icon).text_color(lucide_menu_color(icon))
 }
 
+/// Neutral Lucide icon matching Python `neutral_lucide_color`.
+pub fn menu_icon_neutral(icon: LucideIcon) -> Icon {
+    let dark = MENU_DARK.get();
+    let hex = if dark { 0xE8_EA_ED } else { 0x12_2A_3A };
+    Icon::new(icon).text_color(rgb(hex))
+}
+
 /// Menu row that runs `run` on the host view.
 pub fn view_item<V: 'static>(
     label: impl Into<SharedString>,
@@ -81,6 +89,20 @@ pub fn view_item<V: 'static>(
 ) -> PopupMenuItem {
     PopupMenuItem::new(label)
         .icon(menu_icon(icon))
+        .on_click(move |_, window, cx| {
+            let _ = view.update(cx, |this, cx| run(this, window, cx));
+        })
+}
+
+/// Menu row with the neutral Beat Saber Sync/Saves icon color.
+pub fn view_item_neutral<V: 'static>(
+    label: impl Into<SharedString>,
+    icon: LucideIcon,
+    view: Entity<V>,
+    run: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+) -> PopupMenuItem {
+    PopupMenuItem::new(label)
+        .icon(menu_icon_neutral(icon))
         .on_click(move |_, window, cx| {
             let _ = view.update(cx, |this, cx| run(this, window, cx));
         })
@@ -275,9 +297,7 @@ impl Render for TextDialog {
 
 #[derive(IntoElement)]
 struct AppMenuBar {
-    file: AppMenuButton,
-    commands: AppMenuButton,
-    help: AppMenuButton,
+    items: Vec<AppMenuButton>,
 }
 
 impl RenderOnce for AppMenuBar {
@@ -286,10 +306,7 @@ impl RenderOnce for AppMenuBar {
         let bar_state =
             window.use_keyed_state("app-menu-bar", cx, |_, _| AppMenuBarState::default());
         let open = bar_state.read(cx).open;
-        let file_open = open == Some(self.file.id);
-        let commands_open = open == Some(self.commands.id);
-        let help_open = open == Some(self.help.id);
-        div()
+        let mut bar = div()
             .id("app-menu-bar")
             .h(px(CAPTION_ROW_PX))
             .flex()
@@ -302,24 +319,18 @@ impl RenderOnce for AppMenuBar {
                 cx.stop_propagation();
                 window.prevent_default();
             })
-            .child(div().w(px(1.)).h(px(18.)).mx_1().bg(rgb(0xDB_DB_DB)))
-            .child(render_menu_button(
-                self.file,
-                file_open,
+            .child(div().w(px(1.)).h(px(18.)).mx_1().bg(rgb(0xDB_DB_DB)));
+        for item in self.items {
+            let is_open = open == Some(item.id);
+            bar = bar.child(render_menu_button(
+                item,
+                is_open,
                 bar_state.clone(),
                 window,
                 cx,
-            ))
-            .child(render_menu_button(
-                self.commands,
-                commands_open,
-                bar_state.clone(),
-                window,
-                cx,
-            ))
-            .child(render_menu_button(
-                self.help, help_open, bar_state, window, cx,
-            ))
+            ));
+        }
+        bar
     }
 }
 

@@ -1,7 +1,8 @@
 //! GPUI Vector Icons browser with a native catalog and rustyfiles-like chrome.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
@@ -549,6 +550,223 @@ impl IconsView {
         crate::text_result::show_text(cx, self.dark, "Pinned folders", &text);
     }
 
+    fn reveal_current(&mut self, cx: &mut Context<Self>) {
+        if self.snap.root.is_empty() {
+            self.status = "No icons folder is open.".into();
+            cx.notify();
+            return;
+        }
+        if let Err(err) = crate::icons_catalog::reveal(Path::new(&self.snap.root)) {
+            self.status = format!("Reveal failed: {err}");
+            cx.notify();
+        }
+    }
+
+    fn copy_current_path(&mut self, cx: &mut Context<Self>) {
+        if self.snap.root.is_empty() {
+            self.status = "No icons folder is open.".into();
+            cx.notify();
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(self.snap.root.clone()));
+        self.status = format!("Copied `{}`", self.snap.root);
+        cx.notify();
+    }
+
+    fn open_thumbs_cache(&mut self, cx: &mut Context<Self>) {
+        let path = thumbs_cache_dir();
+        if let Err(err) = std::fs::create_dir_all(&path) {
+            self.status = format!("Cache folder failed: {err}");
+            cx.notify();
+            return;
+        }
+        if let Err(err) = crate::icons_catalog::reveal(&path) {
+            self.status = format!("Open cache failed: {err}");
+            cx.notify();
+            return;
+        }
+        self.status = format!("Opened `{}`", path.display());
+        cx.notify();
+    }
+
+    fn show_cache_stats(&self, cx: &mut Context<Self>) {
+        crate::text_result::show_text(cx, self.dark, "Cache statistics", &thumbs_cache_stats());
+    }
+
+    fn render_app_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let dark = self.dark;
+        let root = self.project_root(cx).unwrap_or_default();
+        let pinned = self.snap.pinned.clone();
+        let recent = self.snap.recent.clone();
+        crate::app_menu::menu_bar_items(vec![
+            crate::app_menu::menu_button("icons-menu-file", "File", {
+                let view = view.clone();
+                let root = root.clone();
+                move |menu, window, cx| {
+                    let mut menu = menu
+                        .item(crate::app_menu::view_item(
+                            "Open folder…",
+                            LucideIcon::FolderOpen,
+                            view.clone(),
+                            |this, _, cx| this.pick_folder(cx),
+                        ))
+                        .item(crate::app_menu::view_item(
+                            "Reveal current folder in File Explorer",
+                            LucideIcon::FolderOpen,
+                            view.clone(),
+                            |this, _, cx| this.reveal_current(cx),
+                        ))
+                        .item(crate::app_menu::view_item(
+                            "Copy path to current folder",
+                            LucideIcon::Copy,
+                            view.clone(),
+                            |this, _, cx| this.copy_current_path(cx),
+                        ))
+                        .item(crate::app_menu::view_item(
+                            "Pin current folder",
+                            LucideIcon::Pin,
+                            view.clone(),
+                            |this, _, cx| this.pin_current(cx),
+                        ));
+                    let pinned_paths = pinned.clone();
+                    let pinned_view = view.clone();
+                    menu = menu.submenu_with_icon(
+                        Some(crate::app_menu::menu_icon(LucideIcon::Pin)),
+                        "Pinned folders",
+                        window,
+                        cx,
+                        move |mut submenu, _, _| {
+                            if pinned_paths.is_empty() {
+                                submenu = submenu.item(PopupMenuItem::new("(none)").disabled(true));
+                            } else {
+                                for path in &pinned_paths {
+                                    let open = path.clone();
+                                    let view = pinned_view.clone();
+                                    submenu = submenu.item(
+                                        PopupMenuItem::new(library_menu_label(path))
+                                            .icon(crate::app_menu::menu_icon(LucideIcon::Folder))
+                                            .on_click(move |_, _, cx| {
+                                                let _ = view.update(cx, |this, cx| {
+                                                    this.open_path(&open, cx);
+                                                });
+                                            }),
+                                    );
+                                }
+                            }
+                            let manage_view = pinned_view.clone();
+                            submenu.separator().item(
+                                PopupMenuItem::new("Manage pinned folders…")
+                                    .icon(crate::app_menu::menu_icon(LucideIcon::FolderCog))
+                                    .on_click(move |_, _, cx| {
+                                        let _ = manage_view.update(cx, |this, cx| this.manage_pinned(cx));
+                                    }),
+                            )
+                        },
+                    );
+                    let recent_paths = recent.clone();
+                    let recent_view = view.clone();
+                    menu = menu.submenu_with_icon(
+                        Some(crate::app_menu::menu_icon(LucideIcon::Clock)),
+                        "Recent folders",
+                        window,
+                        cx,
+                        move |mut submenu, _, _| {
+                            if recent_paths.is_empty() {
+                                submenu.item(PopupMenuItem::new("(empty)").disabled(true))
+                            } else {
+                                for path in &recent_paths {
+                                    let open = path.clone();
+                                    let view = recent_view.clone();
+                                    submenu = submenu.item(
+                                        PopupMenuItem::new(library_menu_label(path))
+                                            .icon(crate::app_menu::menu_icon(LucideIcon::Folder))
+                                            .on_click(move |_, _, cx| {
+                                                let _ = view.update(cx, |this, cx| {
+                                                    this.open_path(&open, cx);
+                                                });
+                                            }),
+                                    );
+                                }
+                                submenu
+                            }
+                        },
+                    );
+                    menu.separator()
+                        .item(crate::app_menu::view_item(
+                            "Refresh catalog",
+                            LucideIcon::RefreshCw,
+                            view.clone(),
+                            |this, _, cx| this.refresh(cx),
+                        ))
+                        .separator()
+                        .item(crate::app_menu::view_item(
+                            "Check images",
+                            LucideIcon::Construction,
+                            view.clone(),
+                            |this, _, cx| this.run_icons_job(false, cx),
+                        ))
+                        .item(crate::app_menu::view_item(
+                            "Beautify and optimize icons",
+                            LucideIcon::Gem,
+                            view.clone(),
+                            |this, _, cx| this.run_icons_job(true, cx),
+                        ))
+                        .separator()
+                        .item(crate::app_menu::view_item(
+                            "Open thumbs cache",
+                            LucideIcon::FolderOpen,
+                            view.clone(),
+                            |this, _, cx| this.open_thumbs_cache(cx),
+                        ))
+                        .item(crate::app_menu::view_item(
+                            "Cache statistics",
+                            LucideIcon::ChartColumn,
+                            view.clone(),
+                            |this, _, cx| this.show_cache_stats(cx),
+                        ))
+                        .separator()
+                        .item(crate::app_menu::app_item("Settings", LucideIcon::Settings, {
+                            let root = root.clone();
+                            move |_, cx| {
+                                crate::dev::settings::open_for_app(
+                                    cx,
+                                    root.clone(),
+                                    dark,
+                                    "icons",
+                                    "Vector Icons settings",
+                                );
+                            }
+                        }))
+                        .item(crate::app_menu::app_item("Exit", LucideIcon::LogOut, |_, _| {
+                            hsk_win::hide_gpui_window(WINDOW_TITLE);
+                        }))
+                }
+            }),
+            crate::app_menu::menu_button("icons-menu-help", "Help", {
+                let root = root.clone();
+                move |menu, _, _| {
+                    crate::app_menu::help_menu(
+                        menu,
+                        "Vector Icons",
+                        "Browse and drag SVG/AI/PDF/EPS icon folders (Harrix-Vector-Icons or flat dumps).",
+                        [
+                            "Grid\tCtrl+C\tCopy selected icon file(s) to the clipboard",
+                            "Grid\tCtrl+V\tPaste SVG/AI/PDF/EPS files or SVG text into the open folder",
+                            "Grid\tDelete\tDelete selected icons",
+                            "Grid\tCtrl+D\tToggle favorites for selected icons",
+                            "Grid\tCtrl+Shift+F\tToggle favorites for selected icons",
+                            "Help\tF1\tShow this keyboard shortcuts help",
+                        ]
+                        .join("\n"),
+                        root.clone(),
+                        dark,
+                    )
+                }
+            }),
+        ])
+    }
+
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
@@ -608,7 +826,8 @@ impl IconsView {
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
                             ),
-                    ),
+                    )
+                    .child(self.render_app_menus(cx)),
             )
     }
 
@@ -1799,4 +2018,44 @@ pub fn open_icons_window(
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
         Ok(handle)
     })
+}
+
+fn thumbs_cache_dir() -> PathBuf {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        PathBuf::from(local)
+            .join("HarrixSwissKnife")
+            .join("vector_icons_thumbs")
+    } else {
+        PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default())
+            .join(".cache")
+            .join("HarrixSwissKnife")
+            .join("vector_icons_thumbs")
+    }
+}
+
+fn thumbs_cache_stats() -> String {
+    let dir = thumbs_cache_dir();
+    let mut png_files = 0usize;
+    let mut total_bytes = 0u64;
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("png") || !path.is_file() {
+                continue;
+            }
+            png_files += 1;
+            if let Ok(meta) = path.metadata() {
+                total_bytes += meta.len();
+            }
+        }
+    }
+    let meta_entries = std::fs::read_to_string(dir.join("meta.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| value.as_object().map(serde_json::Map::len))
+        .unwrap_or(0);
+    format!(
+        "Cache folder: {}\nPNG files: {png_files}\nTotal size: {total_bytes} bytes\nMeta entries: {meta_entries}\nThumb size: 160 px\nFormat version: 6",
+        dir.display()
+    )
 }

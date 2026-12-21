@@ -16,7 +16,6 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -435,100 +434,178 @@ impl BeatSaberView {
                             cx.notify();
                         }),
                     ))
-                    .child(div().flex_1()),
+                    .child(div().flex_1())
+                    .child(self.render_app_menus(cx)),
             )
     }
 
-    fn render_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_app_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity();
-        h_flex()
-            .gap_1()
-            .px_3()
-            .pt_1()
-            .child(menu_button("File", view.clone(), |menu, view| {
-                menu.item(PopupMenuItem::new("Exit").icon(LucideIcon::LogOut).on_click({
-                    let view = view.clone();
-                    move |_, window, cx| {
-                        let _ = view.update(cx, |_, cx| cx.notify());
-                        window.remove_window();
-                    }
-                }))
-            }))
-            .child(menu_button("Sync", view.clone(), |menu, view| {
-                menu.item(action_item("Sync from PC", LucideIcon::Monitor, view.clone(), |this, cx| {
-                    let root = this.project_root.clone();
-                    this.run_job("Syncing Beat Saber clears from PC…", cx, move |_, db_path| {
-                        let player = pc_saves_dir().join("PlayerData.dat");
-                        if !player.is_file() {
-                            return format!("PlayerData.dat not found:\n{}", player.display());
-                        }
-                        ingest_player_data(&root, &db_path, &player, "pc", "sync from PC", None, None).message
-                    });
-                }))
-                .item(action_item("Sync from Quest", LucideIcon::Monitor, view.clone(), |this, cx| {
-                    this.sync_from_quest(cx);
-                }))
-                .item(action_item("Import PC places…", LucideIcon::Image, view.clone(), |this, cx| {
-                    this.import_pc_places(cx);
-                }))
-                .item(action_item("Import Quest places…", LucideIcon::Camera, view.clone(), |this, cx| {
-                    this.import_quest_places(cx);
-                }))
-                .item(action_item("Import backups…", LucideIcon::FolderInput, view.clone(), |this, cx| {
-                    let root = this.project_root.clone();
-                    this.run_job("Importing Beat Saber backups…", cx, move |_, db_path| {
-                        let config = crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
-                        ingest_backup_folder(&root, &db_path, &backup_root(&config)).message
-                    });
-                }))
-                .item(action_item("Refresh catalog", LucideIcon::Library, view.clone(), |this, cx| {
-                    let root = this.project_root.clone();
-                    this.run_job("Refreshing catalog…", cx, move |_, db_path| {
-                        seed_official_catalog(&root, &db_path).message
-                    });
-                }))
-                .item(action_item("Download song covers…", LucideIcon::Image, view.clone(), |this, cx| {
-                    this.run_job("Downloading song covers…", cx, |_, db_path| {
-                        let db = BeatSaberDb::open(db_path, 3);
-                        download_missing_covers(&db).message
-                    });
-                }))
-                .item(action_item("Refresh views", LucideIcon::RefreshCw, view.clone(), |this, cx| {
-                    this.reload_all();
-                    this.status = "Views refreshed.".into();
-                    cx.notify();
-                }))
-            }))
-            .child(menu_button("Saves", view.clone(), |menu, view| {
-                menu.item(action_item("Export from PC…", LucideIcon::HardDrive, view.clone(), |this, cx| {
-                    let root = this.project_root.clone();
-                    this.run_job("Exporting PC saves…", cx, move |_, db_path| {
-                        let config = crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
-                        export_pc_saves(&root, &db_path, &config).message
-                    });
-                }))
-                .item(action_item("Export from Quest…", LucideIcon::Upload, view.clone(), |this, cx| {
-                    this.export_quest(cx);
-                }))
-                .item(action_item("Import to PC…", LucideIcon::HardDrive, view.clone(), |this, cx| {
-                    this.import_save_zip(cx, false);
-                }))
-                .item(action_item("Import to Quest…", LucideIcon::Download, view.clone(), |this, cx| {
-                    this.import_save_zip(cx, true);
-                }))
-                .item(action_item("Backup DB", LucideIcon::Database, view.clone(), |this, cx| {
-                    let root = this.project_root.clone();
-                    this.run_job("Backing up Beat Saber database…", cx, move |_, db_path| {
-                        let config = crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
-                        backup_database(&db_path, &config).message
-                    });
-                }))
-            }))
-            .child(menu_button("Help", view, |menu, _view| {
-                menu.item(PopupMenuItem::new("About").icon(LucideIcon::Info).on_click(|_, _, cx| {
-                    crate::show_or_open_about_window(cx);
-                }))
-            }))
+        let dark = self.dark;
+        let root = self.project_root.clone();
+        let db_path = Some(self.db.path.clone());
+        crate::app_menu::menu_bar_items(vec![
+            crate::app_menu::menu_button("bs-menu-file", "File", {
+                let root = root.clone();
+                move |menu, _, _| {
+                    crate::app_menu::file_menu(
+                        menu,
+                        Vec::new(),
+                        db_path.clone(),
+                        "beat_saber",
+                        "Beat Saber tracker settings",
+                        root.clone(),
+                        dark,
+                        |_cx| {
+                            hsk_win::hide_gpui_window(WINDOW_TITLE);
+                        },
+                    )
+                }
+            }),
+            crate::app_menu::menu_button("bs-menu-sync", "Sync", {
+                let view = view.clone();
+                move |menu, _, _| {
+                    menu.item(crate::app_menu::view_item_neutral(
+                        "Sync from PC",
+                        LucideIcon::Monitor,
+                        view.clone(),
+                        |this, _, cx| {
+                            let root = this.project_root.clone();
+                            this.run_job("Syncing Beat Saber clears from PC…", cx, move |_, db_path| {
+                                let player = pc_saves_dir().join("PlayerData.dat");
+                                if !player.is_file() {
+                                    return format!("PlayerData.dat not found:\n{}", player.display());
+                                }
+                                ingest_player_data(&root, &db_path, &player, "pc", "sync from PC", None, None)
+                                    .message
+                            });
+                        },
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Sync from Quest",
+                        LucideIcon::RectangleGoggles,
+                        view.clone(),
+                        |this, _, cx| this.sync_from_quest(cx),
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Import PC places…",
+                        LucideIcon::ImageUp,
+                        view.clone(),
+                        |this, _, cx| this.import_pc_places(cx),
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Import Quest places…",
+                        LucideIcon::Camera,
+                        view.clone(),
+                        |this, _, cx| this.import_quest_places(cx),
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Import backups…",
+                        LucideIcon::FolderInput,
+                        view.clone(),
+                        |this, _, cx| {
+                            let root = this.project_root.clone();
+                            this.run_job("Importing Beat Saber backups…", cx, move |_, db_path| {
+                                let config = crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
+                                ingest_backup_folder(&root, &db_path, &backup_root(&config)).message
+                            });
+                        },
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Refresh catalog",
+                        LucideIcon::Library,
+                        view.clone(),
+                        |this, _, cx| {
+                            let root = this.project_root.clone();
+                            this.run_job("Refreshing catalog…", cx, move |_, db_path| {
+                                seed_official_catalog(&root, &db_path).message
+                            });
+                        },
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Download song covers…",
+                        LucideIcon::ImageDown,
+                        view.clone(),
+                        |this, _, cx| {
+                            this.run_job("Downloading song covers…", cx, |_, db_path| {
+                                let db = BeatSaberDb::open(db_path, 3);
+                                download_missing_covers(&db).message
+                            });
+                        },
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Refresh views",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, _, cx| {
+                            this.reload_all();
+                            this.status = "Views refreshed.".into();
+                            cx.notify();
+                        },
+                    ))
+                }
+            }),
+            crate::app_menu::menu_button("bs-menu-saves", "Saves", {
+                let view = view.clone();
+                move |menu, _, _| {
+                    menu.item(crate::app_menu::view_item_neutral(
+                        "Export from PC…",
+                        LucideIcon::HardDriveUpload,
+                        view.clone(),
+                        |this, _, cx| {
+                            let root = this.project_root.clone();
+                            this.run_job("Exporting PC saves…", cx, move |_, db_path| {
+                                let config = crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
+                                export_pc_saves(&root, &db_path, &config).message
+                            });
+                        },
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Export from Quest…",
+                        LucideIcon::Upload,
+                        view.clone(),
+                        |this, _, cx| this.export_quest(cx),
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Import to PC…",
+                        LucideIcon::HardDriveDownload,
+                        view.clone(),
+                        |this, _, cx| this.import_save_zip(cx, false),
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Import to Quest…",
+                        LucideIcon::Download,
+                        view.clone(),
+                        |this, _, cx| this.import_save_zip(cx, true),
+                    ))
+                    .item(crate::app_menu::view_item_neutral(
+                        "Backup DB",
+                        LucideIcon::DatabaseBackup,
+                        view.clone(),
+                        |this, _, cx| {
+                            let root = this.project_root.clone();
+                            this.run_job("Backing up Beat Saber database…", cx, move |_, db_path| {
+                                let config = crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
+                                backup_database(&db_path, &config).message
+                            });
+                        },
+                    ))
+                }
+            }),
+            crate::app_menu::menu_button("bs-menu-help", "Help", {
+                let root = root.clone();
+                move |menu, _, _| {
+                    crate::app_menu::help_menu(
+                        menu,
+                        "Beat Saber tracker",
+                        "Compare PC/Quest ranks, find missing difficulties, and backup local saves.",
+                        crate::app_menu::tracker_shortcuts(&[]),
+                        root.clone(),
+                        dark,
+                    )
+                }
+            }),
+        ])
     }
 
     fn sync_from_quest(&mut self, cx: &mut Context<Self>) {
@@ -1443,15 +1520,6 @@ impl Render for BeatSaberView {
             .size_full()
             .bg(p.window_bg)
             .child(self.render_titlebar(window, cx))
-            .child(
-                h_flex()
-                    .w_full()
-                    .px_3()
-                    .pt_1()
-                    .items_center()
-                    .child(div().flex_1())
-                    .child(self.render_menus(cx)),
-            )
             .when(self.page != Page::Charts, |el| el.child(self.render_header(cx)))
             .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
     }
@@ -1768,27 +1836,6 @@ fn status_color(kind: &str, p: &Palette) -> Hsla {
         "missing" => p.text_secondary,
         _ => p.text,
     }
-}
-
-fn menu_button(
-    label: &'static str,
-    view: Entity<BeatSaberView>,
-    build: impl Fn(gpui_kit::component::menu::PopupMenu, Entity<BeatSaberView>) -> gpui_kit::component::menu::PopupMenu + 'static,
-) -> impl IntoElement {
-    Button::new(SharedString::from(format!("menu-{label}")))
-        .label(label)
-        .dropdown_menu(move |menu, _, _| build(menu, view.clone()))
-}
-
-fn action_item(
-    label: &'static str,
-    icon: LucideIcon,
-    view: Entity<BeatSaberView>,
-    run: impl Fn(&mut BeatSaberView, &mut Context<BeatSaberView>) + 'static,
-) -> PopupMenuItem {
-    PopupMenuItem::new(label).icon(icon).on_click(move |_, _, cx| {
-        let _ = view.update(cx, |this, cx| run(this, cx));
-    })
 }
 
 fn raster_file(path: &Path) -> Option<Arc<RenderImage>> {
