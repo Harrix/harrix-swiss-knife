@@ -253,8 +253,7 @@ impl BeatSaberView {
         }
     }
 
-    fn reload_all(&mut self) {
-        self.summary = self.db.summary_stats(&self.clear_goal);
+    fn reload_albums(&mut self) {
         self.packs = self.db.list_packs();
         if self.selected_pack.is_none() {
             self.selected_pack = self.packs.first().map(|pack| pack.pack.clone());
@@ -263,8 +262,15 @@ impl BeatSaberView {
             self.pack_songs = self.db.list_pack_songs(&pack);
             self.ensure_pack_covers(&pack);
         }
-        self.reload_scores_text("");
-        self.reload_charts();
+    }
+
+    fn reload_all(&mut self) {
+        self.summary = self.db.summary_stats(&self.clear_goal);
+        match self.page {
+            Page::Albums => self.reload_albums(),
+            Page::Scores => self.reload_scores_text(""),
+            Page::Charts => self.reload_charts(),
+        }
     }
 
     fn reload_scores(&mut self, cx: &App) {
@@ -430,11 +436,11 @@ impl BeatSaberView {
                                 2 => Page::Charts,
                                 _ => Page::Albums,
                             };
-                            if this.page == Page::Scores {
-                                this.reload_scores(cx);
-                            }
-                            if this.page == Page::Charts {
-                                this.reload_charts();
+                            this.summary = this.db.summary_stats(&this.clear_goal);
+                            match this.page {
+                                Page::Albums => this.reload_albums(),
+                                Page::Scores => this.reload_scores(cx),
+                                Page::Charts => this.reload_charts(),
                             }
                             cx.notify();
                         }),

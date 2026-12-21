@@ -81,10 +81,17 @@ pub fn seed_official_catalog(project_root: &Path, db_path: &Path) -> IngestResul
             message: "Official catalog is empty.".into(),
         };
     };
-    let Ok(conn) = Connection::open(db_path) else {
+    let Ok(mut conn) = Connection::open(db_path) else {
         return IngestResult {
             ok: false,
             message: "Could not open Beat Saber database.".into(),
+        };
+    };
+    // One SQLite transaction, as Python seed_official_catalog does.
+    let Ok(tx) = conn.transaction() else {
+        return IngestResult {
+            ok: false,
+            message: "Could not start catalog update.".into(),
         };
     };
     let mut songs = 0;
@@ -100,9 +107,15 @@ pub fn seed_official_catalog(project_root: &Path, db_path: &Path) -> IngestResul
             .unwrap_or(level_id)
             .trim();
         let pack = item.get("pack").and_then(Value::as_str).unwrap_or("").trim();
-        upsert_song(&conn, level_id, title, pack, 1);
+        upsert_song(&tx, level_id, title, pack, 1);
         songs += 1;
-        modes += ensure_standard_modes(&conn, level_id);
+        modes += ensure_standard_modes(&tx, level_id);
+    }
+    if tx.commit().is_err() {
+        return IngestResult {
+            ok: false,
+            message: "Could not save official catalog.".into(),
+        };
     }
     IngestResult {
         ok: true,
