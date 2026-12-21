@@ -376,7 +376,7 @@ fn render_menu_button(
         })
         .child(
             Popover::new(SharedString::from(format!("popover:{id}")))
-                .anchor(Anchor::TopRight)
+                .anchor(Anchor::TopLeft)
                 .appearance(false)
                 .overlay_closable(false)
                 .open(open)
