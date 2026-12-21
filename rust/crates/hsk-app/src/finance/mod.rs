@@ -320,7 +320,6 @@ pub(crate) struct FinanceView {
     selected_category: Option<String>,
     selected_tx: Option<i64>,
     selected_account: Option<i64>,
-    #[allow(dead_code)]
     selected_exchange: Option<i64>,
     selected_rate: Option<i64>,
     selected_report: usize,
@@ -3203,6 +3202,7 @@ impl FinanceView {
                                 let loss = self.exchange_loss(row, Some(row.date.as_str()));
                                 let today_loss = self.exchange_loss(row, None);
                                 let exchange_id = row.id;
+                                let selected = self.selected_exchange == Some(exchange_id);
                                 h_flex()
                                     .id(format!("fin-ex-{}", row.id))
                                     .w_full()
@@ -3210,6 +3210,10 @@ impl FinanceView {
                                     .py_1()
                                     .gap_2()
                                     .cursor_pointer()
+                                    .when(selected, |el| {
+                                        el.bg(p.selection).border_1().border_color(p.accent)
+                                    })
+                                    .when(!selected, |el| el.hover(|s| s.bg(p.hover)))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.selected_exchange = Some(exchange_id);
                                         cx.notify();

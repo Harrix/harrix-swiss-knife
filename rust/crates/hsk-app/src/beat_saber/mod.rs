@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use db::{
-    clear_goal_from_config, clear_status_kind, goal_label, new_clear_window, resolve_db_path,
-    resolve_pack_cover, resolve_place_screenshot, resolve_song_cover, BeatSaberDb, ChartProgress,
-    ClearGoalReport, PackSong, PackSummary, ScoreRow, SourceStat, SummaryStats,
+    clear_goal_from_config, clear_status_kind, goal_label, list_songs_without_covers,
+    new_clear_window, resolve_db_path, resolve_pack_cover, resolve_place_screenshot,
+    resolve_song_cover, song_cover_stats, BeatSaberDb, ChartProgress, ClearGoalReport, PackSong,
+    PackSummary, ScoreRow, SourceStat, SummaryStats,
 };
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -145,6 +146,9 @@ pub struct BeatSaberView {
     activity: BTreeMap<String, i64>,
     heatmap_year: i32,
     status: String,
+    cover_cached: usize,
+    cover_total: usize,
+    missing_covers: Option<Vec<(String, String)>>,
     covers: HashMap<String, Arc<RenderImage>>,
     busy: bool,
     album_detail_w: f32,
@@ -221,6 +225,9 @@ impl BeatSaberView {
             activity: BTreeMap::new(),
             heatmap_year: 2026,
             status: String::new(),
+            cover_cached: 0,
+            cover_total: 0,
+            missing_covers: None,
             covers: HashMap::new(),
             busy: false,
             album_detail_w: 420.,
@@ -284,11 +291,29 @@ impl BeatSaberView {
 
     fn reload_all(&mut self) {
         self.summary = self.db.summary_stats(&self.clear_goal);
+        let (cached, total) = song_cover_stats(&self.db);
+        self.cover_cached = cached;
+        self.cover_total = total;
         match self.page {
             Page::Albums => self.reload_albums(),
             Page::Scores => self.reload_scores_text(""),
             Page::Charts => self.reload_charts(),
         }
+    }
+
+    fn open_missing_covers(&mut self, cx: &mut Context<Self>) {
+        if self.cover_total == 0 {
+            return;
+        }
+        if self.cover_cached >= self.cover_total {
+            self.status = "Song covers: every official song already has a cached cover.".into();
+            self.missing_covers = None;
+            cx.notify();
+            return;
+        }
+        let missing = list_songs_without_covers(&self.db);
+        self.missing_covers = Some(missing);
+        cx.notify();
     }
 
     fn reload_scores(&mut self, cx: &App) {
@@ -934,14 +959,186 @@ impl BeatSaberView {
                         .child(mode_caption(self.score_mode)),
                 )
             })
+    }
+
+    fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let clickable = self.cover_total > 0 && self.cover_cached < self.cover_total;
+        let covers_label = if self.cover_total > 0 {
+            format!("Song covers: {}/{}", self.cover_cached, self.cover_total)
+        } else {
+            String::new()
+        };
+        h_flex()
+            .w_full()
+            .px_3()
+            .py_1()
+            .gap_3()
+            .items_center()
+            .border_t_1()
+            .border_color(p.border)
+            .bg(p.titlebar_bg)
+            .when(!covers_label.is_empty(), |el| {
+                el.child(
+                    div()
+                        .id("bs-cover-status")
+                        .text_xs()
+                        .text_color(if clickable { p.accent } else { p.text_secondary })
+                        .when(clickable, |row| {
+                            row.cursor_pointer()
+                                .tooltip(crate::tooltip::hover(
+                                    "Click to show songs without covers",
+                                ))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_missing_covers(cx);
+                                }))
+                        })
+                        .child(covers_label),
+                )
+            })
             .when(!self.status.is_empty(), |el| {
                 el.child(
                     div()
+                        .flex_1()
                         .text_xs()
                         .text_color(p.text_secondary)
                         .child(self.status.clone()),
                 )
             })
+    }
+
+    fn render_missing_covers_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let Some(missing) = self.missing_covers.as_ref() else {
+            return div().into_any_element();
+        };
+        let count = missing.len();
+        let rows: Vec<AnyElement> = missing
+            .iter()
+            .take(200)
+            .enumerate()
+            .map(|(index, (title, pack))| {
+                h_flex()
+                    .id(("bs-miss-cover", index))
+                    .w_full()
+                    .px_2()
+                    .py_1()
+                    .gap_2()
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(div().flex_1().text_sm().child(title.clone()))
+                    .child(
+                        div()
+                            .w(px(180.))
+                            .text_sm()
+                            .text_color(p.text_secondary)
+                            .child(pack.clone()),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        div()
+            .id("bs-miss-backdrop")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(hsla(0., 0., 0., 0.35))
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.missing_covers = None;
+                cx.notify();
+            }))
+            .child(
+                v_flex()
+                    .id("bs-miss-dialog")
+                    .w(px(720.))
+                    .h(px(480.))
+                    .bg(p.content_bg)
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.border)
+                    .cursor_default()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .px_3()
+                            .py_2()
+                            .items_center()
+                            .justify_between()
+                            .border_b_1()
+                            .border_color(p.border)
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("Songs without covers"),
+                            )
+                            .child(
+                                Button::new("bs-miss-close")
+                                    .ghost()
+                                    .icon(LucideIcon::X)
+                                    .label("Close")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.missing_covers = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .px_3()
+                            .py_2()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(format!("{count} song(s) without a cached cover.")),
+                    )
+                    .child(
+                        div()
+                            .id("bs-miss-covers")
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scroll()
+                            .child(v_flex().w_full().children(rows)),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .px_3()
+                            .py_2()
+                            .gap_2()
+                            .justify_end()
+                            .border_t_1()
+                            .border_color(p.border)
+                            .child(
+                                Button::new("bs-miss-close-foot")
+                                    .ghost()
+                                    .icon(LucideIcon::X)
+                                    .label("Close")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.missing_covers = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("bs-miss-download")
+                                    .primary()
+                                    .icon(LucideIcon::ImageDown)
+                                    .label("Download missing…")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.missing_covers = None;
+                                        this.run_job("Downloading song covers…", cx, |_, db_path| {
+                                            let db = BeatSaberDb::open(db_path, 3);
+                                            download_missing_covers(&db).message
+                                        });
+                                    })),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 
     fn render_score_filters(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1863,14 +2060,24 @@ impl Render for BeatSaberView {
             Page::Scores => self.render_scores(cx).into_any_element(),
             Page::Charts => self.render_charts(cx).into_any_element(),
         };
-        v_flex()
+        let show_missing = self.missing_covers.is_some();
+        div()
+            .relative()
             .size_full()
-            .bg(p.window_bg)
-            .child(self.render_titlebar(window, cx))
-            .when(self.page != Page::Charts, |el| {
-                el.child(self.render_header(window, cx))
+            .child(
+                v_flex()
+                    .size_full()
+                    .bg(p.window_bg)
+                    .child(self.render_titlebar(window, cx))
+                    .when(self.page != Page::Charts, |el| {
+                        el.child(self.render_header(window, cx))
+                    })
+                    .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+                    .child(self.render_status_bar(cx)),
+            )
+            .when(show_missing, |el| {
+                el.child(self.render_missing_covers_overlay(cx))
             })
-            .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
     }
 }
 

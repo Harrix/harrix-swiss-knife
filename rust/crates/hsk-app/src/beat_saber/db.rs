@@ -262,7 +262,9 @@ impl BeatSaberDb {
                     })
                     .filter(|key| cleared.contains(key))
                     .count();
-                let is_new = level_ids.iter().any(|level_id| new_levels.contains(level_id));
+                let is_new = level_ids
+                    .iter()
+                    .any(|level_id| new_levels.contains(level_id));
                 PackSummary {
                     song_count: level_ids.len(),
                     pack,
@@ -335,8 +337,19 @@ impl BeatSaberDb {
                 .or_default()
                 .insert((characteristic, difficulty));
         }
-        let mut clears_by_level: HashMap<String, HashMap<(String, i32, String), SourceClear>> = HashMap::new();
-        for (level_id, characteristic, difficulty, source, rank_name, full_combo, high_score, sync_run_id) in clears {
+        let mut clears_by_level: HashMap<String, HashMap<(String, i32, String), SourceClear>> =
+            HashMap::new();
+        for (
+            level_id,
+            characteristic,
+            difficulty,
+            source,
+            rank_name,
+            full_combo,
+            high_score,
+            sync_run_id,
+        ) in clears
+        {
             let is_new = is_new_for_source(&source, sync_run_id, &latest);
             clears_by_level.entry(level_id).or_default().insert(
                 (characteristic, difficulty, source),
@@ -572,15 +585,26 @@ impl BeatSaberDb {
         items.sort_by(|a, b| match sort_by {
             "newest" => b.3.cmp(&a.3).then(b.2.cmp(&a.2)),
             "stale_first" => {
-                let stale_a = a.4.cells.get(9).is_some_and(|text| text == "Stale (Dat higher)");
-                let stale_b = b.4.cells.get(9).is_some_and(|text| text == "Stale (Dat higher)");
+                let stale_a =
+                    a.4.cells
+                        .get(9)
+                        .is_some_and(|text| text == "Stale (Dat higher)");
+                let stale_b =
+                    b.4.cells
+                        .get(9)
+                        .is_some_and(|text| text == "Stale (Dat higher)");
                 (!stale_a)
                     .cmp(&(!stale_b))
                     .then(a.1.cmp(&b.1))
                     .then(b.2.cmp(&a.2))
                     .then(a.3.cmp(&b.3))
             }
-            _ => a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(b.2.cmp(&a.2)).then(a.3.cmp(&b.3)),
+            _ => {
+                a.0.cmp(&b.0)
+                    .then(a.1.cmp(&b.1))
+                    .then(b.2.cmp(&a.2))
+                    .then(a.3.cmp(&b.3))
+            }
         });
         (headers, items.into_iter().map(|item| item.4).collect())
     }
@@ -653,7 +677,19 @@ impl BeatSaberDb {
                     || pack.to_lowercase().contains(&needle)
             })
             .map(
-                |(title, pack, source, characteristic, difficulty, rank_name, full_combo, high_score, observed, level_id, sync_run_id)| {
+                |(
+                    title,
+                    pack,
+                    source,
+                    characteristic,
+                    difficulty,
+                    rank_name,
+                    full_combo,
+                    high_score,
+                    observed,
+                    level_id,
+                    sync_run_id,
+                )| {
                     ScoreRow {
                         is_new: is_new_for_source(&source, sync_run_id, &latest),
                         level_id,
@@ -721,13 +757,17 @@ impl BeatSaberDb {
             })
             .unwrap_or_default();
         let mut lookup = HashMap::new();
-        for (level_id, diff, source, full_combo, rank_name, max_rank, high_score, sync_run_id) in clears {
+        for (level_id, diff, source, full_combo, rank_name, max_rank, high_score, sync_run_id) in
+            clears
+        {
             lookup.insert(
                 (level_id, diff, source),
                 (rank_name, full_combo, max_rank, high_score, sync_run_id),
             );
         }
-        let diffs: Vec<i32> = difficulty.map(|d| vec![d]).unwrap_or_else(|| STANDARD_DIFFICULTIES.to_vec());
+        let diffs: Vec<i32> = difficulty
+            .map(|d| vec![d])
+            .unwrap_or_else(|| STANDARD_DIFFICULTIES.to_vec());
         let needle = search.trim().to_lowercase();
         let mut rows = Vec::new();
         for (level_id, title, pack) in songs {
@@ -753,8 +793,12 @@ impl BeatSaberDb {
                 } else {
                     "—"
                 };
-                let pc_score = pc.map(|row| row.3.to_string()).unwrap_or_else(|| "—".into());
-                let quest_score = quest.map(|row| row.3.to_string()).unwrap_or_else(|| "—".into());
+                let pc_score = pc
+                    .map(|row| row.3.to_string())
+                    .unwrap_or_else(|| "—".into());
+                let quest_score = quest
+                    .map(|row| row.3.to_string())
+                    .unwrap_or_else(|| "—".into());
                 let verdict = compare_verdict(
                     pc.map(|row| (row.0.as_str(), row.1, row.2)),
                     quest.map(|row| (row.0.as_str(), row.1, row.2)),
@@ -789,13 +833,22 @@ impl BeatSaberDb {
         search: &str,
         clear_goal: &str,
     ) -> (Vec<String>, Vec<ScoreRow>) {
-        let headers = vec!["Song".into(), "Pack".into(), "Difficulty".into(), "Status".into()];
+        let headers = vec![
+            "Song".into(),
+            "Pack".into(),
+            "Difficulty".into(),
+            "Status".into(),
+        ];
         let Ok(conn) = self.conn() else {
             return (headers, Vec::new());
         };
         let latest = self.recent_sync_ids(&conn);
         let songs = load_official_songs(&conn);
-        let goal = if require_fc { "ss_full_combo" } else { clear_goal };
+        let goal = if require_fc {
+            "ss_full_combo"
+        } else {
+            clear_goal
+        };
         let clears: Vec<(String, i32, String, i32, String, Option<i64>)> = conn
             .prepare(
                 "SELECT level_id, difficulty, source, full_combo, rank_name, sync_run_id
@@ -818,14 +871,19 @@ impl BeatSaberDb {
                 .map(|rows| rows.flatten().collect())
             })
             .unwrap_or_default();
-        let mut by_key: HashMap<(String, i32), Vec<(String, i32, String, Option<i64>)>> = HashMap::new();
+        let mut by_key: HashMap<(String, i32), Vec<(String, i32, String, Option<i64>)>> =
+            HashMap::new();
         for (level_id, diff, src, full_combo, rank_name, sync_run_id) in clears {
-            by_key
-                .entry((level_id, diff))
-                .or_default()
-                .push((src, full_combo, rank_name, sync_run_id));
+            by_key.entry((level_id, diff)).or_default().push((
+                src,
+                full_combo,
+                rank_name,
+                sync_run_id,
+            ));
         }
-        let diffs: Vec<i32> = difficulty.map(|d| vec![d]).unwrap_or_else(|| STANDARD_DIFFICULTIES.to_vec());
+        let diffs: Vec<i32> = difficulty
+            .map(|d| vec![d])
+            .unwrap_or_else(|| STANDARD_DIFFICULTIES.to_vec());
         let needle = search.trim().to_lowercase();
         let mut rows = Vec::new();
         for (level_id, title, pack) in songs {
@@ -836,12 +894,22 @@ impl BeatSaberDb {
                 continue;
             }
             for diff in &diffs {
-                let entries = by_key.get(&(level_id.clone(), *diff)).cloned().unwrap_or_default();
+                let entries = by_key
+                    .get(&(level_id.clone(), *diff))
+                    .cloned()
+                    .unwrap_or_default();
                 let status = missing_status(&entries, source, *diff, goal);
-                let is_new = entries.iter().any(|entry| is_new_for_source(&entry.0, entry.3, &latest));
+                let is_new = entries
+                    .iter()
+                    .any(|entry| is_new_for_source(&entry.0, entry.3, &latest));
                 rows.push(ScoreRow {
                     level_id: level_id.clone(),
-                    cells: vec![title.clone(), pack.clone(), difficulty_name(*diff), status.clone()],
+                    cells: vec![
+                        title.clone(),
+                        pack.clone(),
+                        difficulty_name(*diff),
+                        status.clone(),
+                    ],
                     is_pale: status == "cleared",
                     is_new,
                     screenshot_relpath: String::new(),
@@ -944,7 +1012,8 @@ impl BeatSaberDb {
         });
         let mut by_difficulty = Vec::new();
         for diff in STANDARD_DIFFICULTIES {
-            let charts: Vec<(String, i32)> = level_ids.iter().map(|id| (id.clone(), diff)).collect();
+            let charts: Vec<(String, i32)> =
+                level_ids.iter().map(|id| (id.clone(), diff)).collect();
             by_difficulty.push((
                 difficulty_name(diff),
                 chart_stats(&charts, "Standard", &clear_lookup, clear_goal),
@@ -952,7 +1021,10 @@ impl BeatSaberDb {
         }
         let mut by_characteristic = Vec::new();
         let mut seen = HashSet::new();
-        let mut names: Vec<String> = CHARACTERISTIC_ORDER.iter().map(|name| (*name).to_string()).collect();
+        let mut names: Vec<String> = CHARACTERISTIC_ORDER
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
         let mut extra: Vec<String> = modes_by_char.keys().cloned().collect();
         extra.sort();
         names.extend(extra);
@@ -1106,7 +1178,13 @@ impl BeatSaberDb {
             .unwrap_or_default()
     }
 
-    pub fn mark_place_seen(&self, remote_name: &str, remote_size: i64, imported_at: &str, place_id: Option<i64>) {
+    pub fn mark_place_seen(
+        &self,
+        remote_name: &str,
+        remote_size: i64,
+        imported_at: &str,
+        place_id: Option<i64>,
+    ) {
         if let Ok(conn) = self.conn() {
             let _ = conn.execute(
                 "INSERT INTO place_screenshot_seen (remote_name, remote_size, imported_at, place_id)
@@ -1163,7 +1241,11 @@ pub fn clear_goal_from_config(config: &Value) -> String {
 pub fn new_clear_window(config: &Value) -> i64 {
     config
         .get("beat_saber_new_clear_sync_window")
-        .and_then(|value| value.as_i64().or_else(|| value.as_str().and_then(|text| text.parse().ok())))
+        .and_then(|value| {
+            value
+                .as_i64()
+                .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+        })
         .unwrap_or(3)
         .clamp(1, 30)
 }
@@ -1177,10 +1259,7 @@ pub fn goal_label(goal: &str) -> &'static str {
 }
 
 pub fn covers_root(db_path: &Path) -> PathBuf {
-    db_path
-        .parent()
-        .unwrap_or(db_path)
-        .join("beat_saber_img")
+    db_path.parent().unwrap_or(db_path).join("beat_saber_img")
 }
 
 pub fn safe_cover_stem(value: &str) -> String {
@@ -1196,7 +1275,11 @@ pub fn safe_cover_stem(value: &str) -> String {
         })
         .collect();
     let trimmed = cleaned.trim_matches(|ch| ch == '.' || ch == '_');
-    let stem = if trimmed.is_empty() { "unknown" } else { trimmed };
+    let stem = if trimmed.is_empty() {
+        "unknown"
+    } else {
+        trimmed
+    };
     stem.chars().take(160).collect()
 }
 
@@ -1212,7 +1295,11 @@ pub fn pack_cover_path(db_path: &Path, pack: &str) -> PathBuf {
         .join(format!("{}.jpg", safe_cover_stem(pack)))
 }
 
-pub fn resolve_pack_cover(db_path: &Path, pack: &str, song_level_ids: &[String]) -> Option<PathBuf> {
+pub fn resolve_pack_cover(
+    db_path: &Path,
+    pack: &str,
+    song_level_ids: &[String],
+) -> Option<PathBuf> {
     let pack_path = pack_cover_path(db_path, pack);
     if pack_path.is_file() {
         return Some(pack_path);
@@ -1228,6 +1315,31 @@ pub fn resolve_song_cover(db_path: &Path, level_id: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// Cached / total official song covers (Python `cached_song_cover_count` + catalog size).
+pub fn song_cover_stats(db: &BeatSaberDb) -> (usize, usize) {
+    let songs = db.official_catalog();
+    let total = songs.len();
+    let cached = songs
+        .iter()
+        .filter(|(level_id, _, _)| song_cover_path(&db.path, level_id).is_file())
+        .count();
+    (cached, total)
+}
+
+/// Official songs still missing a cached cover file (title, pack).
+pub fn list_songs_without_covers(db: &BeatSaberDb) -> Vec<(String, String)> {
+    db.official_catalog()
+        .into_iter()
+        .filter_map(|(level_id, title, pack)| {
+            if song_cover_path(&db.path, &level_id).is_file() {
+                None
+            } else {
+                Some((title, pack))
+            }
+        })
+        .collect()
+}
+
 pub fn resolve_place_screenshot(db_path: &Path, relpath: &str) -> Option<PathBuf> {
     let rel = relpath.trim();
     if rel.is_empty() {
@@ -1237,7 +1349,12 @@ pub fn resolve_place_screenshot(db_path: &Path, relpath: &str) -> Option<PathBuf
     path.is_file().then_some(path)
 }
 
-pub fn clear_status_kind(rank_name: Option<&str>, full_combo: bool, difficulty: i32, goal: &str) -> &'static str {
+pub fn clear_status_kind(
+    rank_name: Option<&str>,
+    full_combo: bool,
+    difficulty: i32,
+    goal: &str,
+) -> &'static str {
     let Some(rank) = rank_name else {
         return "missing";
     };
@@ -1309,7 +1426,11 @@ fn pack_sort_key(pack: &str) -> (usize, String) {
         .unwrap_or((PACK_ORDER.len(), pack.to_lowercase()))
 }
 
-fn is_new_for_source(source: &str, sync_run_id: Option<i64>, recent: &HashMap<String, HashSet<i64>>) -> bool {
+fn is_new_for_source(
+    source: &str,
+    sync_run_id: Option<i64>,
+    recent: &HashMap<String, HashSet<i64>>,
+) -> bool {
     let Some(id) = sync_run_id else {
         return false;
     };
@@ -1386,8 +1507,14 @@ fn clear_meets_goal(difficulty: i32, rank_name: &str, full_combo: bool, goal: &s
     }
 }
 
-fn missing_status(entries: &[(String, i32, String, Option<i64>)], source: &str, difficulty: i32, goal: &str) -> String {
-    let relevant: Vec<&(String, i32, String, Option<i64>)> = if source == "pc" || source == "quest" {
+fn missing_status(
+    entries: &[(String, i32, String, Option<i64>)],
+    source: &str,
+    difficulty: i32,
+    goal: &str,
+) -> String {
+    let relevant: Vec<&(String, i32, String, Option<i64>)> = if source == "pc" || source == "quest"
+    {
         entries.iter().filter(|entry| entry.0 == source).collect()
     } else {
         entries.iter().collect()
@@ -1458,7 +1585,12 @@ fn chart_stats(
             .iter()
             .filter(|(level_id, difficulty)| {
                 lookup
-                    .get(&(level_id.clone(), characteristic.to_string(), *difficulty, (*source).into()))
+                    .get(&(
+                        level_id.clone(),
+                        characteristic.to_string(),
+                        *difficulty,
+                        (*source).into(),
+                    ))
                     .is_some_and(|(rank, fc)| clear_meets_goal(*difficulty, rank, *fc, goal))
             })
             .count() as i64;
@@ -1484,7 +1616,12 @@ fn flag_stats(
             .iter()
             .filter(|(level_id, difficulty)| {
                 lookup
-                    .get(&(level_id.clone(), characteristic.to_string(), *difficulty, (*source).into()))
+                    .get(&(
+                        level_id.clone(),
+                        characteristic.to_string(),
+                        *difficulty,
+                        (*source).into(),
+                    ))
                     .is_some_and(|(rank, fc)| predicate(rank, *fc))
             })
             .count() as i64;

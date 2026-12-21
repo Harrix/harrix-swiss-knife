@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
-use super::db::{covers_root, safe_cover_stem, song_cover_path, BeatSaberDb};
+use super::db::{covers_root, safe_cover_stem, song_cover_path, song_cover_stats, BeatSaberDb};
 
 const RANK_NAMES: [&str; 8] = ["E", "D", "C", "B", "A", "S", "SS", "SSS"];
 const SAVE_FILE_NAMES: [&str; 5] = [
@@ -97,7 +97,11 @@ pub fn seed_official_catalog(project_root: &Path, db_path: &Path) -> IngestResul
     let mut songs = 0;
     let mut modes = 0;
     for item in items {
-        let level_id = item.get("level_id").and_then(Value::as_str).unwrap_or("").trim();
+        let level_id = item
+            .get("level_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
         if level_id.is_empty() || level_id.starts_with("custom_level_") {
             continue;
         }
@@ -106,7 +110,11 @@ pub fn seed_official_catalog(project_root: &Path, db_path: &Path) -> IngestResul
             .and_then(Value::as_str)
             .unwrap_or(level_id)
             .trim();
-        let pack = item.get("pack").and_then(Value::as_str).unwrap_or("").trim();
+        let pack = item
+            .get("pack")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
         upsert_song(&tx, level_id, title, pack, 1);
         songs += 1;
         modes += ensure_standard_modes(&tx, level_id);
@@ -143,9 +151,7 @@ pub fn ingest_player_data(
             message: error,
         };
     }
-    let observed = observed_at
-        .map(str::to_string)
-        .unwrap_or_else(iso_now);
+    let observed = observed_at.map(str::to_string).unwrap_or_else(iso_now);
     let Ok(conn) = Connection::open(db_path) else {
         return IngestResult {
             ok: false,
@@ -182,7 +188,12 @@ pub fn ingest_player_data(
             .query_row(
                 "SELECT max_rank, full_combo, high_score, play_count FROM clears_current
                  WHERE level_id = ?1 AND characteristic = ?2 AND difficulty = ?3 AND source = ?4",
-                params![clear.level_id, clear.characteristic, clear.difficulty, source],
+                params![
+                    clear.level_id,
+                    clear.characteristic,
+                    clear.difficulty,
+                    source
+                ],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .ok();
@@ -292,7 +303,9 @@ pub fn ingest_backup_folder(project_root: &Path, db_path: &Path, folder: &Path) 
         let one = ingest_backup_zip(project_root, db_path, zip);
         lines.push(format!(
             "{}: {}",
-            zip.file_name().and_then(|name| name.to_str()).unwrap_or("zip"),
+            zip.file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("zip"),
             one.message
         ));
         if !one.ok {
@@ -301,7 +314,11 @@ pub fn ingest_backup_folder(project_root: &Path, db_path: &Path, folder: &Path) 
     }
     IngestResult {
         ok,
-        message: format!("Imported {} backup ZIP(s).\n{}", zips.len(), lines.join("\n")),
+        message: format!(
+            "Imported {} backup ZIP(s).\n{}",
+            zips.len(),
+            lines.join("\n")
+        ),
     }
 }
 
@@ -326,7 +343,13 @@ pub fn ingest_backup_zip(project_root: &Path, db_path: &Path, zip_path: &Path) -
         db_path,
         &tmp,
         &source,
-        &format!("from {}", zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("zip")),
+        &format!(
+            "from {}",
+            zip_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("zip")
+        ),
         Some(&zip_path.display().to_string()),
         Some(&observed),
     );
@@ -554,28 +577,23 @@ pub fn backup_database(db_path: &Path, config: &Value) -> IngestResult {
 
 pub fn download_missing_covers(db: &BeatSaberDb) -> IngestResult {
     let songs = db.official_catalog();
-    let mut saved = 0;
-    let mut missed = 0;
     let _ = fs::create_dir_all(covers_root(&db.path).join("songs"));
     for (level_id, _title, _pack) in songs {
         let dest = song_cover_path(&db.path, &level_id);
         if dest.is_file() {
             continue;
         }
-        match beatleader_cover_url(&level_id).and_then(|url| download_bytes(&url).ok()) {
-            Some(bytes) if !bytes.is_empty() => {
-                if fs::write(&dest, bytes).is_ok() {
-                    saved += 1;
-                } else {
-                    missed += 1;
-                }
+        if let Some(bytes) = beatleader_cover_url(&level_id).and_then(|url| download_bytes(&url).ok())
+        {
+            if !bytes.is_empty() {
+                let _ = fs::write(&dest, bytes);
             }
-            _ => missed += 1,
         }
     }
+    let (cached, total) = song_cover_stats(db);
     IngestResult {
         ok: true,
-        message: format!("Song covers: saved {saved}, missing {missed}."),
+        message: format!("Song covers: {cached}/{total}"),
     }
 }
 
@@ -607,10 +625,18 @@ pub fn archive_place_screenshot(
     let name = format!(
         "{}__{}__{}__{}__{}.avif",
         safe_cover_stem(if pack.is_empty() { "NoPack" } else { pack }),
-        safe_cover_stem(if title.is_empty() { "UnknownSong" } else { title }),
+        safe_cover_stem(if title.is_empty() {
+            "UnknownSong"
+        } else {
+            title
+        }),
         safe_cover_stem(source),
         diff,
-        if stamp.is_empty() { "unknown".into() } else { stamp }
+        if stamp.is_empty() {
+            "unknown".into()
+        } else {
+            stamp
+        }
     );
     let dest = unique_path(&root, &name);
     let rslib_root = harrix_rslib::dev::get_project_root_from(project_root);
@@ -651,15 +677,26 @@ fn load_level_clears(path: &Path) -> (Vec<LevelClear>, String) {
 fn parse_stat(entry: &Value) -> Option<LevelClear> {
     let play_count = entry.get("playCount").and_then(Value::as_i64).unwrap_or(0) as i32;
     let high_score = entry.get("highScore").and_then(Value::as_i64).unwrap_or(0) as i32;
-    let full_combo = entry.get("fullCombo").and_then(Value::as_bool).unwrap_or(false);
-    let valid_score = entry.get("validScore").and_then(Value::as_bool).unwrap_or(false);
+    let full_combo = entry
+        .get("fullCombo")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let valid_score = entry
+        .get("validScore")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     if play_count <= 0 && !valid_score && high_score <= 0 && !full_combo {
         return None;
     }
     if !valid_score && high_score <= 0 && !full_combo {
         return None;
     }
-    let level_id = entry.get("levelId").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let level_id = entry
+        .get("levelId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if level_id.is_empty() {
         return None;
     }
@@ -716,7 +753,8 @@ fn upsert_song(conn: &Connection, level_id: &str, title: &str, pack: &str, is_of
         return;
     }
     let (old_title, old_pack, old_official) = existing.unwrap();
-    let weak = old_pack.is_empty() || old_pack == "Official (from saves)" || old_pack == "Unassigned";
+    let weak =
+        old_pack.is_empty() || old_pack == "Official (from saves)" || old_pack == "Unassigned";
     let new_title = if old_official != 0 && !weak {
         old_title
     } else {
@@ -751,7 +789,13 @@ fn ensure_standard_modes(conn: &Connection, level_id: &str) -> i32 {
     count
 }
 
-fn insert_sync_run(conn: &Connection, source: &str, observed_at: &str, backup_path: Option<&str>, note: &str) -> i64 {
+fn insert_sync_run(
+    conn: &Connection,
+    source: &str,
+    observed_at: &str,
+    backup_path: Option<&str>,
+    note: &str,
+) -> i64 {
     let _ = conn.execute(
         "INSERT INTO sync_runs (source, observed_at, backup_path, note) VALUES (?1, ?2, ?3, ?4)",
         params![source, observed_at, backup_path, note],
@@ -760,8 +804,8 @@ fn insert_sync_run(conn: &Connection, source: &str, observed_at: &str, backup_pa
 }
 
 fn catalog_map(project_root: &Path) -> HashMap<String, (String, String)> {
-    let path = project_root
-        .join("src/harrix_swiss_knife/beat_saber_saves/data/official_songs.json");
+    let path =
+        project_root.join("src/harrix_swiss_knife/beat_saber_saves/data/official_songs.json");
     let Ok(raw) = fs::read_to_string(path) else {
         return HashMap::new();
     };
@@ -772,8 +816,16 @@ fn catalog_map(project_root: &Path) -> HashMap<String, (String, String)> {
         .into_iter()
         .filter_map(|item| {
             let level_id = item.get("level_id")?.as_str()?.to_string();
-            let title = item.get("title").and_then(Value::as_str).unwrap_or("").to_string();
-            let pack = item.get("pack").and_then(Value::as_str).unwrap_or("").to_string();
+            let title = item
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let pack = item
+                .get("pack")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             Some((level_id, (title, pack)))
         })
         .collect()
@@ -782,7 +834,12 @@ fn catalog_map(project_root: &Path) -> HashMap<String, (String, String)> {
 fn extract_zip(zip_path: &Path, dest: &Path) -> bool {
     let _ = fs::create_dir_all(dest);
     let status = std::process::Command::new("tar")
-        .args(["-xf", &zip_path.display().to_string(), "-C", &dest.display().to_string()])
+        .args([
+            "-xf",
+            &zip_path.display().to_string(),
+            "-C",
+            &dest.display().to_string(),
+        ])
         .status();
     status.map(|code| code.success()).unwrap_or(false)
 }
@@ -868,7 +925,10 @@ fn beatleader_cover_url(level_id: &str) -> Option<String> {
         };
         let cover = payload
             .get("song")
-            .and_then(|song| song.get("coverImage").or_else(|| song.get("fullCoverImage")))
+            .and_then(|song| {
+                song.get("coverImage")
+                    .or_else(|| song.get("fullCoverImage"))
+            })
             .and_then(Value::as_str);
         if let Some(cover) = cover.filter(|url| url.starts_with("http")) {
             return Some(cover.to_string());

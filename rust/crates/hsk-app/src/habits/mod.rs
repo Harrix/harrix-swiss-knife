@@ -16,6 +16,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -28,6 +29,13 @@ use crate::soft_calendar::{days_in_month, CivilDate, WEEKDAYS};
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Habit tracker";
+/// Python `POPULAR_EMOJI_PRESETS` — order matters for habit defaults.
+const HABIT_EMOJI_PRESETS: &[&str] = &[
+    "✅", "🏃", "🚶", "🚴", "🏋️", "🧘", "💧", "🥗", "🍎", "☕", "📚", "✍️", "🧠", "💤", "🌅",
+    "🌙", "🧹", "🧺", "💊", "🦷", "🧴", "🎧", "🎸", "🎨", "📷", "💻", "📧", "📞", "💰", "🛒",
+    "🌱", "🌳", "🐶", "🐱", "❤️", "🔥", "⭐", "🎯", "📌", "🗓️", "⏰", "📝", "📖", "🧩", "🎮",
+    "⚽", "🎾", "🏊",
+];
 const MONTHS_FULL: [&str; 12] = [
     "January",
     "February",
@@ -159,6 +167,7 @@ struct HabitsView {
     status: String,
     name_input: Entity<InputState>,
     emoji_input: Entity<InputState>,
+    emoji_picker_open: bool,
     dashboard_scroll: ScrollHandle,
     table_scroll: ScrollHandle,
     process_scroll: ScrollHandle,
@@ -221,6 +230,7 @@ impl HabitsView {
             status: String::new(),
             name_input: cx.new(|cx| InputState::new(window, cx).placeholder("Habit name")),
             emoji_input: cx.new(|cx| InputState::new(window, cx).placeholder("Emoji")),
+            emoji_picker_open: false,
             dashboard_scroll: ScrollHandle::new(),
             table_scroll: ScrollHandle::new(),
             process_scroll: ScrollHandle::new(),
@@ -1034,10 +1044,30 @@ impl HabitsView {
                         cx,
                         Input::new(&self.emoji_input),
                     )))
+                    .child({
+                        let view = cx.entity();
+                        let hover = p.hover;
+                        Popover::new("hab-emoji-picker")
+                            .open(self.emoji_picker_open)
+                            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                                this.emoji_picker_open = *open;
+                                cx.notify();
+                            }))
+                            .trigger(
+                                Button::new("hab-choose-emoji")
+                                    .icon(LucideIcon::Sticker)
+                                    .label("Choose…")
+                                    .tooltip("Choose emoji"),
+                            )
+                            .content(move |_, _, _| {
+                                habit_emoji_grid(view.clone(), hover)
+                            })
+                    })
                     .child(
                         Button::new("hab-add")
+                            .primary()
                             .icon(LucideIcon::Plus)
-                            .label("Add")
+                            .label("Add habit")
                             .on_click(cx.listener(|this, _, _, cx| this.add_habit(cx))),
                     )
                     .child(
@@ -1689,6 +1719,44 @@ fn preview(text: &str) -> String {
     } else {
         flat.chars().take(72).collect::<String>() + "…"
     }
+}
+
+fn habit_emoji_grid(view: Entity<HabitsView>, hover: Hsla) -> AnyElement {
+    let mut cells = Vec::with_capacity(HABIT_EMOJI_PRESETS.len());
+    for (index, glyph) in HABIT_EMOJI_PRESETS.iter().enumerate() {
+        let view = view.clone();
+        let glyph = *glyph;
+        cells.push(
+            div()
+                .id(("hab-emoji-cell", index))
+                .w(px(36.))
+                .h(px(36.))
+                .rounded(px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|el| el.bg(hover))
+                .on_click(move |_, window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.emoji_input.update(cx, |input, cx| {
+                            input.set_value(glyph, window, cx);
+                        });
+                        this.emoji_picker_open = false;
+                        cx.notify();
+                    });
+                })
+                .child(glyph)
+                .into_any_element(),
+        );
+    }
+    h_flex()
+        .w(px(320.))
+        .p_2()
+        .flex_wrap()
+        .gap_1()
+        .children(cells)
+        .into_any_element()
 }
 
 fn weekday_mon0(date: CivilDate) -> u32 {
