@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use db::{
     clear_goal_from_config, clear_status_kind, goal_label, new_clear_window, resolve_db_path,
-    resolve_pack_cover, resolve_place_screenshot, resolve_song_cover, source_summary, BeatSaberDb,
-    ChartProgress, ClearGoalReport, PackSong, PackSummary, ScoreRow, SourceStat, SummaryStats,
+    resolve_pack_cover, resolve_place_screenshot, resolve_song_cover, BeatSaberDb, ChartProgress,
+    ClearGoalReport, PackSong, PackSummary, ScoreRow, SourceStat, SummaryStats,
 };
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -19,10 +19,10 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use image::{Frame, RgbaImage};
+use image::{Frame, ImageReader, RgbaImage};
 use ingest::{
     adb_devices, archive_place_screenshot, backup_database, backup_root, download_missing_covers,
     export_pc_saves, export_quest_saves, import_pc_saves, ingest_backup_folder, ingest_player_data,
@@ -32,6 +32,16 @@ use smallvec::SmallVec;
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Beat Saber tracker";
+const ALBUM_ICON: f32 = 128.;
+const SONG_COVER: f32 = 72.;
+const PACK_COVER: f32 = 96.;
+const ALBUM_GRID_GAP: f32 = 8.;
+const NEW_CLEAR_BG: u32 = 0xDF_F6_DD;
+const NEW_CLEAR_BADGE: u32 = 0x4C_AF_50;
+const BRAND_INK: u32 = 0x2A_56_87;
+const RANK_DANGER: u32 = 0xCC_58_4C;
+const RANK_CAUTION: u32 = 0xC4_7D_1A;
+const CARD_RADIUS: f32 = 8.;
 
 struct Palette {
     window_bg: Hsla,
@@ -44,8 +54,6 @@ struct Palette {
     accent: Hsla,
     selection: Hsla,
     hover: Hsla,
-    success: Hsla,
-    caution: Hsla,
 }
 
 impl Palette {
@@ -62,8 +70,6 @@ impl Palette {
                 accent: hexa(0x3A_78_BC, 1.0),
                 selection: hexa(0x2A_4A_6A, 0.85),
                 hover: hexa(0x33_33_33, 0.7),
-                success: hexa(0x6C_CB_6C, 1.0),
-                caution: hexa(0xF0_C0_60, 1.0),
             }
         } else {
             Self {
@@ -77,8 +83,6 @@ impl Palette {
                 accent: hexa(0x3A_78_BC, 1.0),
                 selection: hexa(0xEA_F1_F8, 1.0),
                 hover: hexa(0xF3_F7_FB, 1.0),
-                success: hexa(0x0F_7B_0F, 1.0),
-                caution: hexa(0x9D_5D_00, 1.0),
             }
         }
     }
@@ -151,9 +155,19 @@ pub struct BeatSaberView {
 }
 
 impl BeatSaberView {
-    fn new(caption_icon: PathBuf, project_root: PathBuf, dark: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        caption_icon: PathBuf,
+        project_root: PathBuf,
+        dark: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Theme::change(
-            if dark { ThemeMode::Dark } else { ThemeMode::Light },
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
             Some(window),
             cx,
         );
@@ -303,7 +317,10 @@ impl BeatSaberView {
         }
         self.score_headers = headers;
         self.score_rows = rows;
-        if self.selected_score.is_some_and(|index| index >= self.score_rows.len()) {
+        if self
+            .selected_score
+            .is_some_and(|index| index >= self.score_rows.len())
+        {
             self.selected_score = None;
         }
     }
@@ -322,7 +339,12 @@ impl BeatSaberView {
         } else {
             self.db.clear_activity_by_day()
         };
-        if let Some(year) = self.activity.keys().filter_map(|day| day.get(..4)?.parse().ok()).max() {
+        if let Some(year) = self
+            .activity
+            .keys()
+            .filter_map(|day| day.get(..4)?.parse().ok())
+            .max()
+        {
             if self.heatmap_year < 2000 {
                 self.heatmap_year = year;
             }
@@ -335,7 +357,11 @@ impl BeatSaberView {
                 self.load_cover(&path);
             }
         }
-        let song_ids: Vec<String> = self.pack_songs.iter().map(|song| song.level_id.clone()).collect();
+        let song_ids: Vec<String> = self
+            .pack_songs
+            .iter()
+            .map(|song| song.level_id.clone())
+            .collect();
         for level_id in song_ids {
             if let Some(path) = resolve_song_cover(&self.db.path, &level_id) {
                 self.load_cover(&path);
@@ -354,23 +380,80 @@ impl BeatSaberView {
     }
 
     fn cover_el(&self, path: Option<PathBuf>, size: f32) -> AnyElement {
+        self.cover_image(path, size)
+    }
+
+    fn cover_image(&self, path: Option<PathBuf>, size: f32) -> AnyElement {
         if let Some(path) = path {
             if let Some(image) = self.covers.get(&path.display().to_string()) {
                 return img(image.clone())
                     .size(px(size))
-                    .rounded_md()
+                    .rounded(px(4.))
                     .object_fit(ObjectFit::Cover)
                     .into_any_element();
             }
         }
         div()
             .size(px(size))
-            .rounded_md()
+            .rounded(px(4.))
             .bg(self.palette().hover)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                Icon::new(LucideIcon::Library)
+                    .with_size(px((size * 0.42).max(16.)))
+                    .text_color(self.palette().accent),
+            )
             .into_any_element()
     }
 
-    fn run_job(&mut self, label: &str, cx: &mut Context<Self>, job: impl FnOnce(PathBuf, PathBuf) -> String + Send + 'static) {
+    fn cover_slot(&self, path: Option<PathBuf>, edge: f32, show_badge: bool) -> impl IntoElement {
+        let pad = notification_badge_pad(edge);
+        let slot = edge + pad;
+        let badge = badge_diameter(edge);
+        div()
+            .relative()
+            .w(px(slot))
+            .h(px(slot))
+            .flex_shrink_0()
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(pad))
+                    .child(self.cover_image(path, edge)),
+            )
+            .when(show_badge, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .left(px(edge - badge / 2.))
+                        .top(px(pad - badge / 2.))
+                        .w(px(badge + 4.))
+                        .h(px(badge + 4.))
+                        .rounded_full()
+                        .bg(rgb(0xFF_FF_FF))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .w(px(badge))
+                                .h(px(badge))
+                                .rounded_full()
+                                .bg(rgb(NEW_CLEAR_BADGE)),
+                        ),
+                )
+            })
+    }
+
+    fn run_job(
+        &mut self,
+        label: &str,
+        cx: &mut Context<Self>,
+        job: impl FnOnce(PathBuf, PathBuf) -> String + Send + 'static,
+    ) {
         if self.busy {
             self.status = "Another operation is already running.".into();
             cx.notify();
@@ -488,14 +571,29 @@ impl BeatSaberView {
                         view.clone(),
                         |this, _, cx| {
                             let root = this.project_root.clone();
-                            this.run_job("Syncing Beat Saber clears from PC…", cx, move |_, db_path| {
-                                let player = pc_saves_dir().join("PlayerData.dat");
-                                if !player.is_file() {
-                                    return format!("PlayerData.dat not found:\n{}", player.display());
-                                }
-                                ingest_player_data(&root, &db_path, &player, "pc", "sync from PC", None, None)
+                            this.run_job(
+                                "Syncing Beat Saber clears from PC…",
+                                cx,
+                                move |_, db_path| {
+                                    let player = pc_saves_dir().join("PlayerData.dat");
+                                    if !player.is_file() {
+                                        return format!(
+                                            "PlayerData.dat not found:\n{}",
+                                            player.display()
+                                        );
+                                    }
+                                    ingest_player_data(
+                                        &root,
+                                        &db_path,
+                                        &player,
+                                        "pc",
+                                        "sync from PC",
+                                        None,
+                                        None,
+                                    )
                                     .message
-                            });
+                                },
+                            );
                         },
                     ))
                     .item(crate::app_menu::view_item_neutral(
@@ -522,10 +620,16 @@ impl BeatSaberView {
                         view.clone(),
                         |this, _, cx| {
                             let root = this.project_root.clone();
-                            this.run_job("Importing Beat Saber backups…", cx, move |_, db_path| {
-                                let config = crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
-                                ingest_backup_folder(&root, &db_path, &backup_root(&config)).message
-                            });
+                            this.run_job(
+                                "Importing Beat Saber backups…",
+                                cx,
+                                move |_, db_path| {
+                                    let config =
+                                        crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
+                                    ingest_backup_folder(&root, &db_path, &backup_root(&config))
+                                        .message
+                                },
+                            );
                         },
                     ))
                     .item(crate::app_menu::view_item_neutral(
@@ -572,7 +676,8 @@ impl BeatSaberView {
                         |this, _, cx| {
                             let root = this.project_root.clone();
                             this.run_job("Exporting PC saves…", cx, move |_, db_path| {
-                                let config = crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
+                                let config =
+                                    crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
                                 export_pc_saves(&root, &db_path, &config).message
                             });
                         },
@@ -601,10 +706,15 @@ impl BeatSaberView {
                         view.clone(),
                         |this, _, cx| {
                             let root = this.project_root.clone();
-                            this.run_job("Backing up Beat Saber database…", cx, move |_, db_path| {
-                                let config = crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
-                                backup_database(&db_path, &config).message
-                            });
+                            this.run_job(
+                                "Backing up Beat Saber database…",
+                                cx,
+                                move |_, db_path| {
+                                    let config =
+                                        crate::config::load_app_config(&root).unwrap_or(VALUE_NULL);
+                                    backup_database(&db_path, &config).message
+                                },
+                            );
                         },
                     ))
                 }
@@ -638,9 +748,11 @@ impl BeatSaberView {
             return;
         };
         let root = self.project_root.clone();
-        self.run_job("Syncing Beat Saber clears from Quest…", cx, move |_, db_path| {
-            sync_quest(&root, &db_path, &adb, &serial).message
-        });
+        self.run_job(
+            "Syncing Beat Saber clears from Quest…",
+            cx,
+            move |_, db_path| sync_quest(&root, &db_path, &adb, &serial).message,
+        );
     }
 
     fn export_quest(&mut self, cx: &mut Context<Self>) {
@@ -802,13 +914,12 @@ impl BeatSaberView {
             .pt_2()
             .child(div().text_sm().text_color(p.text).child(summary))
             .when(self.page == Page::Scores, |el| {
-                el.child(self.render_score_filters(cx))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(p.text_secondary)
-                            .child(mode_caption(self.score_mode)),
-                    )
+                el.child(self.render_score_filters(cx)).child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(mode_caption(self.score_mode)),
+                )
             })
             .when(!self.status.is_empty(), |el| {
                 el.child(
@@ -831,7 +942,12 @@ impl BeatSaberView {
                     .flex_wrap()
                     .child(div().text_sm().text_color(p.text_secondary).child("Source"))
                     .children(source_chips(self, cx))
-                    .child(div().text_sm().text_color(p.text_secondary).child("Difficulty"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.text_secondary)
+                            .child("Difficulty"),
+                    )
                     .children(diff_chips(self, cx))
                     .child(div().w(px(220.)).child(Input::new(&self.search)))
                     .when(self.score_mode != ScoreMode::Places, |el| {
@@ -890,7 +1006,8 @@ impl BeatSaberView {
     fn render_albums(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let packs = self.packs.clone();
-        let mut grid = h_flex().flex_wrap().gap_1().p_2();
+        let card_w = ALBUM_ICON + notification_badge_pad(ALBUM_ICON) + 24.;
+        let mut grid = h_flex().flex_wrap().gap(px(ALBUM_GRID_GAP)).p_2();
         for pack in packs {
             let selected = self.selected_pack.as_deref() == Some(pack.pack.as_str());
             let cover = resolve_pack_cover(&self.db.path, &pack.pack, &pack.song_level_ids);
@@ -901,21 +1018,28 @@ impl BeatSaberView {
             grid = grid.child(
                 v_flex()
                     .id(SharedString::from(format!("pack-{}", pack.pack)))
-                    .w(px(148.))
-                    .p_1()
+                    .w(px(card_w))
+                    .pt(px(10.))
+                    .px(px(4.))
+                    .pb(px(2.))
                     .gap_1()
-                    .rounded_md()
+                    .items_center()
+                    .rounded(px(6.))
                     .border_1()
-                    .border_color(if selected { p.accent } else { p.border })
+                    .border_color(if selected {
+                        p.accent
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
                     .bg(if selected {
                         p.selection
                     } else if pack.is_new {
-                        hexa(0xFF_F4_CE, 1.0)
+                        rgb(NEW_CLEAR_BG).into()
                     } else {
-                        p.tile_bg
+                        gpui_kit::transparent_black()
                     })
                     .cursor_pointer()
-                    .hover(|style| style.bg(p.hover))
+                    .hover(|style| style.bg(p.hover).border_color(p.accent))
                     .on_click(cx.listener({
                         let name = name.clone();
                         move |this, _, _, cx| {
@@ -925,19 +1049,26 @@ impl BeatSaberView {
                             cx.notify();
                         }
                     }))
-                    .child(self.cover_el(cover, 112.))
+                    .child(self.cover_slot(cover, ALBUM_ICON, pack.is_new))
                     .child(
                         div()
+                            .w_full()
                             .text_xs()
+                            .text_center()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text)
                             .child(pack.pack.clone()),
                     )
                     .child(
-                        div().text_xs().text_color(p.text_secondary).child(format!(
-                            "{} songs · {}/{} charts",
-                            pack.song_count, pack.clears_count, pack.total_charts
-                        )),
+                        div()
+                            .w_full()
+                            .text_xs()
+                            .text_center()
+                            .text_color(p.text_secondary)
+                            .child(format!(
+                                "{} songs · {}/{} charts",
+                                pack.song_count, pack.clears_count, pack.total_charts
+                            )),
                     ),
             );
         }
@@ -1018,11 +1149,11 @@ impl BeatSaberView {
             .iter()
             .find(|row| row.pack == pack)
             .and_then(|row| resolve_pack_cover(&self.db.path, &pack, &row.song_level_ids));
-        let mut body = v_flex().gap_2().child(
+        let mut body = v_flex().gap_3().child(
             h_flex()
                 .gap_3()
                 .items_center()
-                .child(self.cover_el(cover, 96.))
+                .child(self.cover_slot(cover, PACK_COVER, new_count > 0))
                 .child(
                     v_flex()
                         .child(
@@ -1044,21 +1175,34 @@ impl BeatSaberView {
     fn render_song_card(&self, song: &PackSong) -> impl IntoElement {
         let p = self.palette();
         let cover = resolve_song_cover(&self.db.path, &song.level_id);
-        let mut charts = v_flex().gap_1();
-        for chart in &song.charts {
-            charts = charts.child(self.render_chart_line(chart));
-        }
+        let card_bg = if song.is_new {
+            rgb(if self.dark { 0x39_3D_1B } else { NEW_CLEAR_BG }).into()
+        } else if self.dark {
+            hexa(0xFF_FF_FF, 0.05)
+        } else {
+            hexa(0xFF_FF_FF, 0.70)
+        };
+        let card_stroke = if song.is_new {
+            hexa(0x0F_7B_0F, 0.55)
+        } else if self.dark {
+            hexa(0xFF_FF_FF, 0.10)
+        } else {
+            hexa(0x00_00_00, 0.06)
+        };
         h_flex()
-            .gap_2()
-            .p_2()
-            .rounded_md()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .items_start()
+            .rounded(px(CARD_RADIUS))
             .border_1()
-            .border_color(p.border)
-            .bg(if song.is_new { hexa(0xFF_F4_CE, 0.7) } else { p.tile_bg })
-            .child(self.cover_el(cover, 72.))
+            .border_color(card_stroke)
+            .bg(card_bg)
+            .child(self.cover_slot(cover, SONG_COVER, song.is_new))
             .child(
                 v_flex()
                     .flex_1()
+                    .min_w_0()
                     .gap_1()
                     .child(
                         div()
@@ -1067,49 +1211,106 @@ impl BeatSaberView {
                             .text_color(p.text)
                             .child(song.title.clone()),
                     )
-                    .child(charts),
+                    .child(self.render_chart_grid(&song.charts)),
+            )
+            .child(
+                div().flex_shrink_0().pt(px(28.)).child(
+                    Icon::new(LucideIcon::ChevronRight)
+                        .with_size(px(16.))
+                        .text_color(p.text_secondary),
+                ),
             )
     }
 
-    fn render_chart_line(&self, chart: &ChartProgress) -> impl IntoElement {
+    fn render_chart_grid(&self, charts: &[ChartProgress]) -> impl IntoElement {
         let p = self.palette();
-        let pc_kind = clear_status_kind(
-            chart.pc.as_ref().map(|state| state.rank_name.as_str()),
-            chart.pc.as_ref().is_some_and(|state| state.full_combo),
-            chart.difficulty,
+        let mut grid = v_flex().gap(px(2.));
+        grid = grid.child(
+            h_flex()
+                .gap_3()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text_secondary)
+                .child(div().w(px(120.)).child(""))
+                .child(div().w(px(110.)).child("PC"))
+                .child(div().flex_1().child("Quest")),
+        );
+        if charts.is_empty() {
+            return grid
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child("No charts yet"),
+                )
+                .into_any_element();
+        }
+        for chart in charts {
+            grid = grid.child(
+                h_flex()
+                    .gap_3()
+                    .text_xs()
+                    .child(
+                        div()
+                            .w(px(120.))
+                            .text_color(p.text_secondary)
+                            .child(chart.label.clone()),
+                    )
+                    .child(self.render_source_cell(chart.pc.as_ref(), chart.difficulty))
+                    .child(self.render_source_cell(chart.quest.as_ref(), chart.difficulty)),
+            );
+        }
+        grid.into_any_element()
+    }
+
+    fn render_source_cell(
+        &self,
+        state: Option<&db::SourceClear>,
+        difficulty: i32,
+    ) -> impl IntoElement {
+        let p = self.palette();
+        let kind = clear_status_kind(
+            state.map(|row| row.rank_name.as_str()),
+            state.is_some_and(|row| row.full_combo),
+            difficulty,
             &self.clear_goal,
         );
-        let quest_kind = clear_status_kind(
-            chart.quest.as_ref().map(|state| state.rank_name.as_str()),
-            chart.quest.as_ref().is_some_and(|state| state.full_combo),
-            chart.difficulty,
-            &self.clear_goal,
+        let color = song_card_rank_color(kind, state.map(|row| row.rank_name.as_str()), &p);
+        let mut cell = h_flex().w(px(110.)).gap_1().items_center().child(
+            div()
+                .text_color(color)
+                .when(state.is_some(), |el| el.font_weight(FontWeight::SEMIBOLD))
+                .child(source_rank_label(state)),
         );
-        h_flex()
-            .gap_2()
-            .text_xs()
-            .child(div().w(px(120.)).text_color(p.text_secondary).child(chart.label.clone()))
-            .child(
+        if state.is_some_and(|row| row.is_new) {
+            cell = cell.child(
                 div()
-                    .w(px(110.))
-                    .text_color(status_color(pc_kind, &p))
-                    .child(format!("PC {}", source_summary(chart.pc.as_ref()))),
-            )
-            .child(
-                div()
-                    .text_color(status_color(quest_kind, &p))
-                    .child(format!("Quest {}", source_summary(chart.quest.as_ref()))),
-            )
+                    .w(px(8.))
+                    .h(px(8.))
+                    .rounded_full()
+                    .bg(rgb(NEW_CLEAR_BADGE))
+                    .border_1()
+                    .border_color(rgb(0xFF_FF_FF)),
+            );
+        }
+        cell
     }
 
     fn render_scores(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let cover_size = if matches!(self.score_mode, ScoreMode::Compare | ScoreMode::Missing | ScoreMode::Places) {
+        let cover_size = if matches!(
+            self.score_mode,
+            ScoreMode::Compare | ScoreMode::Missing | ScoreMode::Places
+        ) {
             80.
         } else {
             28.
         };
-        let song_col = if self.score_mode == ScoreMode::History { 1 } else { 0 };
+        let song_col = if self.score_mode == ScoreMode::History {
+            1
+        } else {
+            0
+        };
         let rows = self.score_rows.clone();
         for (index, row) in rows.iter().enumerate().take(80) {
             if let Some(path) = resolve_song_cover(&self.db.path, &row.level_id) {
@@ -1226,7 +1427,12 @@ impl BeatSaberView {
                         .gap_2()
                         .border_l_1()
                         .border_color(p.border)
-                        .child(div().text_sm().text_color(p.text_secondary).child("Screenshot"))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(p.text_secondary)
+                                .child("Screenshot"),
+                        )
                         .child(self.cover_el(preview, 320.)),
                 )
             })
@@ -1260,10 +1466,30 @@ impl BeatSaberView {
                     .rounded_md()
                     .border_1()
                     .border_color(p.border)
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Chart"))
-                    .child(chart_radio("clear_goal", "Clear goal", self.chart_kind == ChartKind::ClearGoal, cx))
-                    .child(chart_radio("heatmap", "Heatmap", self.chart_kind == ChartKind::Heatmap, cx))
-                    .child(chart_radio("calories", "Calories", self.chart_kind == ChartKind::Calories, cx)),
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Chart"),
+                    )
+                    .child(chart_radio(
+                        "clear_goal",
+                        "Clear goal",
+                        self.chart_kind == ChartKind::ClearGoal,
+                        cx,
+                    ))
+                    .child(chart_radio(
+                        "heatmap",
+                        "Heatmap",
+                        self.chart_kind == ChartKind::Heatmap,
+                        cx,
+                    ))
+                    .child(chart_radio(
+                        "calories",
+                        "Calories",
+                        self.chart_kind == ChartKind::Calories,
+                        cx,
+                    )),
             )
             .child(crate::splitter::handle(
                 "bs-charts-h0",
@@ -1289,7 +1515,9 @@ impl BeatSaberView {
                     .overflow_y_scroll()
                     .child(match self.chart_kind {
                         ChartKind::ClearGoal => self.render_clear_goal(cx).into_any_element(),
-                        ChartKind::Heatmap | ChartKind::Calories => self.render_heatmap(cx).into_any_element(),
+                        ChartKind::Heatmap | ChartKind::Calories => {
+                            self.render_heatmap(cx).into_any_element()
+                        }
                     }),
             )
     }
@@ -1337,9 +1565,24 @@ impl BeatSaberView {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(platform_card("PC", report.songs[0], report.standard_charts[0], &p))
-                    .child(platform_card("Quest", report.songs[1], report.standard_charts[1], &p))
-                    .child(platform_card("PC + Quest", report.songs[2], report.standard_charts[2], &p)),
+                    .child(platform_card(
+                        "PC",
+                        report.songs[0],
+                        report.standard_charts[0],
+                        &p,
+                    ))
+                    .child(platform_card(
+                        "Quest",
+                        report.songs[1],
+                        report.standard_charts[1],
+                        &p,
+                    ))
+                    .child(platform_card(
+                        "PC + Quest",
+                        report.songs[2],
+                        report.standard_charts[2],
+                        &p,
+                    )),
             )
             .child(
                 div()
@@ -1347,7 +1590,11 @@ impl BeatSaberView {
                     .text_color(p.text_secondary)
                     .child("PC + Quest counts both platforms: full Quest alone is 50%."),
             )
-            .child(section_rows("By difficulty (Standard)", &report.by_difficulty, &p))
+            .child(section_rows(
+                "By difficulty (Standard)",
+                &report.by_difficulty,
+                &p,
+            ))
             .child(section_rows(
                 "By mode",
                 &report
@@ -1403,7 +1650,13 @@ impl BeatSaberView {
             .child(
                 h_flex()
                     .items_center()
-                    .child(div().flex_1().text_sm().text_color(p.text_secondary).child(caption))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(p.text_secondary)
+                            .child(caption),
+                    )
                     .child(
                         Button::new("charts-refresh-heat")
                             .icon(LucideIcon::RefreshCw)
@@ -1423,33 +1676,32 @@ impl BeatSaberView {
                     .child(metric("Best day", max.to_string(), &p))
                     .child(metric("Longest streak", streak.to_string(), &p))
                     .child(div().flex_1())
-                    .child(Button::new("year-prev").icon(LucideIcon::ChevronLeft).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.heatmap_year -= 1;
-                            cx.notify();
-                        },
-                    )))
+                    .child(
+                        Button::new("year-prev")
+                            .icon(LucideIcon::ChevronLeft)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.heatmap_year -= 1;
+                                cx.notify();
+                            })),
+                    )
                     .child(div().text_sm().child(year.to_string()))
-                    .child(Button::new("year-next").icon(LucideIcon::ChevronRight).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.heatmap_year += 1;
-                            cx.notify();
-                        },
-                    ))),
+                    .child(
+                        Button::new("year-next")
+                            .icon(LucideIcon::ChevronRight)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.heatmap_year += 1;
+                                cx.notify();
+                            })),
+                    ),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(p.text_secondary)
-                    .child(format!(
-                        "{} · {year}  ·  hover a day for count",
-                        if self.chart_kind == ChartKind::Calories {
-                            "Oculus Move kcal"
-                        } else {
-                            "New clears"
-                        }
-                    )),
-            )
+            .child(div().text_xs().text_color(p.text_secondary).child(format!(
+                "{} · {year}  ·  hover a day for count",
+                if self.chart_kind == ChartKind::Calories {
+                    "Oculus Move kcal"
+                } else {
+                    "New clears"
+                }
+            )))
             .child(self.heatmap_grid(year, max.max(1)))
     }
 
@@ -1460,13 +1712,37 @@ impl BeatSaberView {
             v_flex()
                 .gap_1()
                 .pt(px(16.))
-                .child(div().h(px(11.)).text_xs().text_color(p.text_secondary).child("Sun"))
+                .child(
+                    div()
+                        .h(px(11.))
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child("Sun"),
+                )
                 .child(div().h(px(11.)))
-                .child(div().h(px(11.)).text_xs().text_color(p.text_secondary).child("Tue"))
+                .child(
+                    div()
+                        .h(px(11.))
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child("Tue"),
+                )
                 .child(div().h(px(11.)))
-                .child(div().h(px(11.)).text_xs().text_color(p.text_secondary).child("Thu"))
+                .child(
+                    div()
+                        .h(px(11.))
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child("Thu"),
+                )
                 .child(div().h(px(11.)))
-                .child(div().h(px(11.)).text_xs().text_color(p.text_secondary).child("Sat")),
+                .child(
+                    div()
+                        .h(px(11.))
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child("Sat"),
+                ),
         );
         let mut month = 0u32;
         let mut day = 1u32;
@@ -1538,7 +1814,9 @@ impl Render for BeatSaberView {
             .size_full()
             .bg(p.window_bg)
             .child(self.render_titlebar(window, cx))
-            .when(self.page != Page::Charts, |el| el.child(self.render_header(cx)))
+            .when(self.page != Page::Charts, |el| {
+                el.child(self.render_header(cx))
+            })
             .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
     }
 }
@@ -1575,7 +1853,9 @@ const VALUE_NULL: serde_json::Value = serde_json::Value::Null;
 fn mode_caption(mode: ScoreMode) -> &'static str {
     match mode {
         ScoreMode::History => "History: recent clear events from sync and import.",
-        ScoreMode::Missing => "Missing: charts below the Clear goal from Settings; goal-met rows stay pale.",
+        ScoreMode::Missing => {
+            "Missing: charts below the Clear goal from Settings; goal-met rows stay pale."
+        }
         ScoreMode::Compare => "Compare: PC vs Quest; charts with no clear on either stay pale.",
         ScoreMode::Places => "Places: leaderboard screenshots imported from Quest or PC.",
     }
@@ -1632,7 +1912,7 @@ fn diff_chips(view: &BeatSaberView, cx: &mut Context<BeatSaberView>) -> Vec<AnyE
                 .when(selected, |btn| btn.primary())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.difficulty = diff;
-                            this.reload_scores(cx);
+                    this.reload_scores(cx);
                     cx.notify();
                 }))
                 .into_any_element()
@@ -1660,7 +1940,7 @@ fn place_sort_chips(view: &BeatSaberView, cx: &mut Context<BeatSaberView>) -> Ve
             .when(selected, |btn| btn.primary())
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.place_sort = key.into();
-                            this.reload_scores(cx);
+                this.reload_scores(cx);
                 cx.notify();
             }))
             .into_any_element()
@@ -1668,7 +1948,12 @@ fn place_sort_chips(view: &BeatSaberView, cx: &mut Context<BeatSaberView>) -> Ve
     .collect()
 }
 
-fn chart_radio(id: &'static str, label: &'static str, checked: bool, cx: &mut Context<BeatSaberView>) -> impl IntoElement {
+fn chart_radio(
+    id: &'static str,
+    label: &'static str,
+    checked: bool,
+    cx: &mut Context<BeatSaberView>,
+) -> impl IntoElement {
     Radio::new(id)
         .label(label)
         .checked(checked)
@@ -1691,7 +1976,12 @@ fn kpi(title: &str, stat: SourceStat, p: &Palette) -> impl IntoElement {
         .border_1()
         .border_color(p.border)
         .bg(p.tile_bg)
-        .child(div().text_xs().text_color(p.text_secondary).child(title.to_string()))
+        .child(
+            div()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(title.to_string()),
+        )
         .child(
             div()
                 .text_lg()
@@ -1707,7 +1997,12 @@ fn kpi(title: &str, stat: SourceStat, p: &Palette) -> impl IntoElement {
         )
 }
 
-fn platform_card(title: &str, songs: SourceStat, charts: SourceStat, p: &Palette) -> impl IntoElement {
+fn platform_card(
+    title: &str,
+    songs: SourceStat,
+    charts: SourceStat,
+    p: &Palette,
+) -> impl IntoElement {
     let color = percent_color(songs.percent(), p);
     v_flex()
         .flex_1()
@@ -1717,7 +2012,12 @@ fn platform_card(title: &str, songs: SourceStat, charts: SourceStat, p: &Palette
         .border_1()
         .border_color(p.border)
         .bg(p.tile_bg)
-        .child(div().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.to_string()))
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .child(title.to_string()),
+        )
         .child(
             div()
                 .text_lg()
@@ -1747,7 +2047,12 @@ fn section_rows(title: &str, rows: &[(String, [SourceStat; 3])], p: &Palette) ->
         .rounded_md()
         .border_1()
         .border_color(p.border)
-        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(title.to_string()));
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title.to_string()),
+        );
     for (name, stats) in rows {
         let mut row = h_flex().gap_2().items_center();
         row = row.child(
@@ -1767,12 +2072,12 @@ fn section_rows(title: &str, rows: &[(String, [SourceStat; 3])], p: &Palette) ->
                     .gap_1()
                     .child(div().text_xs().text_color(p.text_secondary).child(label))
                     .child(progress_bar(stat.percent(), color))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(color)
-                            .child(format!("{:.0}%  ·  {}/{}", stat.percent(), stat.done, stat.total)),
-                    ),
+                    .child(div().text_xs().text_color(color).child(format!(
+                        "{:.0}%  ·  {}/{}",
+                        stat.percent(),
+                        stat.done,
+                        stat.total
+                    ))),
             );
         }
         body = body.child(row);
@@ -1843,28 +2148,73 @@ fn longest_streak(activity: &BTreeMap<String, i64>, year: i32) -> i64 {
 
 fn metric(label: &str, value: String, p: &Palette) -> impl IntoElement {
     v_flex()
-        .child(div().text_xs().text_color(p.text_secondary).child(label.to_string()))
-        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(value))
-}
-
-fn status_color(kind: &str, p: &Palette) -> Hsla {
-    match kind {
-        "perfect" => p.success,
-        "short" => p.caution,
-        "missing" => p.text_secondary,
-        _ => p.text,
-    }
+        .child(
+            div()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(label.to_string()),
+        )
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(value),
+        )
 }
 
 fn raster_file(path: &Path) -> Option<Arc<RenderImage>> {
-    let image = image::open(path).ok()?.to_rgba8();
+    // Pack covers are often WEBP/PNG bytes stored with a .jpg suffix.
+    let image = ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?
+        .to_rgba8();
     let (w, h) = image.dimensions();
     let mut rgba = image.into_raw();
     for px in rgba.chunks_exact_mut(4) {
         px.swap(0, 2);
     }
     let buffer = RgbaImage::from_raw(w, h, rgba)?;
-    Some(Arc::new(RenderImage::new(SmallVec::from_vec(vec![Frame::new(buffer)]))))
+    Some(Arc::new(RenderImage::new(SmallVec::from_vec(vec![
+        Frame::new(buffer),
+    ]))))
+}
+
+fn badge_diameter(edge: f32) -> f32 {
+    (edge * 0.18).round().max(8.)
+}
+
+fn notification_badge_pad(edge: f32) -> f32 {
+    ((badge_diameter(edge) / 2.) + 2. + 1.).max(4.)
+}
+
+fn source_rank_label(state: Option<&db::SourceClear>) -> String {
+    let Some(state) = state else {
+        return "—".into();
+    };
+    if state.full_combo {
+        format!("{} Full Combo", state.rank_name)
+    } else {
+        state.rank_name.clone()
+    }
+}
+
+fn song_card_rank_color(kind: &str, rank_name: Option<&str>, p: &Palette) -> Hsla {
+    match kind {
+        "perfect" => rgb(NEW_CLEAR_BADGE).into(),
+        "done" => rgb(BRAND_INK).into(),
+        "short" => {
+            if rank_name.is_some_and(|rank| matches!(rank, "SS" | "SSS")) {
+                rgb(RANK_CAUTION).into()
+            } else {
+                rgb(RANK_DANGER).into()
+            }
+        }
+        "missing" => p.text_secondary,
+        _ => p.text,
+    }
 }
 
 fn month_name(month: u32) -> &'static str {
@@ -1897,7 +2247,12 @@ fn push_quest_zip(adb: &Path, serial: &str, zip_path: &Path) -> String {
     let tmp = std::env::temp_dir().join(format!("hsk-bs-quest-import-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp);
     let _ = std::process::Command::new("tar")
-        .args(["-xf", &zip_path.display().to_string(), "-C", &tmp.display().to_string()])
+        .args([
+            "-xf",
+            &zip_path.display().to_string(),
+            "-C",
+            &tmp.display().to_string(),
+        ])
         .status();
     let mut pushed = 0;
     for name in [
@@ -1949,7 +2304,12 @@ fn find_file(root: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
-fn import_place_files(project_root: &Path, db_path: &Path, paths: &[PathBuf], source: &str) -> String {
+fn import_place_files(
+    project_root: &Path,
+    db_path: &Path,
+    paths: &[PathBuf],
+    source: &str,
+) -> String {
     let db = BeatSaberDb::open(db_path.to_path_buf(), 3);
     let catalog = db.official_catalog();
     let catalog_text = catalog
@@ -2008,14 +2368,7 @@ fn import_place_files(project_root: &Path, db_path: &Path, paths: &[PathBuf], so
             .unwrap_or_else(|_| archived.display().to_string());
         let place_id = db
             .insert_place(
-                &parsed.0,
-                &parsed.3,
-                parsed.4,
-                source,
-                parsed.5,
-                parsed.6,
-                &observed,
-                &rel,
+                &parsed.0, &parsed.3, parsed.4, source, parsed.5, parsed.6, &observed, &rel,
             )
             .ok();
         if source == "quest" {
@@ -2032,17 +2385,33 @@ fn import_place_files(project_root: &Path, db_path: &Path, paths: &[PathBuf], so
     }
 }
 
-fn parse_place_json(answer: &str, catalog: &[(String, String, String)]) -> Option<(String, String, String, String, i32, i32, i32)> {
+fn parse_place_json(
+    answer: &str,
+    catalog: &[(String, String, String)],
+) -> Option<(String, String, String, String, i32, i32, i32)> {
     let start = answer.find('{')?;
     let end = answer.rfind('}')?;
     let value: serde_json::Value = serde_json::from_str(&answer[start..=end]).ok()?;
-    let level_id = value.get("level_id").and_then(|v| v.as_str()).unwrap_or("").trim();
-    let title = value.get("song_title").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let level_id = value
+        .get("level_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let title = value
+        .get("song_title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
     let song = catalog
         .iter()
         .find(|row| row.0 == level_id)
         .or_else(|| catalog.iter().find(|row| row.1.eq_ignore_ascii_case(title)))?;
-    let characteristic = normalize_characteristic(value.get("characteristic").and_then(|v| v.as_str()).unwrap_or(""));
+    let characteristic = normalize_characteristic(
+        value
+            .get("characteristic")
+            .and_then(|v| v.as_str())
+            .unwrap_or(""),
+    );
     let difficulty = normalize_difficulty(value.get("difficulty"))?;
     let place = digits(value.get("place"));
     let score = digits(value.get("score"));
