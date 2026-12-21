@@ -526,6 +526,11 @@ impl FoodView {
         Palette::from_dark(self.dark)
     }
 
+    fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        crate::caption_chrome::toggle_cached_theme(&mut self.dark, cx);
+        cx.notify();
+    }
+
     fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
         let Some(drag) = self.split_drag else {
             return;
@@ -1458,7 +1463,13 @@ impl FoodView {
                                     .on_click(cx.listener(|this, _, _, cx| this.open_photos(cx))),
                             ),
                     )
-                    .child(self.render_app_menus(cx)),
+                    .child(self.render_app_menus(cx))
+                    .child(crate::caption_chrome::caption_theme_toggle(
+                        "food-theme",
+                        "food-theme-btn",
+                        self.dark,
+                        cx.listener(|this, _, _, cx| this.toggle_theme(cx)),
+                    )),
             )
     }
 
@@ -4034,6 +4045,7 @@ impl FoodView {
 
 impl Render for FoodView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         crate::ai_screenshot_fab::set_food_page(cx, self.page == Page::Food);
         let p = self.palette();
         let kind = self.current_filter_kind(cx);

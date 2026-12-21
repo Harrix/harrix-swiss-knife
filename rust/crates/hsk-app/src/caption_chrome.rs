@@ -9,6 +9,9 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -213,4 +216,71 @@ where
         );
     }
     row
+}
+
+/// Apply kit theme widgets and keep Mica by leaving the root background clear.
+pub fn apply_kit_theme(dark: bool, cx: &mut App) {
+    Theme::change(
+        if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        None,
+        cx,
+    );
+    Theme::update(cx, |theme| theme.background = transparent_black());
+    crate::field_chrome::apply_to_theme(cx);
+    crate::fonts::apply_ui_font(cx);
+}
+
+/// Copy the persisted process theme onto a cached window flag.
+pub fn sync_cached_theme(dark: &mut bool, cx: &mut App) {
+    let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
+        return;
+    };
+    let next = globals.dark();
+    if *dark != next {
+        *dark = next;
+        apply_kit_theme(next, cx);
+    }
+}
+
+/// Flip light/dark, persist `ui_theme`, and redraw every open window.
+pub fn toggle_cached_theme(dark: &mut bool, cx: &mut App) {
+    *dark = !*dark;
+    if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+        let theme = if *dark { "dark" } else { "light" };
+        let prefs = crate::native_prefs::set_theme(&globals.project_root(), theme);
+        *dark = prefs.dark();
+        *globals.prefs.lock() = prefs;
+    }
+    apply_kit_theme(*dark, cx);
+    cx.refresh_windows();
+}
+
+/// Caption sun/moon button. Light theme shows a moon (switch to dark), matching Python.
+pub fn caption_theme_toggle(
+    id: &'static str,
+    button_id: &'static str,
+    dark: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            Button::new(button_id)
+                .ghost()
+                .icon(if dark { LucideIcon::Sun } else { LucideIcon::Moon })
+                .tooltip(if dark {
+                    "Switch to light theme"
+                } else {
+                    "Switch to dark theme"
+                })
+                .cursor_pointer()
+                .on_click(on_click),
+        )
 }

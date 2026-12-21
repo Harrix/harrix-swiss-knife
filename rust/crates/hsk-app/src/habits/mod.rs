@@ -247,6 +247,11 @@ impl HabitsView {
         Palette::from_dark(self.dark)
     }
 
+    fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        crate::caption_chrome::toggle_cached_theme(&mut self.dark, cx);
+        cx.notify();
+    }
+
     fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
         let Some(drag) = self.split_drag else {
             return;
@@ -604,7 +609,13 @@ impl HabitsView {
                                     ),
                             ),
                     )
-                    .child(self.render_app_menus(cx)),
+                    .child(self.render_app_menus(cx))
+                    .child(crate::caption_chrome::caption_theme_toggle(
+                        "hab-theme",
+                        "hab-theme-btn",
+                        self.dark,
+                        cx.listener(|this, _, _, cx| this.toggle_theme(cx)),
+                    )),
             )
     }
 
@@ -1598,6 +1609,7 @@ fn ticktick_token(project_root: &std::path::Path) -> Option<String> {
 
 impl Render for HabitsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
         let page = match self.page {
             Page::Dashboard => self.render_dashboard(&p, cx).into_any_element(),

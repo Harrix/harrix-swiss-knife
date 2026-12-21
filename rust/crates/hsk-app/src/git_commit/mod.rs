@@ -219,6 +219,11 @@ impl GitCommitView {
         Palette::from_dark(self.dark)
     }
 
+    fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        crate::caption_chrome::toggle_cached_theme(&mut self.dark, cx);
+        cx.notify();
+    }
+
     fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
         let Some(drag) = self.split_drag else {
             return;
@@ -829,7 +834,13 @@ impl GitCommitView {
                             cx.notify();
                         }),
                     ))
-                    .child(div().flex_1()),
+                    .child(div().flex_1())
+                    .child(crate::caption_chrome::caption_theme_toggle(
+                        "git-theme",
+                        "git-theme-btn",
+                        self.dark,
+                        cx.listener(|this, _, _, cx| this.toggle_theme(cx)),
+                    )),
             )
     }
 
@@ -1742,6 +1753,7 @@ impl GitCommitView {
 
 impl Render for GitCommitView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
         let page = match self.page {
             Page::Commit => self.render_commit_page(cx).into_any_element(),

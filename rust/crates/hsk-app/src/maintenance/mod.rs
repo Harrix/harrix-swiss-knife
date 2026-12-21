@@ -290,6 +290,11 @@ impl MaintenanceView {
         Palette::from_dark(self.dark)
     }
 
+    fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        crate::caption_chrome::toggle_cached_theme(&mut self.dark, cx);
+        cx.notify();
+    }
+
     fn listed(&self, step: &Step) -> bool {
         step.class_name != UPDATE_HSK || self.show_update_hsk
     }
@@ -370,7 +375,7 @@ impl MaintenanceView {
         .detach();
     }
 
-    fn render_titlebar(&self, window: &Window) -> impl IntoElement {
+    fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let width: f32 = window.viewport_size().width.into();
         let content_w = (width - TITLEBAR_CONTROLS_W).max(200.);
@@ -397,7 +402,13 @@ impl MaintenanceView {
                         "Maintenance checklist - Harrix Swiss Knife",
                         p.text,
                     ))
-                    .child(div().flex_1()),
+                    .child(div().flex_1())
+                    .child(crate::caption_chrome::caption_theme_toggle(
+                        "mc-theme",
+                        "mc-theme-btn",
+                        self.dark,
+                        cx.listener(|this, _, _, cx| this.toggle_theme(cx)),
+                    )),
             )
     }
 
@@ -470,6 +481,7 @@ impl MaintenanceView {
 
 impl Render for MaintenanceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
         let mut body = v_flex().gap_4().px_6().pt_3().pb_4();
         body = body.child(
@@ -530,7 +542,7 @@ impl Render for MaintenanceView {
         v_flex()
             .size_full()
             .bg(p.window_bg)
-            .child(self.render_titlebar(window))
+            .child(self.render_titlebar(window, cx))
             .child(
                 v_flex()
                     .flex_1()

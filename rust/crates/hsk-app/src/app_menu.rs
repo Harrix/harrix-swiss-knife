@@ -1,4 +1,4 @@
-//! App menus on the caption row, before the window buttons.
+//! App menus on the caption row, before the theme toggle and window buttons.
 //!
 //! The left side keeps the icon, title, and tabs. These helpers draw the menu
 //! strip on the right with GPUI popovers, regular-weight labels, hover

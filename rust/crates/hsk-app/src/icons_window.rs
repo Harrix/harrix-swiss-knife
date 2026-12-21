@@ -479,12 +479,7 @@ impl IconsView {
     }
 
     fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.dark = !self.dark;
-        if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-            let theme = if self.dark { "dark" } else { "light" };
-            let _ = crate::native_prefs::set_theme(&globals.project_root(), theme);
-        }
-        apply_theme(self.dark, cx);
+        crate::caption_chrome::toggle_cached_theme(&mut self.dark, cx);
         cx.notify();
     }
 
@@ -809,25 +804,13 @@ impl IconsView {
                                 Input::new(&self.search).small().cleanable(true),
                             )),
                     )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Button::new("icons-theme")
-                                    .ghost()
-                                    .icon(if dark { IconName::Sun } else { IconName::Moon })
-                                    .tooltip(if dark {
-                                        "Switch to light theme"
-                                    } else {
-                                        "Switch to dark theme"
-                                    })
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
-                            ),
-                    )
-                    .child(self.render_app_menus(cx)),
+                    .child(self.render_app_menus(cx))
+                    .child(crate::caption_chrome::caption_theme_toggle(
+                        "icons-theme",
+                        "icons-theme-btn",
+                        dark,
+                        cx.listener(|this, _, _, cx| this.toggle_theme(cx)),
+                    )),
             )
     }
 
@@ -1827,6 +1810,7 @@ fn family_preview_paths(family: &IconFamily) -> Vec<String> {
 
 impl Render for IconsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
         let mut folder_rows = vec![("All folders".into(), self.folder_filter.is_none())];
         for folder in &self.snap.folders {
