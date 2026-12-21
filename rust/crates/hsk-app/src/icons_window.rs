@@ -35,8 +35,10 @@ use crate::icons_thumbs::IconThumbCache;
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Vector Icons - Harrix Swiss Knife";
 const TILE_GAP: f32 = 8.;
-/// Extra vertical space under each icon tile for title + padding (for row virtualization).
-const TILE_ROW_EXTRA: f32 = 52.;
+/// Extra vertical space under each icon tile for dual-line labels (Python `LABEL_EXTRA_HEIGHT`).
+const TILE_ROW_EXTRA: f32 = 58.;
+/// Python `QAbstractItemView::item` border-radius for IconMode cards.
+const TILE_RADIUS: f32 = 6.;
 const GRID_VIRTUAL_OVERSCAN: usize = 2;
 const LIGHTBOX_ZOOM_MIN: f32 = 0.25;
 const LIGHTBOX_ZOOM_MAX: f32 = 8.0;
@@ -167,6 +169,7 @@ impl IconsView {
         let search_sub = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.query = input.read(cx).value().to_string();
+                this.ensure_selection(cx);
                 cx.notify();
             }
         });
@@ -335,6 +338,7 @@ impl IconsView {
             snap.message.clone()
         };
         self.snap = snap;
+        self.ensure_selection(cx);
         cx.notify();
     }
 
@@ -348,7 +352,37 @@ impl IconsView {
             snap.message.clone()
         };
         self.snap = snap;
+        self.ensure_selection(cx);
         cx.notify();
+    }
+
+    /// Keep the current card when still visible; otherwise restore the last
+    /// remembered family or select the first tile (Python `_restore_or_clear_selection`).
+    fn ensure_selection(&mut self, cx: &mut Context<Self>) {
+        let tiles = self.visible_tiles();
+        if tiles.is_empty() {
+            self.selected = None;
+            return;
+        }
+        if let Some(id) = self.selected.as_ref() {
+            if tiles.iter().any(|(_, family)| family.id == *id) {
+                return;
+            }
+        }
+        if let Some(root) = self.project_root(cx) {
+            if let Some(id) = crate::icons_catalog::last_selection(&root) {
+                if tiles.iter().any(|(_, family)| family.id == id) {
+                    self.selected = Some(id);
+                    return;
+                }
+            }
+        }
+        self.selected = Some(tiles[0].1.id.clone());
+        if let Some(root) = self.project_root(cx) {
+            if let Some(id) = self.selected.as_deref() {
+                crate::icons_catalog::remember_selection(&root, id);
+            }
+        }
     }
 
     /// Cached raster for an SVG path, or a placeholder while a background job runs.
@@ -383,6 +417,7 @@ impl IconsView {
                 self.folder_filter = None;
                 self.category_filter = None;
                 self.selected = None;
+                // `apply_snap` restores the remembered card or selects the first tile.
                 self.apply_snap(snap, cx);
             }
             Err(err) => {
@@ -1145,146 +1180,171 @@ impl IconsView {
         let id = family.id.clone();
         let path = tile.path.clone();
         let title = family.title.clone();
+        let subtitle = display_filename(family, &tile.path);
         let show_num = self.snap.show_numbers;
         let fav = self.snap.is_favorite(&family.id);
         let icon_size = (tile_w - 16.).clamp(48., 240.);
         let menu_path = path.clone();
         let menu_id = id.clone();
         let view = cx.weak_entity();
-        h_flex() // use v_flex via nested
+        let title_line = format!(
+            "{}{}{}",
+            if show_num {
+                format!("{}. ", index + 1)
+            } else {
+                String::new()
+            },
+            if fav { "★ " } else { "" },
+            title
+        );
+        // Python IconMode: transparent idle chrome; soft-blue fill + accent border only when selected.
+        v_flex()
             .id(SharedString::from(format!("tile-{id}")))
             .w(px(tile_w))
             .flex_none()
+            .gap_1()
+            .p_2()
+            .rounded(px(TILE_RADIUS))
+            .border_1()
+            .border_color(if selected {
+                p.accent
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .bg(if selected {
+                p.selection
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .hover(|el| {
+                if selected {
+                    el
+                } else {
+                    el.bg(p.tile_hover)
+                }
+            })
+            .cursor_pointer()
             .tooltip(crate::tooltip::hover(format!(
                 "{}\n{}\n{}",
                 family.title, family.id, tile.path
             )))
-            .child(
-                v_flex()
-                    .w(px(tile_w))
-                    .gap_1()
-                    .p_2()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(if selected { p.accent } else { p.border })
-                    .bg(if selected { p.selection } else { p.tile_bg })
-                    .hover(|el| el.bg(p.tile_hover))
-                    .cursor_pointer()
-                    .id(SharedString::from(format!("tile-body-{id}")))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selected = Some(id.clone());
-                        if let Some(root) = this.project_root(cx) {
-                            crate::icons_catalog::remember_selection(&root, &id);
-                        }
-                        cx.notify();
-                    }))
-                    .on_mouse_down(MouseButton::Left, {
-                        let path = path.clone();
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            if event.click_count >= 2 {
-                                let paths = this
-                                    .visible_tiles()
-                                    .into_iter()
-                                    .map(|(tile, _)| tile.path)
-                                    .filter(|item| !item.is_empty())
-                                    .collect();
-                                this.open_lightbox(path.clone(), paths, window, cx);
-                            }
-                        })
-                    })
-                    .context_menu(move |menu, _window, _menu_cx| {
-                        let open_path = menu_path.clone();
-                        let fav_id = menu_id.clone();
-                        let reveal_path = menu_path.clone();
-                        let illustrator_path = menu_path.clone();
-                        let view = view.clone();
-                        menu.item(PopupMenuItem::new("Open").icon(IconName::FolderOpen).on_click({
-                            let open_path = open_path.clone();
-                            move |_, _, _cx| {
-                                let _ = crate::icons_catalog::open_default(std::path::Path::new(&open_path));
-                            }
-                        }))
-                        .item(PopupMenuItem::new("Reveal in Explorer").icon(IconName::Folder).on_click({
-                            let reveal_path = reveal_path.clone();
-                            move |_, _, _cx| {
-                                let _ = crate::icons_catalog::reveal(std::path::Path::new(&reveal_path));
-                            }
-                        }))
-                        .item(PopupMenuItem::new("Copy path").icon(IconName::Copy).on_click({
-                            let copy_path = menu_path.clone();
-                            move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
-                            }
-                        }))
-                        .item(PopupMenuItem::new("Copy filename").icon(IconName::File).on_click({
-                            let copy_path = menu_path.clone();
-                            move |_, _, cx| {
-                                let name = std::path::Path::new(&copy_path)
-                                    .file_name()
-                                    .and_then(|value| value.to_str())
-                                    .unwrap_or(&copy_path)
-                                    .to_string();
-                                cx.write_to_clipboard(ClipboardItem::new_string(name));
-                            }
-                        }))
-                        .item(PopupMenuItem::new("Toggle favorite").icon(IconName::Star).on_click({
-                            let fav_id = fav_id.clone();
-                            let view = view.clone();
-                            move |_, _, cx| {
-                                let _ = view.update(cx, |this, cx| {
-                                    if let Some(root) = this.project_root(cx) {
-                                        match crate::icons_catalog::toggle_favorites(&root, &[fav_id.clone()]) {
-                                            Ok(snap) => this.apply_snap(snap, cx),
-                                            Err(err) => {
-                                                this.status = format!("Favorite failed: {err}");
-                                                cx.notify();
-                                            }
-                                        }
-                                    }
-                                });
-                            }
-                        }))
-                        .item(
-                            PopupMenuItem::new("Open in Illustrator").icon(gpui_kit::assets::IconName::PenTool).on_click({
-                                move |_, _, cx| {
-                                    if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                                        let _ = crate::icons_catalog::open_illustrator(
-                                            &globals.project_root(),
-                                            std::path::Path::new(&illustrator_path),
-                                        );
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.selected = Some(id.clone());
+                if let Some(root) = this.project_root(cx) {
+                    crate::icons_catalog::remember_selection(&root, &id);
+                }
+                cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Left, {
+                let path = path.clone();
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if event.click_count >= 2 {
+                        let paths = this
+                            .visible_tiles()
+                            .into_iter()
+                            .map(|(tile, _)| tile.path)
+                            .filter(|item| !item.is_empty())
+                            .collect();
+                        this.open_lightbox(path.clone(), paths, window, cx);
+                    }
+                })
+            })
+            .context_menu(move |menu, _window, _menu_cx| {
+                let open_path = menu_path.clone();
+                let fav_id = menu_id.clone();
+                let reveal_path = menu_path.clone();
+                let illustrator_path = menu_path.clone();
+                let view = view.clone();
+                menu.item(PopupMenuItem::new("Open").icon(IconName::FolderOpen).on_click({
+                    let open_path = open_path.clone();
+                    move |_, _, _cx| {
+                        let _ = crate::icons_catalog::open_default(std::path::Path::new(&open_path));
+                    }
+                }))
+                .item(PopupMenuItem::new("Reveal in Explorer").icon(IconName::Folder).on_click({
+                    let reveal_path = reveal_path.clone();
+                    move |_, _, _cx| {
+                        let _ = crate::icons_catalog::reveal(std::path::Path::new(&reveal_path));
+                    }
+                }))
+                .item(PopupMenuItem::new("Copy path").icon(IconName::Copy).on_click({
+                    let copy_path = menu_path.clone();
+                    move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
+                    }
+                }))
+                .item(PopupMenuItem::new("Copy filename").icon(IconName::File).on_click({
+                    let copy_path = menu_path.clone();
+                    move |_, _, cx| {
+                        let name = std::path::Path::new(&copy_path)
+                            .file_name()
+                            .and_then(|value| value.to_str())
+                            .unwrap_or(&copy_path)
+                            .to_string();
+                        cx.write_to_clipboard(ClipboardItem::new_string(name));
+                    }
+                }))
+                .item(PopupMenuItem::new("Toggle favorite").icon(IconName::Star).on_click({
+                    let fav_id = fav_id.clone();
+                    let view = view.clone();
+                    move |_, _, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            if let Some(root) = this.project_root(cx) {
+                                match crate::icons_catalog::toggle_favorites(&root, &[fav_id.clone()]) {
+                                    Ok(snap) => this.apply_snap(snap, cx),
+                                    Err(err) => {
+                                        this.status = format!("Favorite failed: {err}");
+                                        cx.notify();
                                     }
                                 }
-                            }),
-                        )
-                    })
-                    .child(
-                        div()
-                            .w_full()
-                            .h(px(icon_size))
-                            .items_center()
-                            .justify_center()
-                            .child(self.icon_image(&path, icon_size, cx)),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.text)
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .child(format!(
-                                "{}{}{}",
-                                if show_num {
-                                    format!("{}. ", index + 1)
-                                } else {
-                                    String::new()
-                                },
-                                if fav { "★ " } else { "" },
-                                title
-                            )),
-                    ),
+                            }
+                        });
+                    }
+                }))
+                .item(
+                    PopupMenuItem::new("Open in Illustrator").icon(gpui_kit::assets::IconName::PenTool).on_click({
+                        move |_, _, cx| {
+                            if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+                                let _ = crate::icons_catalog::open_illustrator(
+                                    &globals.project_root(),
+                                    std::path::Path::new(&illustrator_path),
+                                );
+                            }
+                        }
+                    }),
+                )
+            })
+            .child(
+                div()
+                    .w_full()
+                    .h(px(icon_size))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(self.icon_image(&path, icon_size, cx)),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .text_center()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(title_line),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .text_center()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(subtitle),
             )
     }
 
@@ -1924,6 +1984,7 @@ impl Render for IconsView {
                                                         Some(label)
                                                     };
                                                     this.category_filter = None;
+                                                    this.ensure_selection(cx);
                                                     cx.notify();
                                                 },
                                                 &p,
@@ -1956,6 +2017,7 @@ impl Render for IconsView {
                                                 Some(label)
                                             };
                                             this.folder_filter = None;
+                                            this.ensure_selection(cx);
                                             cx.notify();
                                         },
                                         &p,
@@ -2056,6 +2118,30 @@ fn thumbs_cache_dir() -> PathBuf {
             .join("HarrixSwissKnife")
             .join("vector_icons_thumbs")
     }
+}
+
+/// Filename under the card title — Python `family_display_filename`.
+fn display_filename(family: &IconFamily, svg_path: &str) -> String {
+    let path = Path::new(svg_path);
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_string();
+    if !name.is_empty() && !name.to_ascii_lowercase().starts_with("featured-image.") {
+        return name;
+    }
+    if let Some(variant) = family.variants.first() {
+        let file = if variant.file.is_empty() {
+            &variant.path
+        } else {
+            &variant.file
+        };
+        if let Some(base) = Path::new(file).file_name().and_then(|value| value.to_str()) {
+            return base.to_string();
+        }
+    }
+    format!("{}.svg", family.id)
 }
 
 fn thumbs_cache_stats() -> String {

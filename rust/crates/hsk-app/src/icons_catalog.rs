@@ -153,6 +153,18 @@ pub fn remember_selection(project_root: &Path, family_id: &str) {
     );
 }
 
+/// Last selected family id for the open icons library, if any.
+pub fn last_selection(project_root: &Path) -> Option<String> {
+    let root = last_folder(project_root)?;
+    let key = folder_key(&root);
+    temp_object(project_root, "vector_icons_last_icons")
+        .get(&key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+}
+
 /// Pin the current library in `config.json`.
 pub fn pin_current(project_root: &Path) -> Result<IconsSnapshot> {
     let root = last_folder(project_root).context("No icons folder open")?;
