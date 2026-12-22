@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -9,7 +10,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::TitleBar;
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -2376,6 +2377,17 @@ fn family_preview_paths(family: &IconFamily) -> Vec<String> {
 
 impl Render for IconsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl IconsView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
         let mut folder_rows = vec![("All folders".into(), self.folder_filter.is_none())];

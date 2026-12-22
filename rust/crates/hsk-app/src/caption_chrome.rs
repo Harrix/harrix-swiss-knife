@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::identity_menu::{div, h_flex};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -164,7 +165,7 @@ pub fn caption_icon_title(
     text: Hsla,
     window: &Window,
 ) -> impl IntoElement {
-    gpui_kit::component::h_flex()
+    h_flex()
         .w_full()
         .h_full()
         .items_center()

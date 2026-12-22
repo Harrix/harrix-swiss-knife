@@ -6,7 +6,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::IconName;
-use gpui_kit::component::{h_flex, v_flex};
+
+use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -184,6 +185,17 @@ impl AboutView {
 
 impl Render for AboutView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl AboutView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = self.palette();
         let logo = self.logo.clone();
         let version = self.version.clone();

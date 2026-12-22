@@ -8,7 +8,8 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::{h_flex, v_flex};
+
+use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -45,6 +46,17 @@ struct ListView {
 
 impl Render for ListView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl ListView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let mut list = v_flex()
             .id("dev-choice-list")
             .flex_1()
@@ -91,6 +103,17 @@ struct YesNoView {
 
 impl Render for YesNoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl YesNoView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let tx_no = self.tx.clone();
         let tx_yes = self.tx.clone();
         dialog_shell(
@@ -133,6 +156,17 @@ struct ChecksView {
 
 impl Render for ChecksView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl ChecksView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let mut body = v_flex()
             .id("dev-checks")
             .flex_1()
@@ -203,6 +237,17 @@ struct DualView {
 
 impl Render for DualView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl DualView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let first = checkbox_column("dev-dual-a", &self.first, true, cx);
         let second = checkbox_column("dev-dual-b", &self.second, false, cx);
         let payload = DialogResult::Dual {

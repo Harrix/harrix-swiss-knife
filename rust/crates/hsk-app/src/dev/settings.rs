@@ -2,10 +2,11 @@
 
 use std::path::PathBuf;
 
+use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, Icon, TitleBar};
+use gpui_kit::component::{Icon, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
@@ -22,6 +23,17 @@ struct SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl SettingsView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let mut nav = v_flex()
             .id("settings-nav")
             .w(px(240.))

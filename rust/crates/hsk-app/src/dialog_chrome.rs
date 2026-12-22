@@ -4,7 +4,7 @@
 //! minimize, no maximize, and no full-screen expand. GPUI drops
 //! `WS_THICKFRAME` and `WS_MAXIMIZEBOX` when `is_resizable` is false.
 
-use gpui_kit::component::h_flex;
+use crate::identity_menu::{div, h_flex};
 use gpui_kit::component::theme::Theme;
 use gpui_kit::component::Icon;
 use gpui_kit::component::IconName;

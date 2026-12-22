@@ -15,6 +15,7 @@ use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
 use crate::catalog::Catalog;
+use crate::identity_menu::div;
 use crate::tray_menu_geom::{
     local_to, panel_rect, snap_logical, MenuLayout, MenuPlacement, MenuRect,
 };
@@ -1320,6 +1321,17 @@ impl TrayMenuView {
 
 impl Render for TrayMenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl TrayMenuView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         self.reveal_region_after_paint(window, cx);
         let palette = self.palette();
         let layout = self.layout;

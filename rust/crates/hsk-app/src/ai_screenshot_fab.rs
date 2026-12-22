@@ -7,13 +7,14 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::{v_flex, Icon, Sizable as _};
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{json, Value};
 
 use crate::finance::FinanceView;
 use crate::food::FoodView;
+use crate::identity_menu::{div, v_flex};
 
 const FAB_SIZE: f32 = 48.;
 const EDGE_MARGIN: i32 = 20;
@@ -633,6 +634,17 @@ fn restore_after_capture(hidden: &[&'static str]) {
 
 impl Render for FabView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(_window, cx);
+        crate::identity_menu::attach(_window, cx, content)
+    }
+}
+
+impl FabView {
+    fn render_identity_content(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let labeled = self.labeled;
         let width = fab_width(self.app, labeled);
         let height = window_height(self.menu_open);
@@ -816,7 +828,8 @@ fn resize_for_menu(app: FabApp, labeled: bool, menu: bool) {
     let (x, y) = hsk_win::gpui_window_rect(app.window_title())
         .map(|(x, y, _, _)| (x, y))
         .unwrap_or_else(|| default_pos_for(app, fab_width(app, labeled)));
-    let _ = hsk_win::place_gpui_topmost_window(app.window_title(), x, y, width, window_height(menu));
+    let _ =
+        hsk_win::place_gpui_topmost_window(app.window_title(), x, y, width, window_height(menu));
     clip_fab(app, labeled, menu);
 }
 
@@ -827,7 +840,8 @@ fn finish_drag(cx: &mut App, app: FabApp, labeled: bool) {
     };
     let (ax, ay, aw, ah) = work_area_for_point(x, y);
     let (left, top) = clamp_pos(x, y, width, FAB_SIZE as i32, ax, ay, aw, ah);
-    let _ = hsk_win::place_gpui_topmost_window(app.window_title(), left, top, width, FAB_SIZE as i32);
+    let _ =
+        hsk_win::place_gpui_topmost_window(app.window_title(), left, top, width, FAB_SIZE as i32);
     clip_fab(app, labeled, false);
     if let Some(hub) = cx.try_global::<FabHub>() {
         save_pos(&hub.root, app, left, top);

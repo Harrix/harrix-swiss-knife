@@ -7,13 +7,14 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
 use crate::catalog::CatalogItem;
+use crate::identity_menu::{div, h_flex, v_flex};
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 const TITLEBAR_H: f32 = 32.;
@@ -338,7 +339,7 @@ impl LauncherView {
         title: String,
         selected: bool,
         p: &Palette,
-    ) -> Stateful<Div> {
+    ) -> Stateful<crate::identity_menu::IdentityDiv> {
         v_flex()
             .id(id)
             .w(px(TILE_W))
@@ -369,6 +370,17 @@ impl LauncherView {
 
 impl Render for LauncherView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl LauncherView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = self.palette();
         let mut actions = h_flex().w_full().gap_2().flex_wrap();
         for (index, item) in self.actions.iter().enumerate() {

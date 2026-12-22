@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::identity_menu::{div, h_flex, v_flex};
 use db::{
     clear_goal_from_config, clear_status_kind, goal_label, list_songs_without_covers,
     new_clear_window, resolve_db_path, resolve_pack_cover, resolve_place_screenshot,
@@ -20,7 +21,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, Icon, Sizable as _, TitleBar};
+use gpui_kit::component::{Icon, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image::{Frame, ImageReader, RgbaImage};
@@ -2070,6 +2071,17 @@ impl BeatSaberView {
 
 impl Render for BeatSaberView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl BeatSaberView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
         let page = match self.page {

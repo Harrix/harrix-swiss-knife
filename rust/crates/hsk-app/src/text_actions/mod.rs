@@ -11,11 +11,12 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex};
+
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::dev::dialogs::{self, ChoiceItem, DialogResult};
+use crate::identity_menu::{div, h_flex, v_flex};
 
 /// Run one Text catalog action. Returns `false` when `action_id` is not a Text action.
 pub fn run(cx: &mut App, action_id: &str) -> bool {
@@ -728,6 +729,17 @@ struct ResultView {
 
 impl Render for ResultView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl ResultView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let copy = self.after.read(cx).value().to_string();
         let mut footer = h_flex().gap_2().child(
             Button::new("text-result-copy")

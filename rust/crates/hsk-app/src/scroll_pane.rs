@@ -1,5 +1,6 @@
 //! Bounded vertical scroll pane with an always-visible scrollbar.
 
+use crate::identity_menu::div;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::*;
 

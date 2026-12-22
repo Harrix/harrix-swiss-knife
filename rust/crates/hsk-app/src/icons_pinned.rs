@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::icons_window::IconsView;
+use crate::identity_menu::{div, h_flex, v_flex};
 
 const WINDOW_TITLE: &str = "Manage pinned folders";
 
@@ -66,6 +67,17 @@ impl PinnedView {
 
 impl Render for PinnedView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl PinnedView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let selection_bg = if self.dark {
             rgb(0x2A_3A_4C)
         } else {

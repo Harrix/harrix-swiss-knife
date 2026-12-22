@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use crate::identity_menu::div;
 use gpui_kit::*;
 use serde_json::{json, Value};
 
@@ -52,7 +53,10 @@ pub fn save_sizes(root: &Path, key: &str, sizes: &[f32]) {
     if sizes.is_empty() || sizes.iter().any(|size| *size <= 0.0) {
         return;
     }
-    let cleaned: Vec<i64> = sizes.iter().map(|size| size.round().max(1.0) as i64).collect();
+    let cleaned: Vec<i64> = sizes
+        .iter()
+        .map(|size| size.round().max(1.0) as i64)
+        .collect();
     let path = root.join("config").join("config.json");
     let temp = root.join("config").join("config-temp.json");
     if !temp.is_file() {

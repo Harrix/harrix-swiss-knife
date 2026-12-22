@@ -1,5 +1,6 @@
 //! Virtualized scrolling lists for tracker tables.
 
+use crate::identity_menu::div;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::*;
 

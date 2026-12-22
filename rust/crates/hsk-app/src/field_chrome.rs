@@ -7,6 +7,7 @@
 //! near-black (`neutral-900`), which paints checkboxes, radios, switches, and
 //! primary buttons black. Primary buttons hover to the lighter Fluent accent.
 
+use crate::identity_menu::div;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::theme::Theme;

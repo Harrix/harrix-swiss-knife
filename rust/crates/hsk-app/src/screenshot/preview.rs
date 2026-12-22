@@ -12,12 +12,13 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::{h_flex, v_flex, Selectable as _, TitleBar};
+use gpui_kit::component::{Selectable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::annotate::{flatten, parse_hex, to_hex, Annotation, Tool};
 use super::raster::{encode_jpeg, encode_png, resize_image, rgba_to_render_image, ShotImage};
+use crate::identity_menu::{div, h_flex, v_flex};
 
 pub const WINDOW_TITLE: &str = "Screenshot";
 
@@ -358,6 +359,17 @@ impl PreviewView {
 
 impl Render for PreviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl PreviewView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = palette(self.dark);
         let preview = self.tab().and_then(|tab| tab.preview.clone());
         let bounds_cell = Rc::clone(&self.canvas_bounds);

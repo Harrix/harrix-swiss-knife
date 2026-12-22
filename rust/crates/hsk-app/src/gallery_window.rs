@@ -47,14 +47,14 @@ use gpui_kit::component::tree::{tree as tree_view, TreeItem, TreeState};
 use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::{
-    h_flex, v_flex, Disableable as _, Icon, IconName, IndexPath, Placement, TitleBar,
-    WindowExt as _,
+    Disableable as _, Icon, IconName, IndexPath, Placement, TitleBar, WindowExt as _,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
+use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{
     days_in_month, month_labels, CivilDate, SoftCalPanel, SoftCalendarModel, POPUP_WIDTH, WEEKDAYS,
 };
@@ -5530,6 +5530,17 @@ impl GalleryView {
 
 impl Render for GalleryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl GalleryView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         if self.terminal_clear {
             self.terminal_input.update(cx, |state, cx| {
                 state.set_value("", window, cx);

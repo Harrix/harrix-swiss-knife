@@ -18,7 +18,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ops::{
@@ -26,6 +26,7 @@ use ops::{
     TickTickStats,
 };
 
+use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{days_in_month, CivilDate, WEEKDAYS};
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
@@ -1923,6 +1924,17 @@ fn ticktick_token(project_root: &std::path::Path) -> Option<String> {
 
 impl Render for HabitsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl HabitsView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         if !self.presentation_mode && crate::take_presentation_launch(cx, "OnHabits") {
             let view = cx.entity();

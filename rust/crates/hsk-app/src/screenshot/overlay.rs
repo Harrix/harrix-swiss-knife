@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::v_flex;
 use gpui_kit::component::Selectable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::raster::{rgba_to_render_image, ShotImage};
+use crate::identity_menu::{div, v_flex};
 
 pub const OVERLAY_TITLE: &str = "Screenshot region";
 pub const ARRANGE_TITLE: &str = "Screenshot arrange";
@@ -30,7 +30,9 @@ pub enum OverlayResult {
         origin_y: i32,
     },
     Arrange,
-    Retake { keep_windows: bool },
+    Retake {
+        keep_windows: bool,
+    },
 }
 
 /// Shared capture options remembered across overlay passes.
@@ -153,6 +155,17 @@ impl OverlayView {
 
 impl Render for OverlayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl OverlayView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let scale = window.scale_factor();
         let image = self.image.clone();
         let selection = self.selection;
@@ -435,6 +448,17 @@ impl ArrangeView {
 
 impl Render for ArrangeView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(_window, cx);
+        crate::identity_menu::attach(_window, cx, content)
+    }
+}
+
+impl ArrangeView {
+    fn render_identity_content(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let done_ok = Arc::clone(&self.on_done);
         let done_cancel = Arc::clone(&self.on_done);
         v_flex()

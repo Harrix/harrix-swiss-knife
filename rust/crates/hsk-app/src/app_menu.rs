@@ -18,6 +18,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::caption_chrome::{CAPTION_COMPACT_PX, CAPTION_ROW_PX};
+use crate::identity_menu::{div, v_flex};
 
 thread_local! {
     static MENU_DARK: Cell<bool> = const { Cell::new(false) };
@@ -301,6 +302,17 @@ struct TextDialog {
 
 impl Render for TextDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl TextDialog {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let bg = if self.dark {
             rgb(0x20_20_20)
         } else {
@@ -311,7 +323,7 @@ impl Render for TextDialog {
         } else {
             rgb(0x1A_1A_1A)
         };
-        gpui_kit::component::v_flex()
+        v_flex()
             .size_full()
             .bg(bg)
             .text_color(text)

@@ -2,28 +2,27 @@
 
 mod about_window;
 mod action_hotkeys;
-mod app_menu;
 mod ai;
 mod ai_screenshot_fab;
 mod android;
+mod app_menu;
+mod beat_saber;
 mod caption_chrome;
 mod catalog;
-mod dialog_chrome;
+mod clipboard_image;
 mod commands_window;
 mod config;
 mod dev;
+mod dialog_chrome;
 mod field_chrome;
-mod tooltip;
 mod files;
 mod finance;
 mod fitness;
 mod fonts;
 mod food;
 mod gallery_window;
-mod beat_saber;
 mod git_commit;
 mod habits;
-mod clipboard_image;
 mod icons_actions;
 mod icons_catalog;
 mod icons_jobs;
@@ -31,7 +30,7 @@ mod icons_model;
 mod icons_pinned;
 mod icons_thumbs;
 mod icons_window;
-mod table_export;
+mod identity_menu;
 mod image_actions;
 mod images;
 mod ipc;
@@ -44,22 +43,24 @@ mod native_prefs;
 mod ocr;
 mod presentation_mode;
 mod python;
-mod rust_actions;
 mod quick_launcher;
 mod quick_paste;
+mod rust_actions;
 mod screenshot;
 mod scroll_pane;
-mod splitter;
 mod site;
-mod text_actions;
-mod vscode_actions;
 mod soft_calendar;
 mod speech;
+mod splitter;
 mod system_blur;
+mod table_export;
 mod table_list;
+mod text_actions;
 mod text_result;
+mod tooltip;
 mod tray_menu;
 mod tray_menu_geom;
+mod vscode_actions;
 mod window_placement;
 mod worker;
 
@@ -143,9 +144,9 @@ fn mutex_name() -> String {
 }
 
 pub(crate) fn show_or_open_window(cx: &mut App) {
-    let existing = cx.try_global::<AppGlobals>().and_then(|g| {
-        Some((g.window.lock().clone()?, g.commands_view.lock().clone()?))
-    });
+    let existing = cx
+        .try_global::<AppGlobals>()
+        .and_then(|g| Some((g.window.lock().clone()?, g.commands_view.lock().clone()?)));
     if let Some((handle, view)) = existing {
         let _ = hsk_win::show_gpui_window(commands_window::WINDOW_TITLE);
         let activated = handle
@@ -795,12 +796,7 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
             .unwrap_or_else(|_| Err(anyhow::anyhow!("worker thread panicked")));
         if let Err(err) = outcome {
             let _ = cx.update(|cx| {
-                crate::text_result::show_text(
-                    cx,
-                    dark,
-                    "Action failed",
-                    &format!("{err:#}"),
-                );
+                crate::text_result::show_text(cx, dark, "Action failed", &format!("{err:#}"));
             });
         }
     })
@@ -877,12 +873,11 @@ fn run() -> Result<()> {
                 pending_presentation: ParkingMutex::new(HashSet::new()),
             });
 
-            let hotkey_bindings: Vec<(String, String)> = action_hotkeys::load_action_hotkeys(
-                &project_root,
-            )
-            .into_iter()
-            .map(|b| (b.hotkey, b.action))
-            .collect();
+            let hotkey_bindings: Vec<(String, String)> =
+                action_hotkeys::load_action_hotkeys(&project_root)
+                    .into_iter()
+                    .map(|b| (b.hotkey, b.action))
+                    .collect();
             if !hotkey_bindings.is_empty() {
                 hsk_win::spawn_action_hotkeys(hotkey_bindings);
             }

@@ -5,6 +5,7 @@ mod db;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::identity_menu::{div, h_flex, v_flex};
 use db::{
     matches_search, parse_bulk, parse_hex_color, serialize_items, sort_items, SnippetItem,
     SnippetsDb, ZONES, ZONE_COLOR, ZONE_EMOJI, ZONE_PHRASE, ZONE_SYMBOL,
@@ -14,7 +15,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, TitleBar};
+use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -1180,6 +1181,17 @@ impl QuickPasteView {
 
 impl Render for QuickPasteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl QuickPasteView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = self.palette();
         let page = if self.page == 1 {
             self.render_scripts(window, cx).into_any_element()
@@ -1248,7 +1260,7 @@ pub fn open_quick_paste_window(
     })
 }
 
-fn zone_shell(zone: &str, active: &str, p: &Palette) -> gpui_kit::Div {
+fn zone_shell(zone: &str, active: &str, p: &Palette) -> crate::identity_menu::IdentityDiv {
     v_flex()
         .flex_1()
         .min_w_0()

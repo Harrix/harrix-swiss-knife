@@ -21,11 +21,12 @@ use gpui_kit::component::radio::Radio;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{h_flex, v_flex, Icon, IndexPath, Sizable as _, TitleBar};
+use gpui_kit::component::{Icon, IndexPath, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use icons::{ensure_icon, lucide_dir, normalize_icon, IconCache};
 
+use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{CivilDate, SoftCalendarModel, WEEKDAYS};
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
@@ -4106,6 +4107,17 @@ impl FoodView {
 
 impl Render for FoodView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl FoodView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         if !self.presentation_mode && crate::take_presentation_launch(cx, "OnFood") {
             let view = cx.entity();
