@@ -1,12 +1,14 @@
 //! GPUI Habit tracker — Python `apps/habits` parity.
 
+mod chrome;
 mod comments;
 mod db;
 mod ops;
 mod ticktick_sync;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use comments::HabitCommentsStore;
 use db::{
@@ -17,14 +19,55 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::radio::Radio;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ops::{
-    load_ticktick_stats, load_ticktick_stats_at, sync_sport_habit, write_habits_backup,
-    TickTickStats,
+    load_ticktick_stats, load_ticktick_stats_at, sync_sport_habit, ticktick_db_path,
+    write_habits_backup, write_ticktick_backup, TickTickStats,
 };
+
+const LAST_365_DAYS: &str = "Last 365 days";
+const ALL_YEARS: &str = "All";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChartMode {
+    Heatmap,
+    ByYear,
+    ByMonth,
+    CompareLast,
+    CompareSame,
+}
+
+impl ChartMode {
+    fn habit_modes() -> &'static [(Self, &'static str)] {
+        &[
+            (Self::Heatmap, "Heatmap"),
+            (Self::ByMonth, "By month"),
+            (Self::CompareLast, "Compare last months"),
+            (Self::CompareSame, "Compare same months"),
+        ]
+    }
+
+    fn ticktick_modes() -> &'static [(Self, &'static str)] {
+        &[
+            (Self::Heatmap, "Heatmap"),
+            (Self::ByYear, "By year"),
+            (Self::ByMonth, "By month"),
+            (Self::CompareLast, "Compare last months"),
+            (Self::CompareSame, "Compare same months"),
+        ]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChartPeriod {
+    Last365,
+    All,
+    Year(i32),
+}
 
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{days_in_month, CivilDate, WEEKDAYS};
@@ -37,21 +80,6 @@ const HABIT_EMOJI_PRESETS: &[&str] = &[
     "🧹", "🧺", "💊", "🦷", "🧴", "🎧", "🎸", "🎨", "📷", "💻", "📧", "📞", "💰", "🛒", "🌱", "🌳",
     "🐶", "🐱", "❤️", "🔥", "⭐", "🎯", "📌", "🗓️", "⏰", "📝", "📖", "🧩", "🎮", "⚽", "🎾", "🏊",
 ];
-const MONTHS_FULL: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Dashboard,
@@ -93,7 +121,6 @@ struct Palette {
     selection: Hsla,
     hover: Hsla,
     done: Hsla,
-    missed: Hsla,
 }
 
 impl Palette {
@@ -111,7 +138,6 @@ impl Palette {
                 selection: hexa(0x3A_78_BC, 0.28),
                 hover: hexa(0xFF_FF_FF, 0.06),
                 done: hexa(0x4C_AF_50, 0.85),
-                missed: hexa(0xCC_58_4C, 0.55),
             }
         } else {
             Self {
@@ -126,7 +152,6 @@ impl Palette {
                 selection: hexa(0xEA_F1_F8, 1.0),
                 hover: hexa(0xF3_F7_FB, 1.0),
                 done: hexa(0x4C_AF_50, 0.80),
-                missed: hexa(0xCC_58_4C, 0.35),
             }
         }
     }
@@ -154,7 +179,13 @@ struct HabitsView {
     habits: Vec<Habit>,
     archived: Vec<Habit>,
     show_archived: bool,
+    show_all_records: bool,
+    add_is_bool: bool,
     selected: Option<i64>,
+    selected_process: Option<(String, i64)>,
+    chart_years: Vec<i32>,
+    chart_mode: ChartMode,
+    chart_period: ChartPeriod,
     stats: HashMap<i64, HabitStats>,
     week_values: HashMap<i64, HashMap<String, i64>>,
     month_values: HashMap<String, i64>,
@@ -165,9 +196,14 @@ struct HabitsView {
     view_month: u32,
     chart_year: i32,
     ticktick: TickTickStats,
+    ticktick_mode: ChartMode,
+    ticktick_period: ChartPeriod,
+    ticktick_project: Option<String>,
+    ticktick_day: Option<String>,
     status: String,
     name_input: Entity<InputState>,
     emoji_input: Entity<InputState>,
+    chart_search: Entity<InputState>,
     emoji_picker_open: bool,
     detail_menu_open: bool,
     all_comments: Option<Vec<(String, String)>>,
@@ -176,9 +212,11 @@ struct HabitsView {
     process_scroll: ScrollHandle,
     heat_scroll: ScrollHandle,
     ticktick_scroll: ScrollHandle,
+    ticktick_day_scroll: ScrollHandle,
     dashboard_w: f32,
     habits_w: f32,
     charts_w: f32,
+    ticktick_w: f32,
     split_drag: Option<crate::splitter::Drag>,
     _f1_help: Subscription,
     _keys: Subscription,
@@ -221,7 +259,13 @@ impl HabitsView {
             habits: Vec::new(),
             archived: Vec::new(),
             show_archived: false,
+            show_all_records: false,
+            add_is_bool: false,
             selected: None,
+            selected_process: None,
+            chart_years: Vec::new(),
+            chart_mode: ChartMode::Heatmap,
+            chart_period: ChartPeriod::Last365,
             stats: HashMap::new(),
             week_values: HashMap::new(),
             month_values: HashMap::new(),
@@ -232,9 +276,14 @@ impl HabitsView {
             view_month: today.month,
             chart_year: today.year,
             ticktick: TickTickStats::default(),
+            ticktick_mode: ChartMode::Heatmap,
+            ticktick_period: ChartPeriod::Last365,
+            ticktick_project: None,
+            ticktick_day: Some(today.format()),
             status: String::new(),
             name_input: cx.new(|cx| InputState::new(window, cx).placeholder("Habit name")),
             emoji_input: cx.new(|cx| InputState::new(window, cx).placeholder("Emoji")),
+            chart_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search")),
             emoji_picker_open: false,
             detail_menu_open: false,
             all_comments: None,
@@ -243,16 +292,27 @@ impl HabitsView {
             process_scroll: ScrollHandle::new(),
             heat_scroll: ScrollHandle::new(),
             ticktick_scroll: ScrollHandle::new(),
+            ticktick_day_scroll: ScrollHandle::new(),
             dashboard_w: crate::splitter::load_sizes(
                 &project_root,
                 "habits_dashboard_splitter_sizes_v1",
                 &[720., 480.],
             )[0],
-            habits_w: 350.,
+            habits_w: crate::splitter::load_sizes(
+                &project_root,
+                "habits_process_splitter_sizes_v1",
+                &[540., 900.],
+            )[0]
+            .max(520.),
             charts_w: crate::splitter::load_sizes(
                 &project_root,
                 "habits_charts_splitter_sizes_v2",
                 &[280., 1348.],
+            )[0],
+            ticktick_w: crate::splitter::load_sizes(
+                &project_root,
+                "habits_ticktick_splitter_sizes_v1",
+                &[240., 1100.],
             )[0],
             split_drag: None,
             _f1_help: crate::app_menu::bind_f1_shortcuts(
@@ -285,6 +345,12 @@ impl HabitsView {
             }
         })
         .detach();
+        cx.subscribe_in(&view.chart_search, window, |_, _, event, _, cx| {
+            if matches!(event, InputEvent::Change { .. }) {
+                cx.notify();
+            }
+        })
+        .detach();
         view.reload(cx);
         view
     }
@@ -310,8 +376,9 @@ impl HabitsView {
         let next = drag.start_size + (x - drag.start);
         match drag.key {
             0 => self.dashboard_w = crate::splitter::clamp_size(next, 280., viewport - 280.),
-            1 => self.habits_w = crate::splitter::clamp_size(next, 240., viewport - 280.),
+            1 => self.habits_w = crate::splitter::clamp_size(next, 500., viewport - 280.),
             2 => self.charts_w = crate::splitter::clamp_size(next, 200., viewport - 280.),
+            3 => self.ticktick_w = crate::splitter::clamp_size(next, 200., viewport - 280.),
             _ => {}
         }
         cx.notify();
@@ -340,6 +407,14 @@ impl HabitsView {
                 &self.project_root,
                 "habits_charts_splitter_sizes_v2",
                 &[self.charts_w, (viewport - self.charts_w - 24.).max(280.)],
+            ),
+            3 => crate::splitter::save_sizes(
+                &self.project_root,
+                "habits_ticktick_splitter_sizes_v1",
+                &[
+                    self.ticktick_w,
+                    (viewport - self.ticktick_w - 24.).max(280.),
+                ],
             ),
             _ => {}
         }
@@ -416,13 +491,11 @@ impl HabitsView {
         if let Some(id) = self.selected {
             let (from, to) = month_bounds(self.view_year, self.view_month);
             self.month_values = db.values_between(id, &from, &to).unwrap_or_default();
-            self.year_values = db
-                .values_between(
-                    id,
-                    &format!("{}-01-01", self.chart_year),
-                    &format!("{}-12-31", self.chart_year),
-                )
-                .unwrap_or_default();
+            self.year_values = db.calendar_values(id).unwrap_or_default();
+            self.chart_years = db.habits_years().unwrap_or_default();
+            if self.chart_years.is_empty() {
+                self.chart_years = db.habit_years(id).unwrap_or_default();
+            }
             self.month_comments =
                 self.comments
                     .comments_in_month(id, self.view_year, self.view_month);
@@ -430,8 +503,10 @@ impl HabitsView {
             self.month_values.clear();
             self.year_values.clear();
             self.month_comments.clear();
+            self.chart_years.clear();
         }
-        self.process_rows = db.process_rows(400).unwrap_or_default();
+        let limit = if self.show_all_records { 0 } else { 1000 };
+        self.process_rows = db.process_rows(limit).unwrap_or_default();
         if self.page == Page::TickTick {
             self.ticktick = if let Some(path) = &self.presentation_db {
                 load_ticktick_stats_at(&crate::presentation_mode::presentation_ticktick_db_path(
@@ -492,7 +567,7 @@ impl HabitsView {
     }
 
     fn any_form_input_focused(&self, window: &Window, cx: &App) -> bool {
-        [&self.name_input, &self.emoji_input]
+        [&self.name_input, &self.emoji_input, &self.chart_search]
             .into_iter()
             .any(|input| input.read(cx).focus_handle(cx).is_focused(window))
     }
@@ -520,10 +595,11 @@ impl HabitsView {
         }
         let emoji = self.emoji_input.read(cx).value().to_string();
         if let Some(db) = self.db.as_ref() {
-            match db.add_habit(&name, true, &emoji) {
+            match db.add_habit(&name, self.add_is_bool, &emoji) {
                 Ok(id) => {
                     self.selected = Some(id);
                     self.status = format!("Added {name}");
+                    self.add_is_bool = false;
                 }
                 Err(err) => self.status = format!("❌ {err}"),
             }
@@ -563,6 +639,55 @@ impl HabitsView {
         }
         self.refresh_data();
         cx.notify();
+    }
+
+    fn delete_selected_process(&mut self, cx: &mut Context<Self>) {
+        let Some((date, habit_id)) = self.selected_process.clone() else {
+            self.status = "Select a record to delete".into();
+            cx.notify();
+            return;
+        };
+        if let Some(db) = self.db.as_ref() {
+            if let Some(row) = self
+                .process_rows
+                .iter()
+                .find(|row| row.date == date && row.habit_id == habit_id)
+            {
+                let _ = db.delete_process(row.id);
+            }
+        }
+        self.selected_process = None;
+        self.refresh_data();
+        cx.notify();
+    }
+
+    fn export_process_table(&mut self, cx: &mut Context<Self>) {
+        let start = self.project_root.join("temp");
+        let rx = cx.prompt_for_new_path(&start, Some("habits-process.csv"));
+        let rows = self.process_rows.clone();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(path))) = rx.await else {
+                return;
+            };
+            let mut csv = String::from("date,habit,value\n");
+            for row in rows {
+                csv.push_str(&format!(
+                    "{},{},{}\n",
+                    row.date,
+                    row.habit_name.replace(',', " "),
+                    row.value
+                ));
+            }
+            let result = std::fs::write(&path, csv);
+            let _ = this.update(cx, |this, cx| {
+                this.status = match result {
+                    Ok(()) => format!("Exported {}", path.display()),
+                    Err(err) => format!("❌ {err}"),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn show_all_comments(&mut self, cx: &mut Context<Self>) {
@@ -740,9 +865,14 @@ impl HabitsView {
     fn render_dashboard(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let today = CivilDate::today();
         let week = last_seven_days(today);
-        let habit_count = self.habits.len().max(1);
+        let habit_count = self.habits.len();
         let dashboard_w = self.dashboard_w;
         let accent = p.accent;
+        let track = if self.dark {
+            hexa(0xFF_FF_FF, 0.12)
+        } else {
+            hexa(0x5C_63_70, 0.18)
+        };
         h_flex()
             .id("hab-dash-panes")
             .size_full()
@@ -763,15 +893,14 @@ impl HabitsView {
                     .min_h_0()
                     .p_3()
                     .gap_2()
+                    .child(div().text_sm().child("Habit"))
                     .child(
                         h_flex()
                             .id("hab-week-row")
-                            .gap_2()
-                            .items_center()
+                            .w_full()
                             .tooltip(crate::tooltip::hover(
                                 "Shared progress for the last seven days (ending today): completed habits ÷ all habits.",
                             ))
-                            .child(div().text_sm().child("Habit"))
                             .child(div().flex_1())
                             .children(week.iter().map(|day| {
                                 let done = self
@@ -786,25 +915,39 @@ impl HabitsView {
                                             > 0
                                     })
                                     .count();
-                                div()
+                                let ratio = if habit_count == 0 {
+                                    0.0
+                                } else {
+                                    done as f32 / habit_count as f32
+                                };
+                                let is_today = day.format() == today.format();
+                                v_flex()
                                     .id(SharedString::from(format!("hab-week-head-{}", day.format())))
-                                    .w(px(36.))
-                                    .text_xs()
-                                    .text_color(p.text_secondary)
+                                    .w(px(52.))
+                                    .items_center()
+                                    .gap_1()
                                     .tooltip(crate::tooltip::hover(format!(
-                                        "{}: {done} of {habit_count} habits done",
-                                        WEEKDAYS[weekday_mon0(*day) as usize]
+                                        "{} {}: {done} of {habit_count} habits done",
+                                        WEEKDAYS[weekday_mon0(*day) as usize],
+                                        day.day
                                     )))
-                                    .child(format!(
-                                        "{}\n{done}/{habit_count}",
-                                        WEEKDAYS[weekday_mon0(*day) as usize]
-                                    ))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(if is_today { p.accent } else { p.text_secondary })
+                                            .child(format!(
+                                                "{} {}",
+                                                WEEKDAYS[weekday_mon0(*day) as usize],
+                                                day.day
+                                            )),
+                                    )
+                                    .child(chrome::progress_ring(ratio, 34., p.accent, track))
                             })),
                     )
                     .child(crate::scroll_pane::vertical(
                         "hab-list",
                         &self.dashboard_scroll,
-                        v_flex().w_full().gap_1().children(
+                        v_flex().w_full().children(
                             self.habits
                                 .iter()
                                 .map(|habit| self.render_habit_row(habit, &week, p, cx)),
@@ -866,26 +1009,36 @@ impl HabitsView {
         let id = habit.id;
         h_flex()
             .id(SharedString::from(format!("hab-row-{id}")))
-            .gap_1()
+            .gap_2()
             .items_center()
+            .min_h(px(64.))
             .px_2()
             .py_1()
-            .rounded_md()
-            .when(selected, |el| {
-                el.bg(p.selection).border_1().border_color(p.accent)
-            })
+            .border_b_1()
+            .border_color(p.border)
+            .when(selected, |el| el.bg(p.selection))
             .when(!selected, |el| el.hover(|style| style.bg(p.hover)))
             .cursor_pointer()
             .tooltip(crate::tooltip::hover(habit.name.clone()))
             .on_click(cx.listener(move |this, _, _, cx| this.select_habit(id, cx)))
-            .child(div().w(px(28.)).child(habit.emoji.clone()))
+            .when(selected, |el| {
+                el.child(div().w(px(3.)).h(px(40.)).rounded_sm().bg(p.accent))
+            })
+            .child(chrome::habit_badge(
+                habit.id,
+                &habit.emoji,
+                &habit.icon_lucide,
+                40.,
+                p.text,
+            ))
             .child(
                 v_flex()
                     .flex_1()
+                    .min_w_0()
                     .child(div().text_sm().child(habit.name.clone()))
                     .child(div().text_xs().text_color(p.text_secondary).child(format!(
-                        "streak {} · {}",
-                        stats.streak, stats.total_checkins
+                        "⚡ {} Days   🔥 {} Days",
+                        stats.total_checkins, stats.streak
                     ))),
             )
             .children(week.iter().copied().map(|day| {
@@ -894,30 +1047,17 @@ impl HabitsView {
                     .get(&habit.id)
                     .and_then(|map| map.get(&day.format()))
                     .copied();
-                let fill = match value {
-                    Some(v) if v > 0 => p.done,
-                    Some(_) => p.missed,
-                    None => p.tile_bg,
-                };
-                let label = match value {
-                    Some(v) if v > 1 || (!habit.is_bool && v != 0) => v.to_string(),
-                    Some(v) if v > 0 => "✓".into(),
-                    Some(_) => "·".into(),
-                    None => String::new(),
-                };
+                let muted = day.format() > CivilDate::today().format();
                 div()
                     .id(SharedString::from(format!(
                         "hab-week-{id}-{}",
                         day.format()
                     )))
-                    .w(px(36.))
-                    .h(px(28.))
-                    .rounded_md()
-                    .bg(fill)
+                    .w(px(52.))
+                    .h(px(32.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_xs()
                     .cursor_pointer()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -926,7 +1066,7 @@ impl HabitsView {
                             this.toggle_day(id, day, cx);
                         }),
                     )
-                    .child(label)
+                    .child(chrome::day_circle(value, 22., muted, self.dark))
             }))
     }
 
@@ -944,7 +1084,6 @@ impl HabitsView {
                 .into_any_element();
         };
         let stats = self.stats.get(&habit.id).copied().unwrap_or_default();
-        let (from, _) = month_bounds(self.view_year, self.view_month);
         let month_done = self
             .month_values
             .values()
@@ -965,13 +1104,21 @@ impl HabitsView {
         let show_assign_sport = !habit.name.trim().is_empty()
             && !habit.name.trim().eq_ignore_ascii_case(sport_name.trim());
         let hover = p.hover;
+        let month_short = chrome::MONTHS_SHORT[(self.view_month as usize).saturating_sub(1)];
         v_flex()
-            .gap_2()
+            .gap_3()
+            .max_w(px(520.))
             .child(
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(div().text_2xl().child(habit.emoji.clone()))
+                    .child(chrome::habit_badge(
+                        habit.id,
+                        &habit.emoji,
+                        &habit.icon_lucide,
+                        44.,
+                        p.text,
+                    ))
                     .child(div().flex_1().text_lg().child(habit.name.clone()))
                     .child({
                         let view = cx.entity();
@@ -992,15 +1139,66 @@ impl HabitsView {
                             })
                     }),
             )
-            .child(h_flex().gap_2().children([
-                stat_card("Monthly", &month_done.to_string(), p),
-                stat_card("Total", &stats.total_checkins.to_string(), p),
-                stat_card("Rate", &format!("{rate}%"), p),
-                stat_card("Streak", &stats.streak.to_string(), p),
-            ]))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(h_flex().gap_2().children([
+                        chrome::stat_card(
+                            "✓",
+                            "Monthly check-ins",
+                            &format!("{month_done} Days"),
+                            "Days with a completed check-in (value > 0) in the visible calendar month.",
+                            rgb(0x2E_7D_32).into(),
+                            p.tile_bg,
+                            p.border,
+                            p.text,
+                            p.text_secondary,
+                        )
+                        .into_any_element(),
+                        chrome::stat_card(
+                            "⚡",
+                            "Total check-ins",
+                            &format!("{} Days", stats.total_checkins),
+                            "All-time completed check-in days for this habit.",
+                            p.accent,
+                            p.tile_bg,
+                            p.border,
+                            p.text,
+                            p.text_secondary,
+                        )
+                        .into_any_element(),
+                    ]))
+                    .child(h_flex().gap_2().children([
+                        chrome::stat_card(
+                            "%",
+                            "Monthly check-in rate",
+                            &format!("{rate}%"),
+                            "Completed check-ins ÷ days elapsed in the visible month (through today when the month is current). Empty and Not done days lower the rate.",
+                            rgb(0xC4_9A_2A).into(),
+                            p.tile_bg,
+                            p.border,
+                            p.text,
+                            p.text_secondary,
+                        )
+                        .into_any_element(),
+                        chrome::stat_card(
+                            "🔥",
+                            "Streak",
+                            &format!("{} Days", stats.streak),
+                            "Consecutive completed days ending today or yesterday.",
+                            rgb(0xC6_28_28).into(),
+                            p.tile_bg,
+                            p.border,
+                            p.text,
+                            p.text_secondary,
+                        )
+                        .into_any_element(),
+                    ])),
+            )
             .child(
                 h_flex()
-                    .gap_2()
+                    .w_full()
+                    .items_center()
                     .child(
                         Button::new("hab-prev-month")
                             .ghost()
@@ -1018,15 +1216,14 @@ impl HabitsView {
                     .child(
                         div()
                             .id("hab-cal-title")
+                            .flex_1()
                             .text_sm()
+                            .flex()
+                            .justify_center()
                             .tooltip(crate::tooltip::hover(
                                 "Double-click for the current month. Right-click to choose a year or fill empty days.",
                             ))
-                            .child(format!(
-                                "{} {}",
-                                MONTHS_FULL[(self.view_month as usize).saturating_sub(1)],
-                                self.view_year
-                            )),
+                            .child(format!("{month_short} {}", self.view_year)),
                     )
                     .child(
                         Button::new("hab-next-month")
@@ -1051,9 +1248,8 @@ impl HabitsView {
                     .justify_between()
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(p.text_secondary)
-                            .child(format!("Habit Log on {from}")),
+                            .text_sm()
+                            .child(format!("Habit Log on {month_short}.")),
                     )
                     .child(
                         Button::new("hab-all-comments")
@@ -1212,42 +1408,30 @@ impl HabitsView {
         while cells.len() % 7 != 0 {
             cells.push(None);
         }
+        let today = CivilDate::today();
         v_flex()
             .gap_1()
-            .child(h_flex().gap_1().children(WEEKDAYS.iter().map(|name| {
-                div()
-                    .w(px(36.))
-                    .text_xs()
-                    .text_color(p.text_secondary)
-                    .child(*name)
-            })))
+            .w(px(392.))
+            .child(chrome::weekday_letters(p.text_secondary))
             .children(cells.chunks(7).enumerate().map(|(row, chunk)| {
-                h_flex()
-                    .gap_1()
-                    .children(chunk.iter().enumerate().map(|(col, day)| match day {
-                        None => div().w(px(36.)).h(px(32.)).into_any_element(),
+                h_flex().w(px(392.)).children(chunk.iter().enumerate().map(
+                    |(col, day)| match day {
+                        None => div().w(px(56.)).h(px(52.)).into_any_element(),
                         Some(day) => {
                             let date = CivilDate::new(self.view_year, self.view_month, *day);
                             let value = self.month_values.get(&date.format()).copied();
-                            let fill = match value {
-                                Some(v) if v > 0 => p.done,
-                                Some(_) => p.missed,
-                                None => p.tile_bg,
-                            };
+                            let future = date.format() > today.format();
+                            let is_today = date.format() == today.format();
                             let has_comment = self
                                 .month_comments
                                 .iter()
                                 .any(|item| item.date == date.format());
-                            div()
+                            v_flex()
                                 .id(SharedString::from(format!("hab-cal-{row}-{col}")))
-                                .w(px(36.))
-                                .h(px(32.))
-                                .rounded_md()
-                                .bg(fill)
-                                .flex()
+                                .w(px(56.))
+                                .h(px(52.))
                                 .items_center()
-                                .justify_center()
-                                .text_xs()
+                                .gap_1()
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                                     if event.modifiers().shift {
@@ -1256,14 +1440,27 @@ impl HabitsView {
                                         this.toggle_day(habit_id, date, cx);
                                     }
                                 }))
-                                .child(if has_comment {
-                                    format!("{day}·")
-                                } else {
-                                    day.to_string()
-                                })
+                                .child(chrome::day_circle(value, 26., future, self.dark))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(if is_today {
+                                            p.accent
+                                        } else if future {
+                                            p.text_secondary
+                                        } else {
+                                            p.text
+                                        })
+                                        .child(if has_comment {
+                                            format!("{day}·")
+                                        } else {
+                                            day.to_string()
+                                        }),
+                                )
                                 .into_any_element()
                         }
-                    }))
+                    },
+                ))
             }))
     }
 
@@ -1273,238 +1470,435 @@ impl HabitsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let _ = window;
-        v_flex()
+        use gpui_kit::component::checkbox::Checkbox;
+        let habits: Vec<&Habit> = self
+            .habits
+            .iter()
+            .chain(self.archived.iter().filter(|_| self.show_archived))
+            .collect();
+        let allowed: std::collections::HashSet<i64> = habits.iter().map(|habit| habit.id).collect();
+        let mut cells: HashMap<(String, i64), (i64, i64)> = HashMap::new();
+        let mut dates = std::collections::BTreeSet::new();
+        for row in &self.process_rows {
+            if !allowed.contains(&row.habit_id) {
+                continue;
+            }
+            dates.insert(row.date.clone());
+            cells.insert((row.date.clone(), row.habit_id), (row.id, row.value));
+        }
+        if let Some(last) = dates.iter().next_back().cloned() {
+            let today = CivilDate::today().format();
+            if last < today {
+                if let Some(mut cursor) = parse_civil(&last) {
+                    while cursor.format() < today {
+                        cursor = cursor.add_days(1);
+                        dates.insert(cursor.format());
+                    }
+                }
+            }
+        }
+        let mut date_list: Vec<String> = dates.into_iter().collect();
+        date_list.sort_by(|left, right| right.cmp(left));
+        h_flex()
+            .id("hab-process-panes")
             .size_full()
-            .p_3()
-            .gap_2()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(div().w(px(220.)).child(crate::field_chrome::wrap(
-                        &self.name_input,
-                        window,
-                        cx,
-                        Input::new(&self.name_input),
-                    )))
-                    .child(div().w(px(80.)).child(crate::field_chrome::wrap(
-                        &self.emoji_input,
-                        window,
-                        cx,
-                        Input::new(&self.emoji_input),
-                    )))
-                    .child({
-                        let view = cx.entity();
-                        let hover = p.hover;
-                        Popover::new("hab-emoji-picker")
-                            .open(self.emoji_picker_open)
-                            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                                this.emoji_picker_open = *open;
-                                cx.notify();
-                            }))
-                            .trigger(
-                                Button::new("hab-choose-emoji")
-                                    .icon(LucideIcon::Sticker)
-                                    .label("Choose…")
-                                    .tooltip("Choose emoji"),
-                            )
-                            .content(move |_, _, _| habit_emoji_grid(view.clone(), hover))
-                    })
-                    .child(
-                        Button::new("hab-add")
-                            .primary()
-                            .icon(LucideIcon::Plus)
-                            .label("Add habit")
-                            .on_click(cx.listener(|this, _, _, cx| this.add_habit(cx))),
-                    )
-                    .child(
-                        Button::new("hab-save")
-                            .ghost()
-                            .icon(LucideIcon::Save)
-                            .label("Save selected")
-                            .on_click(cx.listener(|this, _, _, cx| this.save_selected(cx))),
-                    )
-                    .child(
-                        Button::new("hab-archive")
-                            .ghost()
-                            .icon(LucideIcon::Archive)
-                            .label("Archive")
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.archive_selected(true, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("hab-unarchive")
-                            .ghost()
-                            .icon(LucideIcon::ArchiveRestore)
-                            .label("Unarchive")
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.archive_selected(false, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("hab-delete")
-                            .ghost()
-                            .icon(LucideIcon::Trash)
-                            .label("Delete")
-                            .on_click(cx.listener(|this, _, _, cx| this.delete_selected(cx))),
-                    )
-                    .child(
-                        Button::new("hab-show-arch")
-                            .ghost()
-                            .icon(LucideIcon::List)
-                            .label(if self.show_archived {
-                                "Hide archived"
-                            } else {
-                                "Show archived"
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_archived = !this.show_archived;
-                                cx.notify();
-                            })),
-                    ),
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
             )
             .child(
-                h_flex()
-                    .id("hab-process-panes")
-                    .flex_1()
+                v_flex()
+                    .w(px(self.habits_w))
+                    .flex_shrink_0()
+                    .h_full()
                     .min_h_0()
-                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                        this.drag_split(event, window, cx);
-                    }))
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, _, window, cx| {
-                            this.end_split(window, cx);
-                        }),
-                    )
+                    .p_2()
+                    .gap_2()
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .w(px(self.habits_w))
-                            .flex_shrink_0()
-                            .h_full()
-                            .min_h_0()
-                            .child(crate::scroll_pane::vertical(
-                                "hab-table",
-                                &self.table_scroll,
-                                v_flex().w_full().gap_1().children(
-                                    self.habits
-                                        .iter()
-                                        .chain(self.archived.iter().filter(|_| self.show_archived))
-                                        .map(|habit| {
-                                            let id = habit.id;
-                                            let selected = self.selected == Some(id);
-                                            h_flex()
-                                                .id(SharedString::from(format!("hab-tbl-{id}")))
-                                                .px_2()
-                                                .py_1()
-                                                .rounded_md()
-                                                .when(selected, |el| el.bg(p.selection))
-                                                .cursor_pointer()
-                                                .on_click(cx.listener(
-                                                    move |this, _, window, cx| {
-                                                        this.select_habit(id, cx);
-                                                        if let Some(habit) = this.selected_habit() {
-                                                            this.name_input.update(
-                                                                cx,
-                                                                |input, cx| {
-                                                                    input.set_value(
-                                                                        habit.name.clone(),
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                },
-                                                            );
-                                                            this.emoji_input.update(
-                                                                cx,
-                                                                |input, cx| {
-                                                                    input.set_value(
-                                                                        habit.emoji.clone(),
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                },
-                                                            );
-                                                        }
-                                                    },
-                                                ))
-                                                .child(div().w(px(28.)).child(habit.emoji.clone()))
-                                                .child(div().flex_1().child(habit.name.clone()))
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .text_color(p.text_secondary)
-                                                        .child(if habit.is_bool {
-                                                            "bool"
-                                                        } else {
-                                                            "count"
-                                                        }),
-                                                )
-                                        }),
-                                ),
-                            )),
-                    )
-                    .child(crate::splitter::handle(
-                        "hab-process-h0",
-                        p.accent,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            crate::splitter::begin(
-                                &mut this.split_drag,
-                                1,
-                                0,
-                                this.habits_w,
-                                crate::splitter::down_x(event),
-                            );
-                            cx.notify();
-                        }),
-                    ))
-                    .child(
-                        div().flex().flex_col().flex_1().h_full().min_h_0().child(
-                            crate::scroll_pane::vertical(
-                                "hab-process",
-                                &self.process_scroll,
-                                v_flex()
-                                    .w_full()
+                        v_flex()
+                            .gap_1()
+                            .p_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(p.border)
+                            .child(div().text_sm().child("Commands"))
+                            .child(
+                                h_flex()
                                     .gap_1()
-                                    .children(self.process_rows.iter().map(|row| {
-                                        let id = row.id;
-                                        h_flex()
-                                            .id(SharedString::from(format!("hab-proc-{id}")))
-                                            .px_2()
-                                            .py_1()
-                                            .gap_2()
-                                            .child(
-                                                div().w(px(96.)).text_sm().child(row.date.clone()),
+                                    .child(
+                                        Button::new("hab-del-proc")
+                                            .icon(LucideIcon::Trash)
+                                            .label("Delete selected")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.delete_selected_process(cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("hab-refresh-table")
+                                            .icon(LucideIcon::RefreshCw)
+                                            .label("Refresh Table")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.refresh_data();
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .child(
+                                        Button::new("hab-show-all")
+                                            .icon(LucideIcon::List)
+                                            .label(if self.show_all_records {
+                                                "Show Last 1000"
+                                            } else {
+                                                "Show All Records"
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.show_all_records = !this.show_all_records;
+                                                this.refresh_data();
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("hab-export")
+                                            .icon(LucideIcon::Download)
+                                            .label("Export Table")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.export_process_table(cx);
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1()
+                            .p_2()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(p.border)
+                            .child(div().text_sm().child("Add New Habit"))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().w(px(56.)).text_sm().child("Name:"))
+                                    .child(div().flex_1().child(crate::field_chrome::wrap(
+                                        &self.name_input,
+                                        window,
+                                        cx,
+                                        Input::new(&self.name_input),
+                                    ))),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().w(px(56.)).text_sm().child("Emoji:"))
+                                    .child(div().w(px(72.)).child(crate::field_chrome::wrap(
+                                        &self.emoji_input,
+                                        window,
+                                        cx,
+                                        Input::new(&self.emoji_input),
+                                    )))
+                                    .child({
+                                        let view = cx.entity();
+                                        let hover = p.hover;
+                                        Popover::new("hab-emoji-picker")
+                                            .open(self.emoji_picker_open)
+                                            .on_open_change(cx.listener(
+                                                |this, open: &bool, _, cx| {
+                                                    this.emoji_picker_open = *open;
+                                                    cx.notify();
+                                                },
+                                            ))
+                                            .trigger(
+                                                Button::new("hab-choose-emoji")
+                                                    .icon(LucideIcon::Sticker)
+                                                    .label("Choose…")
+                                                    .tooltip("Choose emoji"),
                                             )
-                                            .child(div().flex_1().child(row.habit_name.clone()))
-                                            .child(div().child(row.value.to_string()))
+                                            .content(move |_, _, _| {
+                                                habit_emoji_grid(view.clone(), hover)
+                                            })
+                                    }),
+                            )
+                            .child(
+                                Checkbox::new("hab-add-bool")
+                                    .label("Boolean (0 or 1 only)")
+                                    .checked(self.add_is_bool)
+                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                        this.add_is_bool = *checked;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                h_flex()
+                                    .justify_end()
+                                    .gap_1()
+                                    .child(
+                                        Button::new("hab-save")
+                                            .ghost()
+                                            .icon(LucideIcon::Save)
+                                            .label("Save")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.save_selected(cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("hab-add")
+                                            .primary()
+                                            .icon(LucideIcon::Plus)
+                                            .label("Add habit")
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.add_habit(cx)),
+                                            ),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .px_2()
+                            .py_1()
+                            .gap_2()
+                            .border_b_1()
+                            .border_color(p.border)
+                            .child(
+                                div()
+                                    .w(px(28.))
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child("ID"),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child("Habit"),
+                            )
+                            .child(
+                                div()
+                                    .w(px(44.))
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child("Emoji"),
+                            )
+                            .child(
+                                div()
+                                    .w(px(72.))
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child("Is Boolean"),
+                            )
+                            .child(
+                                div()
+                                    .w(px(78.))
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child("Is Archived"),
+                            ),
+                    )
+                    .child(crate::scroll_pane::vertical(
+                        "hab-table",
+                        &self.table_scroll,
+                        v_flex().w_full().children(habits.iter().map(|habit| {
+                            let id = habit.id;
+                            let selected = self.selected == Some(id);
+                            h_flex()
+                                .id(SharedString::from(format!("hab-tbl-{id}")))
+                                .px_2()
+                                .py_1()
+                                .gap_2()
+                                .items_center()
+                                .when(selected, |el| el.bg(p.selection))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.select_habit(id, cx);
+                                    if let Some(habit) = this.selected_habit() {
+                                        this.name_input.update(cx, |input, cx| {
+                                            input.set_value(habit.name.clone(), window, cx);
+                                        });
+                                        this.emoji_input.update(cx, |input, cx| {
+                                            input.set_value(habit.emoji.clone(), window, cx);
+                                        });
+                                    }
+                                }))
+                                .child(
+                                    div()
+                                        .w(px(28.))
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child(id.to_string()),
+                                )
+                                .child(chrome::habit_badge(
+                                    habit.id,
+                                    &habit.emoji,
+                                    &habit.icon_lucide,
+                                    22.,
+                                    p.text,
+                                ))
+                                .child(div().flex_1().text_sm().child(habit.name.clone()))
+                                .child(
+                                    div()
+                                        .w(px(44.))
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child(if habit.emoji.trim().is_empty() {
+                                            "—".to_string()
+                                        } else {
+                                            habit.emoji.clone()
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(72.))
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child(if habit.is_bool { "Yes" } else { "No" }),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(78.))
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child(if habit.is_archived { "Yes" } else { "No" }),
+                                )
+                        })),
+                    )),
+            )
+            .child(crate::splitter::handle(
+                "hab-process-h0",
+                p.accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        1,
+                        0,
+                        this.habits_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .min_h_0()
+                    .child(crate::scroll_pane::vertical(
+                        "hab-process",
+                        &self.process_scroll,
+                        v_flex()
+                            .child(
+                                h_flex()
+                                    .child(div().w(px(108.)).px_2().text_xs().child("Date"))
+                                    .children(habits.iter().map(|habit| {
+                                        v_flex()
+                                            .w(px(86.))
+                                            .items_center()
+                                            .gap_1()
+                                            .child(chrome::habit_badge(
+                                                habit.id,
+                                                &habit.emoji,
+                                                &habit.icon_lucide,
+                                                22.,
+                                                p.text,
+                                            ))
                                             .child(
-                                                Button::new(("hab-del-proc", id as usize))
-                                                    .ghost()
-                                                    .icon(LucideIcon::X)
-                                                    .on_click(cx.listener(
-                                                        move |this, _, _, cx| {
-                                                            if let Some(db) = this.db.as_ref() {
-                                                                let _ = db.delete_process(id);
-                                                            }
-                                                            this.refresh_data();
-                                                            cx.notify();
-                                                        },
-                                                    )),
+                                                div()
+                                                    .text_xs()
+                                                    .overflow_hidden()
+                                                    .child(habit.name.clone()),
                                             )
                                     })),
-                            ),
-                        ),
-                    ),
+                            )
+                            .children(date_list.iter().enumerate().map(|(index, date)| {
+                                let band = if index % 2 == 0 {
+                                    p.hover
+                                } else {
+                                    p.content_bg
+                                };
+                                h_flex()
+                                    .id(SharedString::from(format!("hab-date-{date}")))
+                                    .bg(band)
+                                    .items_center()
+                                    .child(div().w(px(108.)).px_2().text_xs().child(date.clone()))
+                                    .children(habits.iter().map(|habit| {
+                                        let habit_id = habit.id;
+                                        let date_key = date.clone();
+                                        let value =
+                                            cells.get(&(date.clone(), habit.id)).map(|item| item.1);
+                                        let selected = self.selected_process.as_ref()
+                                            == Some(&(date.clone(), habit.id));
+                                        let parsed = parse_civil(date);
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "hab-cell-{date}-{habit_id}"
+                                            )))
+                                            .w(px(86.))
+                                            .h(px(32.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .when(selected, |el| el.bg(p.selection))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.selected_process =
+                                                    Some((date_key.clone(), habit_id));
+                                                if let Some(day) = parsed {
+                                                    this.toggle_day(habit_id, day, cx);
+                                                } else {
+                                                    cx.notify();
+                                                }
+                                            }))
+                                            .child(chrome::day_circle(value, 20., false, self.dark))
+                                    }))
+                            })),
+                    )),
             )
     }
 
-    fn render_charts(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_charts(
+        &self,
+        window: &mut Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let charts_w = self.charts_w;
         let accent = p.accent;
+        let query = self.chart_search.read(cx).value().to_lowercase();
+        let habits: Vec<&Habit> = self
+            .habits
+            .iter()
+            .chain(self.archived.iter().filter(|_| self.show_archived))
+            .filter(|habit| query.is_empty() || habit.name.to_lowercase().contains(query.as_str()))
+            .collect();
+        let mut radios = v_flex().w_full().gap_1();
+        for (mode, label) in ChartMode::habit_modes() {
+            let checked = self.chart_mode == *mode;
+            let next = *mode;
+            radios = radios.child(
+                Radio::new(SharedString::from(format!("hab-chart-{label}")))
+                    .label(*label)
+                    .checked(checked)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.chart_mode = next;
+                        cx.notify();
+                    })),
+            );
+        }
+        let (start, end) = period_bounds(self.chart_period);
+        let habit = self.selected_habit();
+        let is_bool = habit.map(|item| item.is_bool).unwrap_or(true);
+        let title = habit
+            .map(|item| item.name.clone())
+            .unwrap_or_else(|| "Please select a habit".into());
         h_flex()
             .id("hab-charts-panes")
             .size_full()
@@ -1523,40 +1917,45 @@ impl HabitsView {
                     .w(px(charts_w))
                     .flex_shrink_0()
                     .h_full()
+                    .min_h_0()
                     .gap_2()
+                    .child(chart_group("Chart", p, radios))
+                    .child(div().text_sm().child("Habit"))
+                    .child(crate::field_chrome::wrap(
+                        &self.chart_search,
+                        window,
+                        cx,
+                        Input::new(&self.chart_search),
+                    ))
                     .child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                Button::new("hab-prev-year")
-                                    .ghost()
-                                    .icon(LucideIcon::ChevronLeft)
-                                    .tooltip("Previous year")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.chart_year -= 1;
-                                        this.refresh_data();
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(div().child(self.chart_year.to_string()))
-                            .child(
-                                Button::new("hab-next-year")
-                                    .ghost()
-                                    .icon(LucideIcon::ChevronRight)
-                                    .tooltip("Next year")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.chart_year += 1;
-                                        this.refresh_data();
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                div().text_sm().text_color(p.text_secondary).child(
-                                    self.selected_habit()
-                                        .map(|habit| habit.name.clone())
-                                        .unwrap_or_else(|| "Select a habit".into()),
-                                ),
-                            ),
+                        v_flex()
+                            .id("hab-chart-habits")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .children(habits.into_iter().map(|habit| {
+                                let id = habit.id;
+                                let selected = self.selected == Some(id);
+                                h_flex()
+                                    .id(SharedString::from(format!("hab-chart-h-{id}")))
+                                    .gap_2()
+                                    .items_center()
+                                    .px_2()
+                                    .py_1()
+                                    .when(selected, |el| el.bg(p.selection))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.select_habit(id, cx);
+                                    }))
+                                    .child(chrome::habit_badge(
+                                        habit.id,
+                                        &habit.emoji,
+                                        &habit.icon_lucide,
+                                        22.,
+                                        p.text,
+                                    ))
+                                    .child(div().text_sm().child(habit.name.clone()))
+                            })),
                     ),
             )
             .child(crate::splitter::handle(
@@ -1574,66 +1973,716 @@ impl HabitsView {
                 }),
             ))
             .child(
-                div()
+                v_flex()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(crate::scroll_pane::vertical(
-                        "hab-heat",
-                        &self.heat_scroll,
-                        v_flex().w_full().gap_2().children((1..=12).map(|month| {
-                            let days = days_in_month(self.chart_year, month);
-                            h_flex()
-                                .gap_1()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .w(px(36.))
-                                        .text_xs()
-                                        .text_color(p.text_secondary)
-                                        .child(MONTHS_FULL[(month as usize) - 1][..3].to_string()),
-                                )
-                                .children((1..=days).map(|day| {
-                                    let date = CivilDate::new(self.chart_year, month, day).format();
-                                    let value = self.year_values.get(&date).copied().unwrap_or(0);
-                                    let fill = if value > 0 { p.done } else { p.tile_bg };
-                                    div().w(px(10.)).h(px(10.)).rounded_sm().bg(fill)
-                                }))
-                        })),
-                    )),
+                    .gap_2()
+                    .child(self.chart_toolbar(self.chart_period, false, p, cx))
+                    .child(self.habit_metrics(is_bool, start, end, p))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .id("hab-heat-x")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_x_scroll()
+                            .child(crate::scroll_pane::vertical(
+                                "hab-heat",
+                                &self.heat_scroll,
+                                self.habit_chart_body(is_bool, start, end, p),
+                            )),
+                    ),
             )
     }
 
-    fn render_ticktick(&self, p: &Palette) -> impl IntoElement {
+    fn render_ticktick(
+        &self,
+        window: &mut Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let _ = window;
         if !self.ticktick.error.is_empty() {
             return v_flex()
                 .p_3()
                 .child(div().text_sm().child(self.ticktick.error.clone()))
                 .into_any_element();
         }
-        v_flex()
+        let mut radios = v_flex().w_full().gap_1();
+        for (mode, label) in ChartMode::ticktick_modes() {
+            let checked = self.ticktick_mode == *mode;
+            let next = *mode;
+            radios = radios.child(
+                Radio::new(SharedString::from(format!("hab-tt-{label}")))
+                    .label(*label)
+                    .checked(checked)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.ticktick_mode = next;
+                        cx.notify();
+                    })),
+            );
+        }
+        let counts = self.ticktick_day_counts();
+        let (start, end) = period_bounds(self.ticktick_period);
+        let selected_day = self
+            .ticktick_day
+            .clone()
+            .unwrap_or_else(|| CivilDate::today().format());
+        let day_tasks: Vec<_> = self
+            .ticktick
+            .tasks
+            .iter()
+            .filter(|task| {
+                task.date == selected_day
+                    && self
+                        .ticktick_project
+                        .as_ref()
+                        .is_none_or(|project| task.project == *project)
+            })
+            .collect();
+        let ticktick_w = self.ticktick_w;
+        h_flex()
+            .id("hab-tt-panes")
             .size_full()
             .p_3()
-            .gap_2()
-            .child(h_flex().gap_2().children([
-                stat_card("Completed", &self.ticktick.total.to_string(), p),
-                stat_card("Today", &self.ticktick.today.to_string(), p),
-                stat_card("Last 30 days", &self.ticktick.last_30.to_string(), p),
-            ]))
-            .child(crate::scroll_pane::vertical(
-                "hab-tt",
-                &self.ticktick_scroll,
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.end_split(window, cx);
+                }),
+            )
+            .child(
                 v_flex()
-                    .w_full()
-                    .gap_1()
-                    .children(self.ticktick.by_project.iter().map(|(name, count)| {
-                        h_flex()
-                            .justify_between()
-                            .child(div().text_sm().child(name.clone()))
-                            .child(div().text_sm().child(count.to_string()))
-                    })),
+                    .w(px(ticktick_w))
+                    .flex_shrink_0()
+                    .h_full()
+                    .min_h_0()
+                    .gap_2()
+                    .child(chart_group("Chart", p, radios))
+                    .child(div().text_sm().text_color(p.text_secondary).child("List"))
+                    .child(crate::scroll_pane::vertical(
+                        "hab-tt-lists",
+                        &self.ticktick_scroll,
+                        v_flex()
+                            .w_full()
+                            .child(
+                                div()
+                                    .id("hab-tt-all")
+                                    .px_2()
+                                    .py_1()
+                                    .when(self.ticktick_project.is_none(), |el| el.bg(p.selection))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.ticktick_project = None;
+                                        cx.notify();
+                                    }))
+                                    .child("All lists"),
+                            )
+                            .children(self.ticktick.by_project.iter().map(|(name, count)| {
+                                let project = name.clone();
+                                let selected = self.ticktick_project.as_ref() == Some(name);
+                                h_flex()
+                                    .id(SharedString::from(format!("hab-tt-p-{name}")))
+                                    .justify_between()
+                                    .px_2()
+                                    .py_1()
+                                    .when(selected, |el| el.bg(p.selection))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.ticktick_project = Some(project.clone());
+                                        cx.notify();
+                                    }))
+                                    .child(div().text_sm().child(name.clone()))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(p.text_secondary)
+                                            .child(count.to_string()),
+                                    )
+                            })),
+                    ))
+                    .child(
+                        Button::new("hab-tt-db")
+                            .ghost()
+                            .label("Database")
+                            .tooltip(ticktick_db_path().display().to_string())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.refresh_data();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("hab-tt-backup")
+                            .icon(LucideIcon::Download)
+                            .label("Backup TickTick")
+                            .tooltip("Save a copy of the TickTick database")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                match write_ticktick_backup(&this.project_root) {
+                                    Ok(folder) => {
+                                        this.status = format!("Saved to {}", folder.display());
+                                    }
+                                    Err(err) => this.status = format!("❌ {err}"),
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(crate::splitter::handle(
+                "hab-tt-h0",
+                p.accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        3,
+                        0,
+                        this.ticktick_w,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
             ))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .gap_2()
+                    .child(self.chart_toolbar(self.ticktick_period, true, p, cx))
+                    .child(self.ticktick_metrics(&counts, start, end, p))
+                    .when(self.ticktick_mode == ChartMode::Heatmap, |el| {
+                        el.child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Completed tasks"),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id("hab-tt-heat-x")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_x_scroll()
+                            .child(crate::scroll_pane::vertical(
+                                "hab-tt-heat",
+                                &self.heat_scroll,
+                                self.ticktick_chart_body(&counts, start, end, p, cx),
+                            )),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .w(px(280.))
+                    .flex_shrink_0()
+                    .h_full()
+                    .min_h_0()
+                    .pl_2()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(selected_day_title(&selected_day)),
+                    )
+                    .child(div().text_xs().text_color(p.text_secondary).child(format!(
+                        "{} completed task{}",
+                        day_tasks.len(),
+                        if day_tasks.len() == 1 { "" } else { "s" }
+                    )))
+                    .child(crate::scroll_pane::vertical(
+                        "hab-tt-day",
+                        &self.ticktick_day_scroll,
+                        v_flex()
+                            .w_full()
+                            .gap_1()
+                            .children(day_tasks.into_iter().map(|task| {
+                                v_flex()
+                                    .px_1()
+                                    .py_1()
+                                    .child(div().text_sm().child(task.title.clone()))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(p.text_secondary)
+                                            .child(task.project.clone()),
+                                    )
+                            })),
+                    )),
+            )
             .into_any_element()
+    }
+
+    fn chart_toolbar(
+        &self,
+        period: ChartPeriod,
+        ticktick: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let years = if ticktick {
+            ticktick_years(&self.ticktick)
+        } else {
+            self.chart_years.clone()
+        };
+        h_flex()
+            .gap_1()
+            .items_center()
+            .flex_wrap()
+            .child(
+                Button::new(if ticktick {
+                    "hab-tt-prev"
+                } else {
+                    "hab-chart-prev"
+                })
+                .icon(LucideIcon::ChevronLeft)
+                .tooltip("Previous year")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if ticktick {
+                        this.ticktick_period = shift_period(this.ticktick_period, -1);
+                    } else {
+                        this.chart_period = shift_period(this.chart_period, -1);
+                    }
+                    cx.notify();
+                })),
+            )
+            .child(period_chip(
+                LAST_365_DAYS,
+                period == ChartPeriod::Last365,
+                p,
+                cx,
+                ticktick,
+                ChartPeriod::Last365,
+            ))
+            .child(period_chip(
+                ALL_YEARS,
+                period == ChartPeriod::All,
+                p,
+                cx,
+                ticktick,
+                ChartPeriod::All,
+            ))
+            .children(years.into_iter().map(|year| {
+                period_chip(
+                    &year.to_string(),
+                    period == ChartPeriod::Year(year),
+                    p,
+                    cx,
+                    ticktick,
+                    ChartPeriod::Year(year),
+                )
+            }))
+            .child(div().flex_1())
+            .child(
+                Button::new(if ticktick {
+                    "hab-tt-next"
+                } else {
+                    "hab-chart-next"
+                })
+                .icon(LucideIcon::ChevronRight)
+                .tooltip("Next year")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if ticktick {
+                        this.ticktick_period = shift_period(this.ticktick_period, 1);
+                    } else {
+                        this.chart_period = shift_period(this.chart_period, 1);
+                    }
+                    cx.notify();
+                })),
+            )
+            .child(
+                Button::new(if ticktick {
+                    "hab-tt-refresh"
+                } else {
+                    "hab-chart-refresh"
+                })
+                .icon(LucideIcon::RefreshCw)
+                .label("Refresh")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.refresh_data();
+                    cx.notify();
+                })),
+            )
+    }
+
+    fn habit_metrics(
+        &self,
+        is_bool: bool,
+        start: CivilDate,
+        end: CivilDate,
+        p: &Palette,
+    ) -> impl IntoElement {
+        let today = CivilDate::today();
+        let last = if end.format() < today.format() {
+            end
+        } else {
+            today
+        };
+        let mut completed = 0usize;
+        let mut counted = 0usize;
+        let mut total = 0i64;
+        let mut done_days = HashSet::new();
+        let mut cursor = start;
+        while cursor.format() <= last.format() {
+            if let Some(value) = self.year_values.get(&cursor.format()).copied() {
+                total += value;
+                if is_bool {
+                    counted += 1;
+                    if value > 0 {
+                        completed += 1;
+                        done_days.insert(cursor.format());
+                    }
+                } else if value > 0 {
+                    completed += 1;
+                    done_days.insert(cursor.format());
+                }
+            }
+            cursor = cursor.add_days(1);
+        }
+        let (current, longest) = streak_pair(&done_days, start, last);
+        let mut row = h_flex().gap_4();
+        if is_bool {
+            let percent = if counted == 0 {
+                "none".to_string()
+            } else {
+                format!("{}%", (completed * 100) / counted)
+            };
+            row = row
+                .child(chrome::metric_chip(
+                    "Completed",
+                    &completed.to_string(),
+                    p.text_secondary,
+                    p.text,
+                ))
+                .child(chrome::metric_chip(
+                    "Completion",
+                    &percent,
+                    p.text_secondary,
+                    p.text,
+                ));
+        } else {
+            row = row
+                .child(chrome::metric_chip(
+                    "Total",
+                    &total.to_string(),
+                    p.text_secondary,
+                    p.text,
+                ))
+                .child(chrome::metric_chip(
+                    "Active days",
+                    &completed.to_string(),
+                    p.text_secondary,
+                    p.text,
+                ));
+        }
+        row.child(chrome::metric_chip(
+            "Current streak",
+            &current.to_string(),
+            p.text_secondary,
+            p.text,
+        ))
+        .child(chrome::metric_chip(
+            "Longest streak",
+            &longest.to_string(),
+            p.text_secondary,
+            p.text,
+        ))
+    }
+
+    fn habit_chart_body(
+        &self,
+        is_bool: bool,
+        start: CivilDate,
+        end: CivilDate,
+        p: &Palette,
+    ) -> impl IntoElement {
+        if self.selected_habit().is_none() {
+            return div()
+                .text_sm()
+                .text_color(p.text_secondary)
+                .child("Please select a habit")
+                .into_any_element();
+        }
+        match self.chart_mode {
+            ChartMode::Heatmap => {
+                if self.chart_period == ChartPeriod::All {
+                    let years = years_in_range(start, end);
+                    v_flex()
+                        .gap_3()
+                        .children(years.into_iter().map(|year| {
+                            v_flex()
+                                .gap_1()
+                                .child(div().text_xs().child(year.to_string()))
+                                .child(self.habit_heatmap(
+                                    CivilDate::new(year, 1, 1),
+                                    CivilDate::new(year, 12, 31),
+                                    is_bool,
+                                    p,
+                                ))
+                        }))
+                        .into_any_element()
+                } else {
+                    v_flex()
+                        .gap_3()
+                        .child(self.habit_heatmap(start, end, is_bool, p))
+                        .child(month_bars(
+                            if is_bool {
+                                "Completion over time"
+                            } else {
+                                "Value over time"
+                            },
+                            &habit_week_bars(&self.year_values, start, end, is_bool),
+                            p,
+                        ))
+                        .into_any_element()
+                }
+            }
+            ChartMode::ByYear => month_bars(
+                "Completion by year",
+                &habit_year_totals(&self.year_values, is_bool),
+                p,
+            )
+            .into_any_element(),
+            ChartMode::ByMonth => month_bars(
+                if is_bool {
+                    "Completion by month"
+                } else {
+                    "Value by month"
+                },
+                &month_totals(&self.year_values, start, end, is_bool),
+                p,
+            )
+            .into_any_element(),
+            ChartMode::CompareLast => month_bars(
+                "Compare last months",
+                &last_month_totals(&self.year_values, 12, is_bool),
+                p,
+            )
+            .into_any_element(),
+            ChartMode::CompareSame => month_bars(
+                "Compare same months",
+                &same_month_totals(&self.year_values, CivilDate::today().month, is_bool),
+                p,
+            )
+            .into_any_element(),
+        }
+    }
+
+    fn habit_heatmap(
+        &self,
+        start: CivilDate,
+        end: CivilDate,
+        is_bool: bool,
+        p: &Palette,
+    ) -> impl IntoElement {
+        let values = self.year_values.clone();
+        let today = CivilDate::today();
+        let activity = values.keys().min().cloned();
+        let done = p.done;
+        let zero = hexa(0x5C_63_70, 0.32);
+        let empty = if self.dark {
+            hexa(0x2D_33_3B, 1.0)
+        } else {
+            hexa(0xEB_ED_F0, 1.0)
+        };
+        chrome::contribution_heatmap(
+            start,
+            end,
+            |day| chrome::weekday_sun0(day, weekday_mon0),
+            move |day| {
+                if day.format() > today.format()
+                    || activity.as_ref().is_some_and(|first| day.format() < *first)
+                {
+                    return (empty, true);
+                }
+                match values.get(&day.format()).copied() {
+                    None => (empty, true),
+                    Some(0) => (zero, false),
+                    Some(value) if is_bool || value == 1 => (done, false),
+                    Some(value) if value < 0 => (hexa(0xC4_9A_2A, 0.85), false),
+                    Some(value) => {
+                        let alpha = (0.35 + (value.min(8) as f32) * 0.08).min(0.95);
+                        (hexa(0x3A_78_BC, alpha), false)
+                    }
+                }
+            },
+            p.text_secondary,
+            empty,
+        )
+    }
+
+    fn ticktick_day_counts(&self) -> BTreeMap<String, usize> {
+        let mut counts = BTreeMap::new();
+        for task in &self.ticktick.tasks {
+            if self
+                .ticktick_project
+                .as_ref()
+                .is_some_and(|project| task.project != *project)
+            {
+                continue;
+            }
+            *counts.entry(task.date.clone()).or_default() += 1;
+        }
+        counts
+    }
+
+    fn ticktick_metrics(
+        &self,
+        counts: &BTreeMap<String, usize>,
+        start: CivilDate,
+        end: CivilDate,
+        p: &Palette,
+    ) -> impl IntoElement {
+        let today = CivilDate::today();
+        let last = if end.format() < today.format() {
+            end
+        } else {
+            today
+        };
+        let mut completed = 0usize;
+        let mut active = 0usize;
+        let mut busiest = (0usize, String::new());
+        let mut done_days = HashSet::new();
+        let mut cursor = start;
+        while cursor.format() <= last.format() {
+            let count = counts.get(&cursor.format()).copied().unwrap_or(0);
+            if count > 0 {
+                completed += count;
+                active += 1;
+                done_days.insert(cursor.format());
+                if count > busiest.0 {
+                    busiest = (count, cursor.format());
+                }
+            }
+            cursor = cursor.add_days(1);
+        }
+        let (current, longest) = streak_pair(&done_days, start, last);
+        let busiest_label = if busiest.0 == 0 {
+            "none".to_string()
+        } else if let Some(day) = parse_civil(&busiest.1) {
+            format!(
+                "{} · {} {}",
+                busiest.0,
+                day.day,
+                chrome::MONTHS_SHORT[(day.month as usize).saturating_sub(1)]
+            )
+        } else {
+            format!("{} · {}", busiest.0, busiest.1)
+        };
+        h_flex()
+            .gap_4()
+            .child(chrome::metric_chip(
+                "Completed",
+                &completed.to_string(),
+                p.text_secondary,
+                p.text,
+            ))
+            .child(chrome::metric_chip(
+                "Active days",
+                &active.to_string(),
+                p.text_secondary,
+                p.text,
+            ))
+            .child(chrome::metric_chip(
+                "Current streak",
+                &current.to_string(),
+                p.text_secondary,
+                p.text,
+            ))
+            .child(chrome::metric_chip(
+                "Longest streak",
+                &longest.to_string(),
+                p.text_secondary,
+                p.text,
+            ))
+            .child(chrome::metric_chip(
+                "Busiest day",
+                &busiest_label,
+                p.text_secondary,
+                p.text,
+            ))
+    }
+
+    fn ticktick_chart_body(
+        &self,
+        counts: &BTreeMap<String, usize>,
+        start: CivilDate,
+        end: CivilDate,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        match self.ticktick_mode {
+            ChartMode::Heatmap => {
+                if self.ticktick_period == ChartPeriod::All {
+                    let years = years_in_range(start, end);
+                    v_flex()
+                        .gap_3()
+                        .children(years.into_iter().map(|year| {
+                            v_flex()
+                                .gap_1()
+                                .child(div().text_xs().child(year.to_string()))
+                                .child(ticktick_heatmap(
+                                    counts,
+                                    CivilDate::new(year, 1, 1),
+                                    CivilDate::new(year, 12, 31),
+                                    p,
+                                    self.dark,
+                                    self.ticktick_day.clone(),
+                                    cx,
+                                ))
+                        }))
+                        .into_any_element()
+                } else {
+                    v_flex()
+                        .gap_3()
+                        .child(ticktick_heatmap(
+                            counts,
+                            start,
+                            end,
+                            p,
+                            self.dark,
+                            self.ticktick_day.clone(),
+                            cx,
+                        ))
+                        .child(month_bars(
+                            "Completed tasks over time, weekly totals",
+                            &count_week_bars(counts, start, end),
+                            p,
+                        ))
+                        .into_any_element()
+                }
+            }
+            ChartMode::ByYear => {
+                month_bars("Completed tasks by year", &count_year_totals(counts), p)
+                    .into_any_element()
+            }
+            ChartMode::ByMonth => month_bars(
+                "Completed tasks by month",
+                &count_month_totals(counts, start, end),
+                p,
+            )
+            .into_any_element(),
+            ChartMode::CompareLast => month_bars(
+                "Completed tasks (Last 12 months comparison)",
+                &count_last_months(counts, 12),
+                p,
+            )
+            .into_any_element(),
+            ChartMode::CompareSame => month_bars(
+                "Completed tasks comparison",
+                &count_same_month(counts, CivilDate::today().month),
+                p,
+            )
+            .into_any_element(),
+        }
     }
 
     fn caption_db_path(&self) -> Option<PathBuf> {
@@ -1946,8 +2995,8 @@ impl HabitsView {
         let page = match self.page {
             Page::Dashboard => self.render_dashboard(&p, cx).into_any_element(),
             Page::Habits => self.render_habits_page(window, &p, cx).into_any_element(),
-            Page::Charts => self.render_charts(&p, cx).into_any_element(),
-            Page::TickTick => self.render_ticktick(&p).into_any_element(),
+            Page::Charts => self.render_charts(window, &p, cx).into_any_element(),
+            Page::TickTick => self.render_ticktick(window, &p, cx).into_any_element(),
         };
         let show_all_comments = self.all_comments.is_some();
         div()
@@ -1972,23 +3021,6 @@ impl HabitsView {
                 el.child(self.render_all_comments_overlay(cx))
             })
     }
-}
-
-fn stat_card(label: &str, value: &str, p: &Palette) -> impl IntoElement {
-    v_flex()
-        .flex_1()
-        .p_2()
-        .rounded_md()
-        .bg(p.tile_bg)
-        .border_1()
-        .border_color(p.border)
-        .child(
-            div()
-                .text_xs()
-                .text_color(p.text_secondary)
-                .child(label.to_string()),
-        )
-        .child(div().text_lg().child(value.to_string()))
 }
 
 fn preview(text: &str) -> String {
@@ -2103,6 +3135,397 @@ fn habit_emoji_grid(view: Entity<HabitsView>, hover: Hsla) -> AnyElement {
         .gap_1()
         .children(cells)
         .into_any_element()
+}
+
+fn chart_group(title: &'static str, p: &Palette, body: impl IntoElement) -> impl IntoElement {
+    v_flex()
+        .w_full()
+        .gap_2()
+        .p_2()
+        .rounded_md()
+        .border_1()
+        .border_color(p.border)
+        .child(div().text_sm().child(title))
+        .child(body)
+}
+
+fn period_chip(
+    label: &str,
+    selected: bool,
+    p: &Palette,
+    cx: &mut Context<HabitsView>,
+    ticktick: bool,
+    period: ChartPeriod,
+) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!(
+            "hab-period-{}-{label}",
+            if ticktick { "tt" } else { "ch" }
+        )))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .when(selected, |el| el.bg(p.selection))
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if ticktick {
+                this.ticktick_period = period;
+            } else {
+                this.chart_period = period;
+                if let ChartPeriod::Year(year) = period {
+                    this.chart_year = year;
+                }
+            }
+            cx.notify();
+        }))
+        .child(label.to_string())
+}
+
+fn period_bounds(period: ChartPeriod) -> (CivilDate, CivilDate) {
+    let today = CivilDate::today();
+    match period {
+        ChartPeriod::Last365 => (today.add_days(-364), today),
+        ChartPeriod::All => {
+            let start_year = today.year.saturating_sub(8).max(2000);
+            (CivilDate::new(start_year, 1, 1), today)
+        }
+        ChartPeriod::Year(year) => (CivilDate::new(year, 1, 1), CivilDate::new(year, 12, 31)),
+    }
+}
+
+fn shift_period(period: ChartPeriod, delta: i32) -> ChartPeriod {
+    let today = CivilDate::today();
+    let year = match period {
+        ChartPeriod::Year(year) => year,
+        ChartPeriod::Last365 | ChartPeriod::All => today.year,
+    };
+    ChartPeriod::Year(year + delta)
+}
+
+fn ticktick_years(stats: &TickTickStats) -> Vec<i32> {
+    let mut years: Vec<i32> = stats
+        .by_day
+        .keys()
+        .filter_map(|date| date.get(..4)?.parse().ok())
+        .collect();
+    years.sort_unstable();
+    years.dedup();
+    years.reverse();
+    years
+}
+
+fn years_in_range(start: CivilDate, end: CivilDate) -> Vec<i32> {
+    (start.year..=end.year).rev().collect()
+}
+
+fn streak_pair(done: &HashSet<String>, start: CivilDate, last: CivilDate) -> (usize, usize) {
+    let current = {
+        let mut cursor = if done.contains(&last.format()) {
+            last
+        } else {
+            last.add_days(-1)
+        };
+        let mut streak = 0;
+        while cursor.format() >= start.format() && done.contains(&cursor.format()) {
+            streak += 1;
+            cursor = cursor.add_days(-1);
+        }
+        streak
+    };
+    let mut longest = 0;
+    let mut run = 0;
+    let mut cursor = start;
+    while cursor.format() <= last.format() {
+        if done.contains(&cursor.format()) {
+            run += 1;
+            longest = longest.max(run);
+        } else {
+            run = 0;
+        }
+        cursor = cursor.add_days(1);
+    }
+    (current, longest)
+}
+
+fn month_totals(
+    values: &HashMap<String, i64>,
+    start: CivilDate,
+    end: CivilDate,
+    is_bool: bool,
+) -> Vec<(String, f64)> {
+    let mut totals: BTreeMap<String, f64> = BTreeMap::new();
+    let mut cursor = start;
+    while cursor.format() <= end.format() {
+        let key = format!("{:04}-{:02}", cursor.year, cursor.month);
+        let value = values.get(&cursor.format()).copied().unwrap_or(0);
+        let add = if is_bool {
+            if value > 0 {
+                1.0
+            } else {
+                0.0
+            }
+        } else {
+            value.max(0) as f64
+        };
+        *totals.entry(key).or_default() += add;
+        cursor = cursor.add_days(1);
+    }
+    totals.into_iter().collect()
+}
+
+fn last_month_totals(
+    values: &HashMap<String, i64>,
+    count: usize,
+    is_bool: bool,
+) -> Vec<(String, f64)> {
+    let today = CivilDate::today();
+    let start = CivilDate::new(today.year, today.month, 1).add_months(-((count as i32) - 1));
+    month_totals(values, start, today, is_bool)
+}
+
+fn same_month_totals(
+    values: &HashMap<String, i64>,
+    month: u32,
+    is_bool: bool,
+) -> Vec<(String, f64)> {
+    let today = CivilDate::today();
+    let mut out = Vec::new();
+    for year in (today.year - 7)..=today.year {
+        let start = CivilDate::new(year, month, 1);
+        let end = CivilDate::new(year, month, days_in_month(year, month));
+        let total = month_totals(values, start, end.min_date(today), is_bool)
+            .into_iter()
+            .map(|(_, value)| value)
+            .sum();
+        out.push((year.to_string(), total));
+    }
+    out
+}
+
+fn count_month_totals(
+    counts: &BTreeMap<String, usize>,
+    start: CivilDate,
+    end: CivilDate,
+) -> Vec<(String, f64)> {
+    let values: HashMap<String, i64> = counts
+        .iter()
+        .map(|(date, count)| (date.clone(), *count as i64))
+        .collect();
+    month_totals(&values, start, end, false)
+}
+
+fn count_last_months(counts: &BTreeMap<String, usize>, months: usize) -> Vec<(String, f64)> {
+    let values: HashMap<String, i64> = counts
+        .iter()
+        .map(|(date, count)| (date.clone(), *count as i64))
+        .collect();
+    last_month_totals(&values, months, false)
+}
+
+fn count_same_month(counts: &BTreeMap<String, usize>, month: u32) -> Vec<(String, f64)> {
+    let values: HashMap<String, i64> = counts
+        .iter()
+        .map(|(date, count)| (date.clone(), *count as i64))
+        .collect();
+    same_month_totals(&values, month, false)
+}
+
+fn habit_year_totals(values: &HashMap<String, i64>, is_bool: bool) -> Vec<(String, f64)> {
+    let today = CivilDate::today();
+    let mut out = Vec::new();
+    for year in (today.year - 8)..=today.year {
+        let start = CivilDate::new(year, 1, 1);
+        let end = CivilDate::new(year, 12, 31).min_date(today);
+        let total = month_totals(values, start, end, is_bool)
+            .into_iter()
+            .map(|(_, value)| value)
+            .sum();
+        out.push((year.to_string(), total));
+    }
+    out
+}
+
+fn count_year_totals(counts: &BTreeMap<String, usize>) -> Vec<(String, f64)> {
+    let values: HashMap<String, i64> = counts
+        .iter()
+        .map(|(date, count)| (date.clone(), *count as i64))
+        .collect();
+    habit_year_totals(&values, false)
+}
+
+fn week_start_sunday(day: CivilDate) -> CivilDate {
+    day.add_days(-(chrome::weekday_sun0(day, weekday_mon0) as i32))
+}
+
+fn habit_week_bars(
+    values: &HashMap<String, i64>,
+    start: CivilDate,
+    end: CivilDate,
+    is_bool: bool,
+) -> Vec<(String, f64)> {
+    let today = CivilDate::today();
+    let last = end.min_date(today);
+    let mut out = Vec::new();
+    let mut cursor = week_start_sunday(start);
+    while cursor.format() <= last.format() {
+        let span_end = cursor.add_days(6).min_date(last);
+        let mut counted = 0usize;
+        let mut done = 0usize;
+        let mut total = 0i64;
+        let mut day = cursor;
+        while day.format() <= span_end.format() {
+            if day.format() >= start.format() {
+                if let Some(value) = values.get(&day.format()).copied() {
+                    counted += 1;
+                    if value > 0 {
+                        done += 1;
+                    }
+                    total += value.max(0);
+                }
+            }
+            day = day.add_days(1);
+        }
+        let value = if is_bool {
+            if counted == 0 {
+                0.0
+            } else {
+                100.0 * done as f64 / counted as f64
+            }
+        } else {
+            total as f64
+        };
+        let label = if cursor.day <= 7 {
+            chrome::MONTHS_SHORT[(cursor.month as usize).saturating_sub(1)].to_string()
+        } else {
+            String::new()
+        };
+        out.push((label, value));
+        cursor = cursor.add_days(7);
+    }
+    out
+}
+
+fn count_week_bars(
+    counts: &BTreeMap<String, usize>,
+    start: CivilDate,
+    end: CivilDate,
+) -> Vec<(String, f64)> {
+    let values: HashMap<String, i64> = counts
+        .iter()
+        .map(|(date, count)| (date.clone(), *count as i64))
+        .collect();
+    habit_week_bars(&values, start, end, false)
+}
+
+fn selected_day_title(date: &str) -> String {
+    let Some(day) = parse_civil(date) else {
+        return "Selected day".into();
+    };
+    format!(
+        "{}, {} {} {}",
+        WEEKDAYS[weekday_mon0(day) as usize],
+        day.day,
+        chrome::MONTHS_SHORT[(day.month as usize).saturating_sub(1)],
+        day.year
+    )
+}
+
+fn month_bars(title: &str, items: &[(String, f64)], p: &Palette) -> impl IntoElement {
+    let max_v = items
+        .iter()
+        .map(|(_, value)| *value)
+        .fold(1.0_f64, f64::max);
+    let mut bars = h_flex().w_full().h(px(220.)).items_end().gap_2();
+    for (label, value) in items {
+        let height = ((*value / max_v) * 180.0).max(2.0) as f32;
+        bars = bars.child(
+            v_flex()
+                .flex_1()
+                .items_center()
+                .gap_1()
+                .child(div().w_full().h(px(height)).rounded_sm().bg(p.accent))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(label.clone()),
+                ),
+        );
+    }
+    v_flex()
+        .gap_2()
+        .child(div().text_sm().child(title.to_string()))
+        .child(bars)
+}
+
+fn ticktick_heatmap(
+    counts: &BTreeMap<String, usize>,
+    start: CivilDate,
+    end: CivilDate,
+    p: &Palette,
+    dark: bool,
+    selected: Option<String>,
+    cx: &mut Context<HabitsView>,
+) -> impl IntoElement {
+    let counts = counts.clone();
+    let today = CivilDate::today();
+    let empty = if dark {
+        hexa(0x2D_33_3B, 1.0)
+    } else {
+        hexa(0xEB_ED_F0, 1.0)
+    };
+    let max = counts.values().copied().max().unwrap_or(1).max(1) as f32;
+    let view = cx.entity();
+    chrome::contribution_heatmap_ex(
+        start,
+        end,
+        |day| chrome::weekday_sun0(day, weekday_mon0),
+        move |day| {
+            if day.format() > today.format() {
+                return (empty, true);
+            }
+            let count = counts.get(&day.format()).copied().unwrap_or(0);
+            if count == 0 {
+                (empty, true)
+            } else {
+                let alpha = (0.28 + (count as f32 / max) * 0.72).min(0.95);
+                (hexa(0x3A_78_BC, alpha), false)
+            }
+        },
+        p.text_secondary,
+        empty,
+        selected,
+        p.accent,
+        Rc::new(move |date, _, cx| {
+            let _ = view.update(cx, |this, cx| {
+                this.ticktick_day = Some(date);
+                cx.notify();
+            });
+        }),
+        true,
+    )
+}
+
+trait CivilMin {
+    fn min_date(self, other: CivilDate) -> CivilDate;
+}
+
+impl CivilMin for CivilDate {
+    fn min_date(self, other: CivilDate) -> CivilDate {
+        if self.format() <= other.format() {
+            self
+        } else {
+            other
+        }
+    }
+}
+
+fn parse_civil(text: &str) -> Option<CivilDate> {
+    let mut parts = text.split('-');
+    let year = parts.next()?.parse().ok()?;
+    let month = parts.next()?.parse().ok()?;
+    let day = parts.next()?.parse().ok()?;
+    Some(CivilDate::new(year, month, day))
 }
 
 fn weekday_mon0(date: CivilDate) -> u32 {

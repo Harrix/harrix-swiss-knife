@@ -167,12 +167,25 @@ fn fitness_sport_dates(path: &Path, date_from: &str, date_to: &str) -> Option<Ha
     Some(rows.filter_map(Result::ok).collect())
 }
 
+/// One completed TickTick task.
+#[derive(Clone, Debug)]
+pub struct TickTickTask {
+    pub title: String,
+    pub date: String,
+    pub project: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct TickTickStats {
+    #[allow(dead_code)]
     pub total: usize,
+    #[allow(dead_code)]
     pub today: usize,
+    #[allow(dead_code)]
     pub last_30: usize,
     pub by_project: Vec<(String, usize)>,
+    pub by_day: BTreeMap<String, usize>,
+    pub tasks: Vec<TickTickTask>,
     pub error: String,
 }
 
@@ -196,7 +209,7 @@ pub fn load_ticktick_stats_at(path: &Path) -> TickTickStats {
     }
 }
 
-fn ticktick_db_path() -> PathBuf {
+pub fn ticktick_db_path() -> PathBuf {
     std::env::var("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("."))
@@ -209,7 +222,7 @@ fn query_ticktick(path: &Path) -> Result<TickTickStats, String> {
     let _ = conn.execute_batch("PRAGMA query_only = ON");
     let mut stmt = conn
         .prepare(
-            "SELECT t.completedTime, COALESCE(p.name, ''), COALESCE(t.deleted, 0)
+            "SELECT t.completedTime, COALESCE(p.name, ''), COALESCE(t.title, ''), COALESCE(t.deleted, 0)
              FROM TaskModel AS t
              LEFT JOIN ProjectModel AS p ON t.projectId = p.id
              WHERE t.completedTime IS NOT NULL
@@ -219,7 +232,11 @@ fn query_ticktick(path: &Path) -> Result<TickTickStats, String> {
         .map_err(|err| err.to_string())?;
     let rows = stmt
         .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
         })
         .map_err(|err| err.to_string())?;
     let today = CivilDate::today().format();
@@ -228,13 +245,16 @@ fn query_ticktick(path: &Path) -> Result<TickTickStats, String> {
     let mut today_count = 0;
     let mut last_30 = 0;
     let mut by_project: BTreeMap<String, usize> = BTreeMap::new();
+    let mut by_day: BTreeMap<String, usize> = BTreeMap::new();
+    let mut tasks = Vec::new();
     for row in rows {
-        let (stamp, project) = row.map_err(|err| err.to_string())?;
+        let (stamp, project, title) = row.map_err(|err| err.to_string())?;
         let day = stamp.get(..10).unwrap_or("").to_string();
         if day.len() != 10 {
             continue;
         }
         total += 1;
+        *by_day.entry(day.clone()).or_default() += 1;
         if day == today {
             today_count += 1;
         }
@@ -246,16 +266,26 @@ fn query_ticktick(path: &Path) -> Result<TickTickStats, String> {
         } else {
             project
         };
-        *by_project.entry(key).or_default() += 1;
+        *by_project.entry(key.clone()).or_default() += 1;
+        tasks.push(TickTickTask {
+            title: if title.trim().is_empty() {
+                "(untitled)".into()
+            } else {
+                title
+            },
+            date: day,
+            project: key,
+        });
     }
     let mut projects: Vec<(String, usize)> = by_project.into_iter().collect();
     projects.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
-    projects.truncate(20);
     Ok(TickTickStats {
         total,
         today: today_count,
         last_30,
         by_project: projects,
+        by_day,
+        tasks,
         error: String::new(),
     })
 }
@@ -307,6 +337,32 @@ pub fn write_habits_backup(project_root: &Path) -> Result<PathBuf, String> {
         serde_json::to_string_pretty(&json!({
             "created": created,
             "hsk_database": db_path.to_string_lossy(),
+        }))
+        .unwrap_or_default()
+            + "\n",
+    )
+    .map_err(|err| err.to_string())?;
+    Ok(folder)
+}
+
+/// Copy the TickTick SQLite file into `path_backups/TickTick`.
+pub fn write_ticktick_backup(project_root: &Path) -> Result<PathBuf, String> {
+    let source = ticktick_db_path();
+    if !source.is_file() {
+        return Err(format!("TickTick database not found: {}", source.display()));
+    }
+    let dest_parent = resolve_backup_dir(project_root).join("TickTick");
+    std::fs::create_dir_all(&dest_parent).map_err(|err| err.to_string())?;
+    let stamp = crate::vscode_actions::editors::folder_stamp();
+    let created = crate::vscode_actions::editors::iso_now();
+    let folder = dest_parent.join(format!("ticktick-backup-{stamp}"));
+    std::fs::create_dir_all(&folder).map_err(|err| err.to_string())?;
+    std::fs::copy(&source, folder.join("TickTick.db")).map_err(|err| err.to_string())?;
+    std::fs::write(
+        folder.join("manifest.json"),
+        serde_json::to_string_pretty(&json!({
+            "created": created,
+            "ticktick_database": source.to_string_lossy(),
         }))
         .unwrap_or_default()
             + "\n",

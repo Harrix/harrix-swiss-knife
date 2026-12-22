@@ -342,14 +342,59 @@ impl HabitsDb {
             .collect())
     }
 
-    pub fn process_rows(&self, limit: i64) -> Result<Vec<ProcessRow>> {
+    pub fn habit_years(&self, habit_id: i64) -> Result<Vec<i32>> {
         let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT CAST(substr(date, 1, 4) AS INTEGER)
+             FROM process_habits
+             WHERE _id_habit = ?1 AND date IS NOT NULL
+             ORDER BY 1 DESC",
+        )?;
+        let rows = stmt.query_map(params![habit_id], |row| row.get::<_, i32>(0))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
+    }
+
+    /// Distinct process-habit years, newest first.
+    pub fn habits_years(&self) -> Result<Vec<i32>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT CAST(substr(date, 1, 4) AS INTEGER)
+             FROM process_habits
+             WHERE date IS NOT NULL
+             ORDER BY 1 DESC",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, i32>(0))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
+    }
+
+    pub fn process_rows(&self, limit: i64) -> Result<Vec<ProcessRow>> {
+        let sql = if limit > 0 {
             "SELECT ph._id, ph._id_habit, COALESCE(h.name, ''), ph.value, ph.date
              FROM process_habits ph
              LEFT JOIN habits h ON h._id = ph._id_habit
              ORDER BY ph.date DESC, ph._id DESC
-             LIMIT ?1",
-        )?;
+             LIMIT ?1"
+        } else {
+            "SELECT ph._id, ph._id_habit, COALESCE(h.name, ''), ph.value, ph.date
+             FROM process_habits ph
+             LEFT JOIN habits h ON h._id = ph._id_habit
+             ORDER BY ph.date DESC, ph._id DESC"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        if limit <= 0 {
+            let rows = stmt.query_map([], |row| {
+                Ok(ProcessRow {
+                    id: row.get(0)?,
+                    habit_id: row.get(1)?,
+                    habit_name: row.get(2)?,
+                    value: row.get(3)?,
+                    date: row.get(4)?,
+                })
+            })?;
+            return rows
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into);
+        }
         let rows = stmt.query_map(params![limit], |row| {
             Ok(ProcessRow {
                 id: row.get(0)?,
