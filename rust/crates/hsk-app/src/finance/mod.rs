@@ -383,6 +383,8 @@ pub(crate) struct FinanceView {
     cal: SoftCalendarModel,
     tx_form_w: f32,
     tx_cat_w: f32,
+    tx_saved: [f32; 3],
+    tx_splitter_user_moved: bool,
     accounts_w: f32,
     exchange_w: f32,
     rates_w: f32,
@@ -713,6 +715,15 @@ impl FinanceView {
                 "finance_transactions_splitter_sizes_v2",
                 &[320., 290., 958.],
             )[1],
+            tx_saved: {
+                let sizes = crate::splitter::load_sizes(
+                    &project_root,
+                    "finance_transactions_splitter_sizes_v2",
+                    &[320., 290., 958.],
+                );
+                [sizes[0], sizes[1], sizes[2]]
+            },
+            tx_splitter_user_moved: false,
             accounts_w: crate::splitter::load_sizes(
                 &project_root,
                 "finance_accounts_splitter_sizes_v1",
@@ -802,10 +813,12 @@ impl FinanceView {
             (0, 0) => {
                 let max = viewport - 16. - self.tx_cat_w - crate::splitter::HANDLE_PX * 2. - 400.;
                 self.tx_form_w = crate::splitter::clamp_size(next, 280., max);
+                self.tx_splitter_user_moved = true;
             }
             (0, 1) => {
                 let max = viewport - 16. - self.tx_form_w - crate::splitter::HANDLE_PX * 2. - 400.;
                 self.tx_cat_w = crate::splitter::clamp_size(next, 260., max);
+                self.tx_splitter_user_moved = true;
             }
             (1, 0) => self.accounts_w = crate::splitter::clamp_size(next, 220., viewport - 420.),
             (2, 0) => self.exchange_w = crate::splitter::clamp_size(next, 280., viewport - 420.),
@@ -825,10 +838,11 @@ impl FinanceView {
         match drag.key {
             0 => {
                 let table = (viewport - 16. - self.tx_form_w - self.tx_cat_w - 16.).max(400.);
+                self.tx_saved = [self.tx_form_w, self.tx_cat_w, table];
                 crate::splitter::save_sizes(
                     &self.project_root,
                     "finance_transactions_splitter_sizes_v2",
-                    &[self.tx_form_w, self.tx_cat_w, table],
+                    &self.tx_saved,
                 );
             }
             1 => crate::splitter::save_sizes(
@@ -2040,20 +2054,134 @@ impl FinanceView {
     }
 
     fn group(title: &'static str, p: &Palette, body: impl IntoElement) -> impl IntoElement {
-        // Match Python quiet `QGroupBox`: heading above the fields, no card frame.
-        v_flex()
+        // Python Finance `QGroupBox` keeps the title on the group itself.
+        // A caption on the top edge reads as the group name, not a loose form label.
+        if title.is_empty() {
+            return v_flex().w_full().child(body).into_any_element();
+        }
+        div()
+            .relative()
             .w_full()
-            .gap_2()
-            .when(!title.is_empty(), |el| {
-                el.child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        .child(title),
+            .pt(px(9.))
+            .child(
+                v_flex()
+                    .w_full()
+                    .px(px(8.))
+                    .pt(px(12.))
+                    .pb(px(8.))
+                    .gap_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(p.border)
+                    .child(body),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(10.))
+                    .px(px(4.))
+                    .bg(p.tile_bg)
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(title),
+            )
+            .into_any_element()
+    }
+
+    fn apply_tx_splitter(&mut self, window: &Window) {
+        // Match Python `_configure_transactions_splitter`: scale saved sizes to
+        // the pane and keep the form from eating the table (`total // 4`).
+        if self.tx_splitter_user_moved {
+            return;
+        }
+        let total = (px_f32(window.viewport_size().width) - 16.).max(1.);
+        let saved = self.tx_saved;
+        let mut sizes = saved;
+        let sum = saved[0] + saved[1] + saved[2];
+        if (sum - total).abs() > 0.5 {
+            let scale = total / sum.max(1.);
+            sizes[0] = (saved[0] * scale).round().max(1.);
+            sizes[1] = (saved[1] * scale).round().max(1.);
+            sizes[2] = (total - sizes[0] - sizes[1]).max(1.);
+        }
+        sizes[0] = sizes[0].min((total / 4.).max(280.)).max(280.);
+        sizes[1] = sizes[1].max(260.);
+        sizes[2] = (total - sizes[0] - sizes[1] - crate::splitter::HANDLE_PX * 2.).max(1.);
+        self.tx_form_w = sizes[0];
+        self.tx_cat_w = sizes[1];
+    }
+
+    fn step_amount(&mut self, increment: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let current = parse_amount(&self.amount_input.read(cx).value()).unwrap_or(0.0);
+        let next = if increment {
+            current + 1.0
+        } else {
+            (current - 1.0).max(0.0)
+        };
+        self.amount_input.update(cx, |state, cx| {
+            state.set_value(format!("{next:.2}"), window, cx);
+        });
+        cx.notify();
+    }
+
+    fn compact_amount_input(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        // Python `CompactDoubleSpinBox`: stacked arrows on the right of the value.
+        // Overlay the hit targets so the field stays narrow enough for the currency combo.
+        let step_btn = |id: &'static str, up: bool, icon: LucideIcon| {
+            div()
+                .id(id)
+                .w(px(16.))
+                .h(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.step_amount(up, window, cx);
+                }))
+                .child(
+                    Icon::new(icon)
+                        .with_size(px(10.))
+                        .text_color(p.text_secondary),
                 )
-            })
-            .child(body)
+        };
+        div()
+            .id("fin-amount-field")
+            .relative()
+            .w_full()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "up" => {
+                        this.step_amount(true, window, cx);
+                        cx.stop_propagation();
+                    }
+                    "down" => {
+                        this.step_amount(false, window, cx);
+                        cx.stop_propagation();
+                    }
+                    _ => {}
+                }
+            }))
+            .child(
+                Input::new(&self.amount_input)
+                    .w_full()
+                    .pr(px(18.))
+                    .text_align(TextAlign::Right),
+            )
+            .child(
+                v_flex()
+                    .absolute()
+                    .right(px(2.))
+                    .top_0()
+                    .bottom_0()
+                    .w(px(16.))
+                    .justify_center()
+                    .child(step_btn("fin-amount-up", true, LucideIcon::ChevronUp))
+                    .child(step_btn("fin-amount-down", false, LucideIcon::ChevronDown)),
+            )
     }
 
     fn summary_card(
@@ -2379,7 +2507,7 @@ impl FinanceView {
                                     .id("fin-category-now")
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
+                                    .text_color(p.text_secondary)
                                     .tooltip(crate::tooltip::hover(self.category_caption_tooltip()))
                                     .child(category_caption),
                             )
@@ -2409,8 +2537,8 @@ impl FinanceView {
                                     .child(
                                         div()
                                             .flex_1()
-                                            .min_w(px(140.))
-                                            .child(NumberInput::new(&self.amount_input).w_full()),
+                                            .min_w_0()
+                                            .child(self.compact_amount_input(p, cx)),
                                     )
                                     .child(
                                         div().w(px(80.)).child(Select::new(&self.currency_select)),
@@ -2520,7 +2648,7 @@ impl FinanceView {
                             .id("fin-categories-header")
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
+                            .text_color(p.text_secondary)
                             .tooltip(crate::tooltip::hover(
                                 "Select the category for the new transaction",
                             ))
@@ -5260,6 +5388,9 @@ impl FinanceView {
             });
         }
         crate::ai_screenshot_fab::set_finance_page(cx, self.page == Page::Transactions);
+        if self.page == Page::Transactions {
+            self.apply_tx_splitter(window);
+        }
         let p = self.palette();
         let page = match self.page {
             Page::Transactions => self.render_transactions(window, &p, cx).into_any_element(),
