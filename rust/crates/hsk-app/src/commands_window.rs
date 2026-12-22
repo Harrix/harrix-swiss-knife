@@ -5,13 +5,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::identity_menu::{div, h_flex, v_flex};
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -462,17 +460,6 @@ impl CommandsView {
         apply_commands_theme(self.dark, cx);
     }
 
-    fn persist_theme(&mut self, cx: &mut Context<Self>) {
-        let theme = if self.dark { "dark" } else { "light" };
-        if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-            let prefs = crate::native_prefs::set_theme(&globals.project_root(), theme);
-            self.dark = prefs.dark();
-            sync_app_prefs(prefs, cx);
-        }
-        self.refresh_theme_chrome(cx);
-        cx.notify();
-    }
-
     fn persist_sort(&mut self, newest: bool, cx: &mut Context<Self>) {
         let mode = if newest { "newest" } else { "menu" };
         if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
@@ -559,6 +546,7 @@ impl CommandsView {
                                 Checkbox::new("newest-first")
                                     .label("Newest first")
                                     .checked(newest)
+                                    .text_color(p.text)
                                     .tooltip(
                                         "Sort commands by date added instead of menu structure",
                                     )
@@ -568,28 +556,17 @@ impl CommandsView {
                                     })),
                             ),
                     )
-                    .child(
-                        div()
-                            .id("caption-theme")
-                            .flex_shrink_0()
-                            .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Button::new("theme-toggle")
-                                    .ghost()
-                                    .icon(if dark { IconName::Sun } else { IconName::Moon })
-                                    .tooltip(if dark {
-                                        "Switch to light theme"
-                                    } else {
-                                        "Switch to dark theme"
-                                    })
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.dark = !this.dark;
-                                        this.persist_theme(cx);
-                                    })),
-                            ),
-                    ),
+                    .child(crate::caption_chrome::caption_theme_toggle(
+                        "caption-theme",
+                        "theme-toggle",
+                        dark,
+                        p.text,
+                        cx.listener(|this, _, _, cx| {
+                            crate::caption_chrome::toggle_cached_theme(&mut this.dark, cx);
+                            this.refresh_theme_chrome(cx);
+                            cx.notify();
+                        }),
+                    )),
             )
     }
 
@@ -1376,6 +1353,11 @@ impl CommandsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let was_dark = self.dark;
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
+        if was_dark != self.dark {
+            self.refresh_theme_chrome(cx);
+        }
         let p = self.palette();
         let identity = self
             .identity_popup

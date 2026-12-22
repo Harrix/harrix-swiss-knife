@@ -432,6 +432,7 @@ impl MaintenanceView {
                         "mc-theme",
                         "mc-theme-btn",
                         self.dark,
+                        p.text,
                         cx.listener(|this, _, _, cx| this.toggle_theme(cx)),
                     )),
             )

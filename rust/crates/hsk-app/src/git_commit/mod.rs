@@ -873,6 +873,7 @@ impl GitCommitView {
                         "git-theme",
                         "git-theme-btn",
                         self.dark,
+                        p.text,
                         cx.listener(|this, _, _, cx| this.toggle_theme(cx)),
                     )),
             )

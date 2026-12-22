@@ -896,7 +896,7 @@ impl GalleryView {
     }
 
     fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.dark = !self.dark;
+        crate::caption_chrome::toggle_cached_theme(&mut self.dark, cx);
         apply_theme(self.dark, cx);
         cx.notify();
     }
@@ -950,6 +950,7 @@ impl GalleryView {
                                     .ghost()
                                     .icon(LucideIcon::AppWindow)
                                     .label("Classic…")
+                                    .text_color(p.text)
                                     .tooltip("GPUI gallery is the current Fluent showcase")
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.launch_classic(cx)),
@@ -961,17 +962,13 @@ impl GalleryView {
                             .flex_shrink_0()
                             .occlude()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(
-                                Button::new("gallery-theme")
-                                    .ghost()
-                                    .icon(if dark { IconName::Sun } else { IconName::Moon })
-                                    .tooltip(if dark {
-                                        "Switch to light theme"
-                                    } else {
-                                        "Switch to dark theme"
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_theme(cx))),
-                            ),
+                            .child(crate::caption_chrome::caption_theme_toggle(
+                                "gallery-theme",
+                                "gallery-theme-btn",
+                                dark,
+                                p.text,
+                                cx.listener(|this, _, _, cx| this.toggle_theme(cx)),
+                            )),
                     ),
             )
     }
@@ -5546,6 +5543,11 @@ impl GalleryView {
                 state.set_value("", window, cx);
             });
             self.terminal_clear = false;
+        }
+        let was_dark = self.dark;
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
+        if was_dark != self.dark {
+            apply_theme(self.dark, cx);
         }
         let p = self.palette();
         let status = self.status.clone();

@@ -371,6 +371,11 @@ impl PreviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let was_dark = self.dark;
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
+        if was_dark != self.dark {
+            apply_theme(self.dark, cx);
+        }
         let p = palette(self.dark);
         let paint_shot = self.tab().and_then(|tab| {
             tab.preview
@@ -565,7 +570,18 @@ impl PreviewView {
                                 )
                             }
                         }),
-                    ])),
+                    ]))
+                    .child(crate::caption_chrome::caption_theme_toggle(
+                        "shot-theme",
+                        "shot-theme-btn",
+                        self.dark,
+                        p.text,
+                        cx.listener(|this, _, _, cx| {
+                            crate::caption_chrome::toggle_cached_theme(&mut this.dark, cx);
+                            apply_theme(this.dark, cx);
+                            cx.notify();
+                        }),
+                    )),
             )
     }
 

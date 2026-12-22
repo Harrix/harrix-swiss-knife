@@ -1163,6 +1163,7 @@ impl IconsView {
                         "icons-theme",
                         "icons-theme-btn",
                         dark,
+                        p.text,
                         cx.listener(|this, _, _, cx| this.toggle_theme(cx)),
                     )),
             )

@@ -395,10 +395,14 @@ pub fn toggle_cached_theme(dark: &mut bool, cx: &mut App) {
 }
 
 /// Caption sun/moon button. Light theme shows a moon (switch to dark), matching Python.
+///
+/// `color` is the caption ink. Ghost buttons otherwise follow the kit theme, so a
+/// window that still paints the previous caption would hide the glyph.
 pub fn caption_theme_toggle(
     id: &'static str,
     button_id: &'static str,
     dark: bool,
+    color: Hsla,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     div()
@@ -419,6 +423,7 @@ pub fn caption_theme_toggle(
                 } else {
                     "Switch to dark theme"
                 })
+                .text_color(color)
                 .cursor_pointer()
                 .on_click(on_click),
         )

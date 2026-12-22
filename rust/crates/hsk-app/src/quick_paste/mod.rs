@@ -579,6 +579,7 @@ impl QuickPasteView {
                     .ghost()
                     .icon(LucideIcon::Menu)
                     .tooltip("Menu")
+                    .text_color(p.text)
                     .dropdown_menu(move |menu, _, _| {
                         let menu = menu
                             .item(menu_action("Add phrase", view.clone(), |this, cx| {
@@ -646,16 +647,9 @@ impl QuickPasteView {
                     } else {
                         "Switch to dark theme"
                     })
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.dark = !this.dark;
-                        let theme = if this.dark { "dark" } else { "light" };
-                        let _ = crate::native_prefs::set_theme(&this.project_root, theme);
-                        Theme::change(
-                            if this.dark { ThemeMode::Dark } else { ThemeMode::Light },
-                            Some(window),
-                            cx,
-                        );
-                        crate::fonts::apply_ui_font(cx);
+                    .text_color(p.text)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        crate::caption_chrome::toggle_cached_theme(&mut this.dark, cx);
                         cx.notify();
                     })),
             )
@@ -1224,6 +1218,7 @@ impl QuickPasteView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
         let page = if self.page == 1 {
             self.render_scripts(window, cx).into_any_element()

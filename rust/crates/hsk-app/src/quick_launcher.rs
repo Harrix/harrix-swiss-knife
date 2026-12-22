@@ -323,12 +323,23 @@ impl LauncherView {
                                     .ghost()
                                     .icon(LucideIcon::Menu)
                                     .tooltip("Menu")
+                                    .text_color(p.text)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.help_open = !this.help_open;
                                         cx.notify();
                                     })),
                             ),
-                    ),
+                    )
+                    .child(crate::caption_chrome::caption_theme_toggle(
+                        "launcher-theme",
+                        "launcher-theme-btn",
+                        self.dark,
+                        p.text,
+                        cx.listener(|this, _, _, cx| {
+                            crate::caption_chrome::toggle_cached_theme(&mut this.dark, cx);
+                            cx.notify();
+                        }),
+                    )),
             )
     }
 
@@ -381,6 +392,7 @@ impl LauncherView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
         let mut actions = h_flex().w_full().gap_2().flex_wrap();
         for (index, item) in self.actions.iter().enumerate() {

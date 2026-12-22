@@ -636,6 +636,7 @@ impl UsageView {
             self.list_scroll.scroll_to_top_of_item(self.current_row);
             self.scroll_pending = false;
         }
+        crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let dark = self.dark;
         let window_bg = if dark {
             hexa(0x20_20_20, 1.0)
@@ -844,15 +845,36 @@ impl UsageView {
                     cx.stop_propagation();
                 }
             }))
-            .child(crate::caption_chrome::caption_title_bar().child(
-                crate::caption_chrome::caption_icon_title(
-                    crate::caption_chrome::app_caption_icon_path(cx),
-                    WINDOW_TITLE,
-                    WINDOW_TITLE,
-                    text,
-                    window,
-                ),
-            ))
+            .child({
+                let content_w = (f32::from(window.viewport_size().width) - 138.).max(200.);
+                crate::caption_chrome::caption_title_bar()
+                    .h(px(crate::caption_chrome::CAPTION_ROW_PX))
+                    .child(
+                        h_flex()
+                            .h_full()
+                            .w(px(content_w))
+                            .items_center()
+                            .child(div().flex_1().min_w_0().child(
+                                crate::caption_chrome::caption_icon_title(
+                                    crate::caption_chrome::app_caption_icon_path(cx),
+                                    WINDOW_TITLE,
+                                    WINDOW_TITLE,
+                                    text,
+                                    window,
+                                ),
+                            ))
+                            .child(crate::caption_chrome::caption_theme_toggle(
+                                "usage-theme",
+                                "usage-theme-btn",
+                                dark,
+                                text,
+                                cx.listener(|this, _, _, cx| {
+                                    crate::caption_chrome::toggle_cached_theme(&mut this.dark, cx);
+                                    cx.notify();
+                                }),
+                            )),
+                    )
+            })
             .child(
                 div()
                     .px_3()
