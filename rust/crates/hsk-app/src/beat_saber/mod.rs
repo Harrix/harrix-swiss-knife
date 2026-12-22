@@ -2457,8 +2457,8 @@ fn song_card_tooltip(song: &PackSong) -> String {
         lines.push("No charts yet".into());
     } else {
         for chart in &song.charts {
-            let pc = source_rank_label(chart.pc.as_ref());
-            let quest = source_rank_label(chart.quest.as_ref());
+            let pc = db::source_summary(chart.pc.as_ref());
+            let quest = db::source_summary(chart.quest.as_ref());
             if pc == "—" && quest == "—" {
                 lines.push(format!("{}: —", chart.label));
             } else {
