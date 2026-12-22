@@ -51,6 +51,7 @@ mod scroll_pane;
 mod site;
 mod soft_calendar;
 mod speech;
+mod speech_dialog;
 mod splitter;
 mod system_blur;
 mod table_export;

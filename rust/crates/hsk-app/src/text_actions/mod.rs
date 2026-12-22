@@ -1,7 +1,7 @@
 //! Native Text tray actions — Python `actions/text` parity.
 
 mod dicts;
-mod pending;
+pub(crate) mod pending;
 mod word_forms;
 
 use std::path::{Path, PathBuf};
@@ -235,63 +235,9 @@ fn start_speech(cx: &mut App, root: PathBuf, dark: bool) {
 }
 
 fn collect_speech_audio(cx: &mut App, root: PathBuf, dark: bool, store: PathBuf) {
-    dialogs::open_choice(
-        cx,
-        dark,
-        "Speech to text",
-        "Record from the microphone or pick an audio file:",
-        vec![
-            ChoiceItem {
-                label: "🎙️ Record from microphone".into(),
-                description: String::new(),
-            },
-            ChoiceItem {
-                label: "📁 Pick audio file (wav/mp3/m4a/ogg/webm)".into(),
-                description: String::new(),
-            },
-        ],
-        move |cx, result| {
-            let DialogResult::Choice(index) = result else {
-                return;
-            };
-            if index == 1 {
-                dialogs::pick_file(cx, "Select audio file", move |cx, path| {
-                    let Some(path) = path else {
-                        return;
-                    };
-                    save_and_process(cx, root, dark, store, &path);
-                });
-                return;
-            }
-            if index != 0 {
-                return;
-            }
-            if let Err(err) = crate::speech::start_record() {
-                show_now(cx, dark, "Speech to text", &format!("❌ {err}"));
-                return;
-            }
-            dialogs::open_yes_no(
-                cx,
-                dark,
-                "Speech to text",
-                "Recording… Stop and recognize?",
-                move |cx, result| {
-                    if !matches!(result, DialogResult::Yes) {
-                        crate::speech::cancel_record();
-                        return;
-                    }
-                    let wav = root.join("temp").join("audio").join("hsk-voice.wav");
-                    match crate::speech::stop_record(&wav) {
-                        Ok(_) => save_and_process(cx, root, dark, store, &wav),
-                        Err(err) => {
-                            crate::speech::cancel_record();
-                            show_now(cx, dark, "Speech to text", &format!("❌ {err}"));
-                        }
-                    }
-                },
-            );
-        },
-    );
+    crate::speech_dialog::prompt_audio(cx, root.clone(), dark, move |cx, path| {
+        save_and_process(cx, root, dark, store, &path);
+    });
 }
 
 fn save_and_process(cx: &mut App, root: PathBuf, dark: bool, store: PathBuf, source: &Path) {
