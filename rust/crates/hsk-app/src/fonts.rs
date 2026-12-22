@@ -13,6 +13,9 @@ pub const UI_FONT_FAMILY: &str = "Roboto";
 /// Bundled family used by the custom tray menu (Python `APP_FONT_FAMILY`).
 pub const MENU_FONT_FAMILY: &str = UI_FONT_FAMILY;
 
+/// Bundled family used for color codes and other monospace text (Python `MONO_FONT_FAMILY`).
+pub const MONO_FONT_FAMILY: &str = "JetBrains Mono";
+
 const ROBOTO_FONTS: &[&[u8]] = &[
     include_bytes!("../../../../src/harrix_swiss_knife/assets/fonts/Roboto-Regular.ttf"),
     include_bytes!("../../../../src/harrix_swiss_knife/assets/fonts/Roboto-Medium.ttf"),
@@ -21,14 +24,25 @@ const ROBOTO_FONTS: &[&[u8]] = &[
     include_bytes!("../../../../src/harrix_swiss_knife/assets/fonts/Roboto-MediumItalic.ttf"),
 ];
 
-/// Register Roboto and apply it as the UI font.
+const JETBRAINS_MONO_FONTS: &[&[u8]] = &[
+    include_bytes!("../../../../src/harrix_swiss_knife/assets/fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../../../../src/harrix_swiss_knife/assets/fonts/JetBrainsMono-Medium.ttf"),
+    include_bytes!("../../../../src/harrix_swiss_knife/assets/fonts/JetBrainsMono-Bold.ttf"),
+    include_bytes!("../../../../src/harrix_swiss_knife/assets/fonts/JetBrainsMono-Italic.ttf"),
+    include_bytes!(
+        "../../../../src/harrix_swiss_knife/assets/fonts/JetBrainsMono-MediumItalic.ttf"
+    ),
+];
+
+/// Register Roboto and JetBrains Mono, then apply Roboto as the UI font.
 pub fn install_app_fonts(cx: &mut App) {
     let fonts = ROBOTO_FONTS
         .iter()
+        .chain(JETBRAINS_MONO_FONTS.iter())
         .map(|bytes| Cow::Borrowed(*bytes))
         .collect();
     if let Err(err) = cx.text_system().add_fonts(fonts) {
-        eprintln!("failed to load Roboto: {err:#}");
+        eprintln!("failed to load UI fonts: {err:#}");
     }
     apply_ui_font(cx);
 }

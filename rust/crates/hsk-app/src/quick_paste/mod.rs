@@ -1142,6 +1142,7 @@ impl QuickPasteView {
                             .border_1()
                             .border_color(hexa(chip.saturating_sub(0x20_20_20), 1.0))
                             .bg(hexa(chip, 1.0))
+                            .font_family(crate::fonts::MONO_FONT_FAMILY)
                             .text_xs()
                             .text_color(if chip_is_light(chip) {
                                 hexa(0x12_2A_3A, 1.0)
@@ -1153,6 +1154,7 @@ impl QuickPasteView {
                     .when(!item.hint.is_empty(), |el| {
                         el.child(
                             div()
+                                .font_family(crate::fonts::MONO_FONT_FAMILY)
                                 .text_xs()
                                 .text_color(p.text)
                                 .child(format!(": {}", item.hint)),
