@@ -7,6 +7,7 @@ mod images;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use db::{
     resolve_fitness_db_path, resolve_initial_count, Exercise, ExerciseType, FitnessDb,
@@ -330,6 +331,54 @@ fn decorate_record_date(date: &str, today: CivilDate) -> String {
     date.to_string()
 }
 
+/// Measured preview slot, or `fallback` until the first layout pass.
+fn preview_slot_size(slot: &Cell<(f32, f32)>, fallback: (f32, f32)) -> (f32, f32) {
+    let (width, height) = slot.get();
+    if width >= 1.0 && height >= 1.0 {
+        (width, height)
+    } else {
+        fallback
+    }
+}
+
+/// Store laid-out preview bounds. Returns whether the size changed.
+fn store_preview_slot(slot: &Cell<(f32, f32)>, bounds: Bounds<Pixels>) -> bool {
+    let next = (px_f32(bounds.size.width), px_f32(bounds.size.height));
+    let prev = slot.get();
+    if (prev.0 - next.0).abs() > 0.5 || (prev.1 - next.1).abs() > 0.5 {
+        slot.set(next);
+        true
+    } else {
+        false
+    }
+}
+
+/// Fit a preview into a slot with absolute pixel bounds and aspect-preserving contain.
+///
+/// GPUI `img` fills in a missing axis from the bitmap aspect ratio, so percentage
+/// sizes can grow past the slot. Absolute width and height keep the paint box fixed.
+fn fitted_preview_image(
+    image: Arc<RenderImage>,
+    id: Option<&'static str>,
+    slot: (f32, f32),
+) -> AnyElement {
+    let width = slot.0.max(1.0);
+    let height = slot.1.max(1.0);
+    match id {
+        Some(id) => img(image)
+            .id(id)
+            .w(px(width))
+            .h(px(height))
+            .object_fit(ObjectFit::Contain)
+            .into_any_element(),
+        None => img(image)
+            .w(px(width))
+            .h(px(height))
+            .object_fit(ObjectFit::Contain)
+            .into_any_element(),
+    }
+}
+
 struct FitnessView {
     caption_icon: PathBuf,
     project_root: PathBuf,
@@ -415,6 +464,9 @@ struct FitnessView {
     weight_to_date: CivilDate,
     date_popup: Option<DateTarget>,
     date_bounds: Bounds<Pixels>,
+    preview_main_slot: Cell<(f32, f32)>,
+    preview_stats_slot: Cell<(f32, f32)>,
+    preview_lightbox_slot: Cell<(f32, f32)>,
     cal: SoftCalendarModel,
     process_items: Vec<ProcessItem>,
     process_list: ListState,
@@ -678,6 +730,9 @@ impl FitnessView {
             weight_to_date: today,
             date_popup: None,
             date_bounds: Bounds::default(),
+            preview_main_slot: Cell::new((0.0, 0.0)),
+            preview_stats_slot: Cell::new((0.0, 0.0)),
+            preview_lightbox_slot: Cell::new((0.0, 0.0)),
             cal: SoftCalendarModel::from_date(today),
             workouts_scroll: ScrollHandle::new(),
             workout_items_scroll: ScrollHandle::new(),
@@ -1872,16 +1927,18 @@ impl FitnessView {
     }
 
     fn thumb(&self, name: &str, preview: bool, size: f32) -> AnyElement {
+        self.thumb_fitted(name, preview, (size, size))
+    }
+
+    fn thumb_fitted(&self, name: &str, preview: bool, slot: (f32, f32)) -> AnyElement {
         ensure_thumb(&mut self.thumbs.borrow_mut(), &self.img_dir, name, preview);
         let key = thumb_key(name, preview);
         if let Some(image) = self.thumbs.borrow().get(&key) {
-            img(image.clone())
-                .size(px(size))
-                .object_fit(ObjectFit::Contain)
-                .into_any_element()
+            fitted_preview_image(image.clone(), None, slot).into_any_element()
         } else {
             div()
-                .size(px(size))
+                .w(px(slot.0))
+                .h(px(slot.1))
                 .rounded_md()
                 .bg(hexa(0xF3_F7_FB, 1.0))
                 .into_any_element()
@@ -1897,13 +1954,20 @@ impl FitnessView {
         id: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.exercise_preview_fitted(name, high, (size, size), id, cx)
+    }
+
+    fn exercise_preview_fitted(
+        &self,
+        name: &str,
+        high: bool,
+        slot: (f32, f32),
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let key = avif_key(name, high);
         if let Some(image) = self.animations.borrow().get(&key).cloned() {
-            return img(image)
-                .id(id)
-                .size(px(size))
-                .object_fit(ObjectFit::Contain)
-                .into_any_element();
+            return fitted_preview_image(image, Some(id), slot).into_any_element();
         }
         if let Some(path) = exercise_avif_path(&self.img_dir, name, high) {
             let still_key = format!("still:{key}");
@@ -1916,14 +1980,31 @@ impl FitnessView {
             }
             self.request_avif_animation(name, high, cx);
             if let Some(image) = self.animations.borrow().get(&still_key).cloned() {
-                return img(image)
-                    .id(id)
-                    .size(px(size))
-                    .object_fit(ObjectFit::Contain)
-                    .into_any_element();
+                return fitted_preview_image(image, Some(id), slot).into_any_element();
             }
         }
-        self.thumb(name, true, size)
+        self.thumb_fitted(name, true, slot)
+    }
+
+    fn stats_preview_slot(&self, name: &str, cx: &mut Context<Self>) -> AnyElement {
+        let entity = cx.entity();
+        let slot = preview_slot_size(&self.preview_stats_slot, (298.0, 148.0));
+        div()
+            .id("fit-stats-preview")
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .on_prepaint(move |bounds, _, cx| {
+                entity.update(cx, |this, cx| {
+                    if store_preview_slot(&this.preview_stats_slot, bounds) {
+                        cx.notify();
+                    }
+                });
+            })
+            .child(self.exercise_preview_fitted(name, false, slot, "fit-avif-stats", cx))
+            .into_any_element()
     }
 
     fn request_avif_animation(&self, name: &str, high: bool, cx: &mut Context<Self>) {
@@ -2463,19 +2544,34 @@ impl FitnessView {
                             .border_1()
                             .border_color(p.border)
                             .bg(p.tile_bg)
-                            .flex()
-                            .items_center()
-                            .justify_center()
+                            .overflow_hidden()
                             .child(if let Some(name) = selected {
+                                let entity = cx.entity();
+                                let slot = preview_slot_size(
+                                    &self.preview_main_slot,
+                                    ((self.form_w - 2.0).max(1.0), 148.0),
+                                );
                                 div()
                                     .id("fit-exercise-preview")
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .overflow_hidden()
+                                    .on_prepaint(move |bounds, _, cx| {
+                                        entity.update(cx, |this, cx| {
+                                            if store_preview_slot(&this.preview_main_slot, bounds) {
+                                                cx.notify();
+                                            }
+                                        });
+                                    })
                                     .tooltip(crate::tooltip::hover(
                                         "Double-click to open in lightbox",
                                     ))
-                                    .child(self.exercise_preview(
+                                    .child(self.exercise_preview_fitted(
                                         name,
                                         false,
-                                        140.,
+                                        slot,
                                         "fit-avif-main",
                                         cx,
                                     ))
@@ -3024,7 +3120,11 @@ impl FitnessView {
                 .child(div().flex_1())
                 .child(refresh)
                 .child(if let Some(name) = self.chart_exercise.clone() {
-                    self.exercise_preview(&name, false, 56., "fit-avif-chart", cx)
+                    div()
+                        .size(px(56.))
+                        .overflow_hidden()
+                        .child(self.exercise_preview(&name, false, 56., "fit-avif-chart", cx))
+                        .into_any_element()
                 } else {
                     div().into_any_element()
                 })
@@ -3069,7 +3169,17 @@ impl FitnessView {
                         .child(div().flex_1())
                         .child(refresh)
                         .child(if let Some(name) = self.chart_exercise.clone() {
-                            self.exercise_preview(&name, false, 56., "fit-avif-chart-alt", cx)
+                            div()
+                                .size(px(56.))
+                                .overflow_hidden()
+                                .child(self.exercise_preview(
+                                    &name,
+                                    false,
+                                    56.,
+                                    "fit-avif-chart-alt",
+                                    cx,
+                                ))
+                                .into_any_element()
                         } else {
                             div().into_any_element()
                         }),
@@ -4255,13 +4365,11 @@ impl FitnessView {
                             .border_1()
                             .border_color(p.border)
                             .bg(p.tile_bg)
-                            .flex()
-                            .items_center()
-                            .justify_center()
+                            .overflow_hidden()
                             .child(if preview != "All exercises" && !preview.is_empty() {
-                                self.exercise_preview(&preview, false, 140., "fit-avif-stats", cx)
+                                self.stats_preview_slot(&preview, cx)
                             } else if let Some(name) = self.selected_exercise.clone() {
-                                self.exercise_preview(&name, false, 140., "fit-avif-stats", cx)
+                                self.stats_preview_slot(&name, cx)
                             } else {
                                 div().into_any_element()
                             }),
@@ -5391,13 +5499,38 @@ impl Render for FitnessView {
                                 .p_4()
                                 .rounded_lg()
                                 .bg(p.content_bg)
-                                .child(self.exercise_preview(
-                                    &name,
-                                    true,
-                                    280.,
-                                    "fit-avif-lightbox",
-                                    cx,
-                                ))
+                                .child({
+                                    let entity = cx.entity();
+                                    let slot = preview_slot_size(
+                                        &self.preview_lightbox_slot,
+                                        (480.0, 480.0),
+                                    );
+                                    div()
+                                        .id("fit-lightbox-preview")
+                                        .w(px(480.))
+                                        .h(px(480.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .overflow_hidden()
+                                        .on_prepaint(move |bounds, _, cx| {
+                                            entity.update(cx, |this, cx| {
+                                                if store_preview_slot(
+                                                    &this.preview_lightbox_slot,
+                                                    bounds,
+                                                ) {
+                                                    cx.notify();
+                                                }
+                                            });
+                                        })
+                                        .child(self.exercise_preview_fitted(
+                                            &name,
+                                            true,
+                                            slot,
+                                            "fit-avif-lightbox",
+                                            cx,
+                                        ))
+                                })
                                 .child(div().text_sm().text_color(p.text).child(name)),
                         ),
                 )
