@@ -21,6 +21,9 @@ use gpui_kit::*;
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Quick paste";
+const SEARCH_FIELD_H: f32 = 32.;
+const ICON_TILE_PX: f32 = 34.;
+const ICON_GLYPH_PX: f32 = 20.;
 
 const SUPERSCRIPT: &[(&str, &str)] = &[
     ("⁰", "0"),
@@ -711,13 +714,15 @@ impl QuickPasteView {
             .px_4()
             .pt_2()
             .pb_3()
-            .child(crate::field_chrome::wrap_fill_tip(
-                &self.search,
-                window,
-                cx,
-                Input::new(&self.search).prefix(crate::field_chrome::search_prefix(cx)),
-                None,
-                "Clear",
+            .child(div().w_full().h(px(SEARCH_FIELD_H)).flex_shrink_0().child(
+                crate::field_chrome::wrap_fill_tip(
+                    &self.search,
+                    window,
+                    cx,
+                    Input::new(&self.search).prefix(crate::field_chrome::search_prefix(cx)),
+                    None,
+                    "Clear",
+                ),
             ))
             .when(!self.status.is_empty(), |el| {
                 el.child(
@@ -731,6 +736,8 @@ impl QuickPasteView {
                 h_flex()
                     .flex_1()
                     .min_h_0()
+                    .items_stretch()
+                    .overflow_hidden()
                     .gap_2()
                     .child(self.render_phrase_panel(cx))
                     .child(
@@ -738,17 +745,19 @@ impl QuickPasteView {
                             .flex_1()
                             .min_w_0()
                             .h_full()
+                            .min_h_0()
                             .gap_2()
                             .child(
-                                div()
+                                v_flex()
                                     .flex_1()
                                     .min_h_0()
                                     .child(self.render_icon_zone(ZONE_EMOJI, cx)),
                             )
                             .child(
-                                div()
-                                    .h(px(92.))
+                                v_flex()
+                                    .h(px(156.))
                                     .flex_shrink_0()
+                                    .min_h_0()
                                     .child(self.render_icon_zone(ZONE_SYMBOL, cx)),
                             ),
                     )
@@ -771,11 +780,16 @@ impl QuickPasteView {
             let selected = self.selected == Some(item.id);
             let value = item.value.clone();
             let id = item.id;
+            let (emoji, label) = split_leading_emoji(&item.value);
             list = list.child(
-                div()
+                h_flex()
                     .id(SharedString::from(format!("phrase-{}", item.id)))
+                    .w_full()
+                    .items_center()
+                    .gap_1()
                     .px_2()
-                    .py_1()
+                    .py_0p5()
+                    .rounded_md()
                     .text_sm()
                     .text_color(if matched { p.text } else { p.text_secondary })
                     .bg(if selected {
@@ -802,10 +816,24 @@ impl QuickPasteView {
                         this.active_zone = ZONE_PHRASE;
                         this.paste_value(value.clone(), Some(id), cx);
                     }))
-                    .child(item.value.clone()),
+                    .when(!emoji.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .w(px(22.))
+                                .h(px(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .font_family("Segoe UI Emoji")
+                                .text_size(px(16.))
+                                .child(emoji),
+                        )
+                    })
+                    .child(div().flex_1().min_w_0().child(label)),
             );
         }
-        zone_shell(ZONE_PHRASE, self.active_zone, &p)
+        zone_shell()
             .child(
                 div()
                     .id("zone-phrases")
@@ -836,6 +864,8 @@ impl QuickPasteView {
         let mut grid = h_flex()
             .id(SharedString::from(format!("grid-{zone}")))
             .flex_wrap()
+            .items_start()
+            .content_start()
             .gap_1()
             .overflow_y_scroll()
             .flex_1()
@@ -847,18 +877,20 @@ impl QuickPasteView {
             grid = grid.child(
                 div()
                     .id(SharedString::from(format!("{zone}-{}", item.id)))
-                    .w(px(34.))
-                    .h(px(34.))
+                    .w(px(ICON_TILE_PX))
+                    .h(px(ICON_TILE_PX))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_sm()
+                    .rounded_md()
                     .bg(if selected {
                         p.selection
                     } else {
                         gpui_kit::transparent_black()
                     })
-                    .text_lg()
+                    .font_family("Segoe UI Emoji")
+                    .text_size(px(ICON_GLYPH_PX))
+                    .text_color(p.text)
                     .cursor_pointer()
                     .hover(|style| style.bg(p.hover))
                     .when(!matched, |el| el.opacity(0.45))
@@ -889,7 +921,7 @@ impl QuickPasteView {
         }
         let show_pick =
             zone == ZONE_EMOJI && !self.query.trim().is_empty() && self.ai_emoji.is_empty();
-        let mut panel = zone_shell(zone, self.active_zone, &p).child(
+        let mut panel = zone_shell().child(
             h_flex()
                 .items_center()
                 .gap_1()
@@ -970,8 +1002,7 @@ impl QuickPasteView {
             .id("qp-colors")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
-            .gap_1();
+            .overflow_y_scroll();
         for (item, matched) in rows {
             let selected = self.selected == Some(item.id);
             let value = item.value.clone();
@@ -980,11 +1011,12 @@ impl QuickPasteView {
             list = list.child(
                 h_flex()
                     .id(SharedString::from(format!("color-{}", item.id)))
+                    .w_full()
                     .gap_2()
                     .items_center()
                     .px_2()
-                    .py_1()
-                    .rounded_sm()
+                    .py_0p5()
+                    .rounded_md()
                     .bg(if selected {
                         p.selection
                     } else {
@@ -1013,8 +1045,8 @@ impl QuickPasteView {
                     .child(
                         div()
                             .px_2()
-                            .py_0p5()
-                            .rounded_full()
+                            .py(px(3.))
+                            .rounded(px(6.))
                             .border_1()
                             .border_color(hexa(chip.saturating_sub(0x20_20_20), 1.0))
                             .bg(hexa(chip, 1.0))
@@ -1036,7 +1068,7 @@ impl QuickPasteView {
                     }),
             );
         }
-        zone_shell(ZONE_COLOR, self.active_zone, &p)
+        zone_shell()
             .child(
                 div()
                     .id("zone-colors")
@@ -1225,7 +1257,13 @@ impl QuickPasteView {
                 }
             }))
             .child(self.render_titlebar(window, cx))
-            .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .bg(p.content_bg)
+                    .child(page),
+            )
     }
 }
 
@@ -1260,17 +1298,16 @@ pub fn open_quick_paste_window(
     })
 }
 
-fn zone_shell(zone: &str, active: &str, p: &Palette) -> crate::identity_menu::IdentityDiv {
+fn zone_shell() -> crate::identity_menu::IdentityDiv {
     v_flex()
         .flex_1()
         .min_w_0()
         .h_full()
-        .p_2()
-        .gap_1()
-        .rounded_md()
-        .border_1()
-        .border_color(if zone == active { p.accent } else { p.border })
-        .bg(p.tile_bg)
+        .min_h_0()
+        .px(px(10.))
+        .pt(px(8.))
+        .pb_1()
+        .gap_2()
 }
 
 fn menu_action(
@@ -1383,13 +1420,43 @@ fn parse_emoji_response(text: &str) -> Vec<String> {
     found
 }
 
+fn split_leading_emoji(text: &str) -> (String, String) {
+    let raw = text.trim();
+    if raw.is_empty() {
+        return (String::new(), text.to_string());
+    }
+    let (first, rest) = raw.split_once(' ').unwrap_or((raw, ""));
+    if is_emoji_token(first) {
+        (first.to_string(), rest.to_string())
+    } else {
+        (String::new(), text.to_string())
+    }
+}
+
+fn is_emoji_token(token: &str) -> bool {
+    let mut has_symbol = false;
+    for ch in token.chars() {
+        if is_emoji_char(ch) {
+            has_symbol = true;
+            continue;
+        }
+        return false;
+    }
+    has_symbol
+}
+
 fn is_emoji_char(ch: char) -> bool {
     matches!(
         ch,
-        '\u{1F1E6}'..='\u{1F1FF}'
-            | '\u{1F300}'..='\u{1FAFF}'
-            | '\u{2700}'..='\u{27BF}'
-            | '\u{2600}'..='\u{26FF}'
+        '\u{200D}'
+            | '\u{20E3}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{2190}'..='\u{21FF}'
+            | '\u{2300}'..='\u{23FF}'
+            | '\u{25A0}'..='\u{25FF}'
+            | '\u{2600}'..='\u{27BF}'
+            | '\u{2B00}'..='\u{2BFF}'
+            | '\u{1F000}'..='\u{1FAFF}'
     )
 }
 
