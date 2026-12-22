@@ -706,20 +706,25 @@ impl UsageView {
                     .w_full()
                     .when(alt_row, |el| el.bg(alt))
                     .hover(|style| style.bg(hover))
-                    .context_menu(move |menu, _, _| {
-                        menu.item(PopupMenuItem::new("Run").icon(LucideIcon::Play).on_click({
-                            let run_view = run_view.clone();
-                            move |_, window, cx| {
-                                let _ = run_view.update(cx, |this, cx| {
-                                    this.select_row(index);
-                                    this.run_row(index, window, cx);
-                                });
-                            }
-                        }))
+                    .context_menu(move |menu, _, cx| {
+                        crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                        menu.item(
+                            PopupMenuItem::new("Run")
+                                .icon(crate::app_menu::menu_icon(LucideIcon::Play))
+                                .on_click({
+                                    let run_view = run_view.clone();
+                                    move |_, window, cx| {
+                                        let _ = run_view.update(cx, |this, cx| {
+                                            this.select_row(index);
+                                            this.run_row(index, window, cx);
+                                        });
+                                    }
+                                }),
+                        )
                         .separator()
                         .item(
                             PopupMenuItem::new("Copy")
-                                .icon(LucideIcon::ClipboardCopy)
+                                .icon(crate::app_menu::menu_icon(LucideIcon::ClipboardCopy))
                                 .on_click({
                                     let copy_view = copy_view.clone();
                                     move |_, _, cx| {
@@ -734,7 +739,7 @@ impl UsageView {
                         )
                         .item(
                             PopupMenuItem::new("Save as Excel…")
-                                .icon(LucideIcon::ChartColumn)
+                                .icon(crate::app_menu::menu_icon(LucideIcon::ChartColumn))
                                 .on_click({
                                     let excel_view = excel_view.clone();
                                     move |_, _, cx| {

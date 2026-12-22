@@ -2411,12 +2411,13 @@ impl FinanceView {
                 this.selected_category = Some(name.clone());
                 cx.notify();
             }))
-            .context_menu(move |menu, _, _| {
+            .context_menu(move |menu, _, cx| {
+                crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
                 let pin_name = menu_name.clone();
                 if pinned {
                     menu.item(
                         PopupMenuItem::new("Unpin category")
-                            .icon(LucideIcon::PinOff)
+                            .icon(crate::app_menu::menu_icon(LucideIcon::PinOff))
                             .on_click({
                                 let view = view.clone();
                                 move |_, _, cx| {
@@ -2427,7 +2428,7 @@ impl FinanceView {
                 } else {
                     menu.item(
                         PopupMenuItem::new("Fix category")
-                            .icon(LucideIcon::Pin)
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Pin))
                             .on_click({
                                 let view = view.clone();
                                 move |_, _, cx| {
@@ -3043,19 +3044,24 @@ impl FinanceView {
                 })
             })
             .context_menu({
-                move |menu, _, _| {
-                    menu.item(PopupMenuItem::new("Save").icon(LucideIcon::Save).on_click({
-                        let view = view.clone();
-                        move |_, _, cx| {
-                            let _ = view.update(cx, |this, cx| {
-                                this.selected_tx = Some(id);
-                                this.save_selected_tx(cx);
-                            });
-                        }
-                    }))
+                move |menu, _, cx| {
+                    crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                    menu.item(
+                        PopupMenuItem::new("Save")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Save))
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.selected_tx = Some(id);
+                                        this.save_selected_tx(cx);
+                                    });
+                                }
+                            }),
+                    )
                     .item(
                         PopupMenuItem::new("Delete")
-                            .icon(LucideIcon::Trash)
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Trash))
                             .on_click({
                                 let view = view.clone();
                                 move |_, _, cx| {
@@ -3069,7 +3075,7 @@ impl FinanceView {
                     .separator()
                     .item(
                         PopupMenuItem::new("Export to CSV…")
-                            .icon(LucideIcon::Download)
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Download))
                             .on_click({
                                 let view = view.clone();
                                 move |_, _, cx| {
@@ -3081,7 +3087,7 @@ impl FinanceView {
                     )
                     .item(
                         PopupMenuItem::new("Export to Excel…")
-                            .icon(LucideIcon::FileSpreadsheet)
+                            .icon(crate::app_menu::menu_icon(LucideIcon::FileSpreadsheet))
                             .on_click({
                                 let view = view.clone();
                                 move |_, _, cx| {

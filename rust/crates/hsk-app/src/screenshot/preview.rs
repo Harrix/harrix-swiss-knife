@@ -646,7 +646,8 @@ impl PreviewView {
             .ghost()
             .icon(LucideIcon::Palette)
             .tooltip(format!("Color ({current})"))
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, _, cx| {
+                crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
                 let mut menu = menu;
                 for hex in PALETTE {
                     let view = view.clone();
@@ -667,7 +668,7 @@ impl PreviewView {
                 let view = view.clone();
                 menu.item(
                     PopupMenuItem::new("Choose color…")
-                        .icon(LucideIcon::Palette)
+                        .icon(crate::app_menu::menu_icon(LucideIcon::Palette))
                         .on_click(move |_, window, cx| {
                             let picker = view.read(cx).color_picker.clone();
                             let view = view.clone();
@@ -775,11 +776,12 @@ impl PreviewView {
                     )
                     .dropdown_menu({
                         let view = view.clone();
-                        move |menu, _, _| {
+                        move |menu, _, cx| {
+                            crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
                             let view = view.clone();
                             menu.item(
                                 PopupMenuItem::new("Ask with note…")
-                                    .icon(LucideIcon::MessageSquarePlus)
+                                    .icon(crate::app_menu::menu_icon(LucideIcon::MessageSquarePlus))
                                     .on_click(move |_, window, cx| {
                                         let _ = view.update(cx, |this, cx| {
                                             this.run_ai(window, cx, "OnAskScreenshotWithAI", true);
@@ -802,7 +804,10 @@ impl PreviewView {
                     )
                     .dropdown_menu({
                         let view = view.clone();
-                        move |menu, _, _| recognize_menu(menu, view.clone())
+                        move |menu, _, cx| {
+                            crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                            recognize_menu(menu, view.clone())
+                        }
                     }),
             )
             .child(
@@ -819,12 +824,13 @@ impl PreviewView {
                     )
                     .dropdown_menu({
                         let view = view.clone();
-                        move |menu, _, _| {
+                        move |menu, _, cx| {
+                            crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
                             let half = view.clone();
                             let max = view.clone();
                             menu.item(
                                 PopupMenuItem::new("Half size")
-                                    .icon(LucideIcon::Shrink)
+                                    .icon(crate::app_menu::menu_icon(LucideIcon::Shrink))
                                     .on_click(move |_, _, cx| {
                                         let _ = half.update(cx, |this, cx| {
                                             this.reduce_half();
@@ -834,7 +840,7 @@ impl PreviewView {
                             )
                             .item(
                                 PopupMenuItem::new("Max 1024 px")
-                                    .icon(LucideIcon::Scaling)
+                                    .icon(crate::app_menu::menu_icon(LucideIcon::Scaling))
                                     .on_click(move |_, _, cx| {
                                         let _ = max.update(cx, |this, cx| {
                                             this.reduce_max_side();
@@ -1135,12 +1141,13 @@ fn save_split(
                     }
                 }),
         )
-        .dropdown_menu(move |menu, _, _| {
+        .dropdown_menu(move |menu, _, cx| {
+            crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
             let png = view.clone();
             let jpeg = view.clone();
             menu.item(
                 PopupMenuItem::new("PNG")
-                    .icon(LucideIcon::FileImage)
+                    .icon(crate::app_menu::menu_icon(LucideIcon::FileImage))
                     .on_click(move |_, _, cx| {
                         let _ = png.update(cx, |this, cx| {
                             if save_as {
@@ -1154,7 +1161,7 @@ fn save_split(
             )
             .item(
                 PopupMenuItem::new("JPEG")
-                    .icon(LucideIcon::FileImage)
+                    .icon(crate::app_menu::menu_icon(LucideIcon::FileImage))
                     .on_click(move |_, _, cx| {
                         let _ = jpeg.update(cx, |this, cx| {
                             if save_as {
@@ -1169,7 +1176,7 @@ fn save_split(
             .item({
                 let avif = view.clone();
                 PopupMenuItem::new("AVIF high quality")
-                    .icon(LucideIcon::FileImage)
+                    .icon(crate::app_menu::menu_icon(LucideIcon::FileImage))
                     .on_click(move |_, _, cx| {
                         let _ = avif.update(cx, |this, cx| {
                             if save_as {
@@ -1184,7 +1191,7 @@ fn save_split(
             .item({
                 let avif = view.clone();
                 PopupMenuItem::new("AVIF optimized")
-                    .icon(LucideIcon::FileImage)
+                    .icon(crate::app_menu::menu_icon(LucideIcon::FileImage))
                     .on_click(move |_, _, cx| {
                         let _ = avif.update(cx, |this, cx| {
                             if save_as {
@@ -1230,7 +1237,7 @@ fn recognize_menu(
         let view = view.clone();
         menu = menu.item(
             PopupMenuItem::new(label)
-                .icon(icon)
+                .icon(crate::app_menu::menu_icon(icon))
                 .on_click(move |_, window, cx| {
                     let _ = view.update(cx, |this, cx| {
                         this.run_ai(window, cx, action, false);

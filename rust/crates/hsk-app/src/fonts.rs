@@ -54,6 +54,7 @@ pub fn apply_ui_font(cx: &mut App) {
     });
     crate::field_chrome::apply_to_theme(cx);
     apply_scrollbars(cx);
+    crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
 }
 
 /// Keep Fluent scrollbars visible. Windows auto-hide maps GPUI to hover-only

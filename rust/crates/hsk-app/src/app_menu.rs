@@ -71,6 +71,11 @@ pub fn menu_button(
     }
 }
 
+/// Remember the current theme so dropdown and context menus use the same ink.
+pub fn set_menu_dark(dark: bool) {
+    MENU_DARK.set(dark);
+}
+
 /// Colored Lucide icon matching Python `lucide_color_for`.
 pub fn menu_icon(icon: LucideIcon) -> Icon {
     Icon::new(icon).text_color(lucide_menu_color(icon))
@@ -354,7 +359,7 @@ struct AppMenuBar {
 
 impl RenderOnce for AppMenuBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        MENU_DARK.set(Theme::global(cx).is_dark());
+        set_menu_dark(Theme::global(cx).is_dark());
         let bar_state =
             window.use_keyed_state("app-menu-bar", cx, |_, _| AppMenuBarState::default());
         let open = bar_state.read(cx).open;

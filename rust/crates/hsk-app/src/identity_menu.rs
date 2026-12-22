@@ -438,7 +438,10 @@ fn open_identity_menu(position: Point<Pixels>, window: &mut Window, cx: &mut App
     let object_name = node.object_name.clone();
     let class_name = node.class_name.to_string();
     let text = node.text.clone();
-    let menu = PopupMenu::build(window, cx, move |menu, _window, _cx| {
+    let menu = PopupMenu::build(window, cx, move |menu, _window, menu_cx| {
+        crate::app_menu::set_menu_dark(
+            gpui_kit::component::theme::Theme::global(menu_cx).is_dark(),
+        );
         let mut menu = menu
             .item(
                 PopupMenuItem::new(format!("Copy object name ({object_name})"))

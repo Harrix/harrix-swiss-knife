@@ -612,7 +612,10 @@ impl QuickPasteView {
                                     .icon(LucideIcon::Menu)
                                     .tooltip("Menu")
                                     .text_color(p.text)
-                                    .dropdown_menu(move |menu, _, _| {
+                                    .dropdown_menu(move |menu, _, cx| {
+                                        crate::app_menu::set_menu_dark(
+                                            Theme::global(cx).is_dark(),
+                                        );
                                         let menu = menu
                                             .item(menu_action(
                                                 "Add phrase",
@@ -701,7 +704,9 @@ impl QuickPasteView {
                                             .separator()
                                             .item(
                                                 PopupMenuItem::new("Keyboard shortcuts")
-                                                    .icon(LucideIcon::Keyboard)
+                                                    .icon(crate::app_menu::menu_icon(
+                                                        LucideIcon::Keyboard,
+                                                    ))
                                                     .on_click({
                                                         let view = view.clone();
                                                         move |_, _, cx| {
@@ -1418,7 +1423,7 @@ fn menu_action(
         _ => LucideIcon::Menu,
     };
     PopupMenuItem::new(label)
-        .icon(icon)
+        .icon(crate::app_menu::menu_icon(icon))
         .on_click(move |_, _, cx| {
             let _ = view.update(cx, |this, cx| run(this, cx));
         })
@@ -1443,7 +1448,7 @@ fn sort_item(
         _ => LucideIcon::ArrowDownAZ,
     };
     PopupMenuItem::new(text)
-        .icon(icon)
+        .icon(crate::app_menu::menu_icon(icon))
         .checked(checked)
         .on_click(move |_, _, cx| {
             let _ = view.update(cx, |this, cx| {

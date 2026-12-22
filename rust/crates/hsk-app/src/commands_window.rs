@@ -261,6 +261,7 @@ impl CommandsView {
     ) {
         let menu_item = item.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, menu_cx| {
+            crate::app_menu::set_menu_dark(Theme::global(menu_cx).is_dark());
             Self::build_identity_menu(menu, &menu_item, window, menu_cx)
         });
         self.show_item_popup(menu, position, window, cx);
@@ -276,6 +277,7 @@ impl CommandsView {
         let stats_id = item.id.clone();
         let menu_item = item.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, menu_cx| {
+            crate::app_menu::set_menu_dark(Theme::global(menu_cx).is_dark());
             Self::build_shortcut_menu(menu, &menu_item, window, menu_cx, stats_id)
         });
         self.show_item_popup(menu, position, window, cx);

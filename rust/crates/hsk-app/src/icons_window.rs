@@ -1210,7 +1210,8 @@ impl IconsView {
                         let recent = recent.clone();
                         let root = root.clone();
                         let view = view.clone();
-                        move |mut menu, _, _| {
+                        move |mut menu, _, cx| {
+                            crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
                             if !pinned.is_empty() {
                                 menu = menu.label("Pinned");
                                 for path in &pinned {
@@ -1219,7 +1220,7 @@ impl IconsView {
                                     let checked = !root.is_empty() && path == &root;
                                     menu = menu.item(
                                         PopupMenuItem::new(library_menu_label(path))
-                                            .icon(IconName::Star)
+                                            .icon(crate::app_menu::menu_icon(LucideIcon::Star))
                                             .checked(checked)
                                             .on_click(move |_, _, cx| {
                                                 let _ = view.update(cx, |this, cx| {
@@ -1247,7 +1248,7 @@ impl IconsView {
                                     let checked = !root.is_empty() && path == &root;
                                     menu = menu.item(
                                         PopupMenuItem::new(library_menu_label(path))
-                                            .icon(IconName::Folder)
+                                            .icon(crate::app_menu::menu_icon(LucideIcon::Folder))
                                             .checked(checked)
                                             .on_click(move |_, _, cx| {
                                                 let _ = view.update(cx, |this, cx| {
@@ -1266,7 +1267,7 @@ impl IconsView {
                             menu.separator().item({
                                 let view = view.clone();
                                 PopupMenuItem::new("Manage pinned…")
-                                    .icon(gpui_kit::assets::IconName::FolderCog)
+                                    .icon(crate::app_menu::menu_icon(LucideIcon::FolderCog))
                                     .on_click(move |_, _, cx| {
                                         let _ = view.update(cx, |this, cx| {
                                             this.manage_pinned(cx);
@@ -1551,7 +1552,8 @@ impl IconsView {
                     }
                 })
             })
-            .context_menu(move |menu, _window, _menu_cx| {
+            .context_menu(move |menu, _window, menu_cx| {
+                crate::app_menu::set_menu_dark(Theme::global(menu_cx).is_dark());
                 let open_path = menu_path.clone();
                 let fav_id = menu_id.clone();
                 let delete_id = menu_id.clone();
@@ -1560,7 +1562,7 @@ impl IconsView {
                 let view = view.clone();
                 menu.item(
                     PopupMenuItem::new("Open")
-                        .icon(IconName::FolderOpen)
+                        .icon(crate::app_menu::menu_icon(LucideIcon::FolderOpen))
                         .on_click({
                             let open_path = open_path.clone();
                             let view = view.clone();
@@ -1583,7 +1585,7 @@ impl IconsView {
                 )
                 .item(
                     PopupMenuItem::new("Reveal in Explorer")
-                        .icon(IconName::Folder)
+                        .icon(crate::app_menu::menu_icon(LucideIcon::Folder))
                         .on_click({
                             let reveal_path = reveal_path.clone();
                             let view = view.clone();
@@ -1606,7 +1608,7 @@ impl IconsView {
                 )
                 .item(
                     PopupMenuItem::new("Copy path")
-                        .icon(IconName::Copy)
+                        .icon(crate::app_menu::menu_icon(LucideIcon::Copy))
                         .on_click({
                             let copy_path = menu_path.clone();
                             move |_, _, cx| {
@@ -1616,7 +1618,7 @@ impl IconsView {
                 )
                 .item(
                     PopupMenuItem::new("Copy filename")
-                        .icon(IconName::File)
+                        .icon(crate::app_menu::menu_icon(LucideIcon::File))
                         .on_click({
                             let copy_path = menu_path.clone();
                             move |_, _, cx| {
@@ -1631,7 +1633,7 @@ impl IconsView {
                 )
                 .item(
                     PopupMenuItem::new("Toggle favorite")
-                        .icon(IconName::Star)
+                        .icon(crate::app_menu::menu_icon(LucideIcon::Star))
                         .on_click({
                             let fav_id = fav_id.clone();
                             let view = view.clone();
@@ -1655,7 +1657,7 @@ impl IconsView {
                 )
                 .item(
                     PopupMenuItem::new("Delete")
-                        .icon(gpui_kit::assets::IconName::Trash)
+                        .icon(crate::app_menu::menu_icon(LucideIcon::Trash))
                         .on_click({
                             let delete_id = delete_id.clone();
                             let view = view.clone();
@@ -1669,7 +1671,7 @@ impl IconsView {
                 )
                 .item(
                     PopupMenuItem::new("Open in Illustrator")
-                        .icon(gpui_kit::assets::IconName::PenTool)
+                        .icon(crate::app_menu::menu_icon(LucideIcon::PenTool))
                         .on_click({
                             let view = view.clone();
                             move |_, _, cx| {

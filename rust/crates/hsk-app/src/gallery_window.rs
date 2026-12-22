@@ -1113,10 +1113,14 @@ impl GalleryView {
     fn basic_copy_paste_menu(
         menu: PopupMenu,
         _: &mut Window,
-        _: &mut Context<PopupMenu>,
+        cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
-        menu.item(PopupMenuItem::new("Copy").icon(LucideIcon::Copy))
-            .item(PopupMenuItem::new("Paste").icon(LucideIcon::Clipboard))
+        crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+        menu.item(PopupMenuItem::new("Copy").icon(crate::app_menu::menu_icon(LucideIcon::Copy)))
+            .item(
+                PopupMenuItem::new("Paste")
+                    .icon(crate::app_menu::menu_icon(LucideIcon::ClipboardPaste)),
+            )
     }
 
     fn render_basic_emoji_grid(view: Entity<Self>, hover: Hsla) -> AnyElement {
@@ -2815,8 +2819,12 @@ impl GalleryView {
                 Button::new("n-more")
                     .ghost()
                     .icon(LucideIcon::Ellipsis)
-                    .dropdown_menu(|menu, _, _| {
-                        menu.item(PopupMenuItem::new("More commands").icon(LucideIcon::Ellipsis))
+                    .dropdown_menu(|menu, _, cx| {
+                        crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                        menu.item(
+                            PopupMenuItem::new("More commands")
+                                .icon(crate::app_menu::menu_icon(LucideIcon::Ellipsis)),
+                        )
                     }),
             );
 
@@ -2825,7 +2833,13 @@ impl GalleryView {
             .gap_2()
             .child(
                 h_flex().child(Button::new("n-file").ghost().label("File").dropdown_menu(
-                    |menu, _, _| menu.item(PopupMenuItem::new("Open").icon(LucideIcon::FolderOpen)),
+                    |menu, _, cx| {
+                        crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                        menu.item(
+                            PopupMenuItem::new("Open")
+                                .icon(crate::app_menu::menu_icon(LucideIcon::FolderOpen)),
+                        )
+                    },
                 )),
             )
             .child(
