@@ -341,14 +341,23 @@ impl MaintenanceView {
         self.progress = format!("Running: {}", step.title);
         cx.notify();
         crate::run_action_id(cx, class_name);
-        self.session_done.insert(class_name);
-        self.busy = false;
-        self.progress = format!(
-            "Done this session: {}/{}",
-            self.done_count(),
-            self.visible_count()
-        );
-        cx.notify();
+        cx.spawn(async move |this, cx| {
+            crate::bg_jobs::wait_idle(cx).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(80))
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.session_done.insert(class_name);
+                view.busy = false;
+                view.progress = format!(
+                    "Done this session: {}/{}",
+                    view.done_count(),
+                    view.visible_count()
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn run_all(&mut self, cx: &mut Context<Self>) {
@@ -383,13 +392,14 @@ impl MaintenanceView {
                     cx.notify();
                 });
                 let _ = cx.update(|cx| crate::run_action_id(cx, class_name));
+                crate::bg_jobs::wait_idle(cx).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(80))
+                    .await;
                 let _ = this.update(cx, |view, cx| {
                     view.session_done.insert(class_name);
                     cx.notify();
                 });
-                cx.background_executor()
-                    .timer(Duration::from_millis(250))
-                    .await;
             }
             let _ = this.update(cx, |view, cx| {
                 view.busy = false;

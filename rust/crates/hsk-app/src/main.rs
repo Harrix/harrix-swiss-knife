@@ -7,6 +7,7 @@ mod ai_screenshot_fab;
 mod android;
 mod app_menu;
 mod beat_saber;
+mod bg_jobs;
 mod caption_chrome;
 mod catalog;
 mod clipboard_image;
@@ -787,7 +788,16 @@ fn run_native_action(cx: &mut App, action_id: &str) -> bool {
 
 pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     if run_native_action(cx, action_id) {
-        record_gui_usage(cx, action_id);
+        if crate::bg_jobs::pending() {
+            let id = action_id.to_string();
+            cx.spawn(async move |cx| {
+                crate::bg_jobs::wait_idle(cx).await;
+                let _ = cx.update(|cx| record_gui_usage(cx, &id));
+            })
+            .detach();
+        } else {
+            record_gui_usage(cx, action_id);
+        }
         return;
     }
     // Python parity: every catalog card still runs. Fall back to the rust_bridge
@@ -801,6 +811,7 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     let root = globals.project_root();
     let dark = globals.dark();
     let id = action_id.to_string();
+    crate::bg_jobs::begin();
     cx.spawn(async move |cx| {
         let outcome = std::thread::spawn(move || worker::run_action_once(&root, &id))
             .join()
@@ -810,6 +821,7 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
                 crate::text_result::show_text(cx, dark, "Action failed", &format!("{err:#}"));
             });
         }
+        crate::bg_jobs::end();
     })
     .detach();
 }

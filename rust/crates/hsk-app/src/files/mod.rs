@@ -461,12 +461,7 @@ pub(crate) fn show_bg(
     title: &str,
     job: impl FnOnce() -> String + Send + 'static,
 ) {
-    let title = title.to_string();
-    cx.spawn(async move |cx| {
-        let text = cx.background_executor().spawn(async move { job() }).await;
-        let _ = cx.update(|cx| crate::text_result::show_text(cx, dark, &title, &text));
-    })
-    .detach();
+    crate::bg_jobs::show_text_bg(cx, dark, title, job);
 }
 
 pub(crate) fn load_config(root: &Path) -> Value {
