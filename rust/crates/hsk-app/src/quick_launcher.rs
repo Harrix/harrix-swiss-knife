@@ -16,7 +16,6 @@ use smallvec::SmallVec;
 use crate::catalog::CatalogItem;
 use crate::identity_menu::{div, h_flex, v_flex};
 
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 const TITLEBAR_H: f32 = 32.;
 const FOOTER_H: f32 = 32.;
 const SECTION_H: f32 = 22.;
@@ -168,6 +167,7 @@ struct LauncherView {
     hint: String,
     help_open: bool,
     focus: FocusHandle,
+    grid_scroll: ScrollHandle,
 }
 
 impl LauncherView {
@@ -207,6 +207,7 @@ impl LauncherView {
             hint,
             help_open: false,
             focus: cx.focus_handle(),
+            grid_scroll: ScrollHandle::new(),
         }
     }
 
@@ -288,7 +289,9 @@ impl LauncherView {
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (px_f32(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
@@ -491,39 +494,34 @@ impl LauncherView {
                 }
             }))
             .child(self.render_titlebar(window, cx))
-            .child(
-                div()
-                    .id("launcher-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px_4()
-                    .py_3()
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child("Actions"),
-                            )
-                            .child(actions)
-                            .when(self.split_markdown, |el| {
-                                el.child(div().w_full().h(px(1.)).bg(p.border))
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(p.text)
-                                            .child("New Markdown"),
-                                    )
-                                    .child(markdown)
-                            }),
-                    ),
-            )
+            .child(crate::scroll_pane::vertical(
+                "launcher-scroll",
+                &self.grid_scroll,
+                div().px_4().py_3().child(
+                    v_flex()
+                        .w_full()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child("Actions"),
+                        )
+                        .child(actions)
+                        .when(self.split_markdown, |el| {
+                            el.child(div().w_full().h(px(1.)).bg(p.border))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child("New Markdown"),
+                                )
+                                .child(markdown)
+                        }),
+                ),
+            ))
             .child(
                 div()
                     .w_full()

@@ -17,7 +17,6 @@ use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::CivilDate;
 
 pub const WINDOW_TITLE: &str = "Maintenance checklist";
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 const UPDATE_HSK: &str = "OnUpdateHarrixSwissKnife";
 const CHECK_GIT: &str = "OnGitCommit";
 const CHECK_PY: &str = "OnCheckPythonProjects";
@@ -257,6 +256,7 @@ pub struct MaintenanceView {
     session_done: HashSet<&'static str>,
     busy: bool,
     progress: String,
+    list_scroll: ScrollHandle,
 }
 
 impl MaintenanceView {
@@ -299,6 +299,7 @@ impl MaintenanceView {
             session_done: HashSet::new(),
             busy: false,
             progress: String::new(),
+            list_scroll: ScrollHandle::new(),
         }
     }
 
@@ -402,7 +403,7 @@ impl MaintenanceView {
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let width: f32 = window.viewport_size().width.into();
-        let content_w = (width - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (width - crate::caption_chrome::TITLEBAR_CONTROLS_W).max(200.);
         crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
@@ -546,13 +547,7 @@ impl MaintenanceView {
                         .child(self.progress.clone()),
                 ),
         );
-        let mut groups = v_flex()
-            .id("mc-scroll")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .gap_4()
-            .pr_2();
+        let mut groups = v_flex().gap_4().pr_2();
         let mut current_group = "";
         let mut group = v_flex().gap_2();
         for step in STEPS {
@@ -592,7 +587,11 @@ impl MaintenanceView {
                     .min_h_0()
                     .bg(p.content_bg)
                     .child(body)
-                    .child(groups.px_6())
+                    .child(crate::scroll_pane::vertical(
+                        "mc-scroll",
+                        &self.list_scroll,
+                        groups.px_6(),
+                    ))
                     .child(
                         h_flex()
                             .w_full()

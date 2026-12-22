@@ -20,6 +20,8 @@ struct SettingsView {
     app_id: Option<String>,
     window_title: String,
     dark: bool,
+    nav_scroll: ScrollHandle,
+    fields_scroll: ScrollHandle,
 }
 
 impl Render for SettingsView {
@@ -36,13 +38,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
-        let mut nav = v_flex()
-            .id("settings-nav")
-            .w(px(240.))
-            .h_full()
-            .overflow_y_scroll()
-            .gap_1()
-            .p_2();
+        let mut nav = v_flex().gap_1().p_2();
         for (index, name) in self.categories.iter().enumerate() {
             let selected = index == self.selected;
             nav = nav.child(
@@ -72,13 +68,7 @@ impl SettingsView {
             .cloned()
             .unwrap_or_else(|| "General".into());
         let fields = category_fields(&self.data, &category, self.app_id.as_deref());
-        let mut body = v_flex()
-            .id("settings-fields")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .gap_2()
-            .p_3();
+        let mut body = v_flex().gap_2().p_3();
         for (key, value) in fields {
             let shown = display_value(&value);
             let edit_key = key.clone();
@@ -129,7 +119,9 @@ impl SettingsView {
         } else {
             rgb(0x12_2A_3A).into()
         };
-        let content_w = (f32::from(window.viewport_size().width) - 138.).max(200.);
+        let content_w = (f32::from(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         v_flex()
             .size_full()
             .bg(crate::caption_chrome::window_fill(
@@ -169,7 +161,26 @@ impl SettingsView {
                 v_flex()
                     .flex_1()
                     .min_h_0()
-                    .child(h_flex().flex_1().min_h_0().child(nav).child(body))
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_h_0()
+                            .child(
+                                div()
+                                    .w(px(240.))
+                                    .h_full()
+                                    .child(crate::scroll_pane::vertical(
+                                        "settings-nav",
+                                        &self.nav_scroll,
+                                        nav,
+                                    )),
+                            )
+                            .child(crate::scroll_pane::vertical(
+                                "settings-fields",
+                                &self.fields_scroll,
+                                body,
+                            )),
+                    )
                     .child(
                         h_flex()
                             .gap_2()
@@ -268,6 +279,8 @@ pub fn open_for_app(cx: &mut App, root: PathBuf, dark: bool, app_id: &str, windo
                 app_id,
                 window_title,
                 dark,
+                nav_scroll: ScrollHandle::new(),
+                fields_scroll: ScrollHandle::new(),
             })
         },
     );

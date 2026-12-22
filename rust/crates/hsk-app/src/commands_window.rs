@@ -37,8 +37,6 @@ const CARD_ICON_RASTER_PX: u32 = 80;
 /// Compact list-row glyph (Python usage-stats / list ~18px).
 const LIST_ICON_PX: f32 = 18.;
 const LIST_ICON_RASTER_PX: u32 = 36;
-/// Space reserved for min/max/close (TitleBar draws them after children).
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 const CAPTION_SEARCH_MIN_W: f32 = 160.;
 pub const WINDOW_TITLE: &str = "Commands - Harrix Swiss Knife";
 const CAUTION_BG_LIGHT: u32 = 0xFFF4_CE;
@@ -485,7 +483,9 @@ impl CommandsView {
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (px_f32(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         let newest = self.newest_first;
         let dark = self.dark;
         let icon = self.caption_icon.clone();

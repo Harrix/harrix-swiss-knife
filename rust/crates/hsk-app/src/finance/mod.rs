@@ -35,7 +35,6 @@ use icons::{category_color, lucide_icon, resolve_category_lucide};
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{CivilDate, SoftCalendarModel, WEEKDAYS};
 
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Finance Tracker";
 const COMPARE_COLORS: [u32; 6] = [
     0x3A_78_BC, 0xCC_58_4C, 0x4C_AF_50, 0xC4_9A_2A, 0x8E_6B_B5, 0x03_83_87,
@@ -2285,7 +2284,9 @@ impl FinanceView {
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (px_f32(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)

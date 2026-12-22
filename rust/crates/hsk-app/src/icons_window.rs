@@ -33,7 +33,6 @@ fn hexa(hex: u32, a: f32) -> Hsla {
 use crate::icons_model::{GridTile, IconFamily, IconsSnapshot, ViewMode};
 use crate::icons_thumbs::IconThumbCache;
 
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Vector Icons - Harrix Swiss Knife";
 const TILE_GAP: f32 = 8.;
 /// Extra vertical space under each icon tile for dual-line labels (Python `LABEL_EXTRA_HEIGHT`).
@@ -1110,7 +1109,9 @@ impl IconsView {
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (px_f32(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         let dark = self.dark;
         let icon = self.caption_icon.clone();
         crate::caption_chrome::caption_title_bar()

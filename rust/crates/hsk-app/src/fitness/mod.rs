@@ -34,7 +34,6 @@ use images::{
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{days_in_month, CivilDate, SoftCalendarModel, WEEKDAYS};
 
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Fitness tracker";
 const STEPS_ID: i64 = 39;
 const PICKER_PREVIEW: f32 = 140.;
@@ -2113,7 +2112,9 @@ impl FitnessView {
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (px_f32(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)

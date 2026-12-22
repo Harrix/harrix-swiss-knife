@@ -31,6 +31,9 @@ pub const CAPTION_HIT_PX: f32 = 32.;
 /// Caption row height. Taller than the compact field so the field keeps its
 /// height and the row gains the Python top and bottom inset.
 pub const CAPTION_ROW_PX: f32 = 40.;
+/// GPUI Windows caption buttons are 34px wide (`TitleBar` height), three of them.
+/// Reserving Python's 46px buttons left a gap between the theme toggle and minimize.
+pub const TITLEBAR_CONTROLS_W: f32 = 102.;
 /// Compact caption control height (Python `CONTROL_HEIGHT_COMPACT`).
 pub const CAPTION_COMPACT_PX: f32 = 24.;
 /// Drawn app icon size (Python `CAPTION_ICON_SIZE`).

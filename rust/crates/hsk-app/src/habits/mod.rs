@@ -72,7 +72,6 @@ enum ChartPeriod {
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{days_in_month, CivilDate, WEEKDAYS};
 
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Habit tracker";
 /// Python `POPULAR_EMOJI_PRESETS` — order matters for habit defaults.
 const HABIT_EMOJI_PRESETS: &[&str] = &[
@@ -213,6 +212,9 @@ struct HabitsView {
     heat_scroll: ScrollHandle,
     ticktick_scroll: ScrollHandle,
     ticktick_day_scroll: ScrollHandle,
+    comments_scroll: ScrollHandle,
+    all_comments_scroll: ScrollHandle,
+    chart_habits_scroll: ScrollHandle,
     dashboard_w: f32,
     habits_w: f32,
     charts_w: f32,
@@ -293,6 +295,9 @@ impl HabitsView {
             heat_scroll: ScrollHandle::new(),
             ticktick_scroll: ScrollHandle::new(),
             ticktick_day_scroll: ScrollHandle::new(),
+            comments_scroll: ScrollHandle::new(),
+            all_comments_scroll: ScrollHandle::new(),
+            chart_habits_scroll: ScrollHandle::new(),
             dashboard_w: crate::splitter::load_sizes(
                 &project_root,
                 "habits_dashboard_splitter_sizes_v1",
@@ -808,7 +813,9 @@ impl HabitsView {
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (px_f32(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
@@ -1268,10 +1275,16 @@ impl HabitsView {
                     .child("No comments this month yet.")
                     .into_any_element()
             } else {
-                v_flex()
+                div()
+                    .relative()
+                    .max_h(px(160.))
+                    .overflow_hidden()
+                    .child(
+                        v_flex()
                     .id("hab-comments")
                     .max_h(px(160.))
                     .overflow_y_scroll()
+                    .track_scroll(&self.comments_scroll)
                     .gap_1()
                     .children(self.month_comments.iter().map(|item| {
                         let date = item.date.clone();
@@ -1286,7 +1299,9 @@ impl HabitsView {
                                 this.edit_comment(date.clone(), cx);
                             }))
                             .child(format!("{} — {}", item.date, preview(&item.text)))
-                    }))
+                    })),
+                    )
+                    .child(crate::scroll_pane::bar(&self.comments_scroll))
                     .into_any_element()
             })
             .into_any_element()
@@ -1381,16 +1396,11 @@ impl HabitsView {
                                     })),
                             ),
                     )
-                    .child(
-                        div()
-                            .id("hab-all-cmt-list")
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .overflow_y_scroll()
-                            .p_2()
-                            .child(v_flex().w_full().gap_1().children(rows)),
-                    ),
+                    .child(crate::scroll_pane::vertical(
+                        "hab-all-cmt-list",
+                        &self.all_comments_scroll,
+                        v_flex().w_full().gap_1().p_2().children(rows),
+                    )),
             )
             .into_any_element()
     }
@@ -1928,36 +1938,33 @@ impl HabitsView {
                         cx,
                         Input::new(&self.chart_search),
                     ))
-                    .child(
-                        v_flex()
-                            .id("hab-chart-habits")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .children(habits.into_iter().map(|habit| {
-                                let id = habit.id;
-                                let selected = self.selected == Some(id);
-                                h_flex()
-                                    .id(SharedString::from(format!("hab-chart-h-{id}")))
-                                    .gap_2()
-                                    .items_center()
-                                    .px_2()
-                                    .py_1()
-                                    .when(selected, |el| el.bg(p.selection))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.select_habit(id, cx);
-                                    }))
-                                    .child(chrome::habit_badge(
-                                        habit.id,
-                                        &habit.emoji,
-                                        &habit.icon_lucide,
-                                        22.,
-                                        p.text,
-                                    ))
-                                    .child(div().text_sm().child(habit.name.clone()))
-                            })),
-                    ),
+                    .child(crate::scroll_pane::vertical(
+                        "hab-chart-habits",
+                        &self.chart_habits_scroll,
+                        v_flex().children(habits.into_iter().map(|habit| {
+                            let id = habit.id;
+                            let selected = self.selected == Some(id);
+                            h_flex()
+                                .id(SharedString::from(format!("hab-chart-h-{id}")))
+                                .gap_2()
+                                .items_center()
+                                .px_2()
+                                .py_1()
+                                .when(selected, |el| el.bg(p.selection))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.select_habit(id, cx);
+                                }))
+                                .child(chrome::habit_badge(
+                                    habit.id,
+                                    &habit.emoji,
+                                    &habit.icon_lucide,
+                                    22.,
+                                    p.text,
+                                ))
+                                .child(div().text_sm().child(habit.name.clone()))
+                        })),
+                    )),
             )
             .child(crate::splitter::handle(
                 "hab-charts-h0",

@@ -59,7 +59,6 @@ use crate::soft_calendar::{
     days_in_month, month_labels, CivilDate, SoftCalPanel, SoftCalendarModel, POPUP_WIDTH, WEEKDAYS,
 };
 
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 const GALLERY_EMOJIS: &[&str] = &[
     "😀", "😃", "😄", "😁", "😅", "😂", "🤣", "😊", "😇", "🙂", "😉", "😍", "😘", "😜", "🤔", "😎",
     "🤝", "👍", "👎", "👏", "🙏", "💪", "✅", "❌", "⭐", "🔥", "💡", "📌", "📎", "📝", "📦", "🚀",
@@ -913,7 +912,9 @@ impl GalleryView {
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (px_f32(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         let dark = self.dark;
         crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))

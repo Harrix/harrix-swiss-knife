@@ -65,3 +65,19 @@ pub fn both(id: &'static str, scroll: &ScrollHandle, body: impl IntoElement) -> 
                 .child(Scrollbar::new(scroll).mode(ScrollbarMode::Always)),
         )
 }
+
+/// Always-visible vertical scrollbar overlay. Parent must be `relative`.
+pub fn bar(scroll: &ScrollHandle) -> impl IntoElement {
+    div()
+        .absolute()
+        .inset_0()
+        .child(Scrollbar::vertical(scroll).mode(ScrollbarMode::Always))
+}
+
+/// Always-visible scrollbar overlay for both axes. Parent must be `relative`.
+pub fn bar_both(scroll: &ScrollHandle) -> impl IntoElement {
+    div()
+        .absolute()
+        .inset_0()
+        .child(Scrollbar::new(scroll).mode(ScrollbarMode::Always))
+}

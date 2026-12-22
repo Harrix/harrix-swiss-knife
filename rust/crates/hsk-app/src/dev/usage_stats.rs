@@ -693,12 +693,7 @@ impl UsageView {
             .child(self.header_cell(COL_GUI, Some(GUI_W), false, text_secondary, border, cx))
             .child(self.header_cell(COL_CLI, Some(CLI_W), false, text_secondary, border, cx))
             .child(self.header_cell(COL_LAST, Some(LAST_W), false, text_secondary, border, cx));
-        let mut list = v_flex()
-            .id("usage-table-body")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.list_scroll);
+        let mut list = v_flex();
         for (index, row) in self.rows.iter().enumerate() {
             let view = cx.entity();
             let run_view = view.clone();
@@ -846,7 +841,9 @@ impl UsageView {
                 }
             }))
             .child({
-                let content_w = (f32::from(window.viewport_size().width) - 138.).max(200.);
+                let content_w = (f32::from(window.viewport_size().width)
+                    - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+                    .max(200.);
                 crate::caption_chrome::caption_title_bar()
                     .h(px(crate::caption_chrome::CAPTION_ROW_PX))
                     .child(
@@ -892,7 +889,11 @@ impl UsageView {
                     .border_1()
                     .border_color(border)
                     .child(header)
-                    .child(list),
+                    .child(crate::scroll_pane::vertical(
+                        "usage-table-body",
+                        &self.list_scroll,
+                        list,
+                    )),
             )
             .child(
                 h_flex()

@@ -19,7 +19,6 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Quick paste";
 const SEARCH_FIELD_H: f32 = 32.;
 const ICON_TILE_PX: f32 = 34.;
@@ -189,6 +188,11 @@ pub struct QuickPasteView {
     selected: Option<i64>,
     ai_emoji: Vec<String>,
     status: String,
+    phrases_scroll: ScrollHandle,
+    emoji_scroll: ScrollHandle,
+    symbols_scroll: ScrollHandle,
+    colors_scroll: ScrollHandle,
+    scripts_scroll: ScrollHandle,
 }
 
 impl QuickPasteView {
@@ -258,6 +262,11 @@ impl QuickPasteView {
             selected: None,
             ai_emoji: Vec::new(),
             status: String::new(),
+            phrases_scroll: ScrollHandle::new(),
+            emoji_scroll: ScrollHandle::new(),
+            symbols_scroll: ScrollHandle::new(),
+            colors_scroll: ScrollHandle::new(),
+            scripts_scroll: ScrollHandle::new(),
         };
         view.reload();
         view
@@ -271,6 +280,12 @@ impl QuickPasteView {
         self.selected = None;
         self.ai_emoji.clear();
         self.status.clear();
+        let origin = point(px(0.), px(0.));
+        self.phrases_scroll.set_offset(origin);
+        self.emoji_scroll.set_offset(origin);
+        self.symbols_scroll.set_offset(origin);
+        self.colors_scroll.set_offset(origin);
+        self.scripts_scroll.set_offset(origin);
         self.search.update(cx, |input, cx| {
             input.set_value("", window, cx);
             input.set_placeholder("Phrases", window, cx);
@@ -556,7 +571,9 @@ impl QuickPasteView {
         let p = self.palette();
         let view = cx.entity();
         let (mode, descending) = self.shared_sort();
-        let content_w = (f32::from(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (f32::from(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
@@ -848,11 +865,7 @@ impl QuickPasteView {
         let show_add = self.active_zone == ZONE_PHRASE
             && !self.query.trim().is_empty()
             && !self.db.has_value(ZONE_PHRASE, &self.query, None);
-        let mut list = v_flex()
-            .id("qp-phrases")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll();
+        let mut list = v_flex().min_w_full();
         for (item, matched) in rows {
             let selected = self.selected == Some(item.id);
             let value = item.value.clone();
@@ -861,7 +874,7 @@ impl QuickPasteView {
             list = list.child(
                 h_flex()
                     .id(SharedString::from(format!("phrase-{}", item.id)))
-                    .w_full()
+                    .min_w_full()
                     .items_center()
                     .gap_1()
                     .px_2()
@@ -907,7 +920,7 @@ impl QuickPasteView {
                                 .child(emoji),
                         )
                     })
-                    .child(div().flex_1().min_w_0().child(label)),
+                    .child(div().whitespace_nowrap().child(label)),
             );
         }
         zone_shell()
@@ -932,7 +945,11 @@ impl QuickPasteView {
                         .on_click(cx.listener(|this, _, _, cx| this.add_filter_phrase(cx))),
                 )
             })
-            .child(list)
+            .child(crate::scroll_pane::both(
+                "qp-phrases",
+                &self.phrases_scroll,
+                list,
+            ))
     }
 
     fn render_icon_zone(&self, zone: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
@@ -943,10 +960,7 @@ impl QuickPasteView {
             .flex_wrap()
             .items_start()
             .content_start()
-            .gap_1()
-            .overflow_y_scroll()
-            .flex_1()
-            .min_h_0();
+            .gap_1();
         for (item, matched) in rows {
             let selected = self.selected == Some(item.id);
             let value = item.value.clone();
@@ -1069,17 +1083,18 @@ impl QuickPasteView {
             );
             panel = panel.child(chips);
         }
-        panel.child(grid)
+        let (scroll_id, scroll) = if zone == ZONE_SYMBOL {
+            ("qp-symbols", &self.symbols_scroll)
+        } else {
+            ("qp-emoji", &self.emoji_scroll)
+        };
+        panel.child(crate::scroll_pane::vertical(scroll_id, scroll, grid))
     }
 
     fn render_color_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let rows = self.filtered(ZONE_COLOR);
-        let mut list = v_flex()
-            .id("qp-colors")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll();
+        let mut list = v_flex();
         for (item, matched) in rows {
             let selected = self.selected == Some(item.id);
             let value = item.value.clone();
@@ -1160,7 +1175,11 @@ impl QuickPasteView {
                     )
                     .child("Colors"),
             )
-            .child(list)
+            .child(crate::scroll_pane::vertical(
+                "qp-colors",
+                &self.colors_scroll,
+                list,
+            ))
     }
 
     fn render_scripts(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1197,19 +1216,14 @@ impl QuickPasteView {
                             .child("Add"),
                     ),
             )
-            .child(
-                div()
-                    .id("scripts-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(
-                        v_flex()
-                            .gap_2()
-                            .child(self.glyph_section("Superscript", SUPERSCRIPT, cx))
-                            .child(self.glyph_section("Subscript", SUBSCRIPT, cx)),
-                    ),
-            )
+            .child(crate::scroll_pane::vertical(
+                "qp-scripts",
+                &self.scripts_scroll,
+                v_flex()
+                    .gap_2()
+                    .child(self.glyph_section("Superscript", SUPERSCRIPT, cx))
+                    .child(self.glyph_section("Subscript", SUBSCRIPT, cx)),
+            ))
     }
 
     fn glyph_section(

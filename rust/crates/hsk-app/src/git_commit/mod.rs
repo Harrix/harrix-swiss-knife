@@ -27,7 +27,6 @@ use ops::{
     weekday_mon0, CivilDateKey, CommitDaySummary, DayCounts, RepoStatus,
 };
 
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Git commit";
 
 const SCOPES: &[(&str, &str)] = &[
@@ -151,6 +150,11 @@ pub struct GitCommitView {
     chart_ready: bool,
     chart_status: String,
     split_drag: Option<crate::splitter::Drag>,
+    repos_scroll: ScrollHandle,
+    files_scroll: ScrollHandle,
+    suggestions_scroll: ScrollHandle,
+    diff_scroll: ScrollHandle,
+    heatmap_scroll: ScrollHandle,
 }
 
 impl GitCommitView {
@@ -211,6 +215,11 @@ impl GitCommitView {
             chart_ready: false,
             chart_status: String::new(),
             split_drag: None,
+            repos_scroll: ScrollHandle::new(),
+            files_scroll: ScrollHandle::new(),
+            suggestions_scroll: ScrollHandle::new(),
+            diff_scroll: ScrollHandle::new(),
+            heatmap_scroll: ScrollHandle::new(),
         };
         view.start_scan(cx);
         view.start_refresh_timer(cx);
@@ -824,7 +833,9 @@ impl GitCommitView {
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (px_f32(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
@@ -1074,15 +1085,23 @@ impl GitCommitView {
             )
             .child(
                 div()
-                    .id("git-repos")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_hidden()
                     .rounded_md()
                     .border_1()
                     .border_color(p.border)
                     .bg(p.tile_bg)
-                    .child(list),
+                    .child(
+                        div()
+                            .id("git-repos")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.repos_scroll)
+                            .child(list),
+                    )
+                    .child(crate::scroll_pane::bar(&self.repos_scroll)),
             )
             .child(self.render_summary(p))
     }
@@ -1322,24 +1341,32 @@ impl GitCommitView {
             )
             .child(
                 div()
-                    .id("git-files")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_hidden()
                     .rounded_md()
                     .border_1()
                     .border_color(p.border)
                     .bg(p.tile_bg)
-                    .when(files_empty, |el| {
-                        el.child(
-                            div()
-                                .p_3()
-                                .text_sm()
-                                .text_color(p.text_secondary)
-                                .child("No changed files.\nWorking tree is clean."),
-                        )
-                    })
-                    .when(!files_empty, |el| el.child(file_list)),
+                    .child(
+                        div()
+                            .id("git-files")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.files_scroll)
+                            .when(files_empty, |el| {
+                                el.child(
+                                    div()
+                                        .p_3()
+                                        .text_sm()
+                                        .text_color(p.text_secondary)
+                                        .child("No changed files.\nWorking tree is clean."),
+                                )
+                            })
+                            .when(!files_empty, |el| el.child(file_list)),
+                    )
+                    .child(crate::scroll_pane::bar(&self.files_scroll)),
             )
             .when(!files_empty, |col| {
                 col.child(
@@ -1374,24 +1401,32 @@ impl GitCommitView {
             )
             .child(
                 div()
-                    .id("git-suggestions")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_hidden()
                     .rounded_md()
                     .border_1()
                     .border_color(p.border)
                     .bg(p.tile_bg)
-                    .when(self.suggestions.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .p_3()
-                                .text_sm()
-                                .text_color(p.text_secondary)
-                                .child(suggestion_empty),
-                        )
-                    })
-                    .when(!self.suggestions.is_empty(), |el| el.child(suggestions)),
+                    .child(
+                        div()
+                            .id("git-suggestions")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.suggestions_scroll)
+                            .when(self.suggestions.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .p_3()
+                                        .text_sm()
+                                        .text_color(p.text_secondary)
+                                        .child(suggestion_empty),
+                                )
+                            })
+                            .when(!self.suggestions.is_empty(), |el| el.child(suggestions)),
+                    )
+                    .child(crate::scroll_pane::bar(&self.suggestions_scroll)),
             )
             .child(
                 h_flex()
@@ -1528,15 +1563,23 @@ impl GitCommitView {
             .child(div().text_sm().text_color(p.text_secondary).child("Diff"))
             .child(
                 div()
-                    .id("git-diff")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_scroll()
+                    .overflow_hidden()
                     .rounded_md()
                     .border_1()
                     .border_color(p.border)
                     .bg(p.tile_bg)
-                    .child(body),
+                    .child(
+                        div()
+                            .id("git-diff")
+                            .size_full()
+                            .overflow_scroll()
+                            .track_scroll(&self.diff_scroll)
+                            .child(body),
+                    )
+                    .child(crate::scroll_pane::bar_both(&self.diff_scroll)),
             )
     }
 
@@ -1799,20 +1842,28 @@ impl GitCommitView {
             );
         }
         div()
-            .id("git-heatmap")
+            .relative()
             .w_full()
-            .overflow_x_scroll()
-            .p_2()
+            .overflow_hidden()
             .rounded_md()
             .border_1()
             .border_color(p.border)
             .bg(p.tile_bg)
             .child(
-                v_flex()
-                    .gap_1()
-                    .child(months)
-                    .child(h_flex().gap_2().child(days).child(weeks)),
+                div()
+                    .id("git-heatmap")
+                    .w_full()
+                    .overflow_x_scroll()
+                    .track_scroll(&self.heatmap_scroll)
+                    .p_2()
+                    .child(
+                        v_flex()
+                            .gap_1()
+                            .child(months)
+                            .child(h_flex().gap_2().child(days).child(weeks)),
+                    ),
             )
+            .child(crate::scroll_pane::bar_both(&self.heatmap_scroll))
     }
 
     fn render_timeline(&self, start: CivilDate, end: CivilDate, p: &Palette) -> impl IntoElement {

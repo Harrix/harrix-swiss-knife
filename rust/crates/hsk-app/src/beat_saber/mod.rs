@@ -32,7 +32,6 @@ use ingest::{
 };
 use smallvec::SmallVec;
 
-const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Beat Saber tracker";
 const ALBUM_ICON: f32 = 128.;
 const SONG_COVER: f32 = 72.;
@@ -157,6 +156,11 @@ pub struct BeatSaberView {
     scores_preview_w: f32,
     chart_filter_w: f32,
     split_drag: Option<crate::splitter::Drag>,
+    albums_scroll: ScrollHandle,
+    album_detail_scroll: ScrollHandle,
+    scores_scroll: ScrollHandle,
+    charts_scroll: ScrollHandle,
+    covers_scroll: ScrollHandle,
     _f1_help: Subscription,
 }
 
@@ -237,6 +241,11 @@ impl BeatSaberView {
             scores_preview_w: 360.,
             chart_filter_w: 200.,
             split_drag: None,
+            albums_scroll: ScrollHandle::new(),
+            album_detail_scroll: ScrollHandle::new(),
+            scores_scroll: ScrollHandle::new(),
+            charts_scroll: ScrollHandle::new(),
+            covers_scroll: ScrollHandle::new(),
             _f1_help: crate::app_menu::bind_f1_shortcuts(
                 cx,
                 window,
@@ -525,7 +534,9 @@ impl BeatSaberView {
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let content_w = (px_f32(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        let content_w = (px_f32(window.viewport_size().width)
+            - crate::caption_chrome::TITLEBAR_CONTROLS_W)
+            .max(200.);
         crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
@@ -1110,15 +1121,11 @@ impl BeatSaberView {
                             .text_color(p.text_secondary)
                             .child(format!("{count} song(s) without a cached cover.")),
                     )
-                    .child(
-                        div()
-                            .id("bs-miss-covers")
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .overflow_y_scroll()
-                            .child(v_flex().w_full().children(rows)),
-                    )
+                    .child(crate::scroll_pane::vertical(
+                        "bs-miss-covers",
+                        &self.covers_scroll,
+                        v_flex().w_full().children(rows),
+                    ))
                     .child(
                         h_flex()
                             .w_full()
@@ -1347,16 +1354,11 @@ impl BeatSaberView {
                     this.end_split(window, cx);
                 }),
             )
-            .child(
-                div()
-                    .id("albums-grid")
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .child(grid),
-            )
+            .child(crate::scroll_pane::vertical(
+                "albums-grid",
+                &self.albums_scroll,
+                grid,
+            ))
             .child(crate::splitter::handle(
                 "bs-albums-h0",
                 accent,
@@ -1376,16 +1378,18 @@ impl BeatSaberView {
             ))
             .child(
                 div()
-                    .id("album-detail")
                     .w(px(detail_w))
                     .flex_shrink_0()
                     .min_h_0()
                     .h_full()
-                    .overflow_y_scroll()
                     .border_l_1()
                     .border_color(p.border)
                     .p_3()
-                    .child(self.render_album_detail()),
+                    .child(crate::scroll_pane::vertical(
+                        "album-detail",
+                        &self.album_detail_scroll,
+                        self.render_album_detail(),
+                    )),
             )
     }
 
@@ -1657,18 +1661,21 @@ impl BeatSaberView {
             )
             .child(
                 div()
-                    .id("scores-table")
+                    .id("scores-pane")
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
                     .h_full()
-                    .overflow_y_scroll()
                     .when(self.score_mode == ScoreMode::Places, |el| {
                         el.tooltip(crate::tooltip::hover(
                             "Double-click a row to open the saved screenshot.",
                         ))
                     })
-                    .child(table),
+                    .child(crate::scroll_pane::vertical(
+                        "scores-table",
+                        &self.scores_scroll,
+                        table,
+                    )),
             )
             .when(self.score_mode == ScoreMode::Places, |el| {
                 el.child(crate::splitter::handle(
@@ -1772,21 +1779,16 @@ impl BeatSaberView {
                     cx.notify();
                 }),
             ))
-            .child(
-                div()
-                    .id("charts-body")
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .child(match self.chart_kind {
-                        ChartKind::ClearGoal => self.render_clear_goal(cx).into_any_element(),
-                        ChartKind::Heatmap | ChartKind::Calories => {
-                            self.render_heatmap(cx).into_any_element()
-                        }
-                    }),
-            )
+            .child(crate::scroll_pane::vertical(
+                "charts-body",
+                &self.charts_scroll,
+                match self.chart_kind {
+                    ChartKind::ClearGoal => self.render_clear_goal(cx).into_any_element(),
+                    ChartKind::Heatmap | ChartKind::Calories => {
+                        self.render_heatmap(cx).into_any_element()
+                    }
+                },
+            ))
     }
 
     fn render_clear_goal(&self, cx: &mut Context<Self>) -> impl IntoElement {
