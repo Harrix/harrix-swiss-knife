@@ -25,7 +25,10 @@ use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, Icon, IndexPath, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use images::{ensure_thumb, fitness_img_dir, ThumbCache};
+use images::{
+    avif_key, avifdec_path, decode_avif_animation, ensure_thumb, exercise_avif_path,
+    fitness_img_dir, load_avif_still, thumb_key, ThumbCache,
+};
 
 use crate::soft_calendar::{days_in_month, CivilDate, SoftCalendarModel, WEEKDAYS};
 
@@ -340,6 +343,8 @@ struct FitnessView {
     db: Option<FitnessDb>,
     img_dir: PathBuf,
     thumbs: RefCell<ThumbCache>,
+    animations: RefCell<ThumbCache>,
+    animation_pending: RefCell<HashSet<String>>,
     status: String,
     exercises: Vec<Exercise>,
     types: Vec<ExerciseType>,
@@ -595,6 +600,8 @@ impl FitnessView {
             db,
             img_dir,
             thumbs: RefCell::new(HashMap::new()),
+            animations: RefCell::new(HashMap::new()),
+            animation_pending: RefCell::new(HashSet::new()),
             status,
             exercises: Vec::new(),
             types: Vec::new(),
@@ -1866,11 +1873,7 @@ impl FitnessView {
 
     fn thumb(&self, name: &str, preview: bool, size: f32) -> AnyElement {
         ensure_thumb(&mut self.thumbs.borrow_mut(), &self.img_dir, name, preview);
-        let key = if preview {
-            format!("static:{name}")
-        } else {
-            format!("min:{name}")
-        };
+        let key = thumb_key(name, preview);
         if let Some(image) = self.thumbs.borrow().get(&key) {
             img(image.clone())
                 .size(px(size))
@@ -1883,6 +1886,72 @@ impl FitnessView {
                 .bg(hexa(0xF3_F7_FB, 1.0))
                 .into_any_element()
         }
+    }
+
+    /// Animated exercise AVIF, matching Python `AvifManager` preview slots.
+    fn exercise_preview(
+        &self,
+        name: &str,
+        high: bool,
+        size: f32,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = avif_key(name, high);
+        if let Some(image) = self.animations.borrow().get(&key).cloned() {
+            return img(image)
+                .id(id)
+                .size(px(size))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element();
+        }
+        if let Some(path) = exercise_avif_path(&self.img_dir, name, high) {
+            let still_key = format!("still:{key}");
+            if !self.animations.borrow().contains_key(&still_key) {
+                if let Some(still) = load_avif_still(&path) {
+                    self.animations
+                        .borrow_mut()
+                        .insert(still_key.clone(), still);
+                }
+            }
+            self.request_avif_animation(name, high, cx);
+            if let Some(image) = self.animations.borrow().get(&still_key).cloned() {
+                return img(image)
+                    .id(id)
+                    .size(px(size))
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element();
+            }
+        }
+        self.thumb(name, true, size)
+    }
+
+    fn request_avif_animation(&self, name: &str, high: bool, cx: &mut Context<Self>) {
+        let key = avif_key(name, high);
+        if self.animations.borrow().contains_key(&key)
+            || !self.animation_pending.borrow_mut().insert(key.clone())
+        {
+            return;
+        }
+        let Some(path) = exercise_avif_path(&self.img_dir, name, high) else {
+            self.animation_pending.borrow_mut().remove(&key);
+            return;
+        };
+        let decoder = avifdec_path(&self.project_root);
+        cx.spawn(async move |this, cx| {
+            let decoded = cx
+                .background_executor()
+                .spawn(async move { decode_avif_animation(&decoder, &path) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.animation_pending.borrow_mut().remove(&key);
+                if let Some(image) = decoded {
+                    this.animations.borrow_mut().insert(key, image);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn filtered_names(&self, names: &[String], cx: &App) -> Vec<String> {
@@ -2403,7 +2472,13 @@ impl FitnessView {
                                     .tooltip(crate::tooltip::hover(
                                         "Double-click to open in lightbox",
                                     ))
-                                    .child(self.thumb(name, true, 140.))
+                                    .child(self.exercise_preview(
+                                        name,
+                                        false,
+                                        140.,
+                                        "fit-avif-main",
+                                        cx,
+                                    ))
                                     .into_any_element()
                             } else {
                                 div()
@@ -2949,7 +3024,7 @@ impl FitnessView {
                 .child(div().flex_1())
                 .child(refresh)
                 .child(if let Some(name) = self.chart_exercise.clone() {
-                    self.thumb(&name, true, 56.).into_any_element()
+                    self.exercise_preview(&name, false, 56., "fit-avif-chart", cx)
                 } else {
                     div().into_any_element()
                 })
@@ -2994,7 +3069,7 @@ impl FitnessView {
                         .child(div().flex_1())
                         .child(refresh)
                         .child(if let Some(name) = self.chart_exercise.clone() {
-                            self.thumb(&name, true, 56.).into_any_element()
+                            self.exercise_preview(&name, false, 56., "fit-avif-chart-alt", cx)
                         } else {
                             div().into_any_element()
                         }),
@@ -4184,9 +4259,9 @@ impl FitnessView {
                             .items_center()
                             .justify_center()
                             .child(if preview != "All exercises" && !preview.is_empty() {
-                                self.thumb(&preview, true, 140.)
+                                self.exercise_preview(&preview, false, 140., "fit-avif-stats", cx)
                             } else if let Some(name) = self.selected_exercise.clone() {
-                                self.thumb(&name, true, 140.)
+                                self.exercise_preview(&name, false, 140., "fit-avif-stats", cx)
                             } else {
                                 div().into_any_element()
                             }),
@@ -5316,7 +5391,13 @@ impl Render for FitnessView {
                                 .p_4()
                                 .rounded_lg()
                                 .bg(p.content_bg)
-                                .child(self.thumb(&name, true, 280.))
+                                .child(self.exercise_preview(
+                                    &name,
+                                    true,
+                                    280.,
+                                    "fit-avif-lightbox",
+                                    cx,
+                                ))
                                 .child(div().text_sm().text_color(p.text).child(name)),
                         ),
                 )
