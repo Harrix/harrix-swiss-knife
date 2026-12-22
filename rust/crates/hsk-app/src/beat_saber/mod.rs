@@ -64,7 +64,7 @@ impl Palette {
             Self {
                 window_bg: hexa(0x20_20_20, 0.40),
                 titlebar_bg: hexa(0x1C_1C_1C, 0.0),
-                content_bg: hexa(0x14_14_14, 0.45),
+                content_bg: hexa(0x14_14_14, 0.0),
                 tile_bg: hexa(0x2A_2A_2A, 0.72),
                 border: hexa(0xFF_FF_FF, 0.08),
                 text: hexa(0xFF_FF_FF, 0.92),
@@ -2097,7 +2097,7 @@ impl BeatSaberView {
             .child(
                 v_flex()
                     .size_full()
-                    .bg(p.window_bg)
+                    .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
                     .child(self.render_titlebar(window, cx))
                     .when(self.page != Page::Charts, |el| {
                         el.child(self.render_header(window, cx))

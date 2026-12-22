@@ -76,7 +76,7 @@ impl Palette {
                 window_bg: hexa(0x20_20_20, 0.40),
                 titlebar_bg: hexa(0x1C_1C_1C, 0.0),
                 sidebar_bg: hexa(0x00_00_00, 0.0),
-                content_bg: hexa(0x14_14_14, 0.45),
+                content_bg: hexa(0x14_14_14, 0.0),
                 tile_bg: hexa(0xFF_FF_FF, 0.06),
                 tile_hover: hexa(0xFF_FF_FF, 0.10),
                 border: hexa(0xFF_FF_FF, 0.08),
@@ -2418,7 +2418,7 @@ impl IconsView {
             .id("icons-root")
             .relative()
             .size_full()
-            .bg(p.window_bg)
+            .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
             .text_color(p.text)
             .child(
                 v_flex()

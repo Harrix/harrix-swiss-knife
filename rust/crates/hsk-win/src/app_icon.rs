@@ -219,6 +219,7 @@ pub fn apply_to_windows(ico_path: Option<&Path>) -> usize {
     let small_px = icon_px(ICON_SMALL_PX);
     let (Some(big), Some(small)) = (load_icon(ico_path, big_px), load_icon(ico_path, small_px))
     else {
+        crate::window_vis::apply_app_window_theme();
         return 0;
     };
     let mut windows: Vec<isize> = Vec::new();
@@ -252,5 +253,6 @@ pub fn apply_to_windows(ico_path: Option<&Path>) -> usize {
             }
         }
     }
+    crate::window_vis::apply_app_window_theme();
     windows.len()
 }

@@ -94,7 +94,7 @@ impl Palette {
             window_bg: hexa(0x20_20_20, 0.40),
             titlebar_bg: hexa(0x1C_1C_1C, 0.0),
             sidebar_bg: hexa(0x00_00_00, 0.0),
-            content_bg: hexa(0x14_14_14, 0.45),
+            content_bg: hexa(0x14_14_14, 0.0),
             tile_bg: hexa(0xFF_FF_FF, 0.0512),
             tile_hover: hexa(0xFF_FF_FF, 0.0837),
             tile_pressed: hexa(0xFF_FF_FF, 0.12),
@@ -1367,7 +1367,7 @@ impl CommandsView {
         v_flex()
             .id("commands-root")
             .size_full()
-            .bg(p.window_bg)
+            .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
             .text_color(p.text)
             .child(self.render_titlebar(window, cx))
             .child(

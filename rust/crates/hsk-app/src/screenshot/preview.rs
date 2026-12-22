@@ -392,7 +392,7 @@ impl PreviewView {
             .track_focus(&self.focus)
             .size_full()
             .overflow_hidden()
-            .bg(p.window_bg)
+            .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
             .text_color(p.text)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.tool == Tool::Text && this.text_at.is_some() {

@@ -57,6 +57,20 @@ pub fn tab_accent(dark: bool) -> Hsla {
     hexa(if dark { TAB_ACCENT_DARK } else { TAB_ACCENT }, 1.0)
 }
 
+/// Python Fluent dark wallpaper (`_wallpaper_stops`): `#2c2638` → `#171b22`.
+///
+/// Light windows keep the translucent Mica fill already stored in `fallback`.
+pub fn window_fill(dark: bool, fallback: Hsla) -> Background {
+    if !dark {
+        return fallback.into();
+    }
+    linear_gradient(
+        135.0,
+        linear_color_stop(rgb(0x2C_26_38), 0.0),
+        linear_color_stop(rgb(0x17_1B_22), 1.0),
+    )
+}
+
 /// Caption `TitleBar` with the app icon flush to the start edge.
 ///
 /// GPUI `TitleBar` adds 12px start padding on Windows. Python caption layout

@@ -820,7 +820,7 @@ impl UsageView {
         }
         v_flex()
             .size_full()
-            .bg(window_bg)
+            .bg(crate::caption_chrome::window_fill(dark, window_bg))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();

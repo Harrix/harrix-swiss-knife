@@ -3,12 +3,14 @@
 //! Each app window must be toggled by title — never all at once — so Commands
 //! and Vector Icons stay independent.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use windows::core::BOOL;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_DONOTROUND,
+    DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
 };
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, MonitorFromPoint, SetWindowRgn,
@@ -26,6 +28,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
 };
+
+/// App Fluent dark mode. GPUI Windows paints Mica from the OS appearance, so a
+/// light Windows theme otherwise leaves dark translucent fills washed gray.
+static APP_DARK: AtomicBool = AtomicBool::new(false);
 
 struct FindByTitle {
     needle: Vec<u16>,
@@ -87,6 +93,43 @@ fn each_gpui_hwnd(mut f: impl FnMut(HWND)) -> usize {
         f(HWND(h as *mut _));
     }
     windows.len()
+}
+
+fn set_hwnd_dark_mode(hwnd: HWND, dark: bool) {
+    let enabled = BOOL(i32::from(dark));
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&enabled as *const BOOL).cast(),
+            std::mem::size_of_val(&enabled) as u32,
+        );
+        // Mica picks up the new frame only after DWM rebuilds the non-client area.
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+}
+
+/// Remember the app Fluent theme and paint every GPUI HWND frame for that mode.
+///
+/// Matches Python `set_window_dark_mode`: Mica, border, and shadow follow
+/// `ui_theme` even when Windows itself is in light mode.
+pub fn set_app_dark_mode(dark: bool) {
+    APP_DARK.store(dark, Ordering::Relaxed);
+    apply_app_window_theme();
+}
+
+/// Apply the stored Fluent theme to every open GPUI window.
+pub fn apply_app_window_theme() {
+    let dark = APP_DARK.load(Ordering::Relaxed);
+    each_gpui_hwnd(|hwnd| set_hwnd_dark_mode(hwnd, dark));
 }
 
 /// Destroy leftover GPUI HWNDs while the process thread pool is still alive.

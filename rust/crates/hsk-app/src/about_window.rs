@@ -204,7 +204,7 @@ impl AboutView {
         v_flex()
             .id("about-root")
             .size_full()
-            .bg(p.window_bg)
+            .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
             .text_color(p.text)
             .child(self.render_titlebar(window))
             .child(

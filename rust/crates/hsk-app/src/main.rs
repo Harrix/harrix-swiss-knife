@@ -835,6 +835,7 @@ fn run() -> Result<()> {
     let project_root = find_project_root()?;
     let catalog = native_catalog::load(&project_root);
     let prefs = native_prefs::load(&project_root);
+    hsk_win::window_vis::set_app_dark_mode(prefs.dark());
 
     let icon = app_icon_path(&project_root);
     hsk_win::tray::set_icon_file(Some(&icon));

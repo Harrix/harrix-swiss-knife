@@ -132,6 +132,10 @@ impl SettingsView {
         let content_w = (f32::from(window.viewport_size().width) - 138.).max(200.);
         v_flex()
             .size_full()
+            .bg(crate::caption_chrome::window_fill(
+                self.dark,
+                rgb(0xF3_F3_F3).into(),
+            ))
             .child(
                 crate::caption_chrome::caption_title_bar()
                     .h(px(crate::caption_chrome::CAPTION_ROW_PX))

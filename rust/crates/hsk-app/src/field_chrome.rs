@@ -80,6 +80,13 @@ pub fn apply_to_theme(cx: &mut App) {
         theme.button_primary_active = button_active;
         theme.button_primary_foreground = on_fill;
     });
+    // GPUI resets DWM dark mode from the OS theme when a window opens. Keep
+    // Mica on the app Fluent theme, matching Python `set_window_dark_mode`.
+    if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+        hsk_win::window_vis::set_app_dark_mode(globals.dark());
+    } else {
+        hsk_win::window_vis::apply_app_window_theme();
+    }
 }
 
 /// Space reserved on the right so text does not run under the clear glyph.
