@@ -126,8 +126,6 @@ struct IdentityMenu {
     width: f32,
     height: f32,
     entries: Vec<IdentityEntry>,
-    /// Shared leading icon for copy rows; action rows use Lucide glyphs.
-    icon: Option<Arc<RenderImage>>,
 }
 
 struct Tooltip {
@@ -810,7 +808,6 @@ impl TrayMenuView {
     fn place_identity_menu(
         &mut self,
         entries: Vec<IdentityEntry>,
-        icon: Option<Arc<RenderImage>>,
         x: f32,
         y: f32,
         window: &mut Window,
@@ -848,7 +845,6 @@ impl TrayMenuView {
             width,
             height,
             entries,
-            icon,
         });
         let _ = self.sync_layout_with_window(window, cx);
     }
@@ -899,7 +895,7 @@ impl TrayMenuView {
                 kind: IdentityKind::Copy(item.identity_path.clone()),
             });
         }
-        self.place_identity_menu(entries, clipboard_icon(), x, y, window, cx);
+        self.place_identity_menu(entries, x, y, window, cx);
     }
 
     /// Python tray right-click: CLI copy, usage stats, tracker presentation / open-all.
@@ -946,7 +942,7 @@ impl TrayMenuView {
                 kind: IdentityKind::ShowUsageStats(item.id.clone()),
             });
         }
-        self.place_identity_menu(entries, clipboard_icon(), x, y, window, cx);
+        self.place_identity_menu(entries, x, y, window, cx);
     }
 
     fn activate_leaf(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -1345,12 +1341,7 @@ impl TrayMenuView {
         });
         let identity = self.identity.as_ref().and_then(|menu| {
             let rect = layout.identity?;
-            Some((
-                local_to(rect, host),
-                menu.entries.clone(),
-                menu.icon.clone(),
-                menu.height,
-            ))
+            Some((local_to(rect, host), menu.entries.clone(), menu.height))
         });
         let tooltip = self.tooltip.as_ref().and_then(|tip| {
             let rect = layout.tooltip?;
@@ -1425,9 +1416,9 @@ impl TrayMenuView {
                         )),
                 )
             })
-            .when_some(identity, |el, (rect, entries, icon, height)| {
+            .when_some(identity, |el, (rect, entries, height)| {
                 el.child(identity_panel(
-                    rect.x, rect.y, rect.width, height, entries, icon, palette, cx,
+                    rect.x, rect.y, rect.width, height, entries, self.dark, palette, cx,
                 ))
             })
             .when_some(tooltip, |el, (rect, text)| {
@@ -1461,10 +1452,11 @@ fn identity_panel(
     width: f32,
     height: f32,
     entries: Vec<IdentityEntry>,
-    icon: Option<Arc<RenderImage>>,
+    dark: bool,
     palette: Palette,
     cx: &mut Context<TrayMenuView>,
 ) -> AnyElement {
+    crate::app_menu::set_menu_dark(dark);
     let mut col = div()
         .id("identity-scroll")
         .w_full()
@@ -1475,7 +1467,7 @@ fn identity_panel(
         .flex_col();
     for (index, entry) in entries.into_iter().enumerate() {
         let kind = entry.kind;
-        let show_copy_icon = matches!(kind, IdentityKind::Copy(_));
+        let row_icon = identity_lucide(&kind);
         col = col.child(
             div()
                 .id(SharedString::from(format!("identity-{index}")))
@@ -1547,16 +1539,7 @@ fn identity_panel(
                         }
                     }),
                 )
-                .when(show_copy_icon, |el| {
-                    el.when_some(icon.clone(), |el, image| {
-                        el.child(
-                            img(image)
-                                .w(px(16.))
-                                .h(px(16.))
-                                .object_fit(ObjectFit::Contain),
-                        )
-                    })
-                })
+                .child(crate::app_menu::menu_icon(row_icon).with_size(px(ICON)))
                 .child(
                     div()
                         .text_size(px(FONT_PX))
@@ -1648,11 +1631,15 @@ fn cached_menu_icon(item: &MenuItem) -> CachedIcon {
     image
 }
 
-fn clipboard_icon() -> CachedIcon {
-    cached_menu_icon(&MenuItem {
-        icon_emoji: "📋".into(),
-        ..MenuItem::default()
-    })
+fn identity_lucide(kind: &IdentityKind) -> gpui_kit::assets::IconName {
+    use gpui_kit::assets::IconName as LucideIcon;
+    match kind {
+        IdentityKind::Copy(_) => LucideIcon::ClipboardCopy,
+        IdentityKind::RunPresentation(_) => LucideIcon::Presentation,
+        IdentityKind::RunAllTrackers => LucideIcon::LayoutGrid,
+        IdentityKind::RunAllTrackersPresentation => LucideIcon::MonitorPlay,
+        IdentityKind::ShowUsageStats(_) => LucideIcon::ChartColumn,
+    }
 }
 
 fn raster_svg(path: &str) -> Option<Arc<RenderImage>> {
