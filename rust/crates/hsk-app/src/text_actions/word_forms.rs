@@ -1,10 +1,10 @@
-//! Russian lemma normalization and AI word-form parsing.
+//! Lemma normalization and AI word-form parsing for Russian and English.
 
 use std::sync::OnceLock;
 
 use regex::Regex;
 
-/// ALL-CAPS Cyrillic input becomes lowercase; other casing is kept.
+/// ALL-CAPS input becomes lowercase; other casing is kept.
 pub fn normalize_russian_lemma_input(word: &str) -> String {
     let cleaned = word.trim().to_string();
     let letters: Vec<char> = cleaned.chars().filter(|ch| ch.is_alphabetic()).collect();
@@ -18,7 +18,7 @@ pub fn normalize_russian_lemma_input(word: &str) -> String {
 pub fn parse_russian_word_forms(text: &str, lemma: &str) -> Vec<String> {
     let mut forms = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut add = |candidate: &str, allow_latin: bool| {
+    let mut add = |candidate: &str| {
         let cleaned = candidate
             .trim()
             .trim_matches(|ch: char| ".,;:!?\"'`«»()[]{}".contains(ch))
@@ -31,9 +31,6 @@ pub fn parse_russian_word_forms(text: &str, lemma: &str) -> Vec<String> {
             return;
         }
         if !word_token_re().is_match(&cleaned) {
-            return;
-        }
-        if !allow_latin && !has_cyrillic_re().is_match(&cleaned) {
             return;
         }
         seen.insert(key);
@@ -50,7 +47,7 @@ pub fn parse_russian_word_forms(text: &str, lemma: &str) -> Vec<String> {
     }
     for raw in cleaned.lines() {
         let line = bullet_re().replace(raw, "").trim().to_string();
-        if line.is_empty() || line.starts_with('#') {
+        if line.is_empty() || line.starts_with('#') || line.ends_with(':') {
             continue;
         }
         for part in split_re().split(&line) {
@@ -59,13 +56,13 @@ pub fn parse_russian_word_forms(text: &str, lemma: &str) -> Vec<String> {
                 continue;
             }
             if let Some(found) = word_token_re().find(token) {
-                add(found.as_str(), false);
+                add(found.as_str());
             }
         }
     }
     let lemma_normalized = normalize_russian_lemma_input(lemma);
     if !lemma_normalized.is_empty() {
-        add(&lemma_normalized, true);
+        add(&lemma_normalized);
     }
     forms
 }
@@ -73,11 +70,6 @@ pub fn parse_russian_word_forms(text: &str, lemma: &str) -> Vec<String> {
 fn word_token_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё\-']*$").expect("word token"))
-}
-
-fn has_cyrillic_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"[А-Яа-яЁё]").expect("cyrillic"))
 }
 
 fn bullet_re() -> &'static Regex {
@@ -144,6 +136,20 @@ mod tests {
         assert_eq!(
             parse_russian_word_forms(&text, LEMMA),
             vec![LEMMA, GEN, DAT, PL, GEN_PL]
+        );
+    }
+
+    #[test]
+    fn parse_keeps_english_forms() {
+        let forms = parse_russian_word_forms("Photoshop\nPhotoshops\n", "photoshop");
+        assert_eq!(forms, vec!["Photoshop", "Photoshops"]);
+    }
+
+    #[test]
+    fn parse_skips_colon_headings() {
+        assert_eq!(
+            parse_russian_word_forms("Forms:\nPhotoshop\n", "Photoshop"),
+            vec!["Photoshop"]
         );
     }
 }

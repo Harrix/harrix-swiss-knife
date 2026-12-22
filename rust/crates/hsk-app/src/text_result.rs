@@ -2,7 +2,7 @@
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 
 use crate::identity_menu::{div, h_flex, v_flex};
@@ -113,6 +113,242 @@ impl PromptView {
                     ),
             )
     }
+}
+
+struct LinePromptView {
+    title: String,
+    label: String,
+    input: Entity<InputState>,
+    tx: std::sync::mpsc::Sender<String>,
+}
+
+impl Render for LinePromptView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl LinePromptView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let tx_ok = self.tx.clone();
+        v_flex()
+            .size_full()
+            .child(crate::dialog_chrome::title_bar(
+                self.title.clone(),
+                window,
+                cx,
+            ))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .p_3()
+                    .gap_2()
+                    .child(div().text_sm().child(self.label.clone()))
+                    .child(Input::new(&self.input))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .justify_end()
+                            .child(
+                                Button::new("line-prompt-cancel")
+                                    .icon(LucideIcon::X)
+                                    .label("Cancel")
+                                    .on_click(|_, window, _| window.remove_window()),
+                            )
+                            .child(
+                                Button::new("line-prompt-ok")
+                                    .primary()
+                                    .icon(LucideIcon::CircleCheck)
+                                    .label("OK")
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let text = this.input.read(cx).value().to_string();
+                                        let _ = tx_ok.send(text);
+                                        window.remove_window();
+                                    })),
+                            ),
+                    ),
+            )
+    }
+}
+
+struct ReviewPromptView {
+    title: String,
+    label: String,
+    body: Entity<TextareaState>,
+    tx: std::sync::mpsc::Sender<String>,
+}
+
+impl Render for ReviewPromptView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl ReviewPromptView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let tx_ok = self.tx.clone();
+        v_flex()
+            .size_full()
+            .child(crate::dialog_chrome::title_bar(
+                self.title.clone(),
+                window,
+                cx,
+            ))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .p_3()
+                    .gap_2()
+                    .child(div().text_sm().child(self.label.clone()))
+                    .child(Textarea::new(&self.body).h_full())
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .justify_end()
+                            .child(
+                                Button::new("review-cancel")
+                                    .icon(LucideIcon::X)
+                                    .label("Cancel")
+                                    .on_click(|_, window, _| window.remove_window()),
+                            )
+                            .child(
+                                Button::new("review-copy")
+                                    .icon(LucideIcon::ClipboardCopy)
+                                    .label("Copy")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let text = this.body.read(cx).value().to_string();
+                                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                                    })),
+                            )
+                            .child(
+                                Button::new("review-ok")
+                                    .primary()
+                                    .icon(LucideIcon::CircleCheck)
+                                    .label("OK")
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let text = this.body.read(cx).value().to_string();
+                                        let _ = tx_ok.send(text);
+                                        window.remove_window();
+                                    })),
+                            ),
+                    ),
+            )
+    }
+}
+
+fn apply_prompt_theme(dark: bool, cx: &mut App) {
+    Theme::change(
+        if dark {
+            ThemeMode::Dark
+        } else {
+            ThemeMode::Light
+        },
+        None,
+        cx,
+    );
+    crate::fonts::apply_ui_font(cx);
+}
+
+fn wait_for_prompt(
+    cx: &mut App,
+    rx: std::sync::mpsc::Receiver<String>,
+    then: impl FnOnce(&mut App, String) + 'static,
+) {
+    cx.spawn(async move |cx| {
+        let received = cx
+            .background_executor()
+            .spawn(async move { rx.recv() })
+            .await;
+        if let Ok(text) = received {
+            let _ = cx.update(|cx| then(cx, text));
+        }
+    })
+    .detach();
+}
+
+/// Ask for a single-line word, then run `then` with the submitted value.
+pub fn prompt_line(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    label: &str,
+    initial: &str,
+    then: impl FnOnce(&mut App, String) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let title_owned = title.to_string();
+    let label_owned = label.to_string();
+    let initial = initial.to_string();
+    let bounds = Bounds::centered(None, size(px(420.), px(188.)), cx);
+    let _ = gpui_kit::open_window(
+        crate::dialog_chrome::window_options(bounds),
+        cx,
+        move |window, cx| {
+            apply_prompt_theme(dark, cx);
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(initial.clone()));
+            let tx_enter = tx.clone();
+            let window_handle = window.window_handle();
+            cx.subscribe(&input, move |input, event, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    let text = input.read(cx).value().to_string();
+                    let _ = tx_enter.send(text);
+                    let _ = window_handle.update(cx, |_, window, _| window.remove_window());
+                }
+            })
+            .detach();
+            input.read(cx).focus_handle(cx).focus(window, cx);
+            cx.new(|_| LinePromptView {
+                title: title_owned,
+                label: label_owned,
+                input,
+                tx,
+            })
+        },
+    );
+    wait_for_prompt(cx, rx, then);
+}
+
+/// Review generated forms, then run `then` with the edited value.
+pub fn prompt_review(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    label: &str,
+    initial: &str,
+    then: impl FnOnce(&mut App, String) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let title_owned = title.to_string();
+    let label_owned = label.to_string();
+    let initial = initial.to_string();
+    let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);
+    let _ = gpui_kit::open_window(
+        crate::dialog_chrome::window_options(bounds),
+        cx,
+        move |window, cx| {
+            apply_prompt_theme(dark, cx);
+            let body = cx.new(|cx| TextareaState::new(window, cx).default_value(initial.clone()));
+            cx.new(|_| ReviewPromptView {
+                title: title_owned,
+                label: label_owned,
+                body,
+                tx,
+            })
+        },
+    );
+    wait_for_prompt(cx, rx, then);
 }
 
 /// Ask for multiline text, then run `then` with the submitted value.

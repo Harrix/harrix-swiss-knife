@@ -127,13 +127,19 @@ fn start_clipboard_fix(cx: &mut App, root: PathBuf, dark: bool) {
 }
 
 fn start_word_forms(cx: &mut App, root: PathBuf, dark: bool) {
-    crate::text_result::prompt_text(cx, dark, "Russian word forms", "", move |cx, entered| {
-        let word = word_forms::normalize_russian_lemma_input(entered.trim());
-        if word.is_empty() {
-            show_now(cx, dark, "Russian word forms", "❌ Word is empty.");
-            return;
-        }
-        cx.spawn(async move |cx| {
+    crate::text_result::prompt_line(
+        cx,
+        dark,
+        "Word forms",
+        "Enter a word (lemma). Russian and English are supported:",
+        "",
+        move |cx, entered| {
+            let word = word_forms::normalize_russian_lemma_input(entered.trim());
+            if word.is_empty() {
+                show_now(cx, dark, "Word forms", "❌ Word is empty.");
+                return;
+            }
+            cx.spawn(async move |cx| {
             let root_job = root.clone();
             let lemma = word.clone();
             let result = cx
@@ -155,17 +161,18 @@ fn start_word_forms(cx: &mut App, root: PathBuf, dark: bool) {
                         show_now(
                             cx,
                             dark,
-                            "Add Russian word forms with AI…",
+                            "Add word forms with AI…",
                             "❌ No word forms in the AI response.",
                         );
                         return;
                     }
                     let forms_text = forms.join("\n");
                     cx.write_to_clipboard(ClipboardItem::new_string(forms_text.clone()));
-                    crate::text_result::prompt_text(
+                    crate::text_result::prompt_review(
                         cx,
                         dark,
                         "Word forms",
+                        "Review the forms (one per line), then click OK to add them to the HSK spellcheck dictionary and sync Notepad++ / VS Code-family cSpell dictionaries when those apps are installed.",
                         &forms_text,
                         move |cx, edited| {
                             let final_forms = word_forms::parse_russian_word_forms(&edited, &word);
@@ -174,20 +181,21 @@ fn start_word_forms(cx: &mut App, root: PathBuf, dark: bool) {
                                 return;
                             }
                             let report = dicts::add_forms_and_sync(&root, &word, &final_forms);
-                            show_now(cx, dark, "Add Russian word forms with AI…", &report);
+                            show_now(cx, dark, "Add word forms with AI…", &report);
                         },
                     );
                 }
                 Err(err) => show_now(
                     cx,
                     dark,
-                    "Add Russian word forms with AI…",
+                    "Add word forms with AI…",
                     &format!("❌ {err}"),
                 ),
             });
         })
         .detach();
-    });
+        },
+    );
 }
 
 fn start_speech(cx: &mut App, root: PathBuf, dark: bool) {

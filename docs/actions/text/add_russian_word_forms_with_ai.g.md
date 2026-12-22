@@ -22,7 +22,7 @@ lang: en
 class OnAddRussianWordFormsWithAI(ActionBase)
 ```
 
-Expand a Russian lemma into forms and add them to the user dictionaries.
+Expand a lemma into forms and add them to the user dictionaries.
 
 <details>
 <summary>Code:</summary>
@@ -31,12 +31,12 @@ Expand a Russian lemma into forms and add them to the user dictionaries.
 class OnAddRussianWordFormsWithAI(ActionBase):
 
     icon = "📖"
-    title = "Add Russian word forms with AI…"
+    title = "Add word forms with AI…"
     bold_title = False
     cli_available = False
     quick_launcher = True
 
-    @ActionBase.handle_exceptions("adding Russian word forms with AI")
+    @ActionBase.handle_exceptions("adding word forms with AI")
     def execute(self, *args: Any, **kwargs: Any) -> None:  # noqa: ARG002
         """Ask for a word, generate forms with AI, then merge into spellcheck."""
         self._run(initial_word=kwargs.get("initial_word"))
@@ -45,8 +45,8 @@ class OnAddRussianWordFormsWithAI(ActionBase):
         word = (initial_word or "").strip()
         if not word:
             entered = self.dialogs.get_text_input(
-                "Russian word forms",
-                "Enter a Russian word (lemma):",
+                "Word forms",
+                "Enter a word (lemma). Russian and English are supported:",
             )
             if entered is None:
                 return

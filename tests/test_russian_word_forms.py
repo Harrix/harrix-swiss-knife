@@ -63,6 +63,17 @@ def test_parse_russian_word_forms_ignores_noise() -> None:
     assert parse_russian_word_forms(text, lemma=_LEMMA) == [_LEMMA]
 
 
+def test_parse_russian_word_forms_keeps_english_forms() -> None:
+    """Latin forms from the model stay in the parsed list."""
+    forms = parse_russian_word_forms("Photoshop\nPhotoshops\n", lemma="photoshop")
+    assert forms == ["Photoshop", "Photoshops"]
+
+
+def test_parse_russian_word_forms_skips_colon_headings() -> None:
+    text = "Forms:\nPhotoshop\n"
+    assert parse_russian_word_forms(text, lemma="Photoshop") == ["Photoshop"]
+
+
 def test_parse_russian_word_forms_strips_bullets_and_keeps_lemma() -> None:
     text = f"""
     ```text

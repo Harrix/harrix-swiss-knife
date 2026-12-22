@@ -28,7 +28,6 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -1260,8 +1259,36 @@ class ActionDialogService:
 
     def get_text_input(self, title: str, label: str, default_value: str | None = None) -> str | None:
         """Return entered text, or `None` on cancel/empty."""
-        text, ok = QInputDialog.getText(None, title, label, text=default_value or "")
-        if not (ok and text):
+        line_edit: QLineEdit | None = None
+
+        def _build(dialog: QDialog, layout: QVBoxLayout) -> None:
+            nonlocal line_edit
+
+            layout.addWidget(QLabel(label))
+
+            edit = QLineEdit()
+            edit.setMinimumHeight(32)
+            edit.setText(default_value or "")
+            layout.addWidget(edit)
+
+            buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+            self._apply_lucide_dialog_buttons(buttons)
+            buttons.accepted.connect(dialog.accept)
+            buttons.rejected.connect(dialog.reject)
+            edit.returnPressed.connect(dialog.accept)
+            button_row = QHBoxLayout()
+            button_row.addStretch(1)
+            button_row.addWidget(buttons)
+            layout.addLayout(button_row)
+
+            line_edit = edit
+            QTimer.singleShot(0, edit.setFocus)
+
+        result, _dialog = self._exec_compact_dialog(title, _build)
+        if result != QDialog.DialogCode.Accepted or line_edit is None:
+            return None
+        text = line_edit.text()
+        if not text:
             return None
         return text
 
