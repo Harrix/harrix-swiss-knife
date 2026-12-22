@@ -556,104 +556,181 @@ impl QuickPasteView {
         let p = self.palette();
         let view = cx.entity();
         let (mode, descending) = self.shared_sort();
-        h_flex()
-            .w_full()
+        let content_w = (f32::from(window.viewport_size().width) - TITLEBAR_CONTROLS_W).max(200.);
+        crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
-            .items_center()
             .bg(p.titlebar_bg)
-            .child(crate::caption_chrome::caption_icon_button(
-                self.caption_icon.clone(),
-                p.text,
-                WINDOW_TITLE,
-                window,
-            ))
-            .child(crate::caption_chrome::caption_title(
-                "Quick paste - Harrix Swiss Knife",
-                p.text,
-            ))
-            .child(self.caption_tab("Snippets", 0, cx))
-            .child(self.caption_tab("Scripts", 1, cx))
-            .child(div().flex_1())
+            .border_color(gpui_kit::transparent_black())
             .child(
-                Button::new("qp-menu")
-                    .ghost()
-                    .icon(LucideIcon::Menu)
-                    .tooltip("Menu")
-                    .text_color(p.text)
-                    .dropdown_menu(move |menu, _, _| {
-                        let menu = menu
-                            .item(menu_action("Add phrase", view.clone(), |this, cx| {
-                                this.prompt_add(ZONE_PHRASE, cx);
-                            }))
-                            .item(menu_action("Add emoji", view.clone(), |this, cx| {
-                                this.prompt_add(ZONE_EMOJI, cx);
-                            }))
-                            .item(menu_action("Add symbol", view.clone(), |this, cx| {
-                                this.prompt_add(ZONE_SYMBOL, cx);
-                            }))
-                            .item(menu_action("Add color", view.clone(), |this, cx| {
-                                this.prompt_add(ZONE_COLOR, cx);
-                            }))
-                            .separator()
-                            .item(sort_item("Sort by last used", "used", mode.as_deref(), descending, view.clone()))
-                            .item(sort_item("Sort by date added", "added", mode.as_deref(), descending, view.clone()))
-                            .item(sort_item(
-                                "Sort alphabetically",
-                                "alpha",
-                                mode.as_deref(),
-                                descending,
-                                view.clone(),
-                            ))
-                            .separator()
-                            .item(menu_action("Add many in active zone", view.clone(), |this, cx| {
-                                this.prompt_add_many(this.active_zone, cx);
-                            }))
-                            .item(menu_action("Edit selected", view.clone(), |this, cx| {
-                                this.edit_selected(cx);
-                            }))
-                            .item(menu_action("Edit entire list", view.clone(), |this, cx| {
-                                this.edit_all(cx);
-                            }))
-                            .item(menu_action("Delete selected", view.clone(), |this, cx| {
-                                if let Some(id) = this.selected {
-                                    this.db.delete_item(id);
-                                    this.selected = None;
-                                    this.reload();
-                                    cx.notify();
-                                }
-                            }))
-                            .separator()
-                            .item(PopupMenuItem::new("Keyboard shortcuts").icon(LucideIcon::Keyboard).on_click({
-                                let view = view.clone();
-                                move |_, _, cx| {
-                                    let dark = view.read(cx).dark;
-                                    crate::text_result::show_text(
-                                        cx,
-                                        dark,
-                                        "Quick paste — Keyboard shortcuts",
-                                        "Esc — Hide Quick paste\nEnter — Paste the highlighted item\n↑ / ↓ — Move highlight\nTab / Shift+Tab — Cycle zones\nF1 — Show this help",
-                                    );
-                                }
-                            }));
-                        menu
-                    }),
+                h_flex()
+                    .id("qp-caption")
+                    .h_full()
+                    .w(px(content_w))
+                    .min_w_0()
+                    .pr_1()
+                    .gap_2()
+                    .items_center()
+                    .overflow_hidden()
+                    .child(crate::caption_chrome::caption_icon_button(
+                        self.caption_icon.clone(),
+                        p.text,
+                        WINDOW_TITLE,
+                        window,
+                    ))
+                    .child(crate::caption_chrome::caption_title(
+                        "Quick paste - Harrix Swiss Knife",
+                        p.text,
+                    ))
+                    .child(self.caption_tab("Snippets", 0, cx))
+                    .child(self.caption_tab("Scripts", 1, cx))
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Button::new("qp-menu")
+                                    .ghost()
+                                    .icon(LucideIcon::Menu)
+                                    .tooltip("Menu")
+                                    .text_color(p.text)
+                                    .dropdown_menu(move |menu, _, _| {
+                                        let menu = menu
+                                            .item(menu_action(
+                                                "Add phrase",
+                                                view.clone(),
+                                                |this, cx| {
+                                                    this.prompt_add(ZONE_PHRASE, cx);
+                                                },
+                                            ))
+                                            .item(menu_action(
+                                                "Add emoji",
+                                                view.clone(),
+                                                |this, cx| {
+                                                    this.prompt_add(ZONE_EMOJI, cx);
+                                                },
+                                            ))
+                                            .item(menu_action(
+                                                "Add symbol",
+                                                view.clone(),
+                                                |this, cx| {
+                                                    this.prompt_add(ZONE_SYMBOL, cx);
+                                                },
+                                            ))
+                                            .item(menu_action(
+                                                "Add color",
+                                                view.clone(),
+                                                |this, cx| {
+                                                    this.prompt_add(ZONE_COLOR, cx);
+                                                },
+                                            ))
+                                            .separator()
+                                            .item(sort_item(
+                                                "Sort by last used",
+                                                "used",
+                                                mode.as_deref(),
+                                                descending,
+                                                view.clone(),
+                                            ))
+                                            .item(sort_item(
+                                                "Sort by date added",
+                                                "added",
+                                                mode.as_deref(),
+                                                descending,
+                                                view.clone(),
+                                            ))
+                                            .item(sort_item(
+                                                "Sort alphabetically",
+                                                "alpha",
+                                                mode.as_deref(),
+                                                descending,
+                                                view.clone(),
+                                            ))
+                                            .separator()
+                                            .item(menu_action(
+                                                "Add many in active zone",
+                                                view.clone(),
+                                                |this, cx| {
+                                                    this.prompt_add_many(this.active_zone, cx);
+                                                },
+                                            ))
+                                            .item(menu_action(
+                                                "Edit selected",
+                                                view.clone(),
+                                                |this, cx| {
+                                                    this.edit_selected(cx);
+                                                },
+                                            ))
+                                            .item(menu_action(
+                                                "Edit entire list",
+                                                view.clone(),
+                                                |this, cx| {
+                                                    this.edit_all(cx);
+                                                },
+                                            ))
+                                            .item(menu_action(
+                                                "Delete selected",
+                                                view.clone(),
+                                                |this, cx| {
+                                                    if let Some(id) = this.selected {
+                                                        this.db.delete_item(id);
+                                                        this.selected = None;
+                                                        this.reload();
+                                                        cx.notify();
+                                                    }
+                                                },
+                                            ))
+                                            .separator()
+                                            .item(
+                                                PopupMenuItem::new("Keyboard shortcuts")
+                                                    .icon(LucideIcon::Keyboard)
+                                                    .on_click({
+                                                        let view = view.clone();
+                                                        move |_, _, cx| {
+                                                            let dark = view.read(cx).dark;
+                                                            crate::text_result::show_text(
+                                                                cx,
+                                                                dark,
+                                                                "Quick paste — Keyboard shortcuts",
+                                                                "Esc — Hide Quick paste\nEnter — Paste the highlighted item\n↑ / ↓ — Move highlight\nTab / Shift+Tab — Cycle zones\nF1 — Show this help",
+                                                            );
+                                                        }
+                                                    }),
+                                            );
+                                        menu
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(
+                                Button::new("qp-theme")
+                                    .ghost()
+                                    .icon(if self.dark {
+                                        LucideIcon::Sun
+                                    } else {
+                                        LucideIcon::Moon
+                                    })
+                                    .tooltip(if self.dark {
+                                        "Switch to light theme"
+                                    } else {
+                                        "Switch to dark theme"
+                                    })
+                                    .text_color(p.text)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        crate::caption_chrome::toggle_cached_theme(
+                                            &mut this.dark,
+                                            cx,
+                                        );
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
             )
-            .child(
-                Button::new("qp-theme")
-                    .ghost()
-                    .icon(if self.dark { LucideIcon::Sun } else { LucideIcon::Moon })
-                    .tooltip(if self.dark {
-                        "Switch to light theme"
-                    } else {
-                        "Switch to dark theme"
-                    })
-                    .text_color(p.text)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        crate::caption_chrome::toggle_cached_theme(&mut this.dark, cx);
-                        cx.notify();
-                    })),
-            )
-            .child(div().w(px(TITLEBAR_CONTROLS_W)))
     }
 
     fn caption_tab(
@@ -679,6 +756,12 @@ impl QuickPasteView {
                 hexa(0x00_00_00, 0.0)
             })
             .cursor_pointer()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                // TitleBar starts a window move unless the press prevents the default.
+                cx.stop_propagation();
+                window.prevent_default();
+            })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.page = page;
                 if this.page == 1 {
