@@ -191,6 +191,7 @@ impl IconsView {
                 "Grid\tDelete\tDelete selected icons",
                 "Grid\tCtrl+D\tToggle favorites for selected icons",
                 "Grid\tCtrl+Shift+F\tToggle favorites for selected icons",
+                "Catalog\tF5\tRefresh the icon catalog",
                 "Help\tF1\tShow this keyboard shortcuts help",
             ]
             .join("\n"),
@@ -447,7 +448,7 @@ impl IconsView {
         }
     }
 
-    fn refresh(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         let Some(root) = self.project_root(cx) else {
             return;
         };
@@ -546,7 +547,7 @@ impl IconsView {
             cx.notify();
             return;
         }
-        match crate::icons_catalog::paste_flat_vectors(&root, &sources) {
+        match crate::icons_catalog::import_vectors(&root, &sources) {
             Ok((snap, count)) => {
                 self.apply_snap(snap, cx);
                 self.status = if count == 1 {
@@ -697,6 +698,11 @@ impl IconsView {
                 input.select_all(window, cx);
             });
             cx.stop_propagation();
+            return;
+        }
+        if key == "f5" && !mods.modified() {
+            self.refresh(cx);
+            cx.stop_propagation();
         }
     }
 
@@ -753,12 +759,84 @@ impl IconsView {
     }
 
     fn manage_pinned(&mut self, cx: &mut Context<Self>) {
-        let text = if self.snap.pinned.is_empty() {
-            "No pinned folders".into()
-        } else {
-            self.snap.pinned.join("\n")
+        let Some(root) = self.project_root(cx) else {
+            return;
         };
-        crate::app_menu::show_text_dialog(cx, self.dark, "Pinned folders", &text);
+        let icons = cx.entity();
+        crate::icons_pinned::open_manage_pinned(cx, self.dark, root, icons);
+    }
+
+    fn pick_and_import_vectors(&mut self, cx: &mut Context<Self>) {
+        if self.snap.root.is_empty() {
+            self.status = "No icons folder is open".into();
+            cx.notify();
+            return;
+        }
+        let view = cx.entity();
+        crate::dev::dialogs::pick_files(cx, "Select vector images", move |cx, paths| {
+            if paths.is_empty() {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| this.import_sources(&paths, cx));
+        });
+    }
+
+    fn pick_and_add_variants(&mut self, cx: &mut Context<Self>) {
+        if self.snap.root.is_empty() {
+            self.status = "No icons folder is open".into();
+            cx.notify();
+            return;
+        }
+        let Some(family_id) = self.selected.clone() else {
+            self.status = "Select an icon to add variants".into();
+            cx.notify();
+            return;
+        };
+        let view = cx.entity();
+        crate::dev::dialogs::pick_files(cx, "Select variant files", move |cx, paths| {
+            if paths.is_empty() {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| this.add_variants(&family_id, &paths, cx));
+        });
+    }
+
+    fn import_sources(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let Some(root) = self.project_root(cx) else {
+            return;
+        };
+        match crate::icons_catalog::import_vectors(&root, paths) {
+            Ok((snap, count)) => {
+                self.apply_snap(snap, cx);
+                self.status = if count == 1 {
+                    "Imported 1 vector file".into()
+                } else {
+                    format!("Imported {count} vector files")
+                };
+                cx.notify();
+            }
+            Err(err) => {
+                self.status = format!("{err:#}");
+                cx.notify();
+            }
+        }
+    }
+
+    fn add_variants(&mut self, family_id: &str, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let Some(root) = self.project_root(cx) else {
+            return;
+        };
+        match crate::icons_catalog::add_icon_variants(&root, family_id, paths) {
+            Ok((snap, count)) => {
+                self.apply_snap(snap, cx);
+                self.status = format!("Added {count} variant file(s) to `{family_id}`");
+                cx.notify();
+            }
+            Err(err) => {
+                self.status = format!("{err:#}");
+                cx.notify();
+            }
+        }
     }
 
     fn reveal_current(&mut self, cx: &mut Context<Self>) {
@@ -841,6 +919,18 @@ impl IconsView {
                             |this, _, cx| this.pin_current(cx),
                         ))
                         .separator()
+                        .item(crate::app_menu::view_item(
+                            "Add Vector Image…",
+                            LucideIcon::FolderPlus,
+                            view.clone(),
+                            |this, _, cx| this.pick_and_import_vectors(cx),
+                        ))
+                        .item(crate::app_menu::view_item(
+                            "Add icon variants…",
+                            LucideIcon::Layers,
+                            view.clone(),
+                            |this, _, cx| this.pick_and_add_variants(cx),
+                        ))
                         .item(crate::app_menu::view_item(
                             "Paste vectors from clipboard",
                             LucideIcon::Clipboard,
@@ -974,6 +1064,7 @@ impl IconsView {
                             "Grid\tDelete\tDelete selected icons",
                             "Grid\tCtrl+D\tToggle favorites for selected icons",
                             "Grid\tCtrl+Shift+F\tToggle favorites for selected icons",
+                            "Catalog\tF5\tRefresh the icon catalog",
                             "Help\tF1\tShow this keyboard shortcuts help",
                         ]
                         .join("\n"),

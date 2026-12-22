@@ -155,48 +155,60 @@ pub fn delete_family(project_root: &Path, family_id: &str) -> Result<IconsSnapsh
     snapshot(project_root, &root)
 }
 
-/// Copy vector files into the open flat icons folder (rename on collision).
-///
-/// Note repositories need the Add Vector Image dialog; this returns an error for them.
-pub fn paste_flat_vectors(project_root: &Path, sources: &[PathBuf]) -> Result<(IconsSnapshot, usize)> {
+/// Import vector files into the open flat folder or note repository.
+pub fn import_vectors(project_root: &Path, sources: &[PathBuf]) -> Result<(IconsSnapshot, usize)> {
     let root = last_folder(project_root).context("No icons folder open")?;
-    if is_note_repo(&root) {
-        anyhow::bail!(
-            "Paste into note libraries needs File → Add Vector Image… for each file"
-        );
-    }
     let expanded = expand_vector_sources(sources);
     if expanded.is_empty() {
-        anyhow::bail!("Clipboard has no SVG/AI/PDF/EPS files to paste");
+        anyhow::bail!("No SVG/AI/PDF/EPS files to import");
     }
-    let mut copied = 0usize;
-    for source in &expanded {
-        let Some(name) = source.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let stem = source
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("pasted-icon");
-        let suffix = source
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| format!(".{}", e.to_ascii_lowercase()))
-            .unwrap_or_else(|| ".svg".into());
-        let preferred = root.join(name);
-        let dest = if preferred.exists() {
-            unique_flat_dest(&root, stem, &suffix)
-        } else {
-            preferred
-        };
-        std::fs::copy(source, &dest)
-            .with_context(|| format!("Failed to copy {name}"))?;
-        copied += 1;
-    }
+    let copied = if is_note_repo(&root) {
+        import_note_vectors(&root, &expanded)?
+    } else {
+        copy_flat_vectors(&root, &expanded)?
+    };
     if copied == 0 {
-        anyhow::bail!("Clipboard has no SVG/AI/PDF/EPS files to paste");
+        anyhow::bail!("No SVG/AI/PDF/EPS files to import");
     }
     Ok((snapshot(project_root, &root)?, copied))
+}
+
+/// Add vector files as variants of `family_id` in a note repository.
+pub fn add_icon_variants(
+    project_root: &Path,
+    family_id: &str,
+    sources: &[PathBuf],
+) -> Result<(IconsSnapshot, usize)> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    if !is_note_repo(&root) {
+        anyhow::bail!("Add icon variants works only with a note-folder icons repository");
+    }
+    let catalog = load_catalog(&root)?;
+    let Some(family) = catalog.iter().find(|item| item.id == family_id) else {
+        anyhow::bail!("Icon `{family_id}` was not found");
+    };
+    let expanded = expand_vector_sources(sources);
+    if expanded.is_empty() {
+        anyhow::bail!("No SVG/AI/PDF/EPS files to import");
+    }
+    let note_dir = join_repo(&root, &family.folder, "");
+    let mut copied = 0usize;
+    for source in &expanded {
+        add_variant_file(&note_dir, family_id, source)?;
+        copied += 1;
+    }
+    rebuild_note_catalog(&root)?;
+    Ok((snapshot(project_root, &root)?, copied))
+}
+
+/// Current pinned folders from `config.json`.
+pub fn pinned_list(project_root: &Path) -> Vec<PathBuf> {
+    pinned_paths(project_root)
+}
+
+/// Replace the pinned folder list.
+pub fn save_pinned_list(project_root: &Path, pinned: &[PathBuf]) {
+    save_pinned(project_root, pinned);
 }
 
 /// Drop favorite markers for `ids` without toggling others.
@@ -641,6 +653,421 @@ fn scan_flat(root: &Path) -> Result<Vec<RawFamily>> {
         });
     }
     Ok(families)
+}
+
+fn copy_flat_vectors(root: &Path, sources: &[PathBuf]) -> Result<usize> {
+    let mut copied = 0usize;
+    for source in sources {
+        let Some(name) = source.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let stem = source
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("pasted-icon");
+        let suffix = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| format!(".{}", e.to_ascii_lowercase()))
+            .unwrap_or_else(|| ".svg".into());
+        let preferred = root.join(name);
+        let dest = if preferred.exists() {
+            unique_flat_dest(root, stem, &suffix)
+        } else {
+            preferred
+        };
+        std::fs::copy(source, &dest).with_context(|| format!("Failed to copy {name}"))?;
+        copied += 1;
+    }
+    Ok(copied)
+}
+
+fn import_note_vectors(root: &Path, sources: &[PathBuf]) -> Result<usize> {
+    let mut catalog = load_catalog(root).unwrap_or_else(|_| Vec::new());
+    let mut copied = 0usize;
+    for source in sources {
+        let stem = source
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("pasted-icon");
+        let family_id = family_id_from_stem(stem);
+        if let Some(family) = catalog.iter().find(|item| item.id == family_id) {
+            let note_dir = join_repo(root, &family.folder, "");
+            add_variant_file(&note_dir, &family_id, source)?;
+        } else {
+            let note_dir = create_note_from_source(root, &family_id, source)?;
+            catalog.push(RawFamily {
+                id: family_id.clone(),
+                title: title_from_family_id(&family_id),
+                categories: vec![category_from_family_id(&family_id)],
+                tags: Vec::new(),
+                folder: note_dir
+                    .strip_prefix(root)
+                    .map(|path| path.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_default(),
+                featured: featured_name_for(source),
+                date: crate::soft_calendar::CivilDate::today().format(),
+                variants: Vec::new(),
+            });
+        }
+        copied += 1;
+    }
+    rebuild_note_catalog(root)?;
+    Ok(copied)
+}
+
+fn create_note_from_source(root: &Path, family_id: &str, source: &Path) -> Result<PathBuf> {
+    let category = category_from_family_id(family_id);
+    let mut note_dir = root.join("icons");
+    if !category.is_empty() && family_id.contains("__") {
+        note_dir.push(&category);
+    }
+    note_dir.push(family_id);
+    std::fs::create_dir_all(note_dir.join("img"))
+        .with_context(|| format!("Failed to create {}", note_dir.display()))?;
+    let featured = featured_name_for(source);
+    let dest_img = note_dir.join("img").join(
+        source
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("pasted-icon.svg"),
+    );
+    if !dest_img.exists() {
+        std::fs::copy(source, &dest_img)?;
+    }
+    let featured_path = note_dir.join(&featured);
+    if !featured_path.exists() {
+        std::fs::copy(source, &featured_path)?;
+    }
+    let md_path = note_dir.join(format!("{family_id}.md"));
+    if !md_path.is_file() {
+        write_note_markdown(&md_path, family_id, &featured)?;
+    }
+    append_icon_to_note(&md_path, dest_img.file_name().and_then(|n| n.to_str()).unwrap_or(""))?;
+    Ok(note_dir)
+}
+
+fn add_variant_file(note_dir: &Path, family_id: &str, source: &Path) -> Result<PathBuf> {
+    let img_dir = note_dir.join("img");
+    std::fs::create_dir_all(&img_dir)?;
+    let dest_name = variant_dest_name(source, family_id);
+    let stem = Path::new(&dest_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(family_id);
+    let suffix = source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!(".{}", e.to_ascii_lowercase()))
+        .unwrap_or_else(|| ".svg".into());
+    let preferred = img_dir.join(&dest_name);
+    let dest = if preferred.exists() {
+        unique_flat_dest(&img_dir, stem, &suffix)
+    } else {
+        preferred
+    };
+    std::fs::copy(source, &dest)?;
+    ensure_featured(note_dir, source)?;
+    let md_path = note_dir.join(format!("{family_id}.md"));
+    if let Some(name) = dest.file_name().and_then(|n| n.to_str()) {
+        append_icon_to_note(&md_path, name)?;
+    }
+    Ok(dest)
+}
+
+fn variant_dest_name(source: &Path, family_id: &str) -> String {
+    let stem = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(family_id);
+    let suffix = source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!(".{}", e.to_ascii_lowercase()))
+        .unwrap_or_else(|| ".svg".into());
+    if stem == family_id || stem.starts_with(&format!("{family_id}_")) {
+        format!("{stem}{suffix}")
+    } else {
+        format!("{family_id}_{stem}{suffix}")
+    }
+}
+
+fn featured_name_for(source: &Path) -> String {
+    let suffix = source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!(".{}", e.to_ascii_lowercase()))
+        .unwrap_or_else(|| ".svg".into());
+    format!("featured-image{suffix}")
+}
+
+fn ensure_featured(note_dir: &Path, source: &Path) -> Result<()> {
+    for suffix in [".svg", ".ai", ".pdf", ".eps"] {
+        if note_dir.join(format!("featured-image{suffix}")).is_file() {
+            return Ok(());
+        }
+    }
+    std::fs::copy(source, note_dir.join(featured_name_for(source)))?;
+    Ok(())
+}
+
+fn write_note_markdown(md_path: &Path, family_id: &str, featured: &str) -> Result<()> {
+    let category = category_from_family_id(family_id);
+    let title = title_from_family_id(family_id);
+    let date = crate::soft_calendar::CivilDate::today().format();
+    let categories = if category.is_empty() || !family_id.contains("__") {
+        String::new()
+    } else {
+        format!("  - {category}\n")
+    };
+    let text = format!(
+        "---\ndate: {date}\ncategories:\n{categories}tags:\nauthor:\nauthor-email:\nlicense:\nlicense-url:\npermalink:\npermalink-source:\nlang: en\n---\n\n# {title}\n\n![Featured image]({featured})\n\n## Icons\n\n"
+    );
+    std::fs::write(md_path, text)?;
+    Ok(())
+}
+
+fn append_icon_to_note(md_path: &Path, svg_name: &str) -> Result<()> {
+    if svg_name.is_empty() || !md_path.is_file() {
+        return Ok(());
+    }
+    let mut text = std::fs::read_to_string(md_path)?;
+    if text.contains(&format!("img/{svg_name}")) {
+        return Ok(());
+    }
+    let stem = Path::new(svg_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(svg_name);
+    let bullet = format!("- ![{stem}](img/{svg_name})\n");
+    if text.contains("## Icons") {
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&bullet);
+    } else {
+        if !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str("\n## Icons\n\n");
+        text.push_str(&bullet);
+    }
+    std::fs::write(md_path, text)?;
+    Ok(())
+}
+
+fn category_from_family_id(family_id: &str) -> String {
+    family_id
+        .split_once("__")
+        .map(|(prefix, _)| prefix.to_string())
+        .unwrap_or_default()
+}
+
+fn title_from_family_id(family_id: &str) -> String {
+    family_id.replace('_', " ").replace('-', " ")
+}
+
+fn rebuild_note_catalog(root: &Path) -> Result<()> {
+    let icons_dir = root.join("icons");
+    if !icons_dir.is_dir() {
+        anyhow::bail!("icons/ not found in {}", root.display());
+    }
+    let mut icons_payload = Vec::new();
+    for note_dir in iter_note_dirs(&icons_dir) {
+        let family_id = note_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        if family_id.is_empty() {
+            continue;
+        }
+        let md_path = note_dir.join(format!("{family_id}.md"));
+        let text = std::fs::read_to_string(&md_path).unwrap_or_default();
+        let meta = parse_frontmatter(&text);
+        let categories = if meta.categories.is_empty() {
+            vec![category_from_family_id(&family_id)]
+                .into_iter()
+                .filter(|item| !item.is_empty())
+                .collect()
+        } else {
+            meta.categories
+        };
+        let title = note_title(&text, &family_id);
+        let featured = find_featured(&note_dir)
+            .and_then(|path| {
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(ToOwned::to_owned)
+            })
+            .unwrap_or_default();
+        let mut variants = Vec::new();
+        let img_dir = note_dir.join("img");
+        if img_dir.is_dir() {
+            let mut files: Vec<PathBuf> = std::fs::read_dir(&img_dir)
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| is_vector_file(path))
+                .collect();
+            files.sort_by(|a, b| {
+                a.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .cmp(
+                        &b.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_ascii_lowercase(),
+                    )
+            });
+            for path in files {
+                let name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_string();
+                let file = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| format!("img/{n}"))
+                    .unwrap_or_default();
+                variants.push(json!({"file": file, "name": name, "hash": ""}));
+            }
+        }
+        let folder = note_dir
+            .strip_prefix(root)
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        icons_payload.push(json!({
+            "id": family_id,
+            "title": title,
+            "date": meta.date,
+            "license": "",
+            "license-url": "",
+            "trademark": false,
+            "categories": categories,
+            "tags": meta.tags,
+            "folder": folder,
+            "featured": featured,
+            "featured_hash": "",
+            "variants": variants,
+        }));
+    }
+    let payload = json!({
+        "version": 1,
+        "icons": icons_payload,
+    });
+    std::fs::write(
+        root.join("catalog.json"),
+        serde_json::to_string_pretty(&payload)? + "\n",
+    )?;
+    Ok(())
+}
+
+struct NoteMeta {
+    categories: Vec<String>,
+    tags: Vec<String>,
+    date: String,
+}
+
+fn parse_frontmatter(text: &str) -> NoteMeta {
+    let mut meta = NoteMeta {
+        categories: Vec::new(),
+        tags: Vec::new(),
+        date: String::new(),
+    };
+    let Some(rest) = text.strip_prefix("---") else {
+        return meta;
+    };
+    let Some(end) = rest.find("\n---") else {
+        return meta;
+    };
+    let block = &rest[..end];
+    let mut current: Option<&str> = None;
+    for line in block.lines() {
+        let trimmed = line.trim();
+        if let Some(value) = trimmed.strip_prefix("date:") {
+            meta.date = value.trim().to_string();
+            current = None;
+        } else if trimmed == "categories:" {
+            current = Some("categories");
+        } else if trimmed == "tags:" {
+            current = Some("tags");
+        } else if let Some(item) = trimmed.strip_prefix("- ") {
+            match current {
+                Some("categories") => meta.categories.push(item.trim().to_string()),
+                Some("tags") => meta.tags.push(item.trim().to_string()),
+                _ => {}
+            }
+        } else if trimmed.contains(':') {
+            current = None;
+        }
+    }
+    meta
+}
+
+fn note_title(text: &str, family_id: &str) -> String {
+    for line in text.lines() {
+        if let Some(title) = line.strip_prefix("# ") {
+            let title = title.trim();
+            if !title.is_empty() {
+                return title.to_string();
+            }
+        }
+    }
+    title_from_family_id(family_id)
+}
+
+fn find_featured(note_dir: &Path) -> Option<PathBuf> {
+    for suffix in [".svg", ".ai", ".pdf", ".eps"] {
+        let path = note_dir.join(format!("featured-image{suffix}"));
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn iter_note_dirs(icons_dir: &Path) -> Vec<PathBuf> {
+    let mut result = Vec::new();
+    let mut stack = vec![icons_dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(
+                name.as_str(),
+                ".git" | ".hg" | ".svn" | "__pycache__" | "node_modules" | ".venv" | "venv" | "img" | "files"
+            ) {
+                continue;
+            }
+            if is_icon_note_dir(&path) {
+                result.push(path);
+            } else {
+                stack.push(path);
+            }
+        }
+    }
+    result.sort_by(|a, b| {
+        a.to_string_lossy()
+            .to_ascii_lowercase()
+            .cmp(&b.to_string_lossy().to_ascii_lowercase())
+    });
+    result
 }
 
 fn expand_vector_sources(paths: &[PathBuf]) -> Vec<PathBuf> {

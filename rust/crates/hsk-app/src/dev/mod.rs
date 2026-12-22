@@ -2032,6 +2032,44 @@ impl UsageView {
         .detach();
     }
 
+    fn save_excel(&self, cx: &mut Context<Self>) {
+        let headers = vec![
+            "Count".into(),
+            "Action".into(),
+            "Category".into(),
+            "GUI".into(),
+            "CLI".into(),
+            "Last used".into(),
+        ];
+        let rows: Vec<Vec<String>> = self
+            .rows
+            .iter()
+            .map(|row| {
+                vec![
+                    row.count.to_string(),
+                    row.title.clone(),
+                    row.category.clone(),
+                    row.gui.to_string(),
+                    row.cli.to_string(),
+                    row.last.clone(),
+                ]
+            })
+            .collect();
+        let start = cx
+            .try_global::<crate::AppGlobals>()
+            .map(|globals| globals.project_root().join("temp"))
+            .unwrap_or_else(|| PathBuf::from("."));
+        crate::table_export::save_with_dialog(
+            cx,
+            start,
+            crate::table_export::suggested_name("action-usage", true),
+            headers,
+            rows,
+            "Action usage".into(),
+            |_cx, _result| {},
+        );
+    }
+
     fn copy_selected(&self, cx: &mut Context<Self>) {
         let Some(row) = self.rows.get(self.selected) else {
             return;
@@ -2171,6 +2209,14 @@ impl Render for UsageView {
                             .label("Copy")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.copy_selected(cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("usage-excel")
+                            .icon(LucideIcon::ChartColumn)
+                            .label("Save as Excel…")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.save_excel(cx);
                             })),
                     )
                     .child(div().flex_1())

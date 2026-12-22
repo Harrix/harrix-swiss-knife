@@ -731,6 +731,13 @@ impl FitnessView {
                             return;
                         }
                         this.copy_selected_process(cx);
+                        return;
+                    }
+                    if key == "delete" || key == "backspace" {
+                        if this.any_form_input_focused(window, cx) {
+                            return;
+                        }
+                        this.delete_selected_process(window, cx);
                     }
                 })
             },

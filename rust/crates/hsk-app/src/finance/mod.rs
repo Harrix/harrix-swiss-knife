@@ -1847,6 +1847,51 @@ impl FinanceView {
         cx.notify();
     }
 
+    fn export_transactions(&mut self, prefer_xlsx: bool, cx: &mut Context<Self>) {
+        let headers = vec![
+            "Date".into(),
+            "Description".into(),
+            "Amount".into(),
+            "Category".into(),
+            "Currency".into(),
+            "Tag".into(),
+        ];
+        let rows: Vec<Vec<String>> = self
+            .transactions
+            .iter()
+            .map(|row| {
+                vec![
+                    row.date.clone(),
+                    row.description.clone(),
+                    format_amount(row.amount_major(), true, 2),
+                    row.category_name.clone(),
+                    row.currency_code.clone(),
+                    row.tag.clone(),
+                ]
+            })
+            .collect();
+        let start = self.project_root.join("temp");
+        let suggested = crate::table_export::suggested_name("transactions", prefer_xlsx);
+        let view = cx.entity();
+        crate::table_export::save_with_dialog(
+            cx,
+            start,
+            suggested,
+            headers,
+            rows,
+            "Transactions".into(),
+            move |cx, result| {
+                let _ = view.update(cx, |this, cx| {
+                    this.status = match result {
+                        Ok(path) => format!("Exported {}", path.display()),
+                        Err(err) => format!("Export failed: {err}"),
+                    };
+                    cx.notify();
+                });
+            },
+        );
+    }
+
     fn add_transaction(&mut self, cx: &mut Context<Self>) {
         let Some(category_name) = self.selected_category.clone() else {
             self.status = "Category: not selected".into();
@@ -2878,6 +2923,31 @@ impl FinanceView {
                                     let _ = view.update(cx, |this, cx| {
                                         this.selected_tx = Some(id);
                                         this.delete_selected_tx(cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .separator()
+                    .item(
+                        PopupMenuItem::new("Export to CSV…")
+                            .icon(LucideIcon::Download)
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.export_transactions(false, cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Export to Excel…")
+                            .icon(LucideIcon::FileSpreadsheet)
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.export_transactions(true, cx);
                                     });
                                 }
                             }),
@@ -5027,6 +5097,19 @@ impl FinanceView {
                         LucideIcon::ClipboardList,
                         view.clone(),
                         |this, _, cx| this.show_standard_items(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Export to CSV…",
+                        LucideIcon::Download,
+                        view.clone(),
+                        |this, _, cx| this.export_transactions(false, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Export to Excel…",
+                        LucideIcon::FileSpreadsheet,
+                        view.clone(),
+                        |this, _, cx| this.export_transactions(true, cx),
                     ))
                     .separator()
                     .item(
