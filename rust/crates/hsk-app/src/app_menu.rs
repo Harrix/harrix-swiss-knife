@@ -14,7 +14,7 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::Icon;
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -44,7 +44,7 @@ struct DropdownMenuState {
     menu: Option<Entity<PopupMenu>>,
 }
 
-/// File / Commands / Help strip plus the Python tab-row separator.
+/// File / Commands / Help strip on the caption row.
 pub fn menu_bar(
     file: AppMenuButton,
     commands: AppMenuButton,
@@ -375,8 +375,7 @@ impl RenderOnce for AppMenuBar {
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 cx.stop_propagation();
                 window.prevent_default();
-            })
-            .child(div().w(px(1.)).h(px(18.)).mx_1().bg(rgb(0xDB_DB_DB)));
+            });
         for item in self.items {
             let is_open = open == Some(item.id);
             bar = bar.child(render_menu_button(
@@ -453,6 +452,15 @@ fn render_menu_button(
                         .ghost()
                         .label(button.label)
                         .font_weight(FontWeight::NORMAL)
+                        .child(
+                            Icon::new(LucideIcon::ChevronDown)
+                                .with_size(px(10.))
+                                .text_color(rgb(if Theme::global(cx).is_dark() {
+                                    0xC8_CD_D6
+                                } else {
+                                    0x40_46_54
+                                })),
+                        )
                         // Win11 QMenuBar::item:selected plate while the menu is open.
                         .when(open, |btn| {
                             btn.bg(rgb(if Theme::global(cx).is_dark() {
