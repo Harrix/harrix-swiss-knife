@@ -93,10 +93,12 @@ pub fn open_editor(
         .into_iter()
         .map(|name| name.trim().to_lowercase())
         .collect();
+    let window_title = "Edit dumbbell weights";
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

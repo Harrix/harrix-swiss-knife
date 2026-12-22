@@ -339,15 +339,13 @@ pub fn open_about_window(
         }
         None => Bounds::centered(None, want, cx),
     };
-    let mut options = crate::dialog_chrome::window_options(restored);
+    let mut options = crate::dialog_chrome::window_options(restored, WINDOW_TITLE);
     options.window_background = WindowBackgroundAppearance::MicaBackdrop;
-    if let Some(titlebar) = options.titlebar.as_mut() {
-        titlebar.title = Some(WINDOW_TITLE.into());
-    }
     let version = version_from_pyproject(&project_root);
     let logo = project_root.join("src/harrix_swiss_knife/assets/logo.svg");
     let open = gpui_kit::open_window(options, cx, move |window, cx| {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        window.set_window_title(WINDOW_TITLE);
         if icon_path.is_file() {
             let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
         }

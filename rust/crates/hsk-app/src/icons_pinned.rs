@@ -203,14 +203,18 @@ pub fn open_manage_pinned(
     let paths = crate::icons_catalog::pinned_list(&project_root);
     let bounds = Bounds::centered(None, size(px(640.), px(480.)), cx);
     let _ = gpui_kit::open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitleBar::title_bar_options()),
-            window_min_size: Some(size(px(480.), px(320.))),
-            ..Default::default()
-        },
+        crate::dialog_chrome::with_title(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitleBar::title_bar_options()),
+                window_min_size: Some(size(px(480.), px(320.))),
+                ..Default::default()
+            },
+            WINDOW_TITLE,
+        ),
         cx,
-        move |_window, cx| {
+        move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, WINDOW_TITLE);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

@@ -1767,10 +1767,12 @@ fn open_logs(cx: &mut App, root: &Path, dark: bool) {
         return;
     }
     let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
+    let window_title = "View recent action logs - Harrix Swiss Knife";
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title),
         cx,
-        move |_window, cx| {
+        move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark
@@ -1932,14 +1934,19 @@ fn open_usage(cx: &mut App, root: &Path, dark: bool, select_class: Option<&str>)
         rows.len()
     );
     let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
+    let window_title = "Show action usage stats - Harrix Swiss Knife";
     let _ = gpui_kit::open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitleBar::title_bar_options()),
-            ..Default::default()
-        },
+        crate::dialog_chrome::with_title(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitleBar::title_bar_options()),
+                ..Default::default()
+            },
+            window_title,
+        ),
         cx,
-        move |_window, cx| {
+        move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

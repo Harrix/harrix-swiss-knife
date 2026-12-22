@@ -12,13 +12,38 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
 
 /// Window options for a Python-style fixed dialog.
-pub fn window_options(bounds: Bounds<Pixels>) -> WindowOptions {
+pub fn window_options(bounds: Bounds<Pixels>, title: impl Into<SharedString>) -> WindowOptions {
     let mut options = gpui_kit::component::TitleBar::window_options();
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
     options.is_resizable = false;
     options.is_minimizable = false;
     options.window_min_size = Some(bounds.size);
+    with_title(options, title)
+}
+
+/// Put `title` on the HWND so the Windows taskbar shows the window name.
+pub fn with_title(mut options: WindowOptions, title: impl Into<SharedString>) -> WindowOptions {
+    if let Some(titlebar) = options.titlebar.as_mut() {
+        titlebar.title = Some(title.into());
+    }
     options
+}
+
+/// Apply the HWND title and the HSK taskbar / Alt-Tab icon to a newly opened window.
+pub fn apply_taskbar_chrome(window: &mut Window, title: &str) {
+    window.set_window_title(title);
+    apply_taskbar_icon();
+}
+
+/// Set the process HSK icon on every open GPUI window.
+pub fn apply_taskbar_icon() {
+    let Ok(root) = crate::worker::find_project_root() else {
+        return;
+    };
+    let icon = crate::worker::app_icon_path(&root);
+    if icon.is_file() {
+        let _ = hsk_win::apply_window_icons(Some(icon.as_path()));
+    }
 }
 
 /// Title bar with the app icon, a caption label, and a Close button.

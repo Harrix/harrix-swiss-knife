@@ -246,10 +246,12 @@ pub fn show_text_dialog(cx: &mut App, dark: bool, title: &str, text: &str) {
     let title = title.to_string();
     let body = text.to_string();
     let bounds = Bounds::centered(None, size(px(640.), px(420.)), cx);
+    let window_title = title.clone();
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

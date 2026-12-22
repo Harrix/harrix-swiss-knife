@@ -793,10 +793,12 @@ pub fn prompt_audio(
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
     let bounds = Bounds::centered(None, size(px(640.), px(560.)), cx);
+    let window_title = "Speech to text with AI - Harrix Swiss Knife";
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, window_title);
             apply_theme(dark, cx);
             let devices = speech::list_input_devices();
             let names: Vec<String> = devices.iter().map(|device| device.name.clone()).collect();

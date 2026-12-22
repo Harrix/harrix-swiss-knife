@@ -292,10 +292,12 @@ pub fn prompt_line(
     let label_owned = label.to_string();
     let initial = initial.to_string();
     let bounds = Bounds::centered(None, size(px(420.), px(188.)), cx);
+    let window_title = title_owned.clone();
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
             apply_prompt_theme(dark, cx);
             let input = cx.new(|cx| InputState::new(window, cx).default_value(initial.clone()));
             let tx_enter = tx.clone();
@@ -334,10 +336,12 @@ pub fn prompt_review(
     let label_owned = label.to_string();
     let initial = initial.to_string();
     let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);
+    let window_title = title_owned.clone();
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
             apply_prompt_theme(dark, cx);
             let body = cx.new(|cx| TextareaState::new(window, cx).default_value(initial.clone()));
             cx.new(|_| ReviewPromptView {
@@ -363,10 +367,12 @@ pub fn prompt_text(
     let title_owned = title.to_string();
     let initial = initial.to_string();
     let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);
+    let window_title = title_owned.clone();
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark
@@ -403,10 +409,12 @@ pub fn show_text(cx: &mut App, dark: bool, title: &str, text: &str) {
     let title = title.to_string();
     let body_text = text.to_string();
     let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);
+    let window_title = title.clone();
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

@@ -541,7 +541,7 @@ pub fn open_choice(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, 720., 420., {
+    open_dialog(cx, dark, title, 720., 420., {
         let title = title.to_string();
         let prompt = prompt.to_string();
         move |_window, _cx| ListView {
@@ -565,7 +565,7 @@ pub fn open_checkbox(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, 720., 360., {
+    open_dialog(cx, dark, title, 720., 360., {
         let title = title.to_string();
         let prompt = prompt.to_string();
         let choice = choice.to_string();
@@ -588,7 +588,7 @@ pub fn open_yes_no(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, 640., 280., {
+    open_dialog(cx, dark, title, 640., 280., {
         let title = title.to_string();
         let message = message.to_string();
         move |_window, _cx| YesNoView { title, message, tx }
@@ -611,17 +611,19 @@ pub fn open_build(
         .iter()
         .position(|item| !item.1.starts_with("apk_folder:"))
         .unwrap_or(0);
-    open_dialog(cx, dark, 1024., 768., move |_window, _cx| BuildView {
-        title: "📁 Select folder …".into(),
-        folders,
-        folder_index,
-        devices,
-        device_index,
-        build_all: false,
-        release,
-        refreshing: false,
-        root,
-        tx,
+    open_dialog(cx, dark, SELECT_FOLDER, 1024., 768., move |_window, _cx| {
+        BuildView {
+            title: "📁 Select folder …".into(),
+            folders,
+            folder_index,
+            devices,
+            device_index,
+            build_all: false,
+            release,
+            refreshing: false,
+            root,
+            tx,
+        }
     });
     wait_result(cx, rx, then);
 }
@@ -629,15 +631,18 @@ pub fn open_build(
 fn open_dialog<V: Render>(
     cx: &mut App,
     dark: bool,
+    title: &str,
     width: f32,
     height: f32,
     build: impl FnOnce(&mut Window, &mut App) -> V + 'static,
 ) {
     let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+    let window_title = format!("{title} - Harrix Swiss Knife");
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

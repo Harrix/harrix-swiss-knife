@@ -49,9 +49,10 @@ pub fn start(cx: &mut App, root: PathBuf, dark: bool) {
 fn open_controls(cx: &mut App, root: PathBuf, dark: bool, region: (i32, i32, i32, i32)) {
     let bounds = Bounds::centered(None, size(px(420.), px(180.)), cx);
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, RECORD_TITLE),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, RECORD_TITLE);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

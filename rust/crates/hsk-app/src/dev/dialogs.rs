@@ -442,7 +442,7 @@ pub fn open_choice(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, 720., 520., {
+    open_dialog(cx, dark, title, 720., 520., {
         let title = title.to_string();
         let prompt = prompt.to_string();
         move |_window, _cx| ListView {
@@ -464,7 +464,7 @@ pub fn open_yes_no(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, 640., 300., {
+    open_dialog(cx, dark, title, 640., 300., {
         let title = title.to_string();
         let message = message.to_string();
         move |_window, _cx| YesNoView { title, message, tx }
@@ -482,7 +482,7 @@ pub fn open_checks(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, 820., 640., {
+    open_dialog(cx, dark, title, 820., 640., {
         let title = title.to_string();
         let prompt = prompt.to_string();
         move |_window, _cx| ChecksView {
@@ -509,7 +509,7 @@ pub fn open_dual(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, 920., 620., {
+    open_dialog(cx, dark, title, 920., 620., {
         let title = title.to_string();
         let first_title = first_title.to_string();
         let first_label = first_label.to_string();
@@ -532,15 +532,18 @@ pub fn open_dual(
 fn open_dialog<V: Render>(
     cx: &mut App,
     dark: bool,
+    title: &str,
     width: f32,
     height: f32,
     build: impl FnOnce(&mut Window, &mut App) -> V + 'static,
 ) {
     let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
+    let window_title = format!("{title} - Harrix Swiss Knife");
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

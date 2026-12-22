@@ -847,10 +847,12 @@ fn show_result(
     let after_text = after.clone();
     let width = if before.is_some() { 1100. } else { 720. };
     let bounds = Bounds::centered(None, size(px(width), px(560.)), cx);
+    let window_title = format!("{title_owned} - Harrix Swiss Knife");
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds),
+        crate::dialog_chrome::window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
+            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark
