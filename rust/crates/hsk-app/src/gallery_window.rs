@@ -28,7 +28,7 @@ use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::{Progress, ProgressCircle};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::rating::Rating;
-use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::scroll::{ScrollableElement as _, Scrollbar};
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::separator::Separator;
@@ -1085,12 +1085,9 @@ impl GalleryView {
                             .track_scroll(&self.sidebar_scroll)
                             .child(list),
                     )
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .child(Scrollbar::vertical(&self.sidebar_scroll)),
-                    ),
+                    .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
+                        Scrollbar::vertical(&self.sidebar_scroll),
+                    ))),
             )
     }
 
@@ -3066,7 +3063,7 @@ impl GalleryView {
                     .id("coll-list-box")
                     .w_full()
                     .h(px(180.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .gap_1()
                     .p_1()
                     .rounded_lg()
@@ -3081,7 +3078,7 @@ impl GalleryView {
                     .id("coll-view-box")
                     .w_full()
                     .h(px(140.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .gap_1()
                     .p_1()
                     .rounded_lg()
@@ -3158,7 +3155,7 @@ impl GalleryView {
                     .id("coll-virtual")
                     .w_full()
                     .h(px(160.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .rounded_lg()
                     .border_1()
                     .border_color(p.border)
@@ -4145,12 +4142,9 @@ impl GalleryView {
                     .bg(p.content_bg)
                     .child(body),
             )
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .child(Scrollbar::vertical(&self.page_scroll)),
-            )
+            .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
+                Scrollbar::vertical(&self.page_scroll),
+            )))
             .into_any_element()
     }
 
@@ -4249,7 +4243,7 @@ impl GalleryView {
                     .id("gallery-markdown")
                     .w_full()
                     .h(px(160.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(TextView::markdown("gallery-markdown-view", MARKDOWN_SAMPLE)),
             )
             .child(Self::section_title("Chat", p))
@@ -4276,7 +4270,7 @@ impl GalleryView {
                             .id("gallery-terminal-out")
                             .w_full()
                             .h(px(140.))
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .p_2()
                             .rounded_md()
                             .border_1()
@@ -4312,7 +4306,7 @@ impl GalleryView {
                             .id("gallery-log")
                             .w_full()
                             .h(px(100.))
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .p_2()
                             .rounded_md()
                             .border_1()

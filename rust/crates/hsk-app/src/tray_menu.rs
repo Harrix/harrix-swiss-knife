@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, IconName, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -1126,7 +1127,7 @@ impl TrayMenuView {
             .id(SharedString::from(format!("{prefix}-scroll")))
             .w_full()
             .h_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p(px(PAD))
             .flex()
             .flex_col();
@@ -1468,7 +1469,7 @@ fn identity_panel(
         .id("identity-scroll")
         .w_full()
         .h_full()
-        .overflow_y_scroll()
+        .overflow_y_scrollbar()
         .p(px(PAD))
         .flex()
         .flex_col();

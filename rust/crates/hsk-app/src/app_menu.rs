@@ -12,6 +12,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -340,7 +341,7 @@ impl TextDialog {
                     .flex_1()
                     .min_h_0()
                     .p_4()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(self.body.clone()),
             )
     }

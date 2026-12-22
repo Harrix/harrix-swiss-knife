@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::identity_menu::{div, h_flex, v_flex};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -1798,7 +1799,7 @@ impl LogsView {
             .id("logs-list")
             .w(px(360.))
             .h_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .gap_1()
             .p_2();
         for (index, path) in self.files.iter().enumerate() {
@@ -1848,7 +1849,7 @@ impl LogsView {
                         .id("logs-preview")
                         .flex_1()
                         .h_full()
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .p_3()
                         .text_sm()
                         .child(preview),

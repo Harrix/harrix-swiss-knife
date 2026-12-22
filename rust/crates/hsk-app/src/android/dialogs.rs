@@ -5,6 +5,7 @@ use std::sync::mpsc::Sender;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::Icon;
 
@@ -62,7 +63,7 @@ impl ListView {
             .id("android-choice-list")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .gap_1();
         for (index, item) in self.items.iter().enumerate() {
             let selected = index == self.selected;
@@ -273,7 +274,7 @@ impl BuildView {
             .id("android-folders")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .gap_1();
         for (index, folder) in self.folders.iter().enumerate() {
             let selected = index == self.folder_index;
@@ -300,7 +301,7 @@ impl BuildView {
             .id("android-devices")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .gap_1();
         if self.devices.is_empty() {
             devices = devices.child(

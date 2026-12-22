@@ -53,4 +53,22 @@ pub fn apply_ui_font(cx: &mut App) {
         theme.font_family = UI_FONT_FAMILY.into();
     });
     crate::field_chrome::apply_to_theme(cx);
+    apply_scrollbars(cx);
+}
+
+/// Keep Fluent scrollbars visible. Windows auto-hide maps GPUI to hover-only
+/// bars, while the Python apps keep a thin thumb whenever content overflows.
+fn apply_scrollbars(cx: &mut App) {
+    use gpui_kit::component::scroll::ScrollbarMode;
+    Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
+    let dark = Theme::global(cx).is_dark();
+    let (thumb, hover) = if dark {
+        (rgba(0xFFFF_FF87), rgba(0xFFFF_FFC5))
+    } else {
+        (rgba(0x0000_0072), rgba(0x0000_009E))
+    };
+    Theme::update(cx, |theme| {
+        theme.scrollbar_thumb = thumb.into();
+        theme.scrollbar_thumb_hover = hover.into();
+    });
 }

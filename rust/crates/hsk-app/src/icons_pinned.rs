@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -93,7 +94,7 @@ impl PinnedView {
             .id("pinned-list")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .gap_1()
             .p_2();
         if self.paths.is_empty() {

@@ -210,6 +210,7 @@ struct HabitsView {
     table_scroll: ScrollHandle,
     process_scroll: ScrollHandle,
     heat_scroll: ScrollHandle,
+    heat_x_scroll: ScrollHandle,
     ticktick_scroll: ScrollHandle,
     ticktick_day_scroll: ScrollHandle,
     comments_scroll: ScrollHandle,
@@ -293,6 +294,7 @@ impl HabitsView {
             table_scroll: ScrollHandle::new(),
             process_scroll: ScrollHandle::new(),
             heat_scroll: ScrollHandle::new(),
+            heat_x_scroll: ScrollHandle::new(),
             ticktick_scroll: ScrollHandle::new(),
             ticktick_day_scroll: ScrollHandle::new(),
             comments_scroll: ScrollHandle::new(),
@@ -1283,6 +1285,7 @@ impl HabitsView {
                         v_flex()
                     .id("hab-comments")
                     .max_h(px(160.))
+                    .pr(px(12.))
                     .overflow_y_scroll()
                     .track_scroll(&self.comments_scroll)
                     .gap_1()
@@ -1997,14 +2000,24 @@ impl HabitsView {
                     .child(
                         div()
                             .id("hab-heat-x")
+                            .relative()
                             .flex_1()
                             .min_h_0()
-                            .overflow_x_scroll()
-                            .child(crate::scroll_pane::vertical(
-                                "hab-heat",
-                                &self.heat_scroll,
-                                self.habit_chart_body(is_bool, start, end, p),
-                            )),
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .id("hab-heat-x-scroll")
+                                    .size_full()
+                                    .pb(px(12.))
+                                    .overflow_x_scroll()
+                                    .track_scroll(&self.heat_x_scroll)
+                                    .child(crate::scroll_pane::vertical(
+                                        "hab-heat",
+                                        &self.heat_scroll,
+                                        self.habit_chart_body(is_bool, start, end, p),
+                                    )),
+                            )
+                            .child(crate::scroll_pane::bar_both(&self.heat_x_scroll)),
                     ),
             )
     }
@@ -2177,14 +2190,24 @@ impl HabitsView {
                     .child(
                         div()
                             .id("hab-tt-heat-x")
+                            .relative()
                             .flex_1()
                             .min_h_0()
-                            .overflow_x_scroll()
-                            .child(crate::scroll_pane::vertical(
-                                "hab-tt-heat",
-                                &self.heat_scroll,
-                                self.ticktick_chart_body(&counts, start, end, p, cx),
-                            )),
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .id("hab-tt-heat-x-scroll")
+                                    .size_full()
+                                    .pb(px(12.))
+                                    .overflow_x_scroll()
+                                    .track_scroll(&self.heat_x_scroll)
+                                    .child(crate::scroll_pane::vertical(
+                                        "hab-tt-heat",
+                                        &self.heat_scroll,
+                                        self.ticktick_chart_body(&counts, start, end, p, cx),
+                                    )),
+                            )
+                            .child(crate::scroll_pane::bar_both(&self.heat_x_scroll)),
                     ),
             )
             .child(

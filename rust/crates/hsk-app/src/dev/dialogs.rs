@@ -5,6 +5,7 @@ use std::sync::mpsc::Sender;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
@@ -61,7 +62,7 @@ impl ListView {
             .id("dev-choice-list")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .gap_1();
         for (index, item) in self.items.iter().enumerate() {
             let selected = index == self.selected;
@@ -171,7 +172,7 @@ impl ChecksView {
             .id("dev-checks")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .gap_1();
         for (index, item) in self.items.iter().enumerate() {
             let checked = item.checked;
@@ -311,7 +312,7 @@ fn checkbox_column(
         .id(SharedString::from(prefix.to_string()))
         .flex_1()
         .min_h_0()
-        .overflow_y_scroll()
+        .overflow_y_scrollbar()
         .gap_1();
     for (index, item) in items.iter().enumerate() {
         col = col.child(

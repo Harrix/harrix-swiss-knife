@@ -1097,6 +1097,9 @@ impl GitCommitView {
                         div()
                             .id("git-repos")
                             .size_full()
+                            .flex()
+                            .flex_col()
+                            .pr(px(12.))
                             .overflow_y_scroll()
                             .track_scroll(&self.repos_scroll)
                             .child(list),
@@ -1353,6 +1356,9 @@ impl GitCommitView {
                         div()
                             .id("git-files")
                             .size_full()
+                            .flex()
+                            .flex_col()
+                            .pr(px(12.))
                             .overflow_y_scroll()
                             .track_scroll(&self.files_scroll)
                             .when(files_empty, |el| {
@@ -1413,6 +1419,9 @@ impl GitCommitView {
                         div()
                             .id("git-suggestions")
                             .size_full()
+                            .flex()
+                            .flex_col()
+                            .pr(px(12.))
                             .overflow_y_scroll()
                             .track_scroll(&self.suggestions_scroll)
                             .when(self.suggestions.is_empty(), |el| {
@@ -1575,6 +1584,10 @@ impl GitCommitView {
                         div()
                             .id("git-diff")
                             .size_full()
+                            .flex()
+                            .items_start()
+                            .pr(px(12.))
+                            .pb(px(12.))
                             .overflow_scroll()
                             .track_scroll(&self.diff_scroll)
                             .child(body),
@@ -1853,6 +1866,7 @@ impl GitCommitView {
                 div()
                     .id("git-heatmap")
                     .w_full()
+                    .pb(px(12.))
                     .overflow_x_scroll()
                     .track_scroll(&self.heatmap_scroll)
                     .p_2()

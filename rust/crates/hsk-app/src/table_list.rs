@@ -1,7 +1,7 @@
 //! Virtualized scrolling lists for tracker tables.
 
 use crate::identity_menu::div;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::*;
 
 const OVERDRAW_PX: f32 = 480.;
@@ -88,6 +88,6 @@ pub fn frame(id: &'static str, state: &ListState, body: impl IntoElement) -> imp
             div()
                 .absolute()
                 .inset_0()
-                .child(Scrollbar::vertical(state).mode(ScrollbarMode::Always)),
+                .child(crate::scroll_pane::styled(Scrollbar::vertical(state))),
         )
 }

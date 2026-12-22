@@ -8,7 +8,7 @@ use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::TitleBar;
@@ -714,11 +714,9 @@ impl CommandsView {
                             .track_scroll(&self.sidebar_scroll)
                             .child(list),
                     )
-                    .child(
-                        div().absolute().inset_0().child(
-                            Scrollbar::new(&self.sidebar_scroll).mode(ScrollbarMode::Always),
-                        ),
-                    ),
+                    .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
+                        Scrollbar::new(&self.sidebar_scroll),
+                    ))),
             )
             .child(
                 div()
@@ -1331,12 +1329,9 @@ impl CommandsView {
             .h_full()
             .overflow_hidden()
             .child(body)
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .child(Scrollbar::vertical(&self.cards_scroll)),
-            )
+            .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
+                Scrollbar::vertical(&self.cards_scroll),
+            )))
     }
 }
 

@@ -5,6 +5,7 @@ use std::sync::mpsc::Sender;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 
 use crate::identity_menu::{div, h_flex, v_flex};
@@ -206,7 +207,7 @@ impl EditorView {
                             .id("dumbbell-weight-list")
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .border_1()
                             .border_color(rgb(0xDB_DB_DB))
                             .rounded_md()

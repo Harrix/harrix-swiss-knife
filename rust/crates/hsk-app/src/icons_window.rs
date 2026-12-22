@@ -1468,7 +1468,7 @@ impl IconsView {
                         div()
                             .absolute()
                             .inset_0()
-                            .child(Scrollbar::vertical(scroll)),
+                            .child(crate::scroll_pane::styled(Scrollbar::vertical(scroll))),
                     ),
             )
     }
@@ -1900,12 +1900,9 @@ impl IconsView {
             .h_full()
             .overflow_hidden()
             .child(body)
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .child(Scrollbar::vertical(&self.grid_scroll)),
-            )
+            .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
+                Scrollbar::vertical(&self.grid_scroll),
+            )))
     }
 
     fn render_variants(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2008,12 +2005,9 @@ impl IconsView {
                             .track_scroll(&self.variants_scroll)
                             .child(list),
                     )
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .child(Scrollbar::vertical(&self.variants_scroll)),
-                    ),
+                    .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
+                        Scrollbar::vertical(&self.variants_scroll),
+                    ))),
             )
     }
 
