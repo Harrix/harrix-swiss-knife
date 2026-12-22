@@ -42,6 +42,7 @@ const PICKER_PREVIEW: f32 = 140.;
 const PICKER_TILE_W: f32 = 156.;
 const PICKER_TILE_H: f32 = 214.;
 const PICKER_GAP: f32 = 12.;
+const CATALOG_ROW_H: f32 = 36.;
 const LOAD_MORE: i64 = 500;
 const COMPARE_COLORS: [u32; 6] = [
     0x3A_78_BC, 0xCC_58_4C, 0x4C_AF_50, 0xC4_9A_2A, 0x8E_6B_B5, 0x03_83_87,
@@ -359,6 +360,33 @@ fn store_preview_slot(slot: &Cell<(f32, f32)>, bounds: Bounds<Pixels>) -> bool {
     }
 }
 
+fn catalog_list_state() -> ListState {
+    ListState::new(0, ListAlignment::Top, px(480.)).with_uniform_item_height(px(CATALOG_ROW_H))
+}
+
+fn sync_catalog_list(state: &ListState, count: usize) {
+    if state.item_count() != count {
+        state.reset_with_uniform_height(count, px(CATALOG_ROW_H));
+    }
+}
+
+fn catalog_header(p: &Palette, columns: &[(&str, f32)]) -> impl IntoElement {
+    let mut row = h_flex()
+        .w_full()
+        .px_2()
+        .text_xs()
+        .text_color(p.text_secondary);
+    for (label, width) in columns {
+        let cell = div().child((*label).to_string());
+        row = if *width <= 0. {
+            row.child(cell.flex_1())
+        } else {
+            row.child(cell.w(px(*width)))
+        };
+    }
+    row
+}
+
 /// Fit a preview into a slot with absolute pixel bounds and aspect-preserving contain.
 ///
 /// GPUI `img` fills in a missing axis from the bitmap aspect ratio, so percentage
@@ -490,10 +518,10 @@ struct FitnessView {
     process_autoload: Cell<bool>,
     sets_ex_list: ListState,
     chart_ex_list: ListState,
+    exercises_list: ListState,
+    types_list: ListState,
     workouts_scroll: ScrollHandle,
     workout_items_scroll: ScrollHandle,
-    exercises_scroll: ScrollHandle,
-    types_scroll: ScrollHandle,
     weight_scroll: ScrollHandle,
     stats_scroll: ScrollHandle,
     chart_types_scroll: ScrollHandle,
@@ -684,6 +712,8 @@ impl FitnessView {
             process_autoload: Cell::new(false),
             sets_ex_list: crate::table_list::new_state(),
             chart_ex_list: crate::table_list::new_state(),
+            exercises_list: catalog_list_state(),
+            types_list: catalog_list_state(),
             process_limit,
             process_has_more: false,
             workouts: Vec::new(),
@@ -754,8 +784,6 @@ impl FitnessView {
             cal: SoftCalendarModel::from_date(today),
             workouts_scroll: ScrollHandle::new(),
             workout_items_scroll: ScrollHandle::new(),
-            exercises_scroll: ScrollHandle::new(),
-            types_scroll: ScrollHandle::new(),
             weight_scroll: ScrollHandle::new(),
             stats_scroll: ScrollHandle::new(),
             chart_types_scroll: ScrollHandle::new(),
@@ -3479,117 +3507,6 @@ impl FitnessView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let mut left = v_flex().w_full();
-        left = left.child(
-            h_flex()
-                .w_full()
-                .px_2()
-                .text_xs()
-                .text_color(p.text_secondary)
-                .child(div().w(px(40.)).child(""))
-                .child(div().flex_1().child("Exercise"))
-                .child(div().w(px(64.)).child("Unit"))
-                .child(div().w(px(90.)).child("Type Required"))
-                .child(div().w(px(110.)).child("Calories per Unit"))
-                .child(div().w(px(140.)).child("Local")),
-        );
-        for (index, ex) in self.exercises.iter().enumerate() {
-            left =
-                left.child(
-                    h_flex()
-                        .id(("fit-ex-row", index))
-                        .w_full()
-                        .h(px(36.))
-                        .px_2()
-                        .items_center()
-                        .gap_2()
-                        .child(self.thumb(&ex.name, false, 28.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_sm()
-                                .text_color(p.text)
-                                .child(ex.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .w(px(64.))
-                                .text_sm()
-                                .text_color(p.text)
-                                .child(ex.unit.clone()),
-                        )
-                        .child(div().w(px(90.)).child(
-                            Checkbox::new(("fit-ex-req", index)).checked(ex.is_type_required),
-                        ))
-                        .child(
-                            div()
-                                .w(px(110.))
-                                .text_sm()
-                                .text_color(p.text)
-                                .child(format!("{:.1}", ex.calories_per_unit)),
-                        )
-                        .child(
-                            div()
-                                .w(px(140.))
-                                .text_sm()
-                                .text_color(p.text_secondary)
-                                .child(ex.name_local.clone()),
-                        ),
-                );
-        }
-        let mut right = v_flex().w_full();
-        right = right.child(
-            h_flex()
-                .w_full()
-                .px_2()
-                .text_xs()
-                .text_color(p.text_secondary)
-                .child(div().w(px(40.)).child(""))
-                .child(div().flex_1().child("Exercise"))
-                .child(div().w(px(140.)).child("Exercise Type"))
-                .child(div().w(px(110.)).child("Calories Modifier"))
-                .child(div().w(px(140.)).child("Local")),
-        );
-        for (index, ty) in self.types.iter().enumerate() {
-            right = right.child(
-                h_flex()
-                    .id(("fit-ty-row", index))
-                    .w_full()
-                    .h(px(36.))
-                    .px_2()
-                    .items_center()
-                    .gap_2()
-                    .child(self.thumb(&ty.exercise_name, false, 28.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(p.text)
-                            .child(ty.exercise_name.clone()),
-                    )
-                    .child(
-                        div()
-                            .w(px(140.))
-                            .text_sm()
-                            .text_color(p.text)
-                            .child(ty.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .w(px(110.))
-                            .text_sm()
-                            .text_color(p.text)
-                            .child(format!("{:.1}", ty.calories_modifier)),
-                    )
-                    .child(
-                        div()
-                            .w(px(140.))
-                            .text_sm()
-                            .text_color(p.text_secondary)
-                            .child(ty.name_local.clone()),
-                    ),
-            );
-        }
         let catalog_w = self.catalog_w;
         let accent = p.accent;
         h_flex()
@@ -3658,11 +3575,7 @@ impl FitnessView {
                             .border_color(p.border)
                             .bg(p.tile_bg)
                             .overflow_hidden()
-                            .child(crate::scroll_pane::vertical(
-                                "fit-ex-scroll",
-                                &self.exercises_scroll,
-                                left,
-                            )),
+                            .child(self.render_catalog_exercises(p, cx)),
                     ),
             )
             .child(crate::splitter::handle(
@@ -3737,13 +3650,159 @@ impl FitnessView {
                             .border_color(p.border)
                             .bg(p.tile_bg)
                             .overflow_hidden()
-                            .child(crate::scroll_pane::vertical(
-                                "fit-ty-scroll",
-                                &self.types_scroll,
-                                right,
-                            )),
+                            .child(self.render_catalog_types(p, cx)),
                     ),
             )
+    }
+
+    fn render_catalog_exercises(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        sync_catalog_list(&self.exercises_list, self.exercises.len());
+        let entity = cx.entity().downgrade();
+        let palette = *p;
+        let body = list(self.exercises_list.clone(), move |ix, _, cx| {
+            entity
+                .update(cx, |this, _cx| this.catalog_exercise_row(ix, &palette))
+                .unwrap_or_else(|_| div().into_any_element())
+        })
+        .size_full();
+        v_flex()
+            .size_full()
+            .child(catalog_header(
+                p,
+                &[
+                    ("", 40.),
+                    ("Exercise", 0.),
+                    ("Unit", 64.),
+                    ("Type Required", 90.),
+                    ("Calories per Unit", 110.),
+                    ("Local", 140.),
+                ],
+            ))
+            .child(crate::table_list::frame(
+                "fit-ex-scroll",
+                &self.exercises_list,
+                body,
+            ))
+    }
+
+    fn render_catalog_types(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        sync_catalog_list(&self.types_list, self.types.len());
+        let entity = cx.entity().downgrade();
+        let palette = *p;
+        let body = list(self.types_list.clone(), move |ix, _, cx| {
+            entity
+                .update(cx, |this, _cx| this.catalog_type_row(ix, &palette))
+                .unwrap_or_else(|_| div().into_any_element())
+        })
+        .size_full();
+        v_flex()
+            .size_full()
+            .child(catalog_header(
+                p,
+                &[
+                    ("", 40.),
+                    ("Exercise", 0.),
+                    ("Exercise Type", 140.),
+                    ("Calories Modifier", 110.),
+                    ("Local", 140.),
+                ],
+            ))
+            .child(crate::table_list::frame(
+                "fit-ty-scroll",
+                &self.types_list,
+                body,
+            ))
+    }
+
+    fn catalog_exercise_row(&self, index: usize, p: &Palette) -> AnyElement {
+        let Some(ex) = self.exercises.get(index) else {
+            return div().into_any_element();
+        };
+        h_flex()
+            .id(("fit-ex-row", index))
+            .w_full()
+            .h(px(CATALOG_ROW_H))
+            .px_2()
+            .items_center()
+            .gap_2()
+            .child(self.thumb(&ex.name, false, 28.))
+            .child(
+                div()
+                    .flex_1()
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(ex.name.clone()),
+            )
+            .child(
+                div()
+                    .w(px(64.))
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(ex.unit.clone()),
+            )
+            .child(
+                div()
+                    .w(px(90.))
+                    .child(Checkbox::new(("fit-ex-req", index)).checked(ex.is_type_required)),
+            )
+            .child(
+                div()
+                    .w(px(110.))
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(format!("{:.1}", ex.calories_per_unit)),
+            )
+            .child(
+                div()
+                    .w(px(140.))
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(ex.name_local.clone()),
+            )
+            .into_any_element()
+    }
+
+    fn catalog_type_row(&self, index: usize, p: &Palette) -> AnyElement {
+        let Some(ty) = self.types.get(index) else {
+            return div().into_any_element();
+        };
+        h_flex()
+            .id(("fit-ty-row", index))
+            .w_full()
+            .h(px(CATALOG_ROW_H))
+            .px_2()
+            .items_center()
+            .gap_2()
+            .child(self.thumb(&ty.exercise_name, false, 28.))
+            .child(
+                div()
+                    .flex_1()
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(ty.exercise_name.clone()),
+            )
+            .child(
+                div()
+                    .w(px(140.))
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(ty.name.clone()),
+            )
+            .child(
+                div()
+                    .w(px(110.))
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(format!("{:.1}", ty.calories_modifier)),
+            )
+            .child(
+                div()
+                    .w(px(140.))
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(ty.name_local.clone()),
+            )
+            .into_any_element()
     }
 
     fn render_weight(
