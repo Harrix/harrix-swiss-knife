@@ -21,20 +21,20 @@ use crate::tray_menu_geom::{
 
 pub const WINDOW_TITLE: &str = "Tray menu";
 
-// Metrics mirror Python `fluent.style.menu_qss` (SPACE_XS=4, SPACE_S=8, SPACE_L=16,
-// menu icon 20). Photoshop overlay: Rust was +2px row pitch, +6px left inset, +41px
-// right — keep the Fluent paddings but drop the extra chrome that inflated the panel.
-const ROW_H: f32 = 24.;
+// Tray rows keep the earlier 16px icons and roomier padding. Matching Fluent
+// `menu_qss` 20px icons on 24px rows made the glyphs larger and the gaps tighter
+// than the Python tray menu actually paints on Windows.
+const ROW_H: f32 = 26.;
 const SEP_H: f32 = 9.;
 const PAD: f32 = 4.;
-const ICON: f32 = 20.;
-const ICON_RASTER: u32 = 40;
+const ICON: f32 = 16.;
+const ICON_RASTER: u32 = 32;
 const MIN_W: f32 = 120.;
-const CHEVRON_W: f32 = 12.;
-const ROW_PL: f32 = 2.;
-const ROW_GAP: f32 = 4.;
-const RIGHT_PAD: f32 = 10.;
-const CHEVRON_SLOT: f32 = 16.;
+const CHEVRON_W: f32 = 16.;
+const ROW_PL: f32 = 8.;
+const ROW_GAP: f32 = 6.;
+const RIGHT_PAD: f32 = 24.;
+const CHEVRON_SLOT: f32 = 28.;
 const FONT_PX: f32 = 13.;
 const CLI_PX: f32 = 9.;
 const OVERLAP: f32 = 6.;
@@ -383,14 +383,12 @@ impl TrayMenuView {
             if TRACKER_LAUNCHERS.contains(&entry.identity_class.as_str()) {
                 action_labels.push("Open in presentation mode".chars().count());
                 action_labels.push("Open all trackers".chars().count());
-                action_labels
-                    .push("Open all trackers in presentation mode".chars().count());
+                action_labels.push("Open all trackers in presentation mode".chars().count());
                 action_rows += 3;
             }
             if entry.cli_available && !entry.cli_copy.is_empty() {
-                action_labels.push(
-                    "Copy CLI command: ".chars().count() + entry.cli_copy.chars().count(),
-                );
+                action_labels
+                    .push("Copy CLI command: ".chars().count() + entry.cli_copy.chars().count());
                 action_rows += 1;
             }
             if !entry.identity_class.is_empty() {
@@ -981,7 +979,7 @@ impl TrayMenuView {
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(FONT_PX))
+            .text_size(px(14.))
             .child(glyph.to_string())
             .into_any_element()
     }
@@ -1012,7 +1010,7 @@ impl TrayMenuView {
             .flex_shrink_0()
             .w_full()
             .pl(px(ROW_PL))
-            .pr(px(10.))
+            .pr(px(8.))
             .rounded(px(4.))
             .flex()
             .items_center()
@@ -1049,7 +1047,7 @@ impl TrayMenuView {
                     .child(
                         div()
                             .absolute()
-                            .left(px(0.))
+                            .left(px(-2.))
                             .top(px(0.))
                             .w(px(ICON))
                             .h(px(ICON))
