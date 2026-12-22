@@ -72,5 +72,9 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
 
 /// Show usage stats for one action (Commands context menu).
 pub fn show_usage_stats(cx: &mut App, class_name: &str) {
+    // Python opens this through `OnShowActionUsageStats`, which increments usage.
+    if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+        crate::native_prefs::record_gui(&globals.project_root(), "OnShowActionUsageStats");
+    }
     crate::dev::open_usage_stats(cx, Some(class_name));
 }

@@ -701,89 +701,99 @@ pub(crate) fn take_presentation_launch(cx: &App, action_id: &str) -> bool {
     globals.pending_presentation.lock().remove(action_id)
 }
 
-pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
+fn record_gui_usage(cx: &App, action_id: &str) {
     if let Some(globals) = cx.try_global::<AppGlobals>() {
         native_prefs::record_gui(&globals.project_root(), action_id);
     }
+}
+
+fn run_native_action(cx: &mut App, action_id: &str) -> bool {
     // Native GPUI windows for apps already ported off the Python UI.
     if action_id == "OnIcons" {
         show_or_open_icons_window(cx);
-        return;
+        return true;
     }
     if action_id == "OnAboutDialog" {
         show_or_open_about_window(cx);
-        return;
+        return true;
     }
     if action_id == "OnFluentGallery" {
         show_or_open_gallery_window(cx);
-        return;
+        return true;
     }
     if action_id == "OnFood" {
         show_or_open_food_window(cx);
-        return;
+        return true;
     }
     if action_id == "OnFitness" {
         show_or_open_fitness_window(cx);
-        return;
+        return true;
     }
     if action_id == "OnHabits" {
         show_or_open_habits_window(cx);
-        return;
+        return true;
     }
     if action_id == "OnFinance" {
         show_or_open_finance_window(cx);
-        return;
+        return true;
     }
     if action_id == "OnGitCommit" {
         show_or_open_git_commit_window(cx);
-        return;
+        return true;
     }
     if action_id == "OnBeatSaber" {
         show_or_open_beat_saber_window(cx);
-        return;
+        return true;
     }
     if action_id == "OnSnippets" {
         toggle_quick_paste(cx);
-        return;
+        return true;
     }
     if action_id == "OnRunMaintenanceChecklist" {
         show_or_open_maintenance_window(cx);
-        return;
+        return true;
     }
     if action_id == "OnQuickLauncher" {
         toggle_quick_launcher(cx);
-        return;
+        return true;
     }
     if images::run(cx, action_id) {
-        return;
+        return true;
     }
     if markdown::run(cx, action_id) {
-        return;
+        return true;
     }
     if python::run(cx, action_id) {
-        return;
+        return true;
     }
     if rust_actions::run(cx, action_id) {
-        return;
+        return true;
     }
     if site::run(cx, action_id) {
-        return;
+        return true;
     }
     if text_actions::run(cx, action_id) {
-        return;
+        return true;
     }
     if vscode_actions::run(cx, action_id) {
-        return;
+        return true;
     }
     if action_id == "OnExit" {
         cx.quit();
-        return;
+        return true;
     }
-    if native_actions::run(cx, action_id) {
+    native_actions::run(cx, action_id)
+}
+
+pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
+    if run_native_action(cx, action_id) {
+        record_gui_usage(cx, action_id);
         return;
     }
     // Python parity: every catalog card still runs. Fall back to the rust_bridge
-    // worker for actions that are not yet implemented natively.
+    // worker for actions that are not yet implemented natively. Python
+    // `ActionBase` records usage after a completed run, so Rust does not
+    // increment here (that would double-count the shared `action_usage.json`).
     let Some(globals) = cx.try_global::<AppGlobals>() else {
         eprintln!("unknown action: {action_id}");
         return;
