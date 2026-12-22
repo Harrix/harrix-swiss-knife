@@ -21,7 +21,7 @@ struct SettingsView {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut nav = v_flex()
             .id("settings-nav")
             .w(px(240.))
@@ -112,7 +112,19 @@ impl Render for SettingsView {
         }
         v_flex()
             .size_full()
-            .child(TitleBar::new().child(self.window_title.clone()))
+            .child(crate::caption_chrome::caption_title_bar().child(
+                crate::caption_chrome::caption_icon_title(
+                    crate::caption_chrome::app_caption_icon_path(cx),
+                    self.window_title.clone(),
+                    self.window_title.clone(),
+                    if Theme::global(cx).is_dark() {
+                        rgb(0xF3_F3_F3).into()
+                    } else {
+                        rgb(0x12_2A_3A).into()
+                    },
+                    window,
+                ),
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -133,7 +145,9 @@ impl Render for SettingsView {
                             .child(
                                 div()
                                     .id("settings-save")
-                                    .tooltip(crate::tooltip::hover("Save this setting to config.json"))
+                                    .tooltip(crate::tooltip::hover(
+                                        "Save this setting to config.json",
+                                    ))
                                     .h(px(32.))
                                     .px_3()
                                     .flex()

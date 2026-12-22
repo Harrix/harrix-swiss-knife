@@ -300,7 +300,7 @@ struct TextDialog {
 }
 
 impl Render for TextDialog {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bg = if self.dark {
             rgb(0x20_20_20)
         } else {
@@ -315,7 +315,11 @@ impl Render for TextDialog {
             .size_full()
             .bg(bg)
             .text_color(text)
-            .child(crate::dialog_chrome::title_bar(self.title.clone()))
+            .child(crate::dialog_chrome::title_bar(
+                self.title.clone(),
+                window,
+                cx,
+            ))
             .child(
                 div()
                     .id("app-menu-text")

@@ -79,7 +79,8 @@ const STEPS: &[Step] = &[
         title: "Upgrade packages (uv)",
         group: "Tools",
         icon: LucideIcon::Boxes,
-        note: "Exits the app, upgrades packages, relaunches (restores checklist when run from here)",
+        note:
+            "Exits the app, upgrades packages, relaunches (restores checklist when run from here)",
         include_in_run_all: false,
     },
     Step {
@@ -258,9 +259,19 @@ pub struct MaintenanceView {
 }
 
 impl MaintenanceView {
-    fn new(caption_icon: PathBuf, project_root: PathBuf, dark: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        caption_icon: PathBuf,
+        project_root: PathBuf,
+        dark: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Theme::change(
-            if dark { ThemeMode::Dark } else { ThemeMode::Light },
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
             Some(window),
             cx,
         );
@@ -270,12 +281,12 @@ impl MaintenanceView {
         });
         crate::fonts::apply_ui_font(cx);
         let show_update_hsk = load_temp_bool(&project_root, SHOW_UPDATE_HSK_KEY).unwrap_or(false);
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(30)).await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_secs(30))
+                .await;
+            if this.update(cx, |_, cx| cx.notify()).is_err() {
+                break;
             }
         })
         .detach();
@@ -330,7 +341,11 @@ impl MaintenanceView {
         crate::run_action_id(cx, class_name);
         self.session_done.insert(class_name);
         self.busy = false;
-        self.progress = format!("Done this session: {}/{}", self.done_count(), self.visible_count());
+        self.progress = format!(
+            "Done this session: {}/{}",
+            self.done_count(),
+            self.visible_count()
+        );
         cx.notify();
     }
 
@@ -341,7 +356,9 @@ impl MaintenanceView {
         let pending: Vec<&'static str> = STEPS
             .iter()
             .filter(|step| {
-                self.listed(step) && step.include_in_run_all && !self.session_done.contains(step.class_name)
+                self.listed(step)
+                    && step.include_in_run_all
+                    && !self.session_done.contains(step.class_name)
             })
             .map(|step| step.class_name)
             .collect();
@@ -368,7 +385,9 @@ impl MaintenanceView {
                     view.session_done.insert(class_name);
                     cx.notify();
                 });
-                cx.background_executor().timer(Duration::from_millis(250)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
             }
             let _ = this.update(cx, |view, cx| {
                 view.busy = false;
@@ -401,6 +420,7 @@ impl MaintenanceView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(
                         "Maintenance checklist - Harrix Swiss Knife",
@@ -513,7 +533,13 @@ impl Render for MaintenanceView {
                         .child(self.progress.clone()),
                 ),
         );
-        let mut groups = v_flex().id("mc-scroll").flex_1().min_h_0().overflow_y_scroll().gap_4().pr_2();
+        let mut groups = v_flex()
+            .id("mc-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap_4()
+            .pr_2();
         let mut current_group = "";
         let mut group = v_flex().gap_2();
         for step in STEPS {
@@ -567,7 +593,11 @@ impl Render for MaintenanceView {
                                     .checked(self.show_update_hsk)
                                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                         this.show_update_hsk = *checked;
-                                        save_temp_bool(&this.project_root, SHOW_UPDATE_HSK_KEY, *checked);
+                                        save_temp_bool(
+                                            &this.project_root,
+                                            SHOW_UPDATE_HSK_KEY,
+                                            *checked,
+                                        );
                                         cx.notify();
                                     })),
                             )
@@ -781,7 +811,10 @@ fn parse_local_stamp(iso_stamp: &str) -> Option<LocalStamp> {
     let date = CivilDate::parse(&raw[..10])?;
     let hour: i32 = raw.get(11..13)?.parse().ok()?;
     let minute: i32 = raw.get(14..16)?.parse().ok()?;
-    let second: i32 = raw.get(17..19).and_then(|text| text.parse().ok()).unwrap_or(0);
+    let second: i32 = raw
+        .get(17..19)
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(0);
     let stamp_offset = parse_offset_minutes(raw).unwrap_or(0);
     let local_offset = local_offset_minutes();
     let mut minutes = days_from_civil(date) as i64 * 24 * 60 + i64::from(hour * 60 + minute);
@@ -804,7 +837,11 @@ fn parse_offset_minutes(raw: &str) -> Option<i32> {
         return Some(0);
     }
     let sign_at = raw.rfind(['+', '-']).filter(|index| *index >= 19)?;
-    let sign = if raw.as_bytes()[sign_at] == b'-' { -1 } else { 1 };
+    let sign = if raw.as_bytes()[sign_at] == b'-' {
+        -1
+    } else {
+        1
+    };
     let rest = &raw[sign_at + 1..];
     let hour: i32 = rest.get(0..2)?.parse().ok()?;
     let minute: i32 = rest.get(3..5).unwrap_or("00").parse().ok()?;
@@ -843,13 +880,20 @@ fn local_offset_minutes() -> i32 {
     {
         let local = win_time(true);
         let utc = win_time(false);
-        let local_min = days_from_civil(CivilDate::new(i32::from(local.year), u32::from(local.month), u32::from(local.day)))
-            as i64
+        let local_min = days_from_civil(CivilDate::new(
+            i32::from(local.year),
+            u32::from(local.month),
+            u32::from(local.day),
+        )) as i64
             * 24
             * 60
             + i64::from(local.hour) * 60
             + i64::from(local.minute);
-        let utc_min = days_from_civil(CivilDate::new(i32::from(utc.year), u32::from(utc.month), u32::from(utc.day))) as i64
+        let utc_min = days_from_civil(CivilDate::new(
+            i32::from(utc.year),
+            u32::from(utc.month),
+            u32::from(utc.day),
+        )) as i64
             * 24
             * 60
             + i64::from(utc.hour) * 60

@@ -19,10 +19,11 @@ use gpui_kit::*;
 
 use crate::soft_calendar::CivilDate;
 use ops::{
-    add_git_root, check_one, commit_selected, commit_years, commits_by_day, day_summary, diff_line_kind,
-    diff_text, discard_paths, ensure_day_cache, file_glyph, filter_suggestions, load_history, load_quick_paste,
-    open_github_desktop, push_branch, rank_suggestions, refresh_known, save_all_clean, scan_all, snippets_db,
-    splitter_sizes, status_line, weekday_mon0, CivilDateKey, CommitDaySummary, DayCounts, RepoStatus,
+    add_git_root, check_one, commit_selected, commit_years, commits_by_day, day_summary,
+    diff_line_kind, diff_text, discard_paths, ensure_day_cache, file_glyph, filter_suggestions,
+    load_history, load_quick_paste, open_github_desktop, push_branch, rank_suggestions,
+    refresh_known, save_all_clean, scan_all, snippets_db, splitter_sizes, status_line,
+    weekday_mon0, CivilDateKey, CommitDaySummary, DayCounts, RepoStatus,
 };
 
 const TITLEBAR_CONTROLS_W: f32 = 138.;
@@ -152,9 +153,19 @@ pub struct GitCommitView {
 }
 
 impl GitCommitView {
-    fn new(caption_icon: PathBuf, project_root: PathBuf, dark: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        caption_icon: PathBuf,
+        project_root: PathBuf,
+        dark: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         Theme::change(
-            if dark { ThemeMode::Dark } else { ThemeMode::Light },
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
             Some(window),
             cx,
         );
@@ -293,7 +304,9 @@ impl GitCommitView {
 
     fn start_refresh_timer(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_secs(30)).await;
+            cx.background_executor()
+                .timer(Duration::from_secs(30))
+                .await;
             let proceed = this
                 .update(cx, |this, _cx| !this.busy && !this.statuses.is_empty())
                 .unwrap_or(false);
@@ -325,7 +338,12 @@ impl GitCommitView {
         .detach();
     }
 
-    fn apply_statuses(&mut self, statuses: Vec<RepoStatus>, announce: bool, cx: &mut Context<Self>) {
+    fn apply_statuses(
+        &mut self,
+        statuses: Vec<RepoStatus>,
+        announce: bool,
+        cx: &mut Context<Self>,
+    ) {
         let had_attention = self.statuses.iter().any(RepoStatus::needs_attention);
         self.statuses = statuses;
         save_all_clean(
@@ -333,10 +351,7 @@ impl GitCommitView {
             !self.statuses.iter().any(RepoStatus::needs_attention),
         );
         self.status = status_line(&self.statuses);
-        if announce
-            && had_attention
-            && !self.statuses.iter().any(RepoStatus::needs_attention)
-        {
+        if announce && had_attention && !self.statuses.iter().any(RepoStatus::needs_attention) {
             self.status = "Nothing left to commit or push".into();
         }
         let keep = self.selected.as_ref().and_then(|path| {
@@ -465,9 +480,15 @@ impl GitCommitView {
         let root = self.project_root.clone();
         self.busy = true;
         self.status = if push_after {
-            format!("Committing and pushing {}…", repo.file_name().unwrap_or_default().to_string_lossy())
+            format!(
+                "Committing and pushing {}…",
+                repo.file_name().unwrap_or_default().to_string_lossy()
+            )
         } else {
-            format!("Committing {}…", repo.file_name().unwrap_or_default().to_string_lossy())
+            format!(
+                "Committing {}…",
+                repo.file_name().unwrap_or_default().to_string_lossy()
+            )
         };
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -507,7 +528,8 @@ impl GitCommitView {
                 match outcome {
                     Ok(detail) => {
                         this.status = detail;
-                        this.subject.update(cx, |input, cx| input.set_value("", window, cx));
+                        this.subject
+                            .update(cx, |input, cx| input.set_value("", window, cx));
                     }
                     Err(err) => this.status = err,
                 }
@@ -528,7 +550,10 @@ impl GitCommitView {
         };
         let root = self.project_root.clone();
         self.busy = true;
-        self.status = format!("Pushing {}…", repo.file_name().unwrap_or_default().to_string_lossy());
+        self.status = format!(
+            "Pushing {}…",
+            repo.file_name().unwrap_or_default().to_string_lossy()
+        );
         cx.notify();
         cx.spawn(async move |this, cx| {
             let outcome = cx
@@ -817,6 +842,7 @@ impl GitCommitView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(
                         "Git commit - Harrix Swiss Knife",
@@ -830,7 +856,11 @@ impl GitCommitView {
                         p.text,
                         p.accent,
                         cx.listener(|this, index: &usize, _, cx| {
-                            this.page = if *index == 0 { Page::Commit } else { Page::Charts };
+                            this.page = if *index == 0 {
+                                Page::Commit
+                            } else {
+                                Page::Charts
+                            };
                             if this.page == Page::Charts {
                                 this.load_charts(false, cx);
                             }
@@ -849,7 +879,10 @@ impl GitCommitView {
 
     fn render_commit_page(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let push_visible = self.statuses.iter().any(|row| row.unpushed > 0 && !row.is_local());
+        let push_visible = self
+            .statuses
+            .iter()
+            .any(|row| row.unpushed > 0 && !row.is_local());
         let is_local = self.current().is_some_and(RepoStatus::is_local);
         let can_commit = self.can_commit(cx);
         let can_push = !self.busy
@@ -857,7 +890,9 @@ impl GitCommitView {
                 .current()
                 .is_some_and(|row| !row.is_local() && row.unpushed > 0);
         let files_empty = self.current().is_none_or(|row| row.files.is_empty());
-        let unpushed_note = self.current().filter(|row| row.files.is_empty() && row.unpushed > 0);
+        let unpushed_note = self
+            .current()
+            .filter(|row| row.files.is_empty() && row.unpushed > 0);
         let push_all_tip = {
             let pushable: Vec<_> = self
                 .statuses
@@ -873,7 +908,11 @@ impl GitCommitView {
                     "repositories"
                 };
                 let commit_total: i32 = pushable.iter().map(|row| row.unpushed).sum();
-                let commit_noun = if commit_total == 1 { "commit" } else { "commits" };
+                let commit_noun = if commit_total == 1 {
+                    "commit"
+                } else {
+                    "commits"
+                };
                 format!(
                     "Push {} {repo_noun} ({commit_total} {commit_noun} not on the remote)",
                     pushable.len()
@@ -1147,11 +1186,18 @@ impl GitCommitView {
             Some(row) if row.is_local() => "Local repositories are not pushed".into(),
             Some(row) if row.unpushed <= 0 => "Nothing to push".into(),
             Some(row) => {
-                let noun = if row.unpushed == 1 { "commit" } else { "commits" };
+                let noun = if row.unpushed == 1 {
+                    "commit"
+                } else {
+                    "commits"
+                };
                 format!("Push {} {noun}", row.unpushed)
             }
         };
-        let files = self.current().map(|row| row.files.clone()).unwrap_or_default();
+        let files = self
+            .current()
+            .map(|row| row.files.clone())
+            .unwrap_or_default();
         let mut file_list = v_flex().w_full();
         for (index, file) in files.iter().enumerate() {
             let checked = self.checked.contains(&file.path);
@@ -1412,7 +1458,11 @@ impl GitCommitView {
     ) -> impl IntoElement {
         let mut body = v_flex().w_full().font_family("JetBrains Mono");
         if let Some(status) = unpushed {
-            let noun = if status.unpushed == 1 { "commit" } else { "commits" };
+            let noun = if status.unpushed == 1 {
+                "commit"
+            } else {
+                "commits"
+            };
             body = body
                 .p_3()
                 .gap_2()
@@ -1539,7 +1589,12 @@ impl GitCommitView {
                     .flex_shrink_0()
                     .h_full()
                     .gap_2()
-                    .child(div().text_sm().text_color(p.text_secondary).child("Repositories"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.text_secondary)
+                            .child("Repositories"),
+                    )
                     .child(radios),
             )
             .child(
@@ -1689,7 +1744,11 @@ impl GitCommitView {
                 } else {
                     p.accent
                 };
-                let ink = if count >= 6 { hexa(0xFF_FF_FF, 0.95) } else { hexa(0x1A_1A_1A, 0.82) };
+                let ink = if count >= 6 {
+                    hexa(0xFF_FF_FF, 0.95)
+                } else {
+                    hexa(0x1A_1A_1A, 0.82)
+                };
                 col = col.child(
                     div()
                         .size(px(16.))
@@ -1746,7 +1805,12 @@ impl GitCommitView {
             .border_1()
             .border_color(p.border)
             .bg(p.tile_bg)
-            .child(v_flex().gap_1().child(months).child(h_flex().gap_2().child(days).child(weeks)))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(months)
+                    .child(h_flex().gap_2().child(days).child(weeks)),
+            )
     }
 
     fn render_timeline(&self, start: CivilDate, end: CivilDate, p: &Palette) -> impl IntoElement {
@@ -1779,7 +1843,13 @@ impl GitCommitView {
             cursor = span_end.add_days(1);
         }
         let max = bars.iter().copied().max().unwrap_or(1).max(1) as f32;
-        let mut row = h_flex().flex_1().min_w_0().w_full().h(px(220.)).gap_1().items_end();
+        let mut row = h_flex()
+            .flex_1()
+            .min_w_0()
+            .w_full()
+            .h(px(220.))
+            .gap_1()
+            .items_end();
         for (index, total) in bars.iter().enumerate() {
             let height = 4. + 200. * (*total as f32 / max);
             row = row.child(
@@ -1819,7 +1889,12 @@ impl GitCommitView {
                                 v_flex()
                                     .h(px(220.))
                                     .justify_between()
-                                    .child(div().text_xs().text_color(p.text_secondary).child(format!("{:.0}", max)))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(p.text_secondary)
+                                            .child(format!("{:.0}", max)),
+                                    )
                                     .child(div().text_xs().text_color(p.text_secondary).child("0")),
                             )
                             .child(row),
@@ -1882,7 +1957,12 @@ fn day_card(caption: &str, counts: &DayCounts, today: bool, p: &Palette) -> impl
                 .gap_1()
                 .items_center()
                 .child(Icon::new(LucideIcon::GitCommitHorizontal).text_color(p.text_secondary))
-                .child(div().text_xs().text_color(p.text_secondary).child(caption.to_string())),
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .child(caption.to_string()),
+                ),
         )
         .child(
             div()
@@ -1903,7 +1983,12 @@ fn day_card(caption: &str, counts: &DayCounts, today: bool, p: &Palette) -> impl
 fn metric(label: &str, value: i32, p: &Palette) -> impl IntoElement {
     v_flex()
         .gap_1()
-        .child(div().text_xs().text_color(p.text_secondary).child(label.to_string()))
+        .child(
+            div()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(label.to_string()),
+        )
         .child(
             div()
                 .text_lg()
@@ -1930,7 +2015,11 @@ fn month_abbr(month: u32) -> &'static str {
     }
 }
 
-fn period_stats(counts: &HashMap<CivilDateKey, i32>, start: CivilDate, end: CivilDate) -> (i32, i32, i32, i32) {
+fn period_stats(
+    counts: &HashMap<CivilDateKey, i32>,
+    start: CivilDate,
+    end: CivilDate,
+) -> (i32, i32, i32, i32) {
     let today = CivilDate::today();
     let last = if ops::date_key_cmp(end, today) == std::cmp::Ordering::Greater {
         today

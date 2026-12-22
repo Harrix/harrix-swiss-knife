@@ -147,7 +147,7 @@ impl EditorView {
 }
 
 impl Render for EditorView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bg = if self.dark {
             rgb(0x20_20_20)
         } else {
@@ -173,7 +173,11 @@ impl Render for EditorView {
             .size_full()
             .bg(bg)
             .text_color(text)
-            .child(crate::dialog_chrome::title_bar("Edit dumbbell weights"))
+            .child(crate::dialog_chrome::title_bar(
+                "Edit dumbbell weights",
+                window,
+                cx,
+            ))
             .child(
                 v_flex()
                     .flex_1()

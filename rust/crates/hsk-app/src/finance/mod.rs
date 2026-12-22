@@ -20,9 +20,9 @@ use format::{
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
@@ -742,13 +742,11 @@ impl FinanceView {
                 cx,
                 window,
                 "Finance tracker",
-                crate::app_menu::tracker_shortcuts(&[
-                    (
-                        "Receipt",
-                        "Ctrl+V",
-                        "Paste clipboard image into Add with AI when no form field is focused",
-                    ),
-                ]),
+                crate::app_menu::tracker_shortcuts(&[(
+                    "Receipt",
+                    "Ctrl+V",
+                    "Paste clipboard image into Add with AI when no form field is focused",
+                )]),
                 |this: &Self| this.dark,
             ),
             _keys: {
@@ -835,12 +833,18 @@ impl FinanceView {
             1 => crate::splitter::save_sizes(
                 &self.project_root,
                 "finance_accounts_splitter_sizes_v1",
-                &[self.accounts_w, (viewport - self.accounts_w - 24.).max(400.)],
+                &[
+                    self.accounts_w,
+                    (viewport - self.accounts_w - 24.).max(400.),
+                ],
             ),
             2 => crate::splitter::save_sizes(
                 &self.project_root,
                 "finance_exchange_splitter_sizes_v2",
-                &[self.exchange_w, (viewport - self.exchange_w - 24.).max(400.)],
+                &[
+                    self.exchange_w,
+                    (viewport - self.exchange_w - 24.).max(400.),
+                ],
             ),
             3 => crate::splitter::save_sizes(
                 &self.project_root,
@@ -1516,7 +1520,9 @@ impl FinanceView {
                     "Average Monthly Income".into(),
                     "Annual Income".into(),
                 ];
-                for (year, income, _) in db.yearly_income_expense(self.default_id).unwrap_or_default()
+                for (year, income, _) in db
+                    .yearly_income_expense(self.default_id)
+                    .unwrap_or_default()
                 {
                     self.report_rows.push(vec![
                         year,
@@ -2169,6 +2175,7 @@ impl FinanceView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(
                         if self.presentation_mode {
@@ -2419,16 +2426,14 @@ impl FinanceView {
                                             .text_color(p.text_secondary)
                                             .child("Date:"),
                                     )
-                                    .child(
-                                        div().flex_1().min_w_0().child(self.date_field(
-                                            "fin-date",
-                                            DateTarget::Entry,
-                                            &self.date_input,
-                                            window,
-                                            p,
-                                            cx,
-                                        )),
-                                    ),
+                                    .child(div().flex_1().min_w_0().child(self.date_field(
+                                        "fin-date",
+                                        DateTarget::Entry,
+                                        &self.date_input,
+                                        window,
+                                        p,
+                                        cx,
+                                    ))),
                             )
                             .child(Self::labeled(
                                 "Tags:",
@@ -2476,9 +2481,9 @@ impl FinanceView {
                                     .text_sm()
                                     .text_color(p.text_secondary)
                                     .id("fin-receipt")
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| this.paste_receipt(cx)))
-                            .child("Attach receipt · Ctrl+V"),
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| this.paste_receipt(cx)))
+                                    .child("Attach receipt · Ctrl+V"),
                             ),
                     )
                     .child(
@@ -2581,15 +2586,18 @@ impl FinanceView {
                     .gap_2()
                     .items_center()
                     .child(
-                        div().id("fin-search").flex_1().child(crate::field_chrome::wrap_fill_tip(
-                            &self.search_input,
-                            window,
-                            cx,
-                            Input::new(&self.search_input)
-                                .prefix(crate::field_chrome::search_prefix(cx)),
-                            Some("Filters the Description column only"),
-                            "Clear filter",
-                        )),
+                        div()
+                            .id("fin-search")
+                            .flex_1()
+                            .child(crate::field_chrome::wrap_fill_tip(
+                                &self.search_input,
+                                window,
+                                cx,
+                                Input::new(&self.search_input)
+                                    .prefix(crate::field_chrome::search_prefix(cx)),
+                                Some("Filters the Description column only"),
+                                "Clear filter",
+                            )),
                     )
                     .child(
                         Button::new("fin-filter")
@@ -2704,7 +2712,11 @@ impl FinanceView {
         v_flex()
             .size_full()
             .child(self.tx_table_header(p))
-            .child(crate::table_list::frame("fin-tx-table", &self.tx_list, body))
+            .child(crate::table_list::frame(
+                "fin-tx-table",
+                &self.tx_list,
+                body,
+            ))
     }
 
     fn render_tx_item(&self, ix: usize, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -2901,19 +2913,15 @@ impl FinanceView {
             })
             .context_menu({
                 move |menu, _, _| {
-                    menu.item(
-                        PopupMenuItem::new("Save")
-                            .icon(LucideIcon::Save)
-                            .on_click({
-                                let view = view.clone();
-                                move |_, _, cx| {
-                                    let _ = view.update(cx, |this, cx| {
-                                        this.selected_tx = Some(id);
-                                        this.save_selected_tx(cx);
-                                    });
-                                }
-                            }),
-                    )
+                    menu.item(PopupMenuItem::new("Save").icon(LucideIcon::Save).on_click({
+                        let view = view.clone();
+                        move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.selected_tx = Some(id);
+                                this.save_selected_tx(cx);
+                            });
+                        }
+                    }))
                     .item(
                         PopupMenuItem::new("Delete")
                             .icon(LucideIcon::Trash)
@@ -3122,7 +3130,9 @@ impl FinanceView {
                         Button::new("fin-del-account")
                             .icon(LucideIcon::Trash)
                             .label("Delete Account")
-                            .on_click(cx.listener(|this, _, _, cx| this.delete_selected_account(cx))),
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.delete_selected_account(cx)),
+                            ),
                     ),
             )
             .child(
@@ -3139,7 +3149,9 @@ impl FinanceView {
                     .child(crate::scroll_pane::vertical(
                         "fin-accounts",
                         &self.accounts_scroll,
-                        v_flex().w_full().children(self.accounts.iter().map(|account| {
+                        v_flex()
+                            .w_full()
+                            .children(self.accounts.iter().map(|account| {
                                 let selected = self.selected_account == Some(account.id);
                                 let band = if account.is_cash {
                                     p.hover
@@ -3207,8 +3219,7 @@ impl FinanceView {
                                             .child(if account.is_cash { "💵" } else { "💳" }),
                                     )
                             })),
-                        ),
-                    ),
+                    )),
             )
             .child(crate::splitter::handle(
                 "fin-acc-h0",
@@ -3248,98 +3259,114 @@ impl FinanceView {
                 }),
             )
             .child(
-                v_flex().w(px(left)).flex_shrink_0().h_full().child(Self::group(
-                    "Currency Exchange",
-                    p,
-                    v_flex()
-                        .gap_2()
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(div().w(px(90.)).text_sm().child("From:"))
-                                .child(div().flex_1().child(Select::new(&self.exchange_from)))
-                                .child(
-                                    div()
-                                        .w(px(120.))
-                                        .child(NumberInput::new(&self.exchange_from_amount)),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(div().w(px(90.)).text_sm().child("To:"))
-                                .child(div().flex_1().child(Select::new(&self.exchange_to)))
-                                .child(
-                                    div()
-                                        .w(px(120.))
-                                        .child(NumberInput::new(&self.exchange_to_amount)),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(div().w(px(90.)).text_sm().child("Rate:"))
-                                .child(div().flex_1().child(NumberInput::new(&self.exchange_rate)))
-                                .child(Button::new("fin-calc-to").icon(LucideIcon::Calculator).label("Calculate to").tooltip("Set To = From * Rate").on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.calculate_exchange_to(window, cx);
-                                    }),
-                                )),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(div().w(px(90.)).text_sm().child("Fee:"))
-                                .child(div().flex_1().child(NumberInput::new(&self.exchange_fee)))
-                                .child(
-                                    Button::new("fin-calc-fee").icon(LucideIcon::Percent).label("Calculate Fee").on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.calculate_fee(window, cx);
-                                        }),
+                v_flex()
+                    .w(px(left))
+                    .flex_shrink_0()
+                    .h_full()
+                    .child(Self::group(
+                        "Currency Exchange",
+                        p,
+                        v_flex()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().w(px(90.)).text_sm().child("From:"))
+                                    .child(div().flex_1().child(Select::new(&self.exchange_from)))
+                                    .child(
+                                        div()
+                                            .w(px(120.))
+                                            .child(NumberInput::new(&self.exchange_from_amount)),
                                     ),
-                                ),
-                        )
-                        .child(Self::labeled(
-                            "Description:",
-                            crate::field_chrome::wrap(
-                                &self.exchange_desc,
-                                window,
-                                cx,
-                                Input::new(&self.exchange_desc),
-                            ),
-                            p,
-                        ))
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(div().w(px(90.)).text_sm().child("Date:"))
-                                .child(self.date_field(
-                                    "fin-ex-date",
-                                    DateTarget::Exchange,
-                                    &self.exchange_date,
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().w(px(90.)).text_sm().child("To:"))
+                                    .child(div().flex_1().child(Select::new(&self.exchange_to)))
+                                    .child(
+                                        div()
+                                            .w(px(120.))
+                                            .child(NumberInput::new(&self.exchange_to_amount)),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().w(px(90.)).text_sm().child("Rate:"))
+                                    .child(
+                                        div().flex_1().child(NumberInput::new(&self.exchange_rate)),
+                                    )
+                                    .child(
+                                        Button::new("fin-calc-to")
+                                            .icon(LucideIcon::Calculator)
+                                            .label("Calculate to")
+                                            .tooltip("Set To = From * Rate")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.calculate_exchange_to(window, cx);
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().w(px(90.)).text_sm().child("Fee:"))
+                                    .child(
+                                        div().flex_1().child(NumberInput::new(&self.exchange_fee)),
+                                    )
+                                    .child(
+                                        Button::new("fin-calc-fee")
+                                            .icon(LucideIcon::Percent)
+                                            .label("Calculate Fee")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.calculate_fee(window, cx);
+                                            })),
+                                    ),
+                            )
+                            .child(Self::labeled(
+                                "Description:",
+                                crate::field_chrome::wrap(
+                                    &self.exchange_desc,
                                     window,
-                                    p,
                                     cx,
-                                )),
-                        )
-                        .child(
-                            Button::new("fin-add-ex")
-                                .primary()
-                                .icon(LucideIcon::Plus)
-                                .label("Add Exchange")
-                                .on_click(cx.listener(|this, _, _, cx| this.add_exchange(cx))),
-                        )
-                        .child(Button::new("fin-del-ex").icon(LucideIcon::Trash).label("Delete Exchange").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.delete_selected_exchange(cx);
-                            }),
-                        )),
-                )),
+                                    Input::new(&self.exchange_desc),
+                                ),
+                                p,
+                            ))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().w(px(90.)).text_sm().child("Date:"))
+                                    .child(self.date_field(
+                                        "fin-ex-date",
+                                        DateTarget::Exchange,
+                                        &self.exchange_date,
+                                        window,
+                                        p,
+                                        cx,
+                                    )),
+                            )
+                            .child(
+                                Button::new("fin-add-ex")
+                                    .primary()
+                                    .icon(LucideIcon::Plus)
+                                    .label("Add Exchange")
+                                    .on_click(cx.listener(|this, _, _, cx| this.add_exchange(cx))),
+                            )
+                            .child(
+                                Button::new("fin-del-ex")
+                                    .icon(LucideIcon::Trash)
+                                    .label("Delete Exchange")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.delete_selected_exchange(cx);
+                                    })),
+                            ),
+                    )),
             )
             .child(crate::splitter::handle(
                 "fin-ex-h0",
@@ -3380,72 +3407,66 @@ impl FinanceView {
                         "fin-exchanges",
                         &self.exchanges_scroll,
                         v_flex().w_full().children(self.exchanges.iter().map(|row| {
-                                let loss = self.exchange_loss(row, Some(row.date.as_str()));
-                                let today_loss = self.exchange_loss(row, None);
-                                let exchange_id = row.id;
-                                let selected = self.selected_exchange == Some(exchange_id);
-                                h_flex()
-                                    .id(format!("fin-ex-{}", row.id))
-                                    .w_full()
-                                    .px_2()
-                                    .py_1()
-                                    .gap_2()
-                                    .cursor_pointer()
-                                    .when(selected, |el| {
-                                        el.bg(p.selection).border_1().border_color(p.accent)
-                                    })
-                                    .when(!selected, |el| el.hover(|s| s.bg(p.hover)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.selected_exchange = Some(exchange_id);
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        div()
-                                            .w(px(48.))
-                                            .text_xs()
-                                            .text_color(p.text_secondary)
-                                            .child(row.id.to_string()),
-                                    )
-                                    .child(div().flex_1().text_sm().child(row.from_code.clone()))
-                                    .child(div().flex_1().text_sm().child(row.to_code.clone()))
-                                    .child(div().flex_1().text_sm().child(format_amount(
-                                        minor_to_major(row.amount_from_minor, row.from_subdivision),
-                                        true,
-                                        2,
-                                    )))
-                                    .child(div().flex_1().text_sm().child(format_amount(
-                                        minor_to_major(row.amount_to_minor, row.to_subdivision),
-                                        true,
-                                        2,
-                                    )))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .text_sm()
-                                            .child(format_amount(row.rate, true, 4)),
-                                    )
-                                    .child(div().flex_1().text_sm().child(format_amount(
-                                        minor_to_major(row.fee_minor, row.from_subdivision),
-                                        true,
-                                        2,
-                                    )))
-                                    .child(div().flex_1().text_sm().child(row.date.clone()))
-                                    .child(div().flex_1().text_sm().child(row.description.clone()))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .text_sm()
-                                            .child(format_amount(loss, true, 2)),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .text_sm()
-                                            .child(format_amount(today_loss, true, 2)),
-                                    )
-                            })),
-                        ),
-                    ),
+                            let loss = self.exchange_loss(row, Some(row.date.as_str()));
+                            let today_loss = self.exchange_loss(row, None);
+                            let exchange_id = row.id;
+                            let selected = self.selected_exchange == Some(exchange_id);
+                            h_flex()
+                                .id(format!("fin-ex-{}", row.id))
+                                .w_full()
+                                .px_2()
+                                .py_1()
+                                .gap_2()
+                                .cursor_pointer()
+                                .when(selected, |el| {
+                                    el.bg(p.selection).border_1().border_color(p.accent)
+                                })
+                                .when(!selected, |el| el.hover(|s| s.bg(p.hover)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.selected_exchange = Some(exchange_id);
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .w(px(48.))
+                                        .text_xs()
+                                        .text_color(p.text_secondary)
+                                        .child(row.id.to_string()),
+                                )
+                                .child(div().flex_1().text_sm().child(row.from_code.clone()))
+                                .child(div().flex_1().text_sm().child(row.to_code.clone()))
+                                .child(div().flex_1().text_sm().child(format_amount(
+                                    minor_to_major(row.amount_from_minor, row.from_subdivision),
+                                    true,
+                                    2,
+                                )))
+                                .child(div().flex_1().text_sm().child(format_amount(
+                                    minor_to_major(row.amount_to_minor, row.to_subdivision),
+                                    true,
+                                    2,
+                                )))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_sm()
+                                        .child(format_amount(row.rate, true, 4)),
+                                )
+                                .child(div().flex_1().text_sm().child(format_amount(
+                                    minor_to_major(row.fee_minor, row.from_subdivision),
+                                    true,
+                                    2,
+                                )))
+                                .child(div().flex_1().text_sm().child(row.date.clone()))
+                                .child(div().flex_1().text_sm().child(row.description.clone()))
+                                .child(div().flex_1().text_sm().child(format_amount(loss, true, 2)))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_sm()
+                                        .child(format_amount(today_loss, true, 2)),
+                                )
+                        })),
+                    )),
             )
     }
 
@@ -3533,8 +3554,10 @@ impl FinanceView {
                                     )
                                     .child(div().text_sm().child("days"))
                                     .child(
-                                        Button::new("fin-rates-delete").icon(LucideIcon::Trash).label("Delete").on_click(
-                                            cx.listener(|this, _, _, cx| {
+                                        Button::new("fin-rates-delete")
+                                            .icon(LucideIcon::Trash)
+                                            .label("Delete")
+                                            .on_click(cx.listener(|this, _, _, cx| {
                                                 let days = this
                                                     .rate_days
                                                     .read(cx)
@@ -3546,8 +3569,7 @@ impl FinanceView {
                                                 }
                                                 this.reload_rates(cx);
                                                 cx.notify();
-                                            }),
-                                        ),
+                                            })),
                                     ),
                             )
                             .child(
@@ -3569,8 +3591,10 @@ impl FinanceView {
                                             .child(NumberInput::new(&self.rate_update_value)),
                                     )
                                     .child(
-                                        Button::new("fin-rate-save").icon(LucideIcon::Pencil).label("Update Rate").on_click(
-                                            cx.listener(|this, _, _, cx| {
+                                        Button::new("fin-rate-save")
+                                            .icon(LucideIcon::Pencil)
+                                            .label("Update Rate")
+                                            .on_click(cx.listener(|this, _, _, cx| {
                                                 let code =
                                                     Self::selected_text(&this.rates_currency, cx);
                                                 let date = this
@@ -3589,8 +3613,7 @@ impl FinanceView {
                                                 }
                                                 this.reload_rates(cx);
                                                 cx.notify();
-                                            }),
-                                        ),
+                                            })),
                                     ),
                             ),
                     ))
@@ -3671,49 +3694,58 @@ impl FinanceView {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(Button::new("fin-rates-month").icon(LucideIcon::Calendar).label("Last Month").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    let today = CivilDate::today();
-                                    this.rates_from.update(cx, |s, cx| {
-                                        s.set_value(today.add_months(-1).format(), window, cx)
-                                    });
-                                    this.rates_to.update(cx, |s, cx| {
-                                        s.set_value(today.format(), window, cx)
-                                    });
-                                    this.reload_rates(cx);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(Button::new("fin-rates-year").icon(LucideIcon::CalendarRange).label("Last Year").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    let today = CivilDate::today();
-                                    this.rates_from.update(cx, |s, cx| {
-                                        s.set_value(today.add_months(-12).format(), window, cx)
-                                    });
-                                    this.rates_to.update(cx, |s, cx| {
-                                        s.set_value(today.format(), window, cx)
-                                    });
-                                    this.reload_rates(cx);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(Button::new("fin-rates-all").icon(LucideIcon::Infinity).label("All Time").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    let today = CivilDate::today();
-                                    let from = this
-                                        .db
-                                        .as_ref()
-                                        .and_then(|db| db.earliest_rate_date().ok().flatten())
-                                        .unwrap_or_else(|| today.format());
-                                    this.rates_from
-                                        .update(cx, |s, cx| s.set_value(from, window, cx));
-                                    this.rates_to.update(cx, |s, cx| {
-                                        s.set_value(today.format(), window, cx)
-                                    });
-                                    this.reload_rates(cx);
-                                    cx.notify();
-                                }),
-                            )),
+                            .child(
+                                Button::new("fin-rates-month")
+                                    .icon(LucideIcon::Calendar)
+                                    .label("Last Month")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let today = CivilDate::today();
+                                        this.rates_from.update(cx, |s, cx| {
+                                            s.set_value(today.add_months(-1).format(), window, cx)
+                                        });
+                                        this.rates_to.update(cx, |s, cx| {
+                                            s.set_value(today.format(), window, cx)
+                                        });
+                                        this.reload_rates(cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("fin-rates-year")
+                                    .icon(LucideIcon::CalendarRange)
+                                    .label("Last Year")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let today = CivilDate::today();
+                                        this.rates_from.update(cx, |s, cx| {
+                                            s.set_value(today.add_months(-12).format(), window, cx)
+                                        });
+                                        this.rates_to.update(cx, |s, cx| {
+                                            s.set_value(today.format(), window, cx)
+                                        });
+                                        this.reload_rates(cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("fin-rates-all")
+                                    .icon(LucideIcon::Infinity)
+                                    .label("All Time")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let today = CivilDate::today();
+                                        let from = this
+                                            .db
+                                            .as_ref()
+                                            .and_then(|db| db.earliest_rate_date().ok().flatten())
+                                            .unwrap_or_else(|| today.format());
+                                        this.rates_from
+                                            .update(cx, |s, cx| s.set_value(from, window, cx));
+                                        this.rates_to.update(cx, |s, cx| {
+                                            s.set_value(today.format(), window, cx)
+                                        });
+                                        this.reload_rates(cx);
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .child(self.render_series_chart(
                         &chart_title,
@@ -3726,34 +3758,33 @@ impl FinanceView {
                         "fin-rates-table",
                         &self.rates_scroll,
                         v_flex().w_full().children(self.rates.iter().map(|row| {
-                                let id = row.id;
-                                let selected = self.selected_rate == Some(id);
-                                h_flex()
-                                    .id(format!("fin-rate-{id}"))
-                                    .w_full()
-                                    .px_2()
-                                    .py_1()
-                                    .gap_2()
-                                    .cursor_pointer()
-                                    .when(selected, |el| {
-                                        el.bg(p.selection).border_1().border_color(p.accent)
-                                    })
-                                    .when(!selected, |el| el.hover(|s| s.bg(p.hover)))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.select_rate_row(id, window, cx);
-                                    }))
-                                    .child(div().w(px(48.)).text_sm().child(row.to_code.clone()))
-                                    .child(div().w(px(48.)).text_sm().child(row.from_code.clone()))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .text_sm()
-                                            .child(format!("{:.6}", display_rate(row.rate))),
-                                    )
-                                    .child(div().w(px(100.)).text_sm().child(row.date.clone()))
-                            })),
-                        ),
-                    ),
+                            let id = row.id;
+                            let selected = self.selected_rate == Some(id);
+                            h_flex()
+                                .id(format!("fin-rate-{id}"))
+                                .w_full()
+                                .px_2()
+                                .py_1()
+                                .gap_2()
+                                .cursor_pointer()
+                                .when(selected, |el| {
+                                    el.bg(p.selection).border_1().border_color(p.accent)
+                                })
+                                .when(!selected, |el| el.hover(|s| s.bg(p.hover)))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.select_rate_row(id, window, cx);
+                                }))
+                                .child(div().w(px(48.)).text_sm().child(row.to_code.clone()))
+                                .child(div().w(px(48.)).text_sm().child(row.from_code.clone()))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_sm()
+                                        .child(format!("{:.6}", display_rate(row.rate))),
+                                )
+                                .child(div().w(px(100.)).text_sm().child(row.date.clone()))
+                        })),
+                    )),
             )
     }
 
@@ -3805,21 +3836,30 @@ impl FinanceView {
                         h_flex()
                             .gap_1()
                             .flex_wrap()
-                            .child(Button::new("fin-cat-all").icon(LucideIcon::SquareCheck).label("Select All").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.chart_categories =
-                                        this.categories.iter().map(|c| c.name.clone()).collect();
-                                    this.reload_chart(cx);
-                                    cx.notify();
-                                }),
-                            ))
-                            .child(Button::new("fin-cat-none").icon(LucideIcon::Square).label("Deselect All").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.chart_categories.clear();
-                                    this.reload_chart(cx);
-                                    cx.notify();
-                                }),
-                            ))
+                            .child(
+                                Button::new("fin-cat-all")
+                                    .icon(LucideIcon::SquareCheck)
+                                    .label("Select All")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.chart_categories = this
+                                            .categories
+                                            .iter()
+                                            .map(|c| c.name.clone())
+                                            .collect();
+                                        this.reload_chart(cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("fin-cat-none")
+                                    .icon(LucideIcon::Square)
+                                    .label("Deselect All")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.chart_categories.clear();
+                                        this.reload_chart(cx);
+                                        cx.notify();
+                                    })),
+                            )
                             .child(
                                 Button::new("fin-cat-exp")
                                     .icon(LucideIcon::BanknoteArrowDown)
@@ -3852,7 +3892,9 @@ impl FinanceView {
                     .child(crate::scroll_pane::vertical(
                         "fin-chart-cats",
                         &self.chart_categories_scroll,
-                        v_flex().w_full().children(self.categories.iter().map(|category| {
+                        v_flex()
+                            .w_full()
+                            .children(self.categories.iter().map(|category| {
                                 let name = category.name.clone();
                                 let checked = self.chart_categories.contains(&name);
                                 Checkbox::new(format!("fin-chart-cat-{}", category.id))
@@ -3868,8 +3910,7 @@ impl FinanceView {
                                         cx.notify();
                                     }))
                             })),
-                        ),
-                    ),
+                    )),
             )
             .child(crate::splitter::handle(
                 "fin-charts-h0",
@@ -4120,32 +4161,34 @@ impl FinanceView {
                 }),
             ))
             .child(
-                v_flex().flex_1().min_w_0().h_full().child(
-                    crate::scroll_pane::both(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(crate::scroll_pane::both(
                         "fin-report-scroll",
                         &self.report_scroll,
                         v_flex()
                             .min_w(px((self.report_headers.len().max(1) as f32) * 108.))
                             .child(self.report_table_header(p))
                             .children(self.report_rows.iter().enumerate().map(|(i, row)| {
-                                    h_flex()
-                                        .id(format!("fin-report-row-{i}"))
-                                        .px_2()
-                                        .py_1()
-                                        .gap_2()
-                                        .children(row.iter().map(|cell| {
-                                            div()
-                                                .w(px(100.))
-                                                .flex_shrink_0()
-                                                .overflow_hidden()
-                                                .whitespace_nowrap()
-                                                .text_sm()
-                                                .text_color(p.text)
-                                                .child(cell.clone())
-                                        }))
+                                h_flex()
+                                    .id(format!("fin-report-row-{i}"))
+                                    .px_2()
+                                    .py_1()
+                                    .gap_2()
+                                    .children(row.iter().map(|cell| {
+                                        div()
+                                            .w(px(100.))
+                                            .flex_shrink_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_sm()
+                                            .text_color(p.text)
+                                            .child(cell.clone())
+                                    }))
                             })),
-                    ),
-                ),
+                    )),
             )
     }
 
@@ -4347,7 +4390,8 @@ impl FinanceView {
             return;
         };
         let description = self.description_input.read(cx).value().to_string();
-        let amount = parse_amount(&self.amount_input.read(cx).value()).unwrap_or(row.amount_major());
+        let amount =
+            parse_amount(&self.amount_input.read(cx).value()).unwrap_or(row.amount_major());
         let date = self.date_input.read(cx).value().to_string();
         let tag = self.tag_input.read(cx).value().to_string();
         let category_name = self
@@ -4369,7 +4413,15 @@ impl FinanceView {
             .flatten()
             .map(|c| c.id)
             .unwrap_or(row.currency_id);
-        match db.update_transaction(id, amount, &description, category_id, currency_id, &date, &tag) {
+        match db.update_transaction(
+            id,
+            amount,
+            &description,
+            category_id,
+            currency_id,
+            &date,
+            &tag,
+        ) {
             Ok(()) => self.status = "Transaction updated".into(),
             Err(err) => self.status = format!("Update failed: {err:#}"),
         }
@@ -4497,13 +4549,15 @@ impl FinanceView {
         let mut journal: HashMap<i64, i64> = HashMap::new();
         let mut accounting_hist = 0.0;
         let mut accounting_latest = 0.0;
-        for (amount, currency_id, category_type, date, _) in db.all_transactions_raw().unwrap_or_default()
+        for (amount, currency_id, category_type, date, _) in
+            db.all_transactions_raw().unwrap_or_default()
         {
             let signed = if category_type == 0 { -amount } else { amount };
             *journal.entry(currency_id).or_insert(0) += signed;
             let currency = db.currency_by_id(currency_id).ok().flatten();
             let subdivision = currency.as_ref().map(|c| c.subdivision).unwrap_or(100);
-            let major = minor_to_major(amount, subdivision) * if category_type == 0 { -1.0 } else { 1.0 };
+            let major =
+                minor_to_major(amount, subdivision) * if category_type == 0 { -1.0 } else { 1.0 };
             let hist = convert_to_default(db, currency_id, &date, major, self.default_id);
             let latest = convert_to_default(db, currency_id, &today, major, self.default_id);
             accounting_hist += hist;
@@ -4514,7 +4568,8 @@ impl FinanceView {
                 db.currency_by_code(&exchange.from_code),
                 db.currency_by_code(&exchange.to_code),
             ) {
-                *journal.entry(from.id).or_insert(0) -= exchange.amount_from_minor + exchange.fee_minor;
+                *journal.entry(from.id).or_insert(0) -=
+                    exchange.amount_from_minor + exchange.fee_minor;
                 *journal.entry(to.id).or_insert(0) += exchange.amount_to_minor;
             }
         }
@@ -4639,7 +4694,12 @@ impl FinanceView {
         self.status = "Add with AI…".into();
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let paths = rx.await.ok().and_then(Result::ok).flatten().unwrap_or_default();
+            let paths = rx
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .unwrap_or_default();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
@@ -4711,7 +4771,11 @@ impl FinanceView {
         self.add_with_ai(cx);
     }
 
-    pub(crate) fn add_with_ai_images(&mut self, cx: &mut Context<Self>, images: Vec<(Vec<u8>, String)>) {
+    pub(crate) fn add_with_ai_images(
+        &mut self,
+        cx: &mut Context<Self>,
+        images: Vec<(Vec<u8>, String)>,
+    ) {
         let root = self.project_root.clone();
         let date = CivilDate::today().format();
         self.status = "Add with AI…".into();
@@ -4776,7 +4840,14 @@ impl FinanceView {
                             .or_else(|| db.add_category(&row[1], 0).ok())
                             .unwrap_or(0);
                         if db
-                            .add_transaction(amount, &row[0], category_id, self.default_id, date, "")
+                            .add_transaction(
+                                amount,
+                                &row[0],
+                                category_id,
+                                self.default_id,
+                                date,
+                                "",
+                            )
                             .is_ok()
                         {
                             added += 1;
@@ -4844,7 +4915,12 @@ impl FinanceView {
         }
     }
 
-    fn set_presentation_mode(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_presentation_mode(
+        &mut self,
+        enabled: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if enabled == self.presentation_mode {
             return;
         }
@@ -4890,32 +4966,38 @@ impl FinanceView {
         lines.push("To add a category, type expense:Name or income:Name.".into());
         crate::app_menu::show_text_dialog(cx, self.dark, "Categories", &lines.join("\n"));
         let view = cx.entity();
-        crate::text_result::prompt_text(cx, self.dark, "Add category", "expense:", move |cx, text| {
-            let text = text.trim().to_string();
-            if text.is_empty() || text == "expense:" {
-                return;
-            }
-            let (kind, name) = if let Some(rest) = text.strip_prefix("income:") {
-                (1, rest.trim())
-            } else if let Some(rest) = text.strip_prefix("expense:") {
-                (0, rest.trim())
-            } else {
-                (0, text.as_str())
-            };
-            if name.is_empty() {
-                return;
-            }
-            let _ = view.update(cx, |this, cx| {
-                if let Some(db) = this.db.as_ref() {
-                    let _ = db.add_category(name, kind);
-                    this.categories = db.categories().unwrap_or_default();
-                    this.expense_categories = db.categories_by_type(0).unwrap_or_default();
-                    this.income_categories = db.categories_by_type(1).unwrap_or_default();
+        crate::text_result::prompt_text(
+            cx,
+            self.dark,
+            "Add category",
+            "expense:",
+            move |cx, text| {
+                let text = text.trim().to_string();
+                if text.is_empty() || text == "expense:" {
+                    return;
                 }
-                this.status = format!("Added category {name}");
-                cx.notify();
-            });
-        });
+                let (kind, name) = if let Some(rest) = text.strip_prefix("income:") {
+                    (1, rest.trim())
+                } else if let Some(rest) = text.strip_prefix("expense:") {
+                    (0, rest.trim())
+                } else {
+                    (0, text.as_str())
+                };
+                if name.is_empty() {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let _ = db.add_category(name, kind);
+                        this.categories = db.categories().unwrap_or_default();
+                        this.expense_categories = db.categories_by_type(0).unwrap_or_default();
+                        this.income_categories = db.categories_by_type(1).unwrap_or_default();
+                    }
+                    this.status = format!("Added category {name}");
+                    cx.notify();
+                });
+            },
+        );
     }
 
     fn show_currencies_catalog(&mut self, cx: &mut Context<Self>) {
@@ -4930,20 +5012,26 @@ impl FinanceView {
         lines.push("To add a currency, type CODE;Name;Symbol".into());
         crate::app_menu::show_text_dialog(cx, self.dark, "Currencies", &lines.join("\n"));
         let view = cx.entity();
-        crate::text_result::prompt_text(cx, self.dark, "Add currency", "USD;US Dollar;$", move |cx, text| {
-            let parts: Vec<&str> = text.split(';').map(str::trim).collect();
-            if parts.len() < 3 || parts[0].is_empty() {
-                return;
-            }
-            let _ = view.update(cx, |this, cx| {
-                if let Some(db) = this.db.as_ref() {
-                    let _ = db.add_currency(parts[0], parts[1], parts[2], 100);
-                    this.currencies = db.currencies().unwrap_or_default();
+        crate::text_result::prompt_text(
+            cx,
+            self.dark,
+            "Add currency",
+            "USD;US Dollar;$",
+            move |cx, text| {
+                let parts: Vec<&str> = text.split(';').map(str::trim).collect();
+                if parts.len() < 3 || parts[0].is_empty() {
+                    return;
                 }
-                this.status = format!("Added currency {}", parts[0]);
-                cx.notify();
-            });
-        });
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let _ = db.add_currency(parts[0], parts[1], parts[2], 100);
+                        this.currencies = db.currencies().unwrap_or_default();
+                    }
+                    this.status = format!("Added currency {}", parts[0]);
+                    cx.notify();
+                });
+            },
+        );
     }
 
     fn show_standard_items(&mut self, cx: &mut Context<Self>) {
@@ -5120,7 +5208,11 @@ impl FinanceView {
                                 let view = view.clone();
                                 move |_, window, cx| {
                                     let _ = view.update(cx, |this, cx| {
-                                        this.set_presentation_mode(!this.presentation_mode, window, cx);
+                                        this.set_presentation_mode(
+                                            !this.presentation_mode,
+                                            window,
+                                            cx,
+                                        );
                                     });
                                 }
                             }),

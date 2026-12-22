@@ -6,8 +6,10 @@
 //! above and below. Caption tabs fill the row: labels share the title baseline,
 //! and the selected tab draws a primary underline under the label.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -15,6 +17,13 @@ use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use image::{imageops::FilterType, Frame, RgbaImage};
+use parking_lot::Mutex;
+use smallvec::SmallVec;
+
+static LOGO_CACHE: Mutex<Option<HashMap<(PathBuf, u32), Arc<RenderImage>>>> = Mutex::new(None);
+/// Python `source_logo_image` rasterizes the SVG at 256 before SmoothTransformation.
+const LOGO_SOURCE_PX: u32 = 256;
 
 /// Caption icon hit target (Python `CAPTION_BUTTON_HEIGHT`).
 pub const CAPTION_HIT_PX: f32 = 32.;
@@ -85,10 +94,14 @@ pub fn caption_window_tooltip(window_title: &str) -> String {
 pub fn caption_icon_button(
     icon: PathBuf,
     text_color: Hsla,
-    window_title: &'static str,
+    window_title: impl Into<SharedString>,
+    window: &Window,
 ) -> impl IntoElement {
-    let has_icon = icon.is_file();
-    let tip = caption_window_tooltip(window_title);
+    let logo = caption_logo_element(&icon, window.scale_factor(), text_color);
+    let window_title: SharedString = window_title.into();
+    let tip = caption_window_tooltip(window_title.as_ref());
+    let title_left = window_title.clone();
+    let title_right = window_title;
     div()
         .id("caption-icon")
         .flex()
@@ -105,37 +118,139 @@ pub fn caption_icon_button(
             // re-enter the current dispatch — same pattern as gpui native menus).
             cx.stop_propagation();
             window.prevent_default();
-            let title = window_title;
+            let title = title_left.clone();
             window.defer(cx, move |_, _| {
-                hsk_win::popup_system_menu_for_title(title);
+                hsk_win::popup_system_menu_for_title(title.as_ref());
             });
         })
         .on_mouse_down(MouseButton::Right, move |_, window, cx| {
             cx.stop_propagation();
             window.prevent_default();
-            let title = window_title;
+            let title = title_right.clone();
             window.defer(cx, move |_, _| {
-                hsk_win::popup_system_menu_for_title(title);
+                hsk_win::popup_system_menu_for_title(title.as_ref());
             });
         })
-        .when(has_icon, |el| {
-            el.child(
-                // SVG / high-res path; contain keeps aspect without cropping.
-                img(icon)
-                    .size(px(CAPTION_ICON_PX))
-                    .object_fit(ObjectFit::Contain)
-                    .overflow_hidden()
-                    .rounded(px(2.)),
-            )
-        })
-        .when(!has_icon, move |el| {
-            el.child(
-                div()
-                    .size(px(CAPTION_ICON_PX))
-                    .rounded(px(2.))
-                    .bg(text_color.opacity(0.2)),
-            )
-        })
+        .child(logo)
+}
+
+/// Rasterized 16×16 app logo with the same antialiasing as Python `QSvgRenderer`.
+pub fn caption_logo_element(icon: &Path, scale: f32, text_color: Hsla) -> AnyElement {
+    let physical = caption_physical_px(scale);
+    if let Some(raster) = caption_logo_image(icon, physical) {
+        return img(raster)
+            .size(px(CAPTION_ICON_PX))
+            .object_fit(ObjectFit::Contain)
+            .into_any_element();
+    }
+    if icon.is_file() {
+        return img(icon.to_path_buf())
+            .size(px(CAPTION_ICON_PX))
+            .object_fit(ObjectFit::Contain)
+            .into_any_element();
+    }
+    div()
+        .size(px(CAPTION_ICON_PX))
+        .rounded(px(2.))
+        .bg(text_color.opacity(0.2))
+        .into_any_element()
+}
+
+/// Icon + title row for windows that still use a plain kit `TitleBar`.
+pub fn caption_icon_title(
+    icon: PathBuf,
+    title: impl Into<SharedString>,
+    window_title: impl Into<SharedString>,
+    text: Hsla,
+    window: &Window,
+) -> impl IntoElement {
+    gpui_kit::component::h_flex()
+        .w_full()
+        .h_full()
+        .items_center()
+        .gap_2()
+        .child(caption_icon_button(icon, text, window_title, window))
+        .child(caption_title(title, text))
+}
+
+/// App icon path from globals (`logo.svg` preferred).
+pub fn app_caption_icon_path(cx: &App) -> PathBuf {
+    cx.try_global::<crate::AppGlobals>()
+        .map(|globals| caption_icon_path(&globals.icon_path()))
+        .unwrap_or_default()
+}
+
+fn caption_physical_px(scale: f32) -> u32 {
+    ((CAPTION_ICON_PX * scale.max(1.0)).round() as u32).max(1)
+}
+
+fn caption_logo_image(path: &Path, physical: u32) -> Option<Arc<RenderImage>> {
+    if !path.is_file() {
+        return None;
+    }
+    let key = (path.to_path_buf(), physical);
+    {
+        let mut cache = LOGO_CACHE.lock();
+        let map = cache.get_or_insert_with(HashMap::new);
+        if let Some(image) = map.get(&key) {
+            return Some(image.clone());
+        }
+    }
+    let image = raster_caption_logo(path, physical)?;
+    LOGO_CACHE
+        .lock()
+        .get_or_insert_with(HashMap::new)
+        .insert(key, image.clone());
+    Some(image)
+}
+
+fn raster_caption_logo(path: &Path, physical: u32) -> Option<Arc<RenderImage>> {
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext == "svg" {
+        let data = std::fs::read(path).ok()?;
+        // Same path as Python caption: AA raster at 256, then smooth scale to
+        // the physical 16×DPR slot.
+        let source_px = LOGO_SOURCE_PX.max(physical);
+        let (w, h, rgba) = hsk_win::svg_bytes_to_rgba_scaled(&data, source_px, 1.0)?;
+        return scale_rgba_to_physical(w, h, rgba, physical);
+    }
+    let decoded = image::open(path).ok()?.to_rgba8();
+    let (w, h) = decoded.dimensions();
+    scale_rgba_to_physical(w, h, decoded.into_raw(), physical)
+}
+
+fn scale_rgba_to_physical(
+    w: u32,
+    h: u32,
+    rgba: Vec<u8>,
+    physical: u32,
+) -> Option<Arc<RenderImage>> {
+    let buffer = RgbaImage::from_raw(w, h, rgba)?;
+    let resized = if w == physical && h == physical {
+        buffer
+    } else {
+        image::imageops::resize(&buffer, physical, physical, FilterType::Lanczos3)
+    };
+    let (out_w, out_h) = resized.dimensions();
+    rgba_to_render_image(out_w, out_h, resized.into_raw())
+}
+
+fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderImage>> {
+    for px in rgba.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    let buffer = RgbaImage::from_raw(w, h, rgba)?;
+    rgba_image_to_render(buffer)
+}
+
+fn rgba_image_to_render(buffer: RgbaImage) -> Option<Arc<RenderImage>> {
+    Some(Arc::new(RenderImage::new(SmallVec::from_const([
+        Frame::new(buffer),
+    ]))))
 }
 
 /// Bold window title next to the caption icon (Python caption title is bold).
@@ -293,7 +408,11 @@ pub fn caption_theme_toggle(
         .child(
             Button::new(button_id)
                 .ghost()
-                .icon(if dark { LucideIcon::Sun } else { LucideIcon::Moon })
+                .icon(if dark {
+                    LucideIcon::Sun
+                } else {
+                    LucideIcon::Moon
+                })
                 .tooltip(if dark {
                     "Switch to light theme"
                 } else {

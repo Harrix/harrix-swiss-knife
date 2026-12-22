@@ -152,7 +152,7 @@ impl AboutView {
         cx.notify();
     }
 
-    fn render_titlebar(&self) -> impl IntoElement {
+    fn render_titlebar(&self, window: &Window) -> impl IntoElement {
         let p = self.palette();
         crate::caption_chrome::caption_title_bar()
             .window_controls(false)
@@ -173,6 +173,7 @@ impl AboutView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title("About", p.text))
                     .child(div().flex_1())
@@ -182,7 +183,7 @@ impl AboutView {
 }
 
 impl Render for AboutView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let logo = self.logo.clone();
         let version = self.version.clone();
@@ -193,7 +194,7 @@ impl Render for AboutView {
             .size_full()
             .bg(p.window_bg)
             .text_color(p.text)
-            .child(self.render_titlebar())
+            .child(self.render_titlebar(window))
             .child(
                 v_flex()
                     .flex_1()

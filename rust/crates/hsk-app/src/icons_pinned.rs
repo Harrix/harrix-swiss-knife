@@ -28,22 +28,21 @@ impl PinnedView {
             let Some(path) = path else {
                 return;
             };
-            let _ = view.update(cx, |this, cx| {
-                let resolved = path.canonicalize().unwrap_or(path);
-                if !resolved.is_dir() {
-                    return;
-                }
-                if this
-                    .paths
-                    .iter()
-                    .any(|item| item.canonicalize().unwrap_or_else(|_| item.clone()) == resolved)
-                {
-                    return;
-                }
-                this.paths.push(resolved);
-                this.selected = this.paths.len().saturating_sub(1);
-                cx.notify();
-            });
+            let _ =
+                view.update(cx, |this, cx| {
+                    let resolved = path.canonicalize().unwrap_or(path);
+                    if !resolved.is_dir() {
+                        return;
+                    }
+                    if this.paths.iter().any(|item| {
+                        item.canonicalize().unwrap_or_else(|_| item.clone()) == resolved
+                    }) {
+                        return;
+                    }
+                    this.paths.push(resolved);
+                    this.selected = this.paths.len().saturating_sub(1);
+                    cx.notify();
+                });
         });
     }
 
@@ -66,7 +65,7 @@ impl PinnedView {
 }
 
 impl Render for PinnedView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let selection_bg = if self.dark {
             rgb(0x2A_3A_4C)
         } else {
@@ -86,7 +85,14 @@ impl Render for PinnedView {
             .gap_1()
             .p_2();
         if self.paths.is_empty() {
-            list = list.child(div().px_2().py_1().text_sm().text_color(muted).child("No pinned folders"));
+            list = list.child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .text_sm()
+                    .text_color(muted)
+                    .child("No pinned folders"),
+            );
         }
         for (index, path) in self.paths.iter().enumerate() {
             let selected = index == self.selected;
@@ -103,7 +109,9 @@ impl Render for PinnedView {
                     .py_1()
                     .rounded_md()
                     .when(selected, |el| {
-                        el.bg(selection_bg).border_1().border_color(selection_border)
+                        el.bg(selection_bg)
+                            .border_1()
+                            .border_color(selection_border)
                     })
                     .when(!selected, |el| el.hover(|el| el.bg(rgb(0xF3_F7_FB))))
                     .text_sm()
@@ -117,7 +125,19 @@ impl Render for PinnedView {
         }
         v_flex()
             .size_full()
-            .child(TitleBar::new().child(WINDOW_TITLE))
+            .child(crate::caption_chrome::caption_title_bar().child(
+                crate::caption_chrome::caption_icon_title(
+                    crate::caption_chrome::app_caption_icon_path(cx),
+                    WINDOW_TITLE,
+                    WINDOW_TITLE,
+                    if self.dark {
+                        rgb(0xF3_F3_F3).into()
+                    } else {
+                        rgb(0x12_2A_3A).into()
+                    },
+                    window,
+                ),
+            ))
             .child(
                 div()
                     .px_3()

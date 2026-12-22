@@ -727,7 +727,7 @@ struct ResultView {
 }
 
 impl Render for ResultView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let copy = self.after.read(cx).value().to_string();
         let mut footer = h_flex().gap_2().child(
             Button::new("text-result-copy")
@@ -846,10 +846,11 @@ impl Render for ResultView {
         };
         v_flex()
             .size_full()
-            .child(crate::dialog_chrome::title_bar(format!(
-                "{} - Harrix Swiss Knife",
-                self.title
-            )))
+            .child(crate::dialog_chrome::title_bar(
+                format!("{} - Harrix Swiss Knife", self.title),
+                window,
+                cx,
+            ))
             .child(
                 v_flex()
                     .flex_1()

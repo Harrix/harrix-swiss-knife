@@ -159,9 +159,7 @@ impl PreviewView {
         if self.tabs.len() <= 1 {
             return self.tabs.first().is_some_and(|tab| tab.dirty);
         }
-        self.tabs
-            .iter()
-            .any(|tab| tab.dirty || !tab.saved)
+        self.tabs.iter().any(|tab| tab.dirty || !tab.saved)
     }
 
     fn close_confirm_message(&self) -> String {
@@ -495,6 +493,7 @@ impl PreviewView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(WINDOW_TITLE, p.text))
                     .child(crate::caption_chrome::caption_tabs(
@@ -1239,7 +1238,10 @@ fn write_shot(
         .to_ascii_lowercase();
     if ext == "avif" {
         let png = encode_png(image).ok_or_else(|| "PNG encode failed".to_string())?;
-        let temp = project_root.join("temp").join("images").join("screenshot-avif.png");
+        let temp = project_root
+            .join("temp")
+            .join("images")
+            .join("screenshot-avif.png");
         let _ = std::fs::create_dir_all(temp.parent().unwrap_or(project_root));
         std::fs::write(&temp, png).map_err(|err| err.to_string())?;
         let ffmpeg = project_root.join("ffmpeg.exe");

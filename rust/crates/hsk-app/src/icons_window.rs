@@ -232,11 +232,18 @@ impl IconsView {
             .try_global::<crate::AppGlobals>()
             .map(crate::AppGlobals::project_root)
         {
-            let main = crate::splitter::load_sizes(&root, "vector_icons_splitter_sizes", &[200., 900., 320.]);
+            let main = crate::splitter::load_sizes(
+                &root,
+                "vector_icons_splitter_sizes",
+                &[200., 900., 320.],
+            );
             view.sidebar_w = main[0];
             view.variants_w = main[2];
-            view.folders_h =
-                crate::splitter::load_sizes(&root, "vector_icons_left_splitter_sizes", &[220., 280.])[0];
+            view.folders_h = crate::splitter::load_sizes(
+                &root,
+                "vector_icons_left_splitter_sizes",
+                &[220., 280.],
+            )[0];
         }
         view.reload_bootstrap(cx);
         view
@@ -259,10 +266,12 @@ impl IconsView {
                 };
                 if drag.key == 0 {
                     let next = drag.start_size + (x - drag.start);
-                    self.sidebar_w = crate::splitter::clamp_size(next, 140., viewport - self.variants_w - 240.);
+                    self.sidebar_w =
+                        crate::splitter::clamp_size(next, 140., viewport - self.variants_w - 240.);
                 } else {
                     let next = drag.start_size - (x - drag.start);
-                    self.variants_w = crate::splitter::clamp_size(next, 180., viewport - self.sidebar_w - 240.);
+                    self.variants_w =
+                        crate::splitter::clamp_size(next, 180., viewport - self.sidebar_w - 240.);
                 }
             }
             2 => {
@@ -327,7 +336,8 @@ impl IconsView {
                     let repo = crate::icons_jobs::icons_repo(&root)
                         .ok_or_else(|| "Icons repository is not configured".to_string())?;
                     if beautify {
-                        crate::icons_jobs::beautify_and_optimize(&repo).map_err(|err| err.to_string())
+                        crate::icons_jobs::beautify_and_optimize(&repo)
+                            .map_err(|err| err.to_string())
                     } else {
                         crate::icons_jobs::check_images(&repo).map_err(|err| err.to_string())
                     }
@@ -542,8 +552,7 @@ impl IconsView {
         };
         let sources = clipboard_vector_sources(cx);
         if sources.is_empty() {
-            self.status =
-                "Clipboard has no SVG/AI/PDF/EPS files (or SVG text) to paste".into();
+            self.status = "Clipboard has no SVG/AI/PDF/EPS files (or SVG text) to paste".into();
             cx.notify();
             return;
         }
@@ -586,7 +595,15 @@ impl IconsView {
             return;
         }
         match crate::clipboard_image::write_file(cx, Path::new(&path)) {
-            Ok(()) => self.status = format!("Copied `{}`", Path::new(&path).file_name().and_then(|n| n.to_str()).unwrap_or(&path)),
+            Ok(()) => {
+                self.status = format!(
+                    "Copied `{}`",
+                    Path::new(&path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&path)
+                )
+            }
             Err(err) => self.status = format!("Copy failed: {err}"),
         }
         cx.notify();
@@ -661,7 +678,12 @@ impl IconsView {
         }
     }
 
-    fn handle_grid_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn handle_grid_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.lightbox.is_some() {
             return;
         }
@@ -967,7 +989,8 @@ impl IconsView {
                                 PopupMenuItem::new("Manage pinned folders…")
                                     .icon(crate::app_menu::menu_icon(LucideIcon::FolderCog))
                                     .on_click(move |_, _, cx| {
-                                        let _ = manage_view.update(cx, |this, cx| this.manage_pinned(cx));
+                                        let _ = manage_view
+                                            .update(cx, |this, cx| this.manage_pinned(cx));
                                     }),
                             )
                         },
@@ -1034,21 +1057,29 @@ impl IconsView {
                             |this, _, cx| this.show_cache_stats(cx),
                         ))
                         .separator()
-                        .item(crate::app_menu::app_item("Settings", LucideIcon::Settings, {
-                            let root = root.clone();
-                            move |_, cx| {
-                                crate::dev::settings::open_for_app(
-                                    cx,
-                                    root.clone(),
-                                    dark,
-                                    "icons",
-                                    "Vector Icons settings",
-                                );
-                            }
-                        }))
-                        .item(crate::app_menu::app_item("Exit", LucideIcon::LogOut, |_, _| {
-                            hsk_win::hide_gpui_window(WINDOW_TITLE);
-                        }))
+                        .item(crate::app_menu::app_item(
+                            "Settings",
+                            LucideIcon::Settings,
+                            {
+                                let root = root.clone();
+                                move |_, cx| {
+                                    crate::dev::settings::open_for_app(
+                                        cx,
+                                        root.clone(),
+                                        dark,
+                                        "icons",
+                                        "Vector Icons settings",
+                                    );
+                                }
+                            },
+                        ))
+                        .item(crate::app_menu::app_item(
+                            "Exit",
+                            LucideIcon::LogOut,
+                            |_, _| {
+                                hsk_win::hide_gpui_window(WINDOW_TITLE);
+                            },
+                        ))
                 }
             }),
             crate::app_menu::menu_button("icons-menu-help", "Help", {
@@ -1099,6 +1130,7 @@ impl IconsView {
                         icon,
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(WINDOW_TITLE, p.text))
                     .child(
@@ -1487,13 +1519,7 @@ impl IconsView {
             } else {
                 gpui_kit::transparent_black()
             })
-            .hover(|el| {
-                if selected {
-                    el
-                } else {
-                    el.bg(p.tile_hover)
-                }
-            })
+            .hover(|el| if selected { el } else { el.bg(p.tile_hover) })
             .cursor_pointer()
             .tooltip(crate::tooltip::hover(format!(
                 "{}\n{}\n{}",
@@ -1529,111 +1555,144 @@ impl IconsView {
                 let reveal_path = menu_path.clone();
                 let illustrator_path = menu_path.clone();
                 let view = view.clone();
-                menu.item(PopupMenuItem::new("Open").icon(IconName::FolderOpen).on_click({
-                    let open_path = open_path.clone();
-                    let view = view.clone();
-                    move |_, _, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            match crate::icons_catalog::open_default(std::path::Path::new(
-                                &open_path,
-                            )) {
-                                Ok(()) => {
-                                    this.status = format!("Opened `{open_path}`");
-                                }
-                                Err(err) => {
-                                    this.status = format!("Open failed: {err}");
-                                }
-                            }
-                            cx.notify();
-                        });
-                    }
-                }))
-                .item(PopupMenuItem::new("Reveal in Explorer").icon(IconName::Folder).on_click({
-                    let reveal_path = reveal_path.clone();
-                    let view = view.clone();
-                    move |_, _, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            match crate::icons_catalog::reveal(std::path::Path::new(&reveal_path)) {
-                                Ok(()) => {
-                                    this.status = format!("Revealed `{reveal_path}`");
-                                }
-                                Err(err) => {
-                                    this.status = format!("Reveal failed: {err}");
-                                }
-                            }
-                            cx.notify();
-                        });
-                    }
-                }))
-                .item(PopupMenuItem::new("Copy path").icon(IconName::Copy).on_click({
-                    let copy_path = menu_path.clone();
-                    move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
-                    }
-                }))
-                .item(PopupMenuItem::new("Copy filename").icon(IconName::File).on_click({
-                    let copy_path = menu_path.clone();
-                    move |_, _, cx| {
-                        let name = std::path::Path::new(&copy_path)
-                            .file_name()
-                            .and_then(|value| value.to_str())
-                            .unwrap_or(&copy_path)
-                            .to_string();
-                        cx.write_to_clipboard(ClipboardItem::new_string(name));
-                    }
-                }))
-                .item(PopupMenuItem::new("Toggle favorite").icon(IconName::Star).on_click({
-                    let fav_id = fav_id.clone();
-                    let view = view.clone();
-                    move |_, _, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            if let Some(root) = this.project_root(cx) {
-                                match crate::icons_catalog::toggle_favorites(&root, &[fav_id.clone()]) {
-                                    Ok(snap) => this.apply_snap(snap, cx),
-                                    Err(err) => {
-                                        this.status = format!("Favorite failed: {err}");
-                                        cx.notify();
+                menu.item(
+                    PopupMenuItem::new("Open")
+                        .icon(IconName::FolderOpen)
+                        .on_click({
+                            let open_path = open_path.clone();
+                            let view = view.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    match crate::icons_catalog::open_default(std::path::Path::new(
+                                        &open_path,
+                                    )) {
+                                        Ok(()) => {
+                                            this.status = format!("Opened `{open_path}`");
+                                        }
+                                        Err(err) => {
+                                            this.status = format!("Open failed: {err}");
+                                        }
                                     }
-                                }
-                            }
-                        });
-                    }
-                }))
-                .item(PopupMenuItem::new("Delete").icon(gpui_kit::assets::IconName::Trash).on_click({
-                    let delete_id = delete_id.clone();
-                    let view = view.clone();
-                    move |_, _, cx| {
-                        let _ = view.update(cx, |this, cx| {
-                            this.selected = Some(delete_id.clone());
-                            this.confirm_delete_selected(cx);
-                        });
-                    }
-                }))
-                .item(
-                    PopupMenuItem::new("Open in Illustrator").icon(gpui_kit::assets::IconName::PenTool).on_click({
-                        let view = view.clone();
-                        move |_, _, cx| {
-                            let _ = view.update(cx, |this, cx| {
-                                let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
-                                    this.status = "Project root is unavailable".into();
                                     cx.notify();
-                                    return;
-                                };
-                                match crate::icons_catalog::open_illustrator(
-                                    &globals.project_root(),
-                                    std::path::Path::new(&illustrator_path),
-                                ) {
-                                    Ok(()) => {
-                                        this.status = format!("Opened in Illustrator `{illustrator_path}`");
+                                });
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Reveal in Explorer")
+                        .icon(IconName::Folder)
+                        .on_click({
+                            let reveal_path = reveal_path.clone();
+                            let view = view.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    match crate::icons_catalog::reveal(std::path::Path::new(
+                                        &reveal_path,
+                                    )) {
+                                        Ok(()) => {
+                                            this.status = format!("Revealed `{reveal_path}`");
+                                        }
+                                        Err(err) => {
+                                            this.status = format!("Reveal failed: {err}");
+                                        }
                                     }
-                                    Err(err) => {
-                                        this.status = format!("Illustrator failed: {err}");
+                                    cx.notify();
+                                });
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Copy path")
+                        .icon(IconName::Copy)
+                        .on_click({
+                            let copy_path = menu_path.clone();
+                            move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Copy filename")
+                        .icon(IconName::File)
+                        .on_click({
+                            let copy_path = menu_path.clone();
+                            move |_, _, cx| {
+                                let name = std::path::Path::new(&copy_path)
+                                    .file_name()
+                                    .and_then(|value| value.to_str())
+                                    .unwrap_or(&copy_path)
+                                    .to_string();
+                                cx.write_to_clipboard(ClipboardItem::new_string(name));
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Toggle favorite")
+                        .icon(IconName::Star)
+                        .on_click({
+                            let fav_id = fav_id.clone();
+                            let view = view.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    if let Some(root) = this.project_root(cx) {
+                                        match crate::icons_catalog::toggle_favorites(
+                                            &root,
+                                            &[fav_id.clone()],
+                                        ) {
+                                            Ok(snap) => this.apply_snap(snap, cx),
+                                            Err(err) => {
+                                                this.status = format!("Favorite failed: {err}");
+                                                cx.notify();
+                                            }
+                                        }
                                     }
-                                }
-                                cx.notify();
-                            });
-                        }
-                    }),
+                                });
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Delete")
+                        .icon(gpui_kit::assets::IconName::Trash)
+                        .on_click({
+                            let delete_id = delete_id.clone();
+                            let view = view.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.selected = Some(delete_id.clone());
+                                    this.confirm_delete_selected(cx);
+                                });
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Open in Illustrator")
+                        .icon(gpui_kit::assets::IconName::PenTool)
+                        .on_click({
+                            let view = view.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
+                                        this.status = "Project root is unavailable".into();
+                                        cx.notify();
+                                        return;
+                                    };
+                                    match crate::icons_catalog::open_illustrator(
+                                        &globals.project_root(),
+                                        std::path::Path::new(&illustrator_path),
+                                    ) {
+                                        Ok(()) => {
+                                            this.status = format!(
+                                                "Opened in Illustrator `{illustrator_path}`"
+                                            );
+                                        }
+                                        Err(err) => {
+                                            this.status = format!("Illustrator failed: {err}");
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                            }
+                        }),
                 )
             })
             .child(
@@ -1673,8 +1732,9 @@ impl IconsView {
     fn render_grid(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let tiles = self.visible_tiles();
-        let pane_w = (px_f32(window.viewport_size().width) - self.sidebar_w - self.variants_w - 48.)
-            .max(200.);
+        let pane_w =
+            (px_f32(window.viewport_size().width) - self.sidebar_w - self.variants_w - 48.)
+                .max(200.);
         let tile = self.snap.icon_size as f32 + 28.;
         let cols = (((pane_w + TILE_GAP) / (tile + TILE_GAP)).floor() as usize).max(1);
         let row_h = tile + TILE_ROW_EXTRA;
@@ -1737,12 +1797,7 @@ impl IconsView {
                     .p_8()
                     .gap_3()
                     .items_start()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(p.text_secondary)
-                            .child(message),
-                    )
+                    .child(div().text_sm().text_color(p.text_secondary).child(message))
                     .child(
                         h_flex()
                             .gap_2()
@@ -1756,8 +1811,8 @@ impl IconsView {
                                             _ => LucideIcon::ListFilter,
                                         })
                                         .label(label)
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            match label {
+                                        .on_click(cx.listener(
+                                            move |this, _, window, cx| match label {
                                                 "Open folder…" => this.pick_folder(cx),
                                                 "Clear search" => {
                                                     this.query.clear();
@@ -1772,8 +1827,8 @@ impl IconsView {
                                                     cx.notify();
                                                 }
                                                 _ => {}
-                                            }
-                                        })),
+                                            },
+                                        )),
                                 )
                             })
                             .when_some(secondary, |el, label| {

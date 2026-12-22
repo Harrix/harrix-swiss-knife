@@ -5,15 +5,15 @@
 //! `WS_THICKFRAME` and `WS_MAXIMIZEBOX` when `is_resizable` is false.
 
 use gpui_kit::component::h_flex;
+use gpui_kit::component::theme::Theme;
 use gpui_kit::component::Icon;
 use gpui_kit::component::IconName;
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
 /// Window options for a Python-style fixed dialog.
 pub fn window_options(bounds: Bounds<Pixels>) -> WindowOptions {
-    let mut options = TitleBar::window_options();
+    let mut options = gpui_kit::component::TitleBar::window_options();
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
     options.is_resizable = false;
     options.is_minimizable = false;
@@ -21,17 +21,40 @@ pub fn window_options(bounds: Bounds<Pixels>) -> WindowOptions {
     options
 }
 
-/// Title bar with a caption label and a Close button.
-pub fn title_bar(title: impl Into<SharedString>) -> impl IntoElement {
-    TitleBar::new().window_controls(false).child(
-        h_flex()
-            .w_full()
-            .h_full()
-            .items_center()
-            .justify_between()
-            .child(div().min_w_0().overflow_hidden().child(title.into()))
-            .child(close_button()),
-    )
+/// Title bar with the app icon, a caption label, and a Close button.
+pub fn title_bar(title: impl Into<SharedString>, window: &Window, cx: &App) -> impl IntoElement {
+    let title = title.into();
+    let icon = crate::caption_chrome::app_caption_icon_path(cx);
+    let dark = Theme::global(cx).is_dark();
+    let text: Hsla = if dark {
+        rgb(0xF3_F3_F3)
+    } else {
+        rgb(0x12_2A_3A)
+    }
+    .into();
+    crate::caption_chrome::caption_title_bar()
+        .window_controls(false)
+        .child(
+            h_flex()
+                .w_full()
+                .h_full()
+                .items_center()
+                .child(crate::caption_chrome::caption_icon_button(
+                    icon,
+                    text,
+                    title.clone(),
+                    window,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_color(text)
+                        .child(title),
+                )
+                .child(close_button()),
+        )
 }
 
 /// Caption Close control. Windows handles the hit through `WindowControlArea`.

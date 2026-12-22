@@ -45,7 +45,7 @@ struct ListView {
 }
 
 impl Render for ListView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut list = v_flex()
             .id("android-choice-list")
             .flex_1()
@@ -97,6 +97,8 @@ impl Render for ListView {
                 .child(div().text_sm().child(self.prompt.clone()))
                 .child(list)
                 .child(footer(self.tx.clone(), DialogResult::Choice(self.selected))),
+            window,
+            cx,
         )
     }
 }
@@ -110,7 +112,7 @@ struct CheckboxView {
 }
 
 impl Render for CheckboxView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         dialog_shell(
             &self.title,
             v_flex()
@@ -132,6 +134,8 @@ impl Render for CheckboxView {
                     self.tx.clone(),
                     DialogResult::Checkbox(self.checked),
                 )),
+            window,
+            cx,
         )
     }
 }
@@ -143,7 +147,7 @@ struct YesNoView {
 }
 
 impl Render for YesNoView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tx_no = self.tx.clone();
         let tx_yes = self.tx.clone();
         dialog_shell(
@@ -172,6 +176,8 @@ impl Render for YesNoView {
                             window.remove_window();
                         })),
                 ),
+            window,
+            cx,
         )
     }
 }
@@ -217,7 +223,7 @@ impl BuildView {
 }
 
 impl Render for BuildView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut folders = v_flex()
             .id("android-folders")
             .flex_1()
@@ -347,6 +353,8 @@ impl Render for BuildView {
                     self.tx.clone(),
                     DialogResult::Build(self.current_choice()),
                 )),
+            window,
+            cx,
         )
     }
 }
@@ -396,12 +404,19 @@ fn select_row(
         .child(label.to_string())
 }
 
-fn dialog_shell(title: &str, body: impl IntoElement) -> impl IntoElement {
+fn dialog_shell(
+    title: &str,
+    body: impl IntoElement,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
     v_flex()
         .size_full()
-        .child(crate::dialog_chrome::title_bar(format!(
-            "{title} - Harrix Swiss Knife"
-        )))
+        .child(crate::dialog_chrome::title_bar(
+            format!("{title} - Harrix Swiss Knife"),
+            window,
+            cx,
+        ))
         .child(body)
 }
 

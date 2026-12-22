@@ -543,6 +543,7 @@ impl BeatSaberView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(
                         "Beat Saber tracker - Harrix Swiss Knife",
@@ -991,7 +992,11 @@ impl BeatSaberView {
                     div()
                         .id("bs-cover-status")
                         .text_xs()
-                        .text_color(if clickable { p.accent } else { p.text_secondary })
+                        .text_color(if clickable {
+                            p.accent
+                        } else {
+                            p.text_secondary
+                        })
                         .when(clickable, |row| {
                             row.cursor_pointer()
                                 .tooltip(crate::tooltip::hover(
@@ -1138,10 +1143,14 @@ impl BeatSaberView {
                                     .label("Download missing…")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.missing_covers = None;
-                                        this.run_job("Downloading song covers…", cx, |_, db_path| {
-                                            let db = BeatSaberDb::open(db_path, 3);
-                                            download_missing_covers(&db).message
-                                        });
+                                        this.run_job(
+                                            "Downloading song covers…",
+                                            cx,
+                                            |_, db_path| {
+                                                let db = BeatSaberDb::open(db_path, 3);
+                                                download_missing_covers(&db).message
+                                            },
+                                        );
                                     })),
                             ),
                     ),

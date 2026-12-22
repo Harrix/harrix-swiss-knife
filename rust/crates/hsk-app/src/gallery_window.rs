@@ -933,6 +933,7 @@ impl GalleryView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(
                         "Fluent widget gallery",
@@ -3335,13 +3336,17 @@ impl GalleryView {
                             dialog
                                 .title("Info")
                                 .child(div().text_sm().child("Saved"))
-                                .footer(DialogFooter::new().child(
-                                    Button::new("dlg-msg-ok").primary().icon(LucideIcon::CircleCheck).label("OK").on_click(
-                                        |_, window, cx| {
-                                            window.close_dialog(cx);
-                                        },
+                                .footer(
+                                    DialogFooter::new().child(
+                                        Button::new("dlg-msg-ok")
+                                            .primary()
+                                            .icon(LucideIcon::CircleCheck)
+                                            .label("OK")
+                                            .on_click(|_, window, cx| {
+                                                window.close_dialog(cx);
+                                            }),
                                     ),
-                                ))
+                                )
                         });
                     }),
             )
@@ -3360,20 +3365,25 @@ impl GalleryView {
                                     Input::new(&input),
                                 ))
                                 .footer(
-                                DialogFooter::new()
-                                    .child(Button::new("dlg-in-cancel").icon(LucideIcon::X).label("Cancel").on_click(
-                                        |_, window, cx| {
-                                            window.close_dialog(cx);
-                                        },
-                                    ))
-                                    .child(
-                                        Button::new("dlg-in-ok").primary().icon(LucideIcon::CircleCheck).label("OK").on_click(
-                                            |_, window, cx| {
-                                                window.close_dialog(cx);
-                                            },
+                                    DialogFooter::new()
+                                        .child(
+                                            Button::new("dlg-in-cancel")
+                                                .icon(LucideIcon::X)
+                                                .label("Cancel")
+                                                .on_click(|_, window, cx| {
+                                                    window.close_dialog(cx);
+                                                }),
+                                        )
+                                        .child(
+                                            Button::new("dlg-in-ok")
+                                                .primary()
+                                                .icon(LucideIcon::CircleCheck)
+                                                .label("OK")
+                                                .on_click(|_, window, cx| {
+                                                    window.close_dialog(cx);
+                                                }),
                                         ),
-                                    ),
-                            )
+                                )
                         });
                     })
             })
@@ -3441,14 +3451,15 @@ impl GalleryView {
                                         .justify_end()
                                         .child({
                                             let view = view.clone();
-                                            Button::new("dlg-pop-no").icon(LucideIcon::X).label("No").on_click(
-                                                move |_, _, cx| {
+                                            Button::new("dlg-pop-no")
+                                                .icon(LucideIcon::X)
+                                                .label("No")
+                                                .on_click(move |_, _, cx| {
                                                     view.update(cx, |this, cx| {
                                                         this.dialog_popconfirm = false;
                                                         cx.notify();
                                                     });
-                                                },
-                                            )
+                                                })
                                         })
                                         .child({
                                             let view = view.clone();
@@ -3553,7 +3564,11 @@ impl GalleryView {
                             window.push_notification(
                                 Notification::new()
                                     .message("Item archived")
-                                    .action(|_, _, _| Button::new("dlg-undo").icon(LucideIcon::Undo2).label("Undo")),
+                                    .action(|_, _, _| {
+                                        Button::new("dlg-undo")
+                                            .icon(LucideIcon::Undo2)
+                                            .label("Undo")
+                                    }),
                                 cx,
                             );
                         }),
@@ -3761,21 +3776,25 @@ impl GalleryView {
                                 h_flex()
                                     .gap_2()
                                     .justify_end()
-                                    .child(Button::new("dlg-wiz-cancel").icon(LucideIcon::X).label("Cancel").on_click(
-                                        cx.listener(|this, _, _, cx| {
-                                            this.dialog_wizard = false;
-                                            cx.notify();
-                                        }),
-                                    ))
+                                    .child(
+                                        Button::new("dlg-wiz-cancel")
+                                            .icon(LucideIcon::X)
+                                            .label("Cancel")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.dialog_wizard = false;
+                                                cx.notify();
+                                            })),
+                                    )
                                     .when(step > 0, |el| {
                                         el.child(
-                                            Button::new("dlg-wiz-back").icon(LucideIcon::ChevronLeft).label("Back").on_click(
-                                                cx.listener(|this, _, _, cx| {
+                                            Button::new("dlg-wiz-back")
+                                                .icon(LucideIcon::ChevronLeft)
+                                                .label("Back")
+                                                .on_click(cx.listener(|this, _, _, cx| {
                                                     this.dialog_wizard_step =
                                                         this.dialog_wizard_step.saturating_sub(1);
                                                     cx.notify();
-                                                }),
-                                            ),
+                                                })),
                                         )
                                     })
                                     .child(
@@ -3886,12 +3905,15 @@ impl GalleryView {
                         .child(
                             h_flex()
                                 .gap_2()
-                                .child(Button::new("dlg-spot-skip").icon(LucideIcon::SkipForward).label("Skip").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.dialog_spotlight = false;
-                                        cx.notify();
-                                    }),
-                                ))
+                                .child(
+                                    Button::new("dlg-spot-skip")
+                                        .icon(LucideIcon::SkipForward)
+                                        .label("Skip")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.dialog_spotlight = false;
+                                            cx.notify();
+                                        })),
+                                )
                                 .child(
                                     Button::new("dlg-spot-done")
                                         .primary()

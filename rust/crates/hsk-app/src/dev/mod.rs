@@ -1791,7 +1791,7 @@ struct LogsView {
 }
 
 impl Render for LogsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut list = v_flex()
             .id("logs-list")
             .w(px(360.))
@@ -1837,6 +1837,8 @@ impl Render for LogsView {
             .size_full()
             .child(crate::dialog_chrome::title_bar(
                 "View recent action logs - Harrix Swiss Knife",
+                window,
+                cx,
             ))
             .child(
                 h_flex().flex_1().min_h_0().child(list).child(
@@ -1997,11 +1999,7 @@ impl UsageView {
             ordered.then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
         });
         if let Some(id) = selected_id {
-            self.selected = self
-                .rows
-                .iter()
-                .position(|row| row.id == id)
-                .unwrap_or(0);
+            self.selected = self.rows.iter().position(|row| row.id == id).unwrap_or(0);
         }
     }
 
@@ -2109,7 +2107,7 @@ impl UsageView {
 }
 
 impl Render for UsageView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.scroll_pending {
             let selected = self.selected;
             self.list_scroll.scroll_to_top_of_item(selected);
@@ -2168,7 +2166,19 @@ impl Render for UsageView {
         }
         v_flex()
             .size_full()
-            .child(TitleBar::new().child("Show action usage stats - Harrix Swiss Knife"))
+            .child(crate::caption_chrome::caption_title_bar().child(
+                crate::caption_chrome::caption_icon_title(
+                    crate::caption_chrome::app_caption_icon_path(cx),
+                    "Show action usage stats - Harrix Swiss Knife",
+                    "Show action usage stats - Harrix Swiss Knife",
+                    if self.dark {
+                        rgb(0xF3_F3_F3).into()
+                    } else {
+                        rgb(0x12_2A_3A).into()
+                    },
+                    window,
+                ),
+            ))
             .child(div().px_3().py_2().text_sm().child(self.summary.clone()))
             .child(
                 h_flex()

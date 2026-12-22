@@ -15,11 +15,15 @@ struct ResultView {
 }
 
 impl Render for ResultView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let copy = self.body.read(cx).value().to_string();
         v_flex()
             .size_full()
-            .child(crate::dialog_chrome::title_bar(self.title.clone()))
+            .child(crate::dialog_chrome::title_bar(
+                self.title.clone(),
+                window,
+                cx,
+            ))
             .child(
                 v_flex()
                     .flex_1()
@@ -32,13 +36,16 @@ impl Render for ResultView {
                     })
                     .child(
                         h_flex().gap_2().child(
-                            Button::new("result-copy").primary().icon(LucideIcon::ClipboardCopy).label("Copy").tooltip("Copy").on_click(
-                                cx.listener(move |this, _, _, cx| {
+                            Button::new("result-copy")
+                                .primary()
+                                .icon(LucideIcon::ClipboardCopy)
+                                .label("Copy")
+                                .tooltip("Copy")
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
                                     this.extra = "Copied".into();
                                     cx.notify();
-                                }),
-                            ),
+                                })),
                         ),
                     ),
             )
@@ -52,11 +59,15 @@ struct PromptView {
 }
 
 impl Render for PromptView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tx = self.tx.clone();
         v_flex()
             .size_full()
-            .child(crate::dialog_chrome::title_bar(self.title.clone()))
+            .child(crate::dialog_chrome::title_bar(
+                self.title.clone(),
+                window,
+                cx,
+            ))
             .child(
                 v_flex()
                     .flex_1()

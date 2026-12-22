@@ -14,15 +14,16 @@ use db::{
 };
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::{h_flex, v_flex, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ops::{
-    load_ticktick_stats, load_ticktick_stats_at, sync_sport_habit, write_habits_backup, TickTickStats,
+    load_ticktick_stats, load_ticktick_stats_at, sync_sport_habit, write_habits_backup,
+    TickTickStats,
 };
 
 use crate::soft_calendar::{days_in_month, CivilDate, WEEKDAYS};
@@ -31,10 +32,9 @@ const TITLEBAR_CONTROLS_W: f32 = 138.;
 pub const WINDOW_TITLE: &str = "Habit tracker";
 /// Python `POPULAR_EMOJI_PRESETS` — order matters for habit defaults.
 const HABIT_EMOJI_PRESETS: &[&str] = &[
-    "✅", "🏃", "🚶", "🚴", "🏋️", "🧘", "💧", "🥗", "🍎", "☕", "📚", "✍️", "🧠", "💤", "🌅",
-    "🌙", "🧹", "🧺", "💊", "🦷", "🧴", "🎧", "🎸", "🎨", "📷", "💻", "📧", "📞", "💰", "🛒",
-    "🌱", "🌳", "🐶", "🐱", "❤️", "🔥", "⭐", "🎯", "📌", "🗓️", "⏰", "📝", "📖", "🧩", "🎮",
-    "⚽", "🎾", "🏊",
+    "✅", "🏃", "🚶", "🚴", "🏋️", "🧘", "💧", "🥗", "🍎", "☕", "📚", "✍️", "🧠", "💤", "🌅", "🌙",
+    "🧹", "🧺", "💊", "🦷", "🧴", "🎧", "🎸", "🎨", "📷", "💻", "📧", "📞", "💰", "🛒", "🌱", "🌳",
+    "🐶", "🐱", "❤️", "🔥", "⭐", "🎯", "📌", "🗓️", "⏰", "📝", "📖", "🧩", "🎮", "⚽", "🎾", "🏊",
 ];
 const MONTHS_FULL: [&str; 12] = [
     "January",
@@ -325,7 +325,10 @@ impl HabitsView {
             0 => crate::splitter::save_sizes(
                 &self.project_root,
                 "habits_dashboard_splitter_sizes_v1",
-                &[self.dashboard_w, (viewport - self.dashboard_w - 16.).max(240.)],
+                &[
+                    self.dashboard_w,
+                    (viewport - self.dashboard_w - 16.).max(240.),
+                ],
             ),
             1 => crate::splitter::save_sizes(
                 &self.project_root,
@@ -698,6 +701,7 @@ impl HabitsView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(
                         if self.presentation_mode {
@@ -958,10 +962,7 @@ impl HabitsView {
         };
         let sport_name = self.sport_habit_name();
         let show_assign_sport = !habit.name.trim().is_empty()
-            && !habit
-                .name
-                .trim()
-                .eq_ignore_ascii_case(sport_name.trim());
+            && !habit.name.trim().eq_ignore_ascii_case(sport_name.trim());
         let hover = p.hover;
         v_flex()
             .gap_2()
@@ -1307,9 +1308,7 @@ impl HabitsView {
                                     .label("Choose…")
                                     .tooltip("Choose emoji"),
                             )
-                            .content(move |_, _, _| {
-                                habit_emoji_grid(view.clone(), hover)
-                            })
+                            .content(move |_, _, _| habit_emoji_grid(view.clone(), hover))
                     })
                     .child(
                         Button::new("hab-add")
@@ -1525,38 +1524,38 @@ impl HabitsView {
                     .h_full()
                     .gap_2()
                     .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("hab-prev-year")
-                            .ghost()
-                            .icon(LucideIcon::ChevronLeft)
-                            .tooltip("Previous year")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.chart_year -= 1;
-                                this.refresh_data();
-                                cx.notify();
-                            })),
-                    )
-                    .child(div().child(self.chart_year.to_string()))
-                    .child(
-                        Button::new("hab-next-year")
-                            .ghost()
-                            .icon(LucideIcon::ChevronRight)
-                            .tooltip("Next year")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.chart_year += 1;
-                                this.refresh_data();
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div().text_sm().text_color(p.text_secondary).child(
-                            self.selected_habit()
-                                .map(|habit| habit.name.clone())
-                                .unwrap_or_else(|| "Select a habit".into()),
-                        ),
-                    ),
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("hab-prev-year")
+                                    .ghost()
+                                    .icon(LucideIcon::ChevronLeft)
+                                    .tooltip("Previous year")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.chart_year -= 1;
+                                        this.refresh_data();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(div().child(self.chart_year.to_string()))
+                            .child(
+                                Button::new("hab-next-year")
+                                    .ghost()
+                                    .icon(LucideIcon::ChevronRight)
+                                    .tooltip("Next year")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.chart_year += 1;
+                                        this.refresh_data();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div().text_sm().text_color(p.text_secondary).child(
+                                    self.selected_habit()
+                                        .map(|habit| habit.name.clone())
+                                        .unwrap_or_else(|| "Select a habit".into()),
+                                ),
+                            ),
                     ),
             )
             .child(crate::splitter::handle(
@@ -1782,7 +1781,9 @@ impl HabitsView {
                     },
                 );
             }
-            Err(err) => crate::app_menu::show_text_dialog(cx, self.dark, "Sync with TickTick", &err),
+            Err(err) => {
+                crate::app_menu::show_text_dialog(cx, self.dark, "Sync with TickTick", &err)
+            }
         }
         cx.notify();
     }
@@ -1898,7 +1899,10 @@ fn ticktick_token(project_root: &std::path::Path) -> Option<String> {
         }
     }
     if let Some(config) = crate::config::load_app_config(project_root) {
-        if let Some(token) = config.get("ticktick_api_key").and_then(|value| value.as_str()) {
+        if let Some(token) = config
+            .get("ticktick_api_key")
+            .and_then(|value| value.as_str())
+        {
             let token = token.trim().to_string();
             if !token.is_empty() {
                 return Some(token);

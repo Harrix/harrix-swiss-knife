@@ -456,10 +456,8 @@ impl CommandsView {
     }
 
     fn refresh_theme_chrome(&mut self, cx: &mut Context<Self>) {
-        self.card_icons =
-            raster_catalog_icons(&self.catalog.items, CARD_ICON_RASTER_PX, self.dark);
-        self.list_icons =
-            raster_catalog_icons(&self.catalog.items, LIST_ICON_RASTER_PX, self.dark);
+        self.card_icons = raster_catalog_icons(&self.catalog.items, CARD_ICON_RASTER_PX, self.dark);
+        self.list_icons = raster_catalog_icons(&self.catalog.items, LIST_ICON_RASTER_PX, self.dark);
         apply_commands_theme(self.dark, cx);
     }
 
@@ -522,6 +520,7 @@ impl CommandsView {
                         icon,
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(WINDOW_TITLE, p.text))
                     .child(
@@ -559,7 +558,9 @@ impl CommandsView {
                                 Checkbox::new("newest-first")
                                     .label("Newest first")
                                     .checked(newest)
-                                    .tooltip("Sort commands by date added instead of menu structure")
+                                    .tooltip(
+                                        "Sort commands by date added instead of menu structure",
+                                    )
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                         this.persist_sort(*checked, cx);
@@ -604,9 +605,12 @@ impl CommandsView {
                 underline: None,
                 strikethrough: None,
             };
-            let line = window
-                .text_system()
-                .shape_line(SharedString::from(text.to_string()), font_size, &[run], None);
+            let line = window.text_system().shape_line(
+                SharedString::from(text.to_string()),
+                font_size,
+                &[run],
+                None,
+            );
             max_text = max_text.max(chrome + f32::from(line.width));
         };
         // List padding, row indent, icon, gap, and a gutter for the vertical scrollbar.
@@ -615,7 +619,10 @@ impl CommandsView {
             consider(&item.title, row_chrome);
         }
         for group in self.list_groups() {
-            consider(&format!("{group} ({})", self.group_count(&group)), 8. + 8. + 16.);
+            consider(
+                &format!("{group} ({})", self.group_count(&group)),
+                8. + 8. + 16.,
+            );
         }
         max_text.max(SIDEBAR_W)
     }
@@ -730,12 +737,9 @@ impl CommandsView {
                             .child(list),
                     )
                     .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .child(
-                                Scrollbar::new(&self.sidebar_scroll).mode(ScrollbarMode::Always),
-                            ),
+                        div().absolute().inset_0().child(
+                            Scrollbar::new(&self.sidebar_scroll).mode(ScrollbarMode::Always),
+                        ),
                     ),
             )
             .child(
@@ -1272,7 +1276,11 @@ impl CommandsView {
             if items.is_empty() {
                 body = body.child(empty());
             } else {
-                let section_id = if self.newest_first { "newest" } else { "search" };
+                let section_id = if self.newest_first {
+                    "newest"
+                } else {
+                    "search"
+                };
                 let cols = cols.max(1);
                 for (row_ix, chunk) in items.chunks(cols).enumerate() {
                     let mut row = h_flex()
@@ -1415,8 +1423,7 @@ fn raster_svg_icon(path: &str, raster_px: u32, dark: bool) -> Option<Arc<RenderI
     } else {
         ICON_COLOR_LIGHT
     };
-    let (w, h, rgba) =
-        hsk_win::svg_bytes_to_rgba_scaled_color(&data, raster_px, 1.0, color)?;
+    let (w, h, rgba) = hsk_win::svg_bytes_to_rgba_scaled_color(&data, raster_px, 1.0, color)?;
     rgba_to_render_image(w, h, rgba)
 }
 

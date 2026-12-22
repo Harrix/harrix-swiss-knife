@@ -15,9 +15,9 @@ use db::{
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
@@ -768,7 +768,8 @@ impl FitnessView {
         let next = drag.start_size + (x - drag.start);
         match (drag.key, drag.handle) {
             (0, 0) => {
-                let max = viewport - 24. - self.exercises_w - crate::splitter::HANDLE_PX * 2. - 400.;
+                let max =
+                    viewport - 24. - self.exercises_w - crate::splitter::HANDLE_PX * 2. - 400.;
                 self.form_w = crate::splitter::clamp_size(next, 280., max);
             }
             (0, 1) => {
@@ -1925,6 +1926,7 @@ impl FitnessView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(
                         if self.presentation_mode {
@@ -2264,7 +2266,6 @@ impl FitnessView {
             .unwrap_or_else(|| "times".into());
         let names = self.filtered_names(&self.sets_names, cx);
 
-
         let form_w = self.form_w;
         let exercises_w = self.exercises_w;
         let accent = p.accent;
@@ -2399,7 +2400,9 @@ impl FitnessView {
                             .child(if let Some(name) = selected {
                                 div()
                                     .id("fit-exercise-preview")
-                                    .tooltip(crate::tooltip::hover("Double-click to open in lightbox"))
+                                    .tooltip(crate::tooltip::hover(
+                                        "Double-click to open in lightbox",
+                                    ))
                                     .child(self.thumb(name, true, 140.))
                                     .into_any_element()
                             } else {
@@ -2493,15 +2496,17 @@ impl FitnessView {
                             .w_full()
                             .gap_2()
                             .items_center()
-                            .child(div().flex_1().child(crate::field_chrome::wrap_tip(
-                                &self.process_search,
-                                window,
-                                cx,
-                                Input::new(&self.process_search)
-                                    .prefix(crate::field_chrome::search_prefix(cx)),
-                                None,
-                                "Clear search",
-                            )))
+                            .child(
+                                div().flex_1().child(crate::field_chrome::wrap_tip(
+                                    &self.process_search,
+                                    window,
+                                    cx,
+                                    Input::new(&self.process_search)
+                                        .prefix(crate::field_chrome::search_prefix(cx)),
+                                    None,
+                                    "Clear search",
+                                )),
+                            )
                             .child(
                                 div()
                                     .id("fit-filter-exercise")
@@ -2591,11 +2596,14 @@ impl FitnessView {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(Button::new("fit-del-set").icon(LucideIcon::Trash).label("Delete set").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.delete_process_now(window, cx);
-                                }),
-                            ))
+                            .child(
+                                Button::new("fit-del-set")
+                                    .icon(LucideIcon::Trash)
+                                    .label("Delete set")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.delete_process_now(window, cx);
+                                    })),
+                            )
                             .child(
                                 Button::new("fit-fav")
                                     .icon(LucideIcon::Star)
@@ -2604,11 +2612,14 @@ impl FitnessView {
                                         this.toggle_favorite(window, cx);
                                     })),
                             )
-                            .child(Button::new("fit-sync-db").icon(LucideIcon::Dumbbell).label("Sync dumbbells").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.sync_dumbbells(window, cx);
-                                }),
-                            ))
+                            .child(
+                                Button::new("fit-sync-db")
+                                    .icon(LucideIcon::Dumbbell)
+                                    .label("Sync dumbbells")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.sync_dumbbells(window, cx);
+                                    })),
+                            )
                             .child(
                                 Button::new("fit-img-folder")
                                     .icon(LucideIcon::FolderOpen)
@@ -2618,9 +2629,12 @@ impl FitnessView {
                                     })),
                             )
                             .child(
-                                Button::new("fit-export").icon(LucideIcon::Upload).label("Export CSV").on_click(
-                                    cx.listener(|this, _, _, cx| this.export_sets_csv(cx)),
-                                ),
+                                Button::new("fit-export")
+                                    .icon(LucideIcon::Upload)
+                                    .label("Export CSV")
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.export_sets_csv(cx)),
+                                    ),
                             ),
                     ),
             )
@@ -2800,13 +2814,11 @@ impl FitnessView {
                                     ),
                             ),
                     )
-                    .child(
-                        crate::scroll_pane::vertical(
-                            "fit-workouts-scroll",
-                            &self.workouts_scroll,
-                            list,
-                        ),
-                    ),
+                    .child(crate::scroll_pane::vertical(
+                        "fit-workouts-scroll",
+                        &self.workouts_scroll,
+                        list,
+                    )),
             )
             .child(
                 v_flex()
@@ -2831,7 +2843,9 @@ impl FitnessView {
                                 Button::new("fit-workout-add-ex")
                                     .icon(LucideIcon::Dumbbell)
                                     .label("Add exercise")
-                                    .tooltip("Add one or more exercises from the Select Exercise dialog")
+                                    .tooltip(
+                                        "Add one or more exercises from the Select Exercise dialog",
+                                    )
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.add_exercise_to_workout(cx);
                                     })),
@@ -3008,54 +3022,63 @@ impl FitnessView {
                             p,
                             cx,
                         ))
-                        .child(Button::new("fit-chart-month").icon(LucideIcon::Calendar).label("Last month").on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.chart_from_date = CivilDate::today().add_months(-1);
-                                this.chart_to_date = CivilDate::today();
-                                this.chart_from.update(cx, |i, cx| {
-                                    i.set_value(this.chart_from_date.format(), window, cx)
-                                });
-                                this.chart_to.update(cx, |i, cx| {
-                                    i.set_value(this.chart_to_date.format(), window, cx)
-                                });
-                                this.reload_chart(cx);
-                                cx.notify();
-                            }),
-                        ))
-                        .child(Button::new("fit-chart-year").icon(LucideIcon::CalendarRange).label("Last year").on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.chart_from_date = CivilDate::today().add_months(-12);
-                                this.chart_to_date = CivilDate::today();
-                                this.chart_from.update(cx, |i, cx| {
-                                    i.set_value(this.chart_from_date.format(), window, cx)
-                                });
-                                this.chart_to.update(cx, |i, cx| {
-                                    i.set_value(this.chart_to_date.format(), window, cx)
-                                });
-                                this.reload_chart(cx);
-                                cx.notify();
-                            }),
-                        ))
-                        .child(Button::new("fit-chart-all").icon(LucideIcon::Infinity).label("All time").on_click(
-                            cx.listener(|this, _, window, cx| {
-                                if let Some(db) = this.db.as_ref() {
-                                    if let Ok(Some(date)) = db.earliest_process_date() {
-                                        if let Some(parsed) = CivilDate::parse(&date) {
-                                            this.chart_from_date = parsed;
+                        .child(
+                            Button::new("fit-chart-month")
+                                .icon(LucideIcon::Calendar)
+                                .label("Last month")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.chart_from_date = CivilDate::today().add_months(-1);
+                                    this.chart_to_date = CivilDate::today();
+                                    this.chart_from.update(cx, |i, cx| {
+                                        i.set_value(this.chart_from_date.format(), window, cx)
+                                    });
+                                    this.chart_to.update(cx, |i, cx| {
+                                        i.set_value(this.chart_to_date.format(), window, cx)
+                                    });
+                                    this.reload_chart(cx);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("fit-chart-year")
+                                .icon(LucideIcon::CalendarRange)
+                                .label("Last year")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.chart_from_date = CivilDate::today().add_months(-12);
+                                    this.chart_to_date = CivilDate::today();
+                                    this.chart_from.update(cx, |i, cx| {
+                                        i.set_value(this.chart_from_date.format(), window, cx)
+                                    });
+                                    this.chart_to.update(cx, |i, cx| {
+                                        i.set_value(this.chart_to_date.format(), window, cx)
+                                    });
+                                    this.reload_chart(cx);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("fit-chart-all")
+                                .icon(LucideIcon::Infinity)
+                                .label("All time")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if let Some(db) = this.db.as_ref() {
+                                        if let Ok(Some(date)) = db.earliest_process_date() {
+                                            if let Some(parsed) = CivilDate::parse(&date) {
+                                                this.chart_from_date = parsed;
+                                            }
                                         }
                                     }
-                                }
-                                this.chart_to_date = CivilDate::today();
-                                this.chart_from.update(cx, |i, cx| {
-                                    i.set_value(this.chart_from_date.format(), window, cx)
-                                });
-                                this.chart_to.update(cx, |i, cx| {
-                                    i.set_value(this.chart_to_date.format(), window, cx)
-                                });
-                                this.reload_chart(cx);
-                                cx.notify();
-                            }),
-                        )),
+                                    this.chart_to_date = CivilDate::today();
+                                    this.chart_from.update(cx, |i, cx| {
+                                        i.set_value(this.chart_from_date.format(), window, cx)
+                                    });
+                                    this.chart_to.update(cx, |i, cx| {
+                                        i.set_value(this.chart_to_date.format(), window, cx)
+                                    });
+                                    this.reload_chart(cx);
+                                    cx.notify();
+                                })),
+                        ),
                 )
                 .into_any_element()
         }
@@ -4470,7 +4493,8 @@ impl FitnessView {
                                 if row.len() < 3 {
                                     continue;
                                 }
-                                let Some(exercise) = db.exercise_by_name(&row[0]).ok().flatten() else {
+                                let Some(exercise) = db.exercise_by_name(&row[0]).ok().flatten()
+                                else {
                                     continue;
                                 };
                                 let type_id = db.type_id(exercise.id, &row[1]).unwrap_or(-1);
@@ -4543,7 +4567,12 @@ impl FitnessView {
             .and_then(|db| db.recent_sets(100).ok())
             .unwrap_or_default()
             .into_iter()
-            .map(|row| format!("{} {} {} {}", row.exercise_name, row.type_name, row.value, row.date))
+            .map(|row| {
+                format!(
+                    "{} {} {} {}",
+                    row.exercise_name, row.type_name, row.value, row.date
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n");
         self.status = "Generating workout…".into();
@@ -4587,9 +4616,11 @@ impl FitnessView {
                                 &CivilDate::today().format(),
                             ) {
                                 for (index, row) in items.iter().enumerate() {
-                                    if let Some(exercise) = db.exercise_by_name(&row[0]).ok().flatten()
+                                    if let Some(exercise) =
+                                        db.exercise_by_name(&row[0]).ok().flatten()
                                     {
-                                        let type_id = db.type_id(exercise.id, &row[1]).unwrap_or(-1);
+                                        let type_id =
+                                            db.type_id(exercise.id, &row[1]).unwrap_or(-1);
                                         let _ = db.add_workout_item(
                                             id,
                                             &exercise,
@@ -4673,7 +4704,12 @@ impl FitnessView {
     }
 
     fn complete_workout_item(&mut self, item_id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(item) = self.workout_items.iter().find(|row| row.id == item_id).cloned() else {
+        let Some(item) = self
+            .workout_items
+            .iter()
+            .find(|row| row.id == item_id)
+            .cloned()
+        else {
             return;
         };
         let Some(db) = self.db.as_ref() else {
@@ -4936,7 +4972,9 @@ impl FitnessView {
 
     fn open_images_folder(&mut self, cx: &mut Context<Self>) {
         let _ = std::fs::create_dir_all(&self.img_dir);
-        let _ = std::process::Command::new("explorer").arg(&self.img_dir).spawn();
+        let _ = std::process::Command::new("explorer")
+            .arg(&self.img_dir)
+            .spawn();
         self.status = format!("Opened {}", self.img_dir.display());
         cx.notify();
     }
@@ -4980,7 +5018,12 @@ impl FitnessView {
         }
     }
 
-    fn set_presentation_mode(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_presentation_mode(
+        &mut self,
+        enabled: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if enabled == self.presentation_mode {
             return;
         }

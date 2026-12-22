@@ -85,10 +85,10 @@ struct RecordView {
 }
 
 impl Render for RecordView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .size_full()
-            .child(crate::dialog_chrome::title_bar(RECORD_TITLE))
+            .child(crate::dialog_chrome::title_bar(RECORD_TITLE, window, cx))
             .child(
                 v_flex()
                     .flex_1()

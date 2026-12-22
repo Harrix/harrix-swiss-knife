@@ -305,6 +305,7 @@ impl LauncherView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(
                         "Quick launcher",

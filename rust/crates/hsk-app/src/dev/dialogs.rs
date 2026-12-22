@@ -44,7 +44,7 @@ struct ListView {
 }
 
 impl Render for ListView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut list = v_flex()
             .id("dev-choice-list")
             .flex_1()
@@ -77,6 +77,8 @@ impl Render for ListView {
                 .child(div().text_sm().child(self.prompt.clone()))
                 .child(list)
                 .child(footer(self.tx.clone(), DialogResult::Choice(self.selected))),
+            window,
+            cx,
         )
     }
 }
@@ -88,7 +90,7 @@ struct YesNoView {
 }
 
 impl Render for YesNoView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tx_no = self.tx.clone();
         let tx_yes = self.tx.clone();
         dialog_shell(
@@ -115,6 +117,8 @@ impl Render for YesNoView {
                             window.remove_window();
                         })),
                 ),
+            window,
+            cx,
         )
     }
 }
@@ -128,7 +132,7 @@ struct ChecksView {
 }
 
 impl Render for ChecksView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = v_flex()
             .id("dev-checks")
             .flex_1()
@@ -180,6 +184,8 @@ impl Render for ChecksView {
                 .when(!self.presets.is_empty(), |el| el.child(preset_row))
                 .child(body)
                 .child(footer(self.tx.clone(), DialogResult::Checks(flags))),
+            window,
+            cx,
         )
     }
 }
@@ -196,7 +202,7 @@ struct DualView {
 }
 
 impl Render for DualView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let first = checkbox_column("dev-dual-a", &self.first, true, cx);
         let second = checkbox_column("dev-dual-b", &self.second, false, cx);
         let payload = DialogResult::Dual {
@@ -244,6 +250,8 @@ impl Render for DualView {
                         ),
                 )
                 .child(footer(self.tx.clone(), payload)),
+            window,
+            cx,
         )
     }
 }
@@ -307,12 +315,19 @@ fn select_row(
         .child(label.to_string())
 }
 
-fn dialog_shell(title: &str, body: impl IntoElement) -> impl IntoElement {
+fn dialog_shell(
+    title: &str,
+    body: impl IntoElement,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
     v_flex()
         .size_full()
-        .child(crate::dialog_chrome::title_bar(format!(
-            "{title} - Harrix Swiss Knife"
-        )))
+        .child(crate::dialog_chrome::title_bar(
+            format!("{title} - Harrix Swiss Knife"),
+            window,
+            cx,
+        ))
         .child(
             div()
                 .flex_1()

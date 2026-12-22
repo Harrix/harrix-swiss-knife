@@ -14,9 +14,9 @@ use db::{
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
@@ -296,14 +296,20 @@ pub(crate) struct FoodView {
 
 #[derive(Clone)]
 enum LogItem {
-    Month { month: String, kcal: f64 },
+    Month {
+        month: String,
+        kcal: f64,
+    },
     Day {
         day: String,
         day_index: usize,
         kcal: f64,
         drinks: f64,
     },
-    Row { index: usize, day_index: usize },
+    Row {
+        index: usize,
+        day_index: usize,
+    },
     Empty,
 }
 
@@ -1383,6 +1389,7 @@ impl FoodView {
                         self.caption_icon.clone(),
                         p.text,
                         WINDOW_TITLE,
+                        window,
                     ))
                     .child(crate::caption_chrome::caption_title(
                         if self.presentation_mode {
@@ -2431,51 +2438,65 @@ impl FoodView {
                                     .w_full()
                                     .gap_2()
                                     .items_center()
-                                    .child(Button::new("food-week").icon(LucideIcon::CalendarDays).label("Last week").on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            let today = CivilDate::today();
-                                            this.set_stats_range(
-                                                today.add_days(-6),
-                                                today,
-                                                window,
-                                                cx,
-                                            );
-                                        }),
-                                    ))
-                                    .child(Button::new("food-month").icon(LucideIcon::Calendar).label("Last month").on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            let today = CivilDate::today();
-                                            this.set_stats_range(
-                                                today.add_months(-1),
-                                                today,
-                                                window,
-                                                cx,
-                                            );
-                                        }),
-                                    ))
-                                    .child(Button::new("food-year").icon(LucideIcon::CalendarRange).label("Last year").on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            let today = CivilDate::today();
-                                            this.set_stats_range(
-                                                today.add_months(-12),
-                                                today,
-                                                window,
-                                                cx,
-                                            );
-                                        }),
-                                    ))
-                                    .child(Button::new("food-all-time").icon(LucideIcon::Infinity).label("All time").on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            let today = CivilDate::today();
-                                            let from = this
-                                                .db
-                                                .as_ref()
-                                                .and_then(|db| db.earliest_date().ok().flatten())
-                                                .and_then(|text| CivilDate::parse(&text))
-                                                .unwrap_or(today);
-                                            this.set_stats_range(from, today, window, cx);
-                                        }),
-                                    ))
+                                    .child(
+                                        Button::new("food-week")
+                                            .icon(LucideIcon::CalendarDays)
+                                            .label("Last week")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                let today = CivilDate::today();
+                                                this.set_stats_range(
+                                                    today.add_days(-6),
+                                                    today,
+                                                    window,
+                                                    cx,
+                                                );
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("food-month")
+                                            .icon(LucideIcon::Calendar)
+                                            .label("Last month")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                let today = CivilDate::today();
+                                                this.set_stats_range(
+                                                    today.add_months(-1),
+                                                    today,
+                                                    window,
+                                                    cx,
+                                                );
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("food-year")
+                                            .icon(LucideIcon::CalendarRange)
+                                            .label("Last year")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                let today = CivilDate::today();
+                                                this.set_stats_range(
+                                                    today.add_months(-12),
+                                                    today,
+                                                    window,
+                                                    cx,
+                                                );
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("food-all-time")
+                                            .icon(LucideIcon::Infinity)
+                                            .label("All time")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                let today = CivilDate::today();
+                                                let from = this
+                                                    .db
+                                                    .as_ref()
+                                                    .and_then(|db| {
+                                                        db.earliest_date().ok().flatten()
+                                                    })
+                                                    .and_then(|text| CivilDate::parse(&text))
+                                                    .unwrap_or(today);
+                                                this.set_stats_range(from, today, window, cx);
+                                            })),
+                                    )
                                     .child(
                                         Button::new("food-stats-update")
                                             .primary()
@@ -2917,8 +2938,9 @@ impl FoodView {
         let _ = std::fs::create_dir_all(path.parent().unwrap());
         match serde_json::to_string_pretty(&payload)
             .map_err(|err| err.to_string())
-            .and_then(|text| std::fs::write(&path, format!("{text}\n")).map_err(|err| err.to_string()))
-        {
+            .and_then(|text| {
+                std::fs::write(&path, format!("{text}\n")).map_err(|err| err.to_string())
+            }) {
             Ok(()) => self.status = format!("Exported {}", path.display()),
             Err(err) => self.status = format!("Export failed: {err}"),
         }
@@ -2987,7 +3009,10 @@ impl FoodView {
                 .and_then(|value| value.as_str())
                 .filter(|value| !value.is_empty())
                 .unwrap_or(&default_date);
-            let weight = item.get("weight").and_then(|value| value.as_f64()).unwrap_or(0.0);
+            let weight = item
+                .get("weight")
+                .and_then(|value| value.as_f64())
+                .unwrap_or(0.0);
             let calories = item
                 .get("calories_per_100g")
                 .and_then(|value| value.as_f64())
@@ -3024,7 +3049,11 @@ impl FoodView {
             .unwrap_or("");
         if viewer.is_empty() || photos.is_empty() {
             self.status = "path_image_viewer or path_photos is not configured".into();
-        } else if std::process::Command::new(viewer).arg(photos).spawn().is_ok() {
+        } else if std::process::Command::new(viewer)
+            .arg(photos)
+            .spawn()
+            .is_ok()
+        {
             self.status = format!("Opened {photos}");
         } else {
             self.status = "Could not open photos".into();
@@ -3046,8 +3075,11 @@ impl FoodView {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let prompt =
-                        crate::ai::build_prompt(&root, "food_kcal_lookup", &[("FOOD_NAME", &name)])?;
+                    let prompt = crate::ai::build_prompt(
+                        &root,
+                        "food_kcal_lookup",
+                        &[("FOOD_NAME", &name)],
+                    )?;
                     crate::ai::ask(&root, &prompt, &[], None)
                 })
                 .await;
@@ -3056,7 +3088,8 @@ impl FoodView {
                     Ok(text) => {
                         if let Some(row) = crate::ai::tsv_rows(&text).into_iter().next() {
                             if row.len() >= 2 {
-                                let calories = row[0].replace(',', ".").parse::<f64>().unwrap_or(0.0);
+                                let calories =
+                                    row[0].replace(',', ".").parse::<f64>().unwrap_or(0.0);
                                 let mode = row.get(1).map(String::as_str).unwrap_or("weight");
                                 let weight = row
                                     .get(3)
@@ -3076,7 +3109,10 @@ impl FoodView {
                                     });
                                 }
                                 if row.get(2).is_some_and(|value| {
-                                    matches!(value.to_ascii_lowercase().as_str(), "yes" | "true" | "1")
+                                    matches!(
+                                        value.to_ascii_lowercase().as_str(),
+                                        "yes" | "true" | "1"
+                                    )
                                 }) {
                                     this.is_drink = true;
                                 }
@@ -3158,20 +3194,16 @@ impl FoodView {
                         let nums = parse_macro_numbers(&text);
                         if let Some(db) = this.db.as_ref() {
                             let _ = db.save_day_macros(
-                                &day,
-                                nums[0],
-                                nums[1],
-                                nums[2],
-                                nums[4],
-                                nums[5],
-                                nums[6],
-                                nums[7],
-                                nums[9],
-                                &text,
-                                "",
+                                &day, nums[0], nums[1], nums[2], nums[4], nums[5], nums[6],
+                                nums[7], nums[9], &text, "",
                             );
                         }
-                        crate::text_result::show_text(cx, this.dark, &format!("Macros {day}"), &text);
+                        crate::text_result::show_text(
+                            cx,
+                            this.dark,
+                            &format!("Macros {day}"),
+                            &text,
+                        );
                         this.reload_log_macros();
                         this.status = format!("Macros saved for {day}");
                     }
@@ -3234,7 +3266,11 @@ impl FoodView {
         };
         cx.spawn(async move |this, cx| {
             let paths = if let Some(rx) = rx {
-                rx.await.ok().and_then(Result::ok).flatten().unwrap_or_default()
+                rx.await
+                    .ok()
+                    .and_then(Result::ok)
+                    .flatten()
+                    .unwrap_or_default()
             } else {
                 Vec::new()
             };
@@ -3307,7 +3343,8 @@ impl FoodView {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let prompt = crate::ai::build_prompt(&root, "food_log_to_tsv", &[("RAW_DATA", "")])?;
+                    let prompt =
+                        crate::ai::build_prompt(&root, "food_log_to_tsv", &[("RAW_DATA", "")])?;
                     crate::ai::ask(&root, &prompt, &images, None)
                 })
                 .await;
@@ -3418,7 +3455,6 @@ impl FoodView {
         })
         .detach();
     }
-
 }
 
 fn group_points(mut daily: Vec<(String, f64)>, period: usize) -> Vec<(String, f64)> {
@@ -3749,7 +3785,12 @@ impl FoodView {
                 .unwrap_or(0.0);
             let drink = cols
                 .get(4)
-                .map(|value| matches!(value.trim().to_lowercase().as_str(), "yes" | "y" | "1" | "true"))
+                .map(|value| {
+                    matches!(
+                        value.trim().to_lowercase().as_str(),
+                        "yes" | "y" | "1" | "true"
+                    )
+                })
                 .unwrap_or(false);
             let Some(db) = self.db.as_ref() else {
                 continue;
@@ -3843,7 +3884,13 @@ impl FoodView {
         );
     }
 
-    fn save_calorie_thresholds(&mut self, low: f64, medium_low: f64, medium_high: f64, cx: &mut Context<Self>) {
+    fn save_calorie_thresholds(
+        &mut self,
+        low: f64,
+        medium_low: f64,
+        medium_high: f64,
+        cx: &mut Context<Self>,
+    ) {
         let path = self.project_root.join("config").join("config.json");
         let mut data = crate::config::load_app_config(&self.project_root)
             .unwrap_or(serde_json::Value::Object(Default::default()));
