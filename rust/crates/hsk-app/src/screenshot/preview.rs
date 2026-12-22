@@ -47,6 +47,8 @@ const TOOLS: [(Tool, LucideIcon); 14] = [
     (Tool::Crop, LucideIcon::Crop),
 ];
 
+const PREVIEW_FOOTER_PX: f32 = 52.;
+
 const PALETTE: [&str; 8] = [
     "#de2b26", "#f7630c", "#ffb900", "#107c10", "#0078d4", "#5c2d91", "#ffffff", "#111111",
 ];
@@ -278,18 +280,17 @@ impl PreviewView {
         if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
             return None;
         }
-        let scale = (f32::from(bounds.size.width) / tab.base.width as f32)
-            .min(f32::from(bounds.size.height) / tab.base.height as f32);
-        let draw_w = tab.base.width as f32 * scale;
-        let draw_h = tab.base.height as f32 * scale;
-        let ox = f32::from(bounds.origin.x) + (f32::from(bounds.size.width) - draw_w) * 0.5;
-        let oy = f32::from(bounds.origin.y) + (f32::from(bounds.size.height) - draw_h) * 0.5;
-        let x = ((f32::from(position.x) - ox) / scale).round() as i32;
-        let y = ((f32::from(position.y) - oy) / scale).round() as i32;
-        Some((
-            x.clamp(0, tab.base.width as i32 - 1),
-            y.clamp(0, tab.base.height as i32 - 1),
-        ))
+        let dest = preview_draw_rect(bounds, tab.base.width, tab.base.height);
+        let scale = f32::from(dest.size.width) / tab.base.width.max(1) as f32;
+        if scale <= 0. {
+            return None;
+        }
+        let x = ((f32::from(position.x) - f32::from(dest.origin.x)) / scale).round() as i32;
+        let y = ((f32::from(position.y) - f32::from(dest.origin.y)) / scale).round() as i32;
+        if x < 0 || y < 0 || x >= tab.base.width as i32 || y >= tab.base.height as i32 {
+            return None;
+        }
+        Some((x, y))
     }
 
     fn copy_clipboard(&mut self, cx: &mut Context<Self>) {
@@ -371,12 +372,21 @@ impl PreviewView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = palette(self.dark);
-        let preview = self.tab().and_then(|tab| tab.preview.clone());
+        let paint_shot = self.tab().and_then(|tab| {
+            tab.preview
+                .clone()
+                .map(|image| (image, tab.base.width, tab.base.height))
+        });
         let bounds_cell = Rc::clone(&self.canvas_bounds);
+        let canvas_h = (f32::from(window.viewport_size().height)
+            - crate::caption_chrome::CAPTION_ROW_PX
+            - PREVIEW_FOOTER_PX)
+            .max(80.);
         v_flex()
             .id("screenshot-preview")
             .track_focus(&self.focus)
             .size_full()
+            .overflow_hidden()
             .bg(p.window_bg)
             .text_color(p.text)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -418,21 +428,26 @@ impl PreviewView {
                 let _ = window;
                 cx.notify();
             }))
-            .child(self.render_titlebar(window, cx))
+            .child(div().flex_none().child(self.render_titlebar(window, cx)))
             .child(
                 h_flex()
                     .flex_1()
                     .min_h_0()
+                    .overflow_hidden()
                     .child(self.render_tools(cx))
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
+                            .min_h_0()
+                            .overflow_hidden()
                             .child(
                                 div()
                                     .id("shot-canvas")
-                                    .flex_1()
-                                    .min_h_0()
+                                    .w_full()
+                                    .h(px(canvas_h))
+                                    .flex_none()
+                                    .overflow_hidden()
                                     .bg(rgb(0x2b2b2b))
                                     .on_mouse_down(
                                         MouseButton::Left,
@@ -470,18 +485,32 @@ impl PreviewView {
                                     .child(
                                         canvas(
                                             move |bounds, _, _| bounds_cell.set(bounds),
-                                            |_, _, _, _| {},
+                                            move |bounds, _, window, _| {
+                                                let Some((image, img_w, img_h)) =
+                                                    paint_shot.clone()
+                                                else {
+                                                    return;
+                                                };
+                                                let dest = preview_draw_rect(bounds, img_w, img_h);
+                                                let _ = window.paint_image(
+                                                    bounds,
+                                                    dest,
+                                                    Corners::default(),
+                                                    image,
+                                                    0,
+                                                    false,
+                                                );
+                                            },
                                         )
-                                        .absolute()
                                         .size_full(),
-                                    )
-                                    .when_some(preview, |canvas, image| {
-                                        canvas.child(
-                                            img(image).size_full().object_fit(ObjectFit::Contain),
-                                        )
-                                    }),
+                                    ),
                             )
-                            .child(self.render_footer(cx)),
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .h(px(PREVIEW_FOOTER_PX))
+                                    .child(self.render_footer(cx)),
+                            ),
                     ),
             )
     }
@@ -1342,6 +1371,45 @@ fn palette(dark: bool) -> Palette {
     }
 }
 
+/// Place a screenshot at native pixels when it fits, otherwise scale it down.
+fn place_preview_window() {
+    let (x, y, width, height) = hsk_win::work_area_at(0, 0);
+    let area = hsk_win::WorkArea {
+        x: x as f32,
+        y: y as f32,
+        width: width as f32,
+        height: height as f32,
+    };
+    match hsk_win::compute_app_window_placement(area, hsk_win::STANDARD_WIDTH) {
+        hsk_win::AppWindowPlacement::Maximize { .. } => {
+            let _ = hsk_win::place_gpui_window(WINDOW_TITLE, x, y, width, height);
+        }
+        hsk_win::AppWindowPlacement::Windowed(rect) => {
+            let _ = hsk_win::place_gpui_window(
+                WINDOW_TITLE,
+                rect.x.round() as i32,
+                rect.y.round() as i32,
+                rect.width.round() as i32,
+                rect.height.round() as i32,
+            );
+        }
+    }
+}
+
+fn preview_draw_rect(bounds: Bounds<Pixels>, img_w: u32, img_h: u32) -> Bounds<Pixels> {
+    // One image pixel maps to one logical pixel; never upscale past native size.
+    let native_w = img_w.max(1) as f32;
+    let native_h = img_h.max(1) as f32;
+    let bounds_w = f32::from(bounds.size.width).max(1.);
+    let bounds_h = f32::from(bounds.size.height).max(1.);
+    let fit = (bounds_w / native_w).min(bounds_h / native_h).min(1.0);
+    let draw_w = native_w * fit;
+    let draw_h = native_h * fit;
+    let x = f32::from(bounds.origin.x) + (bounds_w - draw_w) * 0.5;
+    let y = f32::from(bounds.origin.y) + (bounds_h - draw_h) * 0.5;
+    Bounds::new(point(px(x), px(y)), size(px(draw_w), px(draw_h)))
+}
+
 fn hexa(hex: u32, a: f32) -> Hsla {
     let mut color = rgb(hex);
     color.a = a;
@@ -1389,6 +1457,7 @@ pub fn open_preview_window(
     });
     cx.spawn(async move |_| {
         let (handle, view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        place_preview_window();
         Ok((handle, view))
     })
 }

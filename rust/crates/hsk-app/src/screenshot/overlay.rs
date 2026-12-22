@@ -1,15 +1,16 @@
 //! Fullscreen frozen-desktop overlay for region selection.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::Selectable as _;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::raster::{rgba_to_render_image, ShotImage};
-use crate::identity_menu::{div, v_flex};
+use crate::identity_menu::div;
+
+#[path = "shutter.rs"]
+mod shutter;
 
 pub const OVERLAY_TITLE: &str = "Screenshot region";
 pub const ARRANGE_TITLE: &str = "Screenshot arrange";
@@ -52,10 +53,15 @@ pub struct OverlayView {
     origin_x: i32,
     origin_y: i32,
     image: Arc<RenderImage>,
-    options: OverlayOptions,
-    collapsed: bool,
+    pub(super) options: OverlayOptions,
+    pub(super) collapsed: bool,
     drag_start: Option<(i32, i32)>,
     selection: Option<(i32, i32, i32, i32)>,
+    pub(super) panel_x: f32,
+    pub(super) panel_y: f32,
+    pub(super) panel_moved: bool,
+    pub(super) panel_drag: Option<(f32, f32)>,
+    pub(super) panel_size: Rc<Cell<(f32, f32)>>,
     pub(crate) focus: FocusHandle,
     on_done: Arc<dyn Fn(OverlayResult, &mut App) + Send + Sync>,
 }
@@ -70,15 +76,21 @@ impl OverlayView {
         cx: &mut Context<Self>,
     ) -> Self {
         let image = rgba_to_render_image(&canvas).expect("screenshot freeze");
+        let collapsed = (canvas.width as f32) / (canvas.height.max(1) as f32) <= 2.0;
         Self {
             canvas,
             origin_x,
             origin_y,
             image,
+            collapsed,
             options,
-            collapsed: false,
             drag_start: None,
             selection: None,
+            panel_x: 12.,
+            panel_y: 48.,
+            panel_moved: false,
+            panel_drag: None,
+            panel_size: Rc::new(Cell::new((0., 0.))),
             focus: cx.focus_handle(),
             on_done,
         }
@@ -91,7 +103,12 @@ impl OverlayView {
         )
     }
 
-    fn finish(&mut self, result: OverlayResult, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn finish(
+        &mut self,
+        result: OverlayResult,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let done = Arc::clone(&self.on_done);
         window.remove_window();
         cx.spawn(async move |_, cx| {
@@ -126,30 +143,6 @@ impl OverlayView {
             return;
         };
         self.finish(OverlayResult::Captured(crop), window, cx);
-    }
-
-    fn shutter_button(
-        &self,
-        id: &'static str,
-        icon: LucideIcon,
-        label: &'static str,
-        tooltip: &'static str,
-        checked: bool,
-        cx: &mut Context<Self>,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> impl IntoElement {
-        let collapsed = self.collapsed;
-        Button::new(id)
-            .w_full()
-            .icon(icon)
-            .when(!collapsed, |button| button.label(label))
-            .when(checked, |button| button.primary())
-            .selected(checked)
-            .tooltip(tooltip)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                on_click(this, window, cx);
-                cx.notify();
-            }))
     }
 }
 
@@ -189,6 +182,9 @@ impl OverlayView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    if this.panel_drag.is_some() {
+                        return;
+                    }
                     let point = this.scale_point(event.position, scale);
                     this.drag_start = Some(point);
                     this.selection = Some((point.0, point.1, 1, 1));
@@ -196,6 +192,14 @@ impl OverlayView {
                 }),
             )
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if let Some((dx, dy)) = this.panel_drag {
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        this.panel_x = (f32::from(event.position.x) - dx).max(0.);
+                        this.panel_y = (f32::from(event.position.y) - dy).max(0.);
+                        cx.notify();
+                    }
+                    return;
+                }
                 let Some(start) = this.drag_start else {
                     return;
                 };
@@ -213,6 +217,10 @@ impl OverlayView {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
+                    if this.panel_drag.take().is_some() {
+                        cx.notify();
+                        return;
+                    }
                     this.drag_start = None;
                     if !this.options.adjust {
                         this.confirm(window, cx);
@@ -224,9 +232,13 @@ impl OverlayView {
                 canvas(
                     |_, _, _| (),
                     move |bounds, _, window, _| {
+                        let image_bounds = Bounds::new(
+                            bounds.origin,
+                            size(px(canvas_w as f32 / scale), px(canvas_h as f32 / scale)),
+                        );
                         let _ = window.paint_image(
-                            bounds,
-                            bounds,
+                            image_bounds,
+                            image_bounds,
                             Corners::default(),
                             image.clone(),
                             0,
@@ -299,123 +311,7 @@ impl OverlayView {
                 .absolute()
                 .size_full(),
             )
-            .child(self.render_shutter(cx))
-    }
-}
-
-impl OverlayView {
-    fn render_shutter(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .absolute()
-            .left(px(16.))
-            .top(px(48.))
-            .gap_1()
-            .p_2()
-            .w(px(if self.collapsed { 52. } else { 220. }))
-            .rounded(px(16.))
-            .bg(hsla(0., 0., 0.16, 0.86))
-            .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(self.shutter_button(
-                "shot-collapse",
-                if self.collapsed {
-                    LucideIcon::PanelLeftOpen
-                } else {
-                    LucideIcon::PanelLeftClose
-                },
-                if self.collapsed { "Expand" } else { "Collapse" },
-                if self.collapsed {
-                    "Expand tools panel"
-                } else {
-                    "Collapse tools panel"
-                },
-                false,
-                cx,
-                |this, _, _| this.collapsed = !this.collapsed,
-            ))
-            .when(!self.collapsed, |panel| {
-                panel
-                    .child(self.shutter_button(
-                        "shot-desktop",
-                        LucideIcon::AppWindow,
-                        "Desktop",
-                        "Desktop — interact with other windows (OpenBoard-style)",
-                        false,
-                        cx,
-                        |this, window, cx| this.finish(OverlayResult::Arrange, window, cx),
-                    ))
-                    .child(self.shutter_button(
-                        "shot-adjust",
-                        LucideIcon::Move,
-                        "Adjust",
-                        "Adjust region after select (Enter confirms)",
-                        self.options.adjust,
-                        cx,
-                        |this, _, _| this.options.adjust = !this.options.adjust,
-                    ))
-                    .child(self.shutter_button(
-                        "shot-guides",
-                        LucideIcon::Ruler,
-                        "Guides",
-                        "Composition guides: thirds, diagonal, size, and angle",
-                        self.options.guides,
-                        cx,
-                        |this, _, _| this.options.guides = !this.options.guides,
-                    ))
-                    .child(self.shutter_button(
-                        "shot-keep",
-                        LucideIcon::Eye,
-                        "Show Harrix app",
-                        "Keep Harrix Swiss Knife windows visible in the screenshot",
-                        self.options.keep_windows,
-                        cx,
-                        |this, window, cx| {
-                            let keep = !this.options.keep_windows;
-                            this.finish(OverlayResult::Retake { keep_windows: keep }, window, cx);
-                        },
-                    ))
-                    .child(self.shutter_button(
-                        "shot-clip",
-                        LucideIcon::ClipboardCopy,
-                        "Clipboard only",
-                        "Clipboard only (skip preview)",
-                        self.options.clipboard_only,
-                        cx,
-                        |this, _, _| {
-                            this.options.clipboard_only = !this.options.clipboard_only;
-                            if this.options.clipboard_only {
-                                this.options.ocr_translate = false;
-                            }
-                        },
-                    ))
-                    .child(self.shutter_button(
-                        "shot-ocr",
-                        LucideIcon::Languages,
-                        "OCR + translate",
-                        "OCR + translate (skip preview)",
-                        self.options.ocr_translate,
-                        cx,
-                        |this, _, _| {
-                            this.options.ocr_translate = !this.options.ocr_translate;
-                            if this.options.ocr_translate {
-                                this.options.clipboard_only = false;
-                            }
-                        },
-                    ))
-                    .child(self.shutter_button(
-                        "shot-cancel",
-                        LucideIcon::X,
-                        "Cancel",
-                        if self.options.pick_region {
-                            "Cancel"
-                        } else {
-                            "Cancel screenshot"
-                        },
-                        false,
-                        cx,
-                        |this, window, cx| this.finish(OverlayResult::Cancel, window, cx),
-                    ))
-            })
+            .child(self.render_shutter(window, cx))
     }
 }
 
@@ -461,15 +357,11 @@ impl ArrangeView {
     ) -> impl IntoElement {
         let done_ok = Arc::clone(&self.on_done);
         let done_cancel = Arc::clone(&self.on_done);
-        v_flex()
+        div()
             .id("screenshot-arrange")
             .track_focus(&self.focus)
             .size_full()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .p_2()
-            .bg(hsla(0., 0., 0.16, 0.9))
+            .bg(gpui_kit::transparent_black())
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     let done = Arc::clone(&this.on_done);
@@ -480,25 +372,17 @@ impl ArrangeView {
                     .detach();
                 }
             }))
-            .child(
-                Button::new("arrange-camera")
-                    .primary()
-                    .icon(LucideIcon::Camera)
-                    .label("Camera")
-                    .on_click(move |_, window, cx| {
-                        window.remove_window();
-                        done_ok(true, cx);
-                    }),
-            )
-            .child(
-                Button::new("arrange-cancel")
-                    .icon(LucideIcon::X)
-                    .label("Cancel")
-                    .on_click(move |_, window, cx| {
-                        window.remove_window();
-                        done_cancel(false, cx);
-                    }),
-            )
+            .child(shutter::arrange_panel(
+                cx,
+                move |window, cx| {
+                    window.remove_window();
+                    done_ok(true, cx);
+                },
+                move |window, cx| {
+                    window.remove_window();
+                    done_cancel(false, cx);
+                },
+            ))
     }
 }
 
