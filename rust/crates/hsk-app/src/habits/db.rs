@@ -38,6 +38,7 @@ pub struct ProcessRow {
     pub id: i64,
     #[allow(dead_code)]
     pub habit_id: i64,
+    #[allow(dead_code)]
     pub habit_name: String,
     pub value: i64,
     pub date: String,
@@ -189,17 +190,30 @@ impl HabitsDb {
         is_bool: bool,
         is_archived: bool,
         emoji: &str,
+        icon_lucide: &str,
     ) -> Result<()> {
         self.conn.execute(
-            "UPDATE habits SET name = ?1, is_bool = ?2, is_archived = ?3, emoji = ?4 WHERE _id = ?5",
+            "UPDATE habits SET name = ?1, is_bool = ?2, is_archived = ?3, emoji = ?4, icon_lucide = ?5 WHERE _id = ?6",
             params![
                 capitalize_habit_name(name),
                 i64::from(is_bool),
                 i64::from(is_archived),
                 emoji.trim(),
+                icon_lucide.trim(),
                 id
             ],
         )?;
+        Ok(())
+    }
+
+    /// Save dashboard order as `sort_order` 0, 1, … for the given habit IDs.
+    pub fn reorder_habits(&self, habit_ids: &[i64]) -> Result<()> {
+        for (index, habit_id) in habit_ids.iter().enumerate() {
+            self.conn.execute(
+                "UPDATE habits SET sort_order = ?1 WHERE _id = ?2",
+                params![index as i64, habit_id],
+            )?;
+        }
         Ok(())
     }
 
@@ -512,6 +526,16 @@ mod tests {
         assert_eq!(stats[&id].streak, 1);
         db.toggle_checkin(id, &today).unwrap();
         assert_eq!(db.value_on(id, &today).unwrap(), None);
+        db.set_checkin(id, &today, Some(0)).unwrap();
+        assert_eq!(db.value_on(id, &today).unwrap(), Some(0));
+        db.update_habit(id, "run", true, false, "✅", "footprints")
+            .unwrap();
+        assert_eq!(db.habit(id).unwrap().unwrap().icon_lucide, "footprints");
+        let second = db.add_habit("water", true, "💧").unwrap();
+        db.reorder_habits(&[second, id]).unwrap();
+        let ordered = db.habits(false).unwrap();
+        assert_eq!(ordered[0].id, second);
+        assert_eq!(ordered[1].id, id);
         let _ = std::fs::remove_file(path);
     }
 }

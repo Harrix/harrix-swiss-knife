@@ -17,7 +17,7 @@ use db::{
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -180,6 +180,8 @@ struct HabitsView {
     show_archived: bool,
     show_all_records: bool,
     add_is_bool: bool,
+    edit_lucide: String,
+    lucide_picker_open: bool,
     selected: Option<i64>,
     selected_process: Option<(String, i64)>,
     chart_years: Vec<i32>,
@@ -264,6 +266,8 @@ impl HabitsView {
             show_archived: false,
             show_all_records: false,
             add_is_bool: false,
+            edit_lucide: String::new(),
+            lucide_picker_open: false,
             selected: None,
             selected_process: None,
             chart_years: Vec::new(),
@@ -531,6 +535,43 @@ impl HabitsView {
         cx.notify();
     }
 
+    fn habit_is_bool(&self, habit_id: i64) -> bool {
+        self.habits
+            .iter()
+            .chain(self.archived.iter())
+            .find(|item| item.id == habit_id)
+            .map(|item| item.is_bool)
+            .unwrap_or(true)
+    }
+
+    fn play_stored_checkin(&self, habit_id: i64, date: &str) {
+        let value = self
+            .db
+            .as_ref()
+            .and_then(|db| db.value_on(habit_id, date).ok())
+            .flatten();
+        play_checkin_sound(&self.project_root, value);
+    }
+
+    fn set_day_value(
+        &mut self,
+        habit_id: i64,
+        date: CivilDate,
+        value: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        if date.format() > CivilDate::today().format() {
+            return;
+        }
+        let date_str = date.format();
+        if let Some(db) = self.db.as_ref() {
+            let _ = db.set_checkin(habit_id, &date_str, value);
+        }
+        self.play_stored_checkin(habit_id, &date_str);
+        self.refresh_data();
+        cx.notify();
+    }
+
     fn toggle_day(&mut self, habit_id: i64, date: CivilDate, cx: &mut Context<Self>) {
         if date.format() > CivilDate::today().format() {
             return;
@@ -538,15 +579,10 @@ impl HabitsView {
         let Some(db) = self.db.as_ref() else {
             return;
         };
-        let is_bool = self
-            .habits
-            .iter()
-            .chain(self.archived.iter())
-            .find(|item| item.id == habit_id)
-            .map(|item| item.is_bool)
-            .unwrap_or(true);
-        if is_bool {
-            let _ = db.toggle_checkin(habit_id, &date.format());
+        if self.habit_is_bool(habit_id) {
+            let date_str = date.format();
+            let _ = db.toggle_checkin(habit_id, &date_str);
+            self.play_stored_checkin(habit_id, &date_str);
             self.refresh_data();
             cx.notify();
             return;
@@ -558,19 +594,68 @@ impl HabitsView {
         let date_str = date.format();
         crate::text_result::prompt_text(cx, dark, "Habit value", &initial, move |cx, text| {
             let _ = view.update(cx, |this, cx| {
-                let Some(db) = this.db.as_ref() else {
+                let trimmed = text.trim();
+                let value = if trimmed.is_empty() {
+                    None
+                } else if let Ok(value) = trimmed.parse::<i64>() {
+                    Some(value)
+                } else {
                     return;
                 };
-                let trimmed = text.trim();
-                if trimmed.is_empty() {
-                    let _ = db.set_checkin(habit_id, &date_str, None);
-                } else if let Ok(value) = trimmed.parse::<i64>() {
-                    let _ = db.set_checkin(habit_id, &date_str, Some(value));
+                if let Some(db) = this.db.as_ref() {
+                    let _ = db.set_checkin(habit_id, &date_str, value);
                 }
+                this.play_stored_checkin(habit_id, &date_str);
                 this.refresh_data();
                 cx.notify();
             });
         });
+    }
+
+    fn fill_month_not_done(&mut self, cx: &mut Context<Self>) {
+        let Some(habit_id) = self.selected else {
+            return;
+        };
+        let dates = absent_dates_in_month(
+            self.view_year,
+            self.view_month,
+            &self.month_values,
+            CivilDate::today(),
+        );
+        if dates.is_empty() {
+            self.status = "No empty days to fill".into();
+            cx.notify();
+            return;
+        }
+        if let Some(db) = self.db.as_ref() {
+            for date in &dates {
+                let _ = db.set_checkin(habit_id, date, Some(0));
+            }
+        }
+        play_checkin_sound(&self.project_root, Some(0));
+        self.status = format!("Marked {} empty days as not done", dates.len());
+        self.refresh_data();
+        cx.notify();
+    }
+
+    fn drop_habit(&mut self, moved_id: i64, target_id: i64, cx: &mut Context<Self>) {
+        if moved_id == target_id {
+            return;
+        }
+        let mut ids: Vec<i64> = self.habits.iter().map(|habit| habit.id).collect();
+        let Some(from) = ids.iter().position(|id| *id == moved_id) else {
+            return;
+        };
+        let Some(to) = ids.iter().position(|id| *id == target_id) else {
+            return;
+        };
+        let moved = ids.remove(from);
+        ids.insert(to, moved);
+        if let Some(db) = self.db.as_ref() {
+            let _ = db.reorder_habits(&ids);
+        }
+        self.refresh_data();
+        cx.notify();
     }
 
     fn any_form_input_focused(&self, window: &Window, cx: &App) -> bool {
@@ -604,9 +689,20 @@ impl HabitsView {
         if let Some(db) = self.db.as_ref() {
             match db.add_habit(&name, self.add_is_bool, &emoji) {
                 Ok(id) => {
+                    if !self.edit_lucide.trim().is_empty() {
+                        let _ = db.update_habit(
+                            id,
+                            &name,
+                            self.add_is_bool,
+                            false,
+                            &emoji,
+                            &self.edit_lucide,
+                        );
+                    }
                     self.selected = Some(id);
                     self.status = format!("Added {name}");
                     self.add_is_bool = false;
+                    self.edit_lucide.clear();
                 }
                 Err(err) => self.status = format!("❌ {err}"),
             }
@@ -625,7 +721,14 @@ impl HabitsView {
             return;
         }
         if let Some(db) = self.db.as_ref() {
-            let _ = db.update_habit(habit.id, &name, habit.is_bool, habit.is_archived, &emoji);
+            let _ = db.update_habit(
+                habit.id,
+                &name,
+                self.add_is_bool,
+                habit.is_archived,
+                &emoji,
+                &self.edit_lucide,
+            );
         }
         self.refresh_data();
         cx.notify();
@@ -669,32 +772,59 @@ impl HabitsView {
     }
 
     fn export_process_table(&mut self, cx: &mut Context<Self>) {
-        let start = self.project_root.join("temp");
-        let rx = cx.prompt_for_new_path(&start, Some("habits-process.csv"));
-        let rows = self.process_rows.clone();
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(path))) = rx.await else {
-                return;
-            };
-            let mut csv = String::from("date,habit,value\n");
-            for row in rows {
-                csv.push_str(&format!(
-                    "{},{},{}\n",
-                    row.date,
-                    row.habit_name.replace(',', " "),
-                    row.value
-                ));
+        let habits: Vec<&Habit> = self
+            .habits
+            .iter()
+            .chain(self.archived.iter().filter(|_| self.show_archived))
+            .collect();
+        let allowed: HashSet<i64> = habits.iter().map(|habit| habit.id).collect();
+        let mut cells: HashMap<(String, i64), i64> = HashMap::new();
+        let mut dates = std::collections::BTreeSet::new();
+        for row in &self.process_rows {
+            if !allowed.contains(&row.habit_id) {
+                continue;
             }
-            let result = std::fs::write(&path, csv);
-            let _ = this.update(cx, |this, cx| {
-                this.status = match result {
-                    Ok(()) => format!("Exported {}", path.display()),
-                    Err(err) => format!("❌ {err}"),
-                };
-                cx.notify();
-            });
-        })
-        .detach();
+            dates.insert(row.date.clone());
+            cells.insert((row.date.clone(), row.habit_id), row.value);
+        }
+        let mut date_list: Vec<String> = dates.into_iter().collect();
+        date_list.sort_by(|left, right| right.cmp(left));
+        let mut headers = vec!["Date".to_string()];
+        headers.extend(habits.iter().map(|habit| habit.name.clone()));
+        let rows = date_list
+            .iter()
+            .map(|date| {
+                let mut row = vec![date.clone()];
+                for habit in &habits {
+                    row.push(
+                        cells
+                            .get(&(date.clone(), habit.id))
+                            .map(|value| value.to_string())
+                            .unwrap_or_default(),
+                    );
+                }
+                row
+            })
+            .collect();
+        let start = self.project_root.join("temp");
+        let view = cx.entity();
+        crate::table_export::save_with_dialog(
+            cx,
+            start,
+            crate::table_export::suggested_name("habits-process", true),
+            headers,
+            rows,
+            "Habits".into(),
+            move |cx, result| {
+                let _ = view.update(cx, |this, cx| {
+                    this.status = match result {
+                        Ok(path) => format!("Exported {}", path.display()),
+                        Err(err) => format!("❌ {err}"),
+                    };
+                    cx.notify();
+                });
+            },
+        );
     }
 
     fn show_all_comments(&mut self, cx: &mut Context<Self>) {
@@ -766,6 +896,8 @@ impl HabitsView {
         self.emoji_input.update(cx, |input, cx| {
             input.set_value(habit.emoji.clone(), window, cx);
         });
+        self.add_is_bool = habit.is_bool;
+        self.edit_lucide = habit.icon_lucide.clone();
         self.status = format!("Edit «{}» above, then Save selected.", habit.name);
         cx.notify();
     }
@@ -1043,6 +1175,8 @@ impl HabitsView {
         let selected = self.selected == Some(habit.id);
         let stats = self.stats.get(&habit.id).copied().unwrap_or_default();
         let id = habit.id;
+        let drag_name = habit.name.clone();
+        let can_reorder = !habit.is_archived;
         h_flex()
             .id(SharedString::from(format!("hab-row-{id}")))
             .gap_2()
@@ -1057,6 +1191,18 @@ impl HabitsView {
             .cursor_pointer()
             .tooltip(crate::tooltip::hover(habit.name.clone()))
             .on_click(cx.listener(move |this, _, _, cx| this.select_habit(id, cx)))
+            .when(can_reorder, |el| {
+                el.on_drag(
+                    HabitDrag {
+                        id,
+                        name: drag_name.clone(),
+                    },
+                    |drag, _, _, cx| cx.new(|_| drag.clone()),
+                )
+                .on_drop(cx.listener(move |this, drag: &HabitDrag, _, cx| {
+                    this.drop_habit(drag.id, id, cx);
+                }))
+            })
             .when(selected, |el| {
                 el.child(div().w(px(3.)).h(px(40.)).rounded_sm().bg(p.accent))
             })
@@ -1102,6 +1248,17 @@ impl HabitsView {
                             this.toggle_day(id, day, cx);
                         }),
                     )
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.set_day_value(id, day, Some(0), cx);
+                        }),
+                    )
+                    .context_menu({
+                        let view = cx.entity();
+                        move |menu, _, cx| day_checkin_menu(menu, view.clone(), id, day, cx)
+                    })
                     .child(chrome::day_circle(value, 22., muted, self.dark))
             }))
     }
@@ -1270,9 +1427,43 @@ impl HabitsView {
                             .text_sm()
                             .flex()
                             .justify_center()
+                            .cursor_pointer()
                             .tooltip(crate::tooltip::hover(
-                                "Double-click for the current month. Right-click to choose a year or fill empty days.",
+                                "Double-click for the current month. Right-click to fill empty days.",
                             ))
+                            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                                if event.click_count() >= 2 {
+                                    let today = CivilDate::today();
+                                    this.view_year = today.year;
+                                    this.view_month = today.month;
+                                    this.refresh_data();
+                                    cx.notify();
+                                }
+                            }))
+                            .context_menu({
+                                let view = cx.entity();
+                                move |menu, _, cx| {
+                                    crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                                    menu.item(crate::app_menu::view_item(
+                                        "Show current month and year",
+                                        LucideIcon::Calendar,
+                                        view.clone(),
+                                        |this, _, cx| {
+                                            let today = CivilDate::today();
+                                            this.view_year = today.year;
+                                            this.view_month = today.month;
+                                            this.refresh_data();
+                                            cx.notify();
+                                        },
+                                    ))
+                                    .item(crate::app_menu::view_item(
+                                        "Fill No record days with Not done",
+                                        LucideIcon::CircleCheck,
+                                        view.clone(),
+                                        |this, _, cx| this.fill_month_not_done(cx),
+                                    ))
+                                }
+                            })
                             .child(format!("{month_short} {}", self.view_year)),
                     )
                     .child(
@@ -1494,6 +1685,19 @@ impl HabitsView {
                                         this.toggle_day(habit_id, date, cx);
                                     }
                                 }))
+                                .on_mouse_down(
+                                    MouseButton::Middle,
+                                    cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.set_day_value(habit_id, date, Some(0), cx);
+                                    }),
+                                )
+                                .context_menu({
+                                    let view = cx.entity();
+                                    move |menu, _, cx| {
+                                        day_checkin_menu(menu, view.clone(), habit_id, date, cx)
+                                    }
+                                })
                                 .child(chrome::day_circle(value, 26., future, self.dark))
                                 .child(
                                     div()
@@ -1663,6 +1867,32 @@ impl HabitsView {
                                     .child({
                                         let view = cx.entity();
                                         let hover = p.hover;
+                                        let current = self.edit_lucide.clone();
+                                        Popover::new("hab-lucide-picker")
+                                            .open(self.lucide_picker_open)
+                                            .on_open_change(cx.listener(
+                                                |this, open: &bool, _, cx| {
+                                                    this.lucide_picker_open = *open;
+                                                    cx.notify();
+                                                },
+                                            ))
+                                            .trigger(
+                                                Button::new("hab-choose-lucide")
+                                                    .icon(LucideIcon::Image)
+                                                    .label(if current.trim().is_empty() {
+                                                        "Lucide".to_string()
+                                                    } else {
+                                                        current.clone()
+                                                    })
+                                                    .tooltip("Choose Lucide icon"),
+                                            )
+                                            .content(move |_, _, _| {
+                                                habit_lucide_grid(view.clone(), hover)
+                                            })
+                                    })
+                                    .child({
+                                        let view = cx.entity();
+                                        let hover = p.hover;
                                         Popover::new("hab-emoji-picker")
                                             .open(self.emoji_picker_open)
                                             .on_open_change(cx.listener(
@@ -1774,13 +2004,23 @@ impl HabitsView {
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.select_habit(id, cx);
-                                    if let Some(habit) = this.selected_habit() {
+                                    let fields = this.selected_habit().map(|habit| {
+                                        (
+                                            habit.name.clone(),
+                                            habit.emoji.clone(),
+                                            habit.is_bool,
+                                            habit.icon_lucide.clone(),
+                                        )
+                                    });
+                                    if let Some((name, emoji, is_bool, icon)) = fields {
                                         this.name_input.update(cx, |input, cx| {
-                                            input.set_value(habit.name.clone(), window, cx);
+                                            input.set_value(name, window, cx);
                                         });
                                         this.emoji_input.update(cx, |input, cx| {
-                                            input.set_value(habit.emoji.clone(), window, cx);
+                                            input.set_value(emoji, window, cx);
                                         });
+                                        this.add_is_bool = is_bool;
+                                        this.edit_lucide = icon;
                                     }
                                 }))
                                 .child(
@@ -1911,6 +2151,42 @@ impl HabitsView {
                                                     cx.notify();
                                                 }
                                             }))
+                                            .on_mouse_down(
+                                                MouseButton::Middle,
+                                                cx.listener({
+                                                    let date_key = date.clone();
+                                                    move |this, _, _, cx| {
+                                                        cx.stop_propagation();
+                                                        this.selected_process =
+                                                            Some((date_key.clone(), habit_id));
+                                                        if let Some(day) = parsed {
+                                                            this.set_day_value(
+                                                                habit_id,
+                                                                day,
+                                                                Some(0),
+                                                                cx,
+                                                            );
+                                                        }
+                                                    }
+                                                }),
+                                            )
+                                            .context_menu({
+                                                let view = cx.entity();
+                                                let date = date.clone();
+                                                move |menu, _, cx| {
+                                                    if let Some(day) = parse_civil(&date) {
+                                                        day_checkin_menu(
+                                                            menu,
+                                                            view.clone(),
+                                                            habit_id,
+                                                            day,
+                                                            cx,
+                                                        )
+                                                    } else {
+                                                        menu
+                                                    }
+                                                }
+                                            })
                                             .child(chrome::day_circle(value, 20., false, self.dark))
                                     }))
                             })),
@@ -3268,6 +3544,155 @@ fn habit_detail_menu(
     items.into_any_element()
 }
 
+#[derive(Clone)]
+struct HabitDrag {
+    id: i64,
+    name: String,
+}
+
+impl Render for HabitDrag {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(rgb(0xEA_F1_F8))
+            .text_sm()
+            .child(self.name.clone())
+    }
+}
+
+fn absent_dates_in_month(
+    year: i32,
+    month: u32,
+    day_values: &HashMap<String, i64>,
+    today: CivilDate,
+) -> Vec<String> {
+    let last = days_in_month(year, month);
+    let mut dates = Vec::new();
+    for day in 1..=last {
+        let date = CivilDate::new(year, month, day);
+        if date.format() > today.format() {
+            break;
+        }
+        let key = date.format();
+        if !day_values.contains_key(&key) {
+            dates.push(key);
+        }
+    }
+    dates
+}
+
+fn play_checkin_sound(root: &std::path::Path, value: Option<i64>) {
+    use windows::core::HSTRING;
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
+
+    let name = match value {
+        Some(0) => "habit_not_done.wav",
+        Some(value) if value > 0 => "habit_done.wav",
+        _ => return,
+    };
+    let muted = std::env::var("HSK_MUTE_SOUNDS")
+        .is_ok_and(|flag| matches!(flag.trim().to_lowercase().as_str(), "1" | "true" | "yes"));
+    let sound = root.join("src/harrix_swiss_knife/assets/sounds").join(name);
+    if muted || !sound.is_file() {
+        return;
+    }
+    let sound = HSTRING::from(sound.as_os_str());
+    unsafe {
+        let _ = PlaySoundW(&sound, None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+    }
+}
+
+fn day_checkin_menu(
+    menu: gpui_kit::component::menu::PopupMenu,
+    view: Entity<HabitsView>,
+    habit_id: i64,
+    date: CivilDate,
+    cx: &mut App,
+) -> gpui_kit::component::menu::PopupMenu {
+    crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+    menu.item(crate::app_menu::view_item(
+        "Done",
+        LucideIcon::Check,
+        view.clone(),
+        move |this, _, cx| this.set_day_value(habit_id, date, Some(1), cx),
+    ))
+    .item(crate::app_menu::view_item(
+        "Not done",
+        LucideIcon::X,
+        view.clone(),
+        move |this, _, cx| this.set_day_value(habit_id, date, Some(0), cx),
+    ))
+    .item(crate::app_menu::view_item(
+        "Clear",
+        LucideIcon::Eraser,
+        view,
+        move |this, _, cx| this.set_day_value(habit_id, date, None, cx),
+    ))
+}
+
+fn habit_lucide_grid(view: Entity<HabitsView>, hover: Hsla) -> AnyElement {
+    let mut cells = Vec::new();
+    cells.push({
+        let view = view.clone();
+        div()
+            .id("hab-lucide-auto")
+            .px_2()
+            .h(px(32.))
+            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .hover(|el| el.bg(hover))
+            .on_click(move |_, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.edit_lucide.clear();
+                    this.lucide_picker_open = false;
+                    cx.notify();
+                });
+            })
+            .child("Auto")
+            .into_any_element()
+    });
+    for (index, name) in chrome::habit_lucide_choices().iter().enumerate() {
+        let view = view.clone();
+        let name = *name;
+        cells.push(
+            div()
+                .id(("hab-lucide-cell", index))
+                .w(px(36.))
+                .h(px(36.))
+                .rounded(px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|el| el.bg(hover))
+                .tooltip(crate::tooltip::hover(name.to_string()))
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |this, cx| {
+                        this.edit_lucide = name.to_string();
+                        this.lucide_picker_open = false;
+                        cx.notify();
+                    });
+                })
+                .child(
+                    gpui_kit::component::Icon::new(chrome::habit_lucide_icon(name))
+                        .text_color(chrome::habit_lucide_color(name)),
+                )
+                .into_any_element(),
+        );
+    }
+    h_flex()
+        .w(px(320.))
+        .p_2()
+        .flex_wrap()
+        .gap_1()
+        .children(cells)
+        .into_any_element()
+}
+
 fn habit_emoji_grid(view: Entity<HabitsView>, hover: Hsla) -> AnyElement {
     let mut cells = Vec::with_capacity(HABIT_EMOJI_PRESETS.len());
     for (index, glyph) in HABIT_EMOJI_PRESETS.iter().enumerate() {
@@ -3745,4 +4170,23 @@ pub fn open_habits_window(
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
         Ok(handle)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::absent_dates_in_month;
+    use crate::soft_calendar::CivilDate;
+
+    #[test]
+    fn absent_days_stop_at_today() {
+        let mut values = HashMap::new();
+        values.insert("2026-12-01".to_string(), 1);
+        let dates = absent_dates_in_month(2026, 12, &values, CivilDate::new(2026, 12, 3));
+        assert_eq!(
+            dates,
+            vec!["2026-12-02".to_string(), "2026-12-03".to_string()]
+        );
+    }
 }
