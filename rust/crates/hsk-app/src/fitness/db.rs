@@ -294,6 +294,52 @@ impl FitnessDb {
         Ok(())
     }
 
+    pub fn update_process(
+        &self,
+        id: i64,
+        exercise_id: i64,
+        type_id: i64,
+        value: &str,
+        date: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE process SET _id_exercises = ?1, _id_types = ?2, value = ?3, date = ?4
+             WHERE _id = ?5",
+            params![exercise_id, type_id, value, date, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_process_date(&self, id: i64, date: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE process SET date = ?1 WHERE _id = ?2",
+            params![date, id],
+        )?;
+        Ok(())
+    }
+
+    /// All-time and yearly maxima for one exercise type. Missing history is 0.
+    pub fn max_values(
+        &self,
+        exercise_id: i64,
+        type_id: i64,
+        year_from: &str,
+    ) -> Result<(f64, f64)> {
+        let all_time: f64 = self.conn.query_row(
+            "SELECT IFNULL(MAX(CAST(value AS REAL)), 0) FROM process
+             WHERE _id_exercises = ?1 AND _id_types = ?2",
+            params![exercise_id, type_id],
+            |row| row.get(0),
+        )?;
+        let yearly: f64 = self.conn.query_row(
+            "SELECT IFNULL(MAX(CAST(value AS REAL)), 0) FROM process
+             WHERE _id_exercises = ?1 AND _id_types = ?2 AND substr(date, 1, 10) >= ?3",
+            params![exercise_id, type_id, year_from],
+            |row| row.get(0),
+        )?;
+        Ok((all_time, yearly))
+    }
+
     pub fn sets_today(&self, today: &str) -> Result<i64> {
         let count: i64 = self.conn.query_row(
             &format!("SELECT COUNT(*) FROM process WHERE {DAY} = ?1"),
@@ -592,6 +638,14 @@ impl FitnessDb {
         Ok(())
     }
 
+    pub fn update_weight(&self, id: i64, value: f64, date: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE weight SET value = ?1, date = ?2 WHERE _id = ?3",
+            params![value, date, id],
+        )?;
+        Ok(())
+    }
+
     pub fn weight_chart(&self, date_from: &str, date_to: &str) -> Result<Vec<(String, f64)>> {
         let mut stmt = self.conn.prepare(
             "SELECT date, value FROM weight
@@ -766,10 +820,57 @@ impl FitnessDb {
         type_required: bool,
         kcal: f64,
     ) -> Result<()> {
+        self.add_exercise_full(name, "", unit, type_required, kcal, false)
+    }
+
+    pub fn add_exercise_full(
+        &self,
+        name: &str,
+        name_local: &str,
+        unit: &str,
+        type_required: bool,
+        kcal: f64,
+        favorite: bool,
+    ) -> Result<()> {
         self.conn.execute(
             "INSERT INTO exercises (name, unit, is_type_required, calories_per_unit, name_local, is_favorite)
-             VALUES (?1, ?2, ?3, ?4, '', 0)",
-            params![name, unit, i64::from(type_required), kcal],
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                name,
+                unit,
+                i64::from(type_required),
+                kcal,
+                name_local,
+                i64::from(favorite)
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_exercise(
+        &self,
+        id: i64,
+        name: &str,
+        name_local: &str,
+        unit: &str,
+        type_required: bool,
+        kcal: f64,
+        favorite: bool,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE exercises
+             SET name = ?1, name_local = ?2, unit = ?3, is_type_required = ?4,
+                 calories_per_unit = ?5, is_favorite = ?6
+             WHERE _id = ?7",
+            params![
+                name,
+                name_local,
+                unit,
+                i64::from(type_required),
+                kcal,
+                i64::from(favorite),
+                id
+            ],
         )?;
         Ok(())
     }

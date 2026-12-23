@@ -1,6 +1,6 @@
 //! GPUI Finance tracker — Python `apps/finance` parity, using gallery Fluent components.
 
-mod catalog;
+pub(crate) mod catalog;
 mod db;
 mod format;
 mod fx;

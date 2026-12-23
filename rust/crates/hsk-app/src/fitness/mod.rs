@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use db::{
     resolve_fitness_db_path, resolve_initial_count, Exercise, ExerciseType, FitnessDb,
@@ -18,7 +19,7 @@ use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
-use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
@@ -302,6 +303,87 @@ fn format_goal(target: f64, current_month: f64, today_progress: f64, today: Civi
     String::new()
 }
 
+fn is_seconds_unit(unit: &str) -> bool {
+    matches!(
+        unit.trim().to_ascii_lowercase().as_str(),
+        "sec" | "second" | "seconds" | "secs" | "s"
+    )
+}
+
+fn split_seconds(total: i64) -> (i64, i64) {
+    let total = total.max(0);
+    (total / 60, total % 60)
+}
+
+fn format_timer(seconds: i32) -> String {
+    let seconds = seconds.max(0);
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+struct RecordHit {
+    is_all_time: bool,
+    current: f64,
+    previous: f64,
+    type_name: String,
+}
+
+fn record_text(exercise: &str, hit: &RecordHit, unit: &str) -> (String, String) {
+    let unit_text = if unit.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" {unit}")
+    };
+    let exercise_display = if hit.type_name.trim().is_empty() {
+        exercise.to_string()
+    } else {
+        format!("{exercise} ({})", hit.type_name)
+    };
+    let kind = if hit.is_all_time {
+        "ALL-TIME"
+    } else {
+        "YEARLY"
+    };
+    let title = "NEW RECORD!".to_string();
+    let text = if hit.previous == 0.0 {
+        format!(
+            "Congratulations! You've set your FIRST {kind} RECORD!\n\nExercise: {exercise_display}\nFirst Record: {}{unit_text}",
+            hit.current
+        )
+    } else {
+        format!(
+            "Congratulations! You've set a new {kind} RECORD!\n\nExercise: {exercise_display}\nNew Record: {}{unit_text}\nPrevious Best: {}{unit_text}\nImprovement: +{}{unit_text}",
+            hit.current,
+            hit.previous,
+            hit.current - hit.previous
+        )
+    };
+    (title, text)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TimerPhase {
+    Idle,
+    Countdown,
+    Running,
+    Paused,
+    Finished,
+}
+
+#[derive(Clone)]
+enum PendingSave {
+    Sets {
+        date: String,
+        rows: Vec<(String, String, String)>,
+    },
+    Workout {
+        title: String,
+        gender: String,
+        duration: i64,
+        date: String,
+        rows: Vec<(String, String, String)>,
+    },
+}
+
 fn exercise_label(name: &str, favorite: bool, extra: &str, dumbbell: bool) -> String {
     let mut prefixes = String::new();
     if favorite {
@@ -429,6 +511,18 @@ struct FitnessView {
     show_all_records: bool,
     session_active: bool,
     lightbox: Option<String>,
+    lightbox_value: Entity<InputState>,
+    lightbox_minutes: Entity<InputState>,
+    lightbox_seconds: Entity<InputState>,
+    count_minutes: Entity<InputState>,
+    count_seconds: Entity<InputState>,
+    cell_input: Entity<InputState>,
+    cell_edit: Option<(i64, usize)>,
+    timer_phase: TimerPhase,
+    timer_seconds: i32,
+    timer_target: Option<i32>,
+    timer_loop: bool,
+    pending_save: Option<PendingSave>,
     exercise_picker: Option<ExercisePicker>,
     page: Page,
     db: Option<FitnessDb>,
@@ -573,6 +667,23 @@ impl FitnessView {
                 .min(0.)
                 .max(1_000_000.)
         });
+        let count_minutes = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("0")
+                .step(1.)
+                .min(0.)
+        });
+        let count_seconds = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value("30")
+                .step(1.)
+                .min(0.)
+                .max(59.)
+        });
+        let lightbox_value = cx.new(|cx| InputState::new(window, cx).default_value("1"));
+        let lightbox_minutes = cx.new(|cx| InputState::new(window, cx).default_value("0"));
+        let lightbox_seconds = cx.new(|cx| InputState::new(window, cx).default_value("0"));
+        let cell_input = cx.new(|cx| InputState::new(window, cx));
         let date_input = cx.new(|cx| InputState::new(window, cx).default_value(today.format()));
         let exercise_filter =
             cx.new(|cx| InputState::new(window, cx).placeholder("Filter exercises…"));
@@ -746,6 +857,18 @@ impl FitnessView {
             stats_mode: StatsMode::Records,
             sets_today: 0,
             count_input,
+            count_minutes,
+            count_seconds,
+            lightbox_value,
+            lightbox_minutes,
+            lightbox_seconds,
+            cell_input,
+            cell_edit: None,
+            timer_phase: TimerPhase::Idle,
+            timer_seconds: 3,
+            timer_target: None,
+            timer_loop: false,
+            pending_save: None,
             date_input,
             exercise_filter,
             process_search,
@@ -835,6 +958,22 @@ impl FitnessView {
                     }
                     let key = event.keystroke.key.as_str();
                     let mods = &event.keystroke.modifiers;
+                    if this.lightbox.is_some() && key == "space" {
+                        if !this.any_form_input_focused(window, cx) {
+                            this.toggle_lightbox_timer(cx);
+                            window.refresh();
+                        }
+                        return;
+                    }
+                    if this.cell_edit.is_some() && key == "escape" {
+                        this.cell_edit = None;
+                        cx.notify();
+                        return;
+                    }
+                    if this.cell_edit.is_some() && key == "enter" {
+                        this.commit_process_edit(window, cx);
+                        return;
+                    }
                     if this.exercise_picker.is_some() {
                         if key == "escape" {
                             this.close_exercise_picker(cx);
@@ -1221,7 +1360,24 @@ impl FitnessView {
             if let Some(db) = self.db.as_ref() {
                 if let Ok(Some((_, value, _))) = db.last_record(ex.id) {
                     self.count_input.update(cx, |input, cx| {
-                        input.set_value(value, window, cx);
+                        input.set_value(value.clone(), window, cx);
+                    });
+                    if is_seconds_unit(&ex.unit) {
+                        let total = value.trim().parse::<f64>().unwrap_or(0.0).round() as i64;
+                        let (minutes, seconds) = split_seconds(total);
+                        self.count_minutes.update(cx, |input, cx| {
+                            input.set_value(minutes.to_string(), window, cx);
+                        });
+                        self.count_seconds.update(cx, |input, cx| {
+                            input.set_value(seconds.to_string(), window, cx);
+                        });
+                    }
+                } else if is_seconds_unit(&ex.unit) {
+                    self.count_minutes.update(cx, |input, cx| {
+                        input.set_value("0", window, cx);
+                    });
+                    self.count_seconds.update(cx, |input, cx| {
+                        input.set_value("0", window, cx);
                     });
                 }
             }
@@ -1711,6 +1867,12 @@ impl FitnessView {
     fn any_form_input_focused(&self, window: &Window, cx: &App) -> bool {
         [
             &self.count_input,
+            &self.count_minutes,
+            &self.count_seconds,
+            &self.lightbox_value,
+            &self.lightbox_minutes,
+            &self.lightbox_seconds,
+            &self.cell_input,
             &self.date_input,
             &self.exercise_filter,
             &self.process_search,
@@ -1765,8 +1927,16 @@ impl FitnessView {
             cx.notify();
             return;
         }
-        let value = self.count_input.read(cx).value().to_string();
+        let value = if is_seconds_unit(&ex.unit) {
+            let minutes = Self::parse_f64(&self.count_minutes.read(cx).value()).max(0.0) as i64;
+            let seconds =
+                Self::parse_f64(&self.count_seconds.read(cx).value()).clamp(0.0, 59.0) as i64;
+            (minutes * 60 + seconds).to_string()
+        } else {
+            self.count_input.read(cx).value().to_string()
+        };
         let date = self.entry_date.format();
+        let record = self.record_hit(ex.id, type_id, &value, &type_name);
         if let Some(db) = self.db.as_ref() {
             if let Err(err) = db.add_process(ex.id, type_id, value.trim(), &date) {
                 self.status = format!("Add set: {err:#}");
@@ -1775,6 +1945,43 @@ impl FitnessView {
             }
         }
         self.reload_all(window, cx);
+        if let Some(hit) = record {
+            let (title, text) = record_text(&ex.name, &hit, &ex.unit);
+            crate::app_menu::show_text_dialog(cx, self.dark, &title, &text);
+        }
+    }
+
+    fn record_hit(
+        &self,
+        exercise_id: i64,
+        type_id: i64,
+        value: &str,
+        type_name: &str,
+    ) -> Option<RecordHit> {
+        let current = value.trim().parse::<f64>().ok()?;
+        let year_from = CivilDate::today().add_days(-365).format();
+        let (all_time, yearly) = self
+            .db
+            .as_ref()?
+            .max_values(exercise_id, type_id, &year_from)
+            .ok()?;
+        if current > all_time {
+            Some(RecordHit {
+                is_all_time: true,
+                current,
+                previous: all_time,
+                type_name: type_name.to_string(),
+            })
+        } else if current > yearly {
+            Some(RecordHit {
+                is_all_time: false,
+                current,
+                previous: yearly,
+                type_name: type_name.to_string(),
+            })
+        } else {
+            None
+        }
     }
 
     #[allow(dead_code)]
@@ -2280,6 +2487,10 @@ impl FitnessView {
     ) -> AnyElement {
         let selected_row = self.selected_process == Some(row.id);
         let id = row.id;
+        let value = row.value.clone();
+        let date = row.date.get(..10).unwrap_or(&row.date).to_string();
+        let editing_value = self.cell_edit == Some((id, 0));
+        let editing_date = self.cell_edit == Some((id, 1));
         let band = if index % 2 == 0 {
             hexa(0xFF_FF_FF, 0.92)
         } else {
@@ -2300,6 +2511,79 @@ impl FitnessView {
                 this.selected_process = Some(id);
                 cx.notify();
             }))
+            .context_menu({
+                let view = cx.entity();
+                let exercise_name = row.exercise_name.clone();
+                let type_name = row.type_name.clone();
+                let date = date.clone();
+                move |menu, _, cx| {
+                    crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                    let _ = view.update(cx, |this, cx| {
+                        this.selected_process = Some(id);
+                        cx.notify();
+                    });
+                    menu.item(crate::app_menu::view_item(
+                        "Filter by exercise",
+                        LucideIcon::ListFilter,
+                        view.clone(),
+                        {
+                            let exercise_name = exercise_name.clone();
+                            move |this, window, cx| {
+                                this.filter_process_exercise(&exercise_name, window, cx);
+                            }
+                        },
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Filter by type",
+                        LucideIcon::ListFilter,
+                        view.clone(),
+                        {
+                            let type_name = type_name.clone();
+                            move |this, window, cx| this.filter_process_type(&type_name, window, cx)
+                        },
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Filter by date",
+                        LucideIcon::CalendarDays,
+                        view.clone(),
+                        {
+                            let date = date.clone();
+                            move |this, window, cx| this.filter_process_date(&date, window, cx)
+                        },
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Clear filters",
+                        LucideIcon::ListX,
+                        view.clone(),
+                        |this, window, cx| this.clear_process_filters(window, cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Change date",
+                        LucideIcon::CalendarDays,
+                        view.clone(),
+                        move |this, _, cx| this.prompt_process_date(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Export to Excel",
+                        LucideIcon::FileSpreadsheet,
+                        view.clone(),
+                        |this, _, cx| this.export_sets_table(true, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Refresh",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, window, cx| this.reload_all(window, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Delete",
+                        LucideIcon::Trash,
+                        view.clone(),
+                        |this, window, cx| this.confirm_delete_process(window, cx),
+                    ))
+                }
+            })
             .child(
                 div()
                     .w(px(64.))
@@ -2325,9 +2609,46 @@ impl FitnessView {
             .child(
                 div()
                     .w(px(100.))
-                    .text_sm()
-                    .text_color(p.text)
-                    .child(row.quantity_label()),
+                    .on_mouse_down(MouseButton::Left, {
+                        let value = value.clone();
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            if event.click_count >= 2 {
+                                this.begin_process_edit(id, 0, value.clone(), window, cx);
+                                cx.stop_propagation();
+                            }
+                        })
+                    })
+                    .child(if editing_value {
+                        Input::new(&self.cell_input).w_full().into_any_element()
+                    } else {
+                        div()
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(row.quantity_label())
+                            .into_any_element()
+                    }),
+            )
+            .child(
+                div()
+                    .w(px(96.))
+                    .on_mouse_down(MouseButton::Left, {
+                        let date = date.clone();
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            if event.click_count >= 2 {
+                                this.begin_process_edit(id, 1, date.clone(), window, cx);
+                                cx.stop_propagation();
+                            }
+                        })
+                    })
+                    .child(if editing_date {
+                        Input::new(&self.cell_input).w_full().into_any_element()
+                    } else {
+                        div()
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(date)
+                            .into_any_element()
+                    }),
             )
             .into_any_element()
     }
@@ -2414,7 +2735,12 @@ impl FitnessView {
                     "Remaining toward today's daily goal in this exercise's units — not the number of sets",
                 ))
             })
-            .on_click(cx.listener(move |this, _, window, cx| {
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if event.click_count() >= 2 && this.page == Page::Exercises {
+                    this.selected_exercise = Some(pick_name.clone());
+                    this.edit_selected_exercise(cx);
+                    return;
+                }
                 pick(this, pick_name.clone(), window, cx);
             }))
             .child(
@@ -2540,11 +2866,56 @@ impl FitnessView {
                                             .text_color(p.text_secondary)
                                             .child("Count:"),
                                     )
-                                    .child(
-                                        div().flex_1().child(NumberInput::new(&self.count_input)),
+                                    .when(
+                                        !self.selected_exercise.as_ref().is_some_and(|name| {
+                                            self.exercises.iter().any(|ex| {
+                                                ex.name == *name && is_seconds_unit(&ex.unit)
+                                            })
+                                        }),
+                                        |el| {
+                                            el.child(
+                                                div()
+                                                    .flex_1()
+                                                    .child(NumberInput::new(&self.count_input)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(p.text_secondary)
+                                                    .child(unit.clone()),
+                                            )
+                                        },
                                     )
-                                    .child(
-                                        div().text_sm().text_color(p.text_secondary).child(unit),
+                                    .when(
+                                        self.selected_exercise.as_ref().is_some_and(|name| {
+                                            self.exercises.iter().any(|ex| {
+                                                ex.name == *name && is_seconds_unit(&ex.unit)
+                                            })
+                                        }),
+                                        |el| {
+                                            el.child(
+                                                div()
+                                                    .w(px(70.))
+                                                    .child(NumberInput::new(&self.count_minutes)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(p.text_secondary)
+                                                    .child("min"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .w(px(70.))
+                                                    .child(NumberInput::new(&self.count_seconds)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(p.text_secondary)
+                                                    .child("sec"),
+                                            )
+                                        },
                                     ),
                             )
                             .child(
@@ -2829,7 +3200,8 @@ impl FitnessView {
                             .child(div().w(px(64.)).child("ID"))
                             .child(div().flex_1().child("Exercise"))
                             .child(div().w(px(120.)).child("Exercise Type"))
-                            .child(div().w(px(100.)).child("Quantity")),
+                            .child(div().w(px(100.)).child("Quantity"))
+                            .child(div().w(px(96.)).child("Date")),
                     )
                     .child(self.render_process_table(window, p, cx))
                     .child(
@@ -2870,10 +3242,10 @@ impl FitnessView {
                             .child(
                                 Button::new("fit-export")
                                     .icon(LucideIcon::Upload)
-                                    .label("Export CSV")
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.export_sets_csv(cx)),
-                                    ),
+                                    .label("Export")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.export_sets_table(false, cx)
+                                    })),
                             ),
                     ),
             )
@@ -2979,9 +3351,8 @@ impl FitnessView {
                                 .child(item.exercise_name.clone())
                                 .on_click({
                                     let name = item.exercise_name.clone();
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.lightbox = Some(name.clone());
-                                        cx.notify();
+                                    cx.listener(move |this, _, window, cx| {
+                                        this.open_lightbox(name.clone(), window, cx);
                                     })
                                 }),
                         )
@@ -3858,8 +4229,12 @@ impl FitnessView {
                     .items_center()
                     .cursor_pointer()
                     .when(selected, |el| el.bg(p.selection))
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         this.selected_weight = Some(id);
+                        if event.click_count() >= 2 {
+                            this.edit_weight_row(id, cx);
+                            return;
+                        }
                         if let Some(row) = this.weights.iter().find(|r| r.id == id) {
                             this.weight_value.update(cx, |input, cx| {
                                 input.set_value(format!("{:.2}", row.value), window, cx);
@@ -4783,24 +5158,20 @@ impl FitnessView {
                 }
                 match outcome {
                     Ok(text) => {
-                        let mut added = 0usize;
-                        if let Some(db) = this.db.as_ref() {
-                            for row in crate::ai::tsv_rows(&text) {
-                                if row.len() < 3 {
-                                    continue;
-                                }
-                                let Some(exercise) = db.exercise_by_name(&row[0]).ok().flatten()
-                                else {
-                                    continue;
-                                };
-                                let type_id = db.type_id(exercise.id, &row[1]).unwrap_or(-1);
-                                if db.add_process(exercise.id, type_id, &row[2], &date).is_ok() {
-                                    added += 1;
-                                }
+                        let mut rows = Vec::new();
+                        for row in crate::ai::tsv_rows(&text) {
+                            if row.len() < 3 {
+                                continue;
                             }
+                            rows.push((row[0].clone(), row[1].clone(), row[2].clone()));
                         }
-                        this.status = format!("Added {added} sets");
-                        this.reload_all(window, cx);
+                        if rows.is_empty() {
+                            this.status = "Voice result has no sets".into();
+                        } else {
+                            this.pending_save = Some(PendingSave::Sets { date, rows });
+                            this.status = "Review the voice sets before saving".into();
+                        }
+                        let _ = window;
                     }
                     Err(err) => this.status = format!("Voice failed: {err:#}"),
                 }
@@ -4916,34 +5287,20 @@ impl FitnessView {
                                 items.push(row);
                             }
                         }
-                        if let Some(db) = this.db.as_ref() {
-                            if let Ok(id) = db.save_workout(
-                                &title,
-                                &gender_save,
-                                duration,
-                                &CivilDate::today().format(),
-                            ) {
-                                for (index, row) in items.iter().enumerate() {
-                                    if let Some(exercise) =
-                                        db.exercise_by_name(&row[0]).ok().flatten()
-                                    {
-                                        let type_id =
-                                            db.type_id(exercise.id, &row[1]).unwrap_or(-1);
-                                        let _ = db.add_workout_item(
-                                            id,
-                                            &exercise,
-                                            type_id,
-                                            &row[1],
-                                            &row[2],
-                                            index as i64,
-                                        );
-                                    }
-                                }
-                                this.selected_workout = Some(id);
-                            }
-                        }
-                        this.status = format!("Saved {title}");
-                        this.reload_all(window, cx);
+                        let rows = items
+                            .iter()
+                            .filter(|row| row.len() >= 3)
+                            .map(|row| (row[0].clone(), row[1].clone(), row[2].clone()))
+                            .collect::<Vec<_>>();
+                        this.pending_save = Some(PendingSave::Workout {
+                            title: title.clone(),
+                            gender: gender_save.clone(),
+                            duration,
+                            date: CivilDate::today().format(),
+                            rows,
+                        });
+                        this.status = format!("Review {title} before saving");
+                        let _ = window;
                     }
                     Err(err) => this.status = format!("Workout AI failed: {err:#}"),
                 }
@@ -5427,12 +5784,41 @@ impl FitnessView {
             cx.notify();
             return;
         };
-        // The session shows the exercise; Done is what logs the set, as in Python.
-        let _ = window;
+        // The session shows the exercise with the timer; Add set logs the confirmed value.
         self.session_active = true;
         self.selected_workout_item = Some(item.id);
-        self.lightbox = Some(item.exercise_name.clone());
-        self.status = format!("Next: {} · mark Done when finished", item.exercise_name).into();
+        self.open_lightbox(item.exercise_name.clone(), window, cx);
+        if is_seconds_unit(
+            &self
+                .exercises
+                .iter()
+                .find(|ex| ex.name == item.exercise_name)
+                .map(|ex| ex.unit.clone())
+                .unwrap_or_default(),
+        ) {
+            let total = item
+                .target_value
+                .trim()
+                .parse::<f64>()
+                .unwrap_or(0.0)
+                .round() as i64;
+            let (minutes, seconds) = split_seconds(total);
+            self.lightbox_minutes.update(cx, |input, cx| {
+                input.set_value(minutes.to_string(), window, cx);
+            });
+            self.lightbox_seconds.update(cx, |input, cx| {
+                input.set_value(seconds.to_string(), window, cx);
+            });
+        } else if !item.target_value.trim().is_empty() {
+            self.lightbox_value.update(cx, |input, cx| {
+                input.set_value(item.target_value.clone(), window, cx);
+            });
+        }
+        self.status = format!(
+            "Next: {} · confirm the value when finished",
+            item.exercise_name
+        )
+        .into();
         cx.notify();
     }
 
@@ -5788,20 +6174,558 @@ impl FitnessView {
         cx.notify();
     }
 
-    fn export_sets_csv(&mut self, cx: &mut Context<Self>) {
-        let mut text = String::from("id;exercise;type;value;date\n");
-        for row in &self.process {
-            text.push_str(&format!(
-                "{};{};{};{};{}\n",
-                row.id, row.exercise_name, row.type_name, row.value, row.date
-            ));
+    fn export_sets_table(&mut self, prefer_xlsx: bool, cx: &mut Context<Self>) {
+        let headers = vec![
+            "ID".into(),
+            "Exercise".into(),
+            "Type".into(),
+            "Value".into(),
+            "Date".into(),
+        ];
+        let rows = self
+            .process
+            .iter()
+            .map(|row| {
+                vec![
+                    row.id.to_string(),
+                    row.exercise_name.clone(),
+                    row.type_name.clone(),
+                    row.value.clone(),
+                    row.date.clone(),
+                ]
+            })
+            .collect::<Vec<_>>();
+        let suggested = crate::table_export::suggested_name("fitness-sets", prefer_xlsx);
+        let view = cx.entity();
+        crate::table_export::save_with_dialog(
+            cx,
+            self.project_root.join("temp"),
+            suggested,
+            headers,
+            rows,
+            "Sets".into(),
+            move |cx, result| {
+                let _ = view.update(cx, |this, cx| {
+                    this.status = match result {
+                        Ok(path) => format!("Exported {}", path.display()),
+                        Err(err) => format!("Export failed: {err}"),
+                    };
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn begin_process_edit(
+        &mut self,
+        id: i64,
+        col: usize,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_process = Some(id);
+        self.cell_edit = Some((id, col));
+        self.cell_input.update(cx, |state, cx| {
+            state.set_value(text, window, cx);
+            state.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn commit_process_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, col)) = self.cell_edit else {
+            return;
+        };
+        let draft = self.cell_input.read(cx).value().trim().to_string();
+        let Some(row) = self.process.iter().find(|row| row.id == id).cloned() else {
+            self.cell_edit = None;
+            return;
+        };
+        let mut value = row.value.clone();
+        let mut date = row.date.get(..10).unwrap_or(&row.date).to_string();
+        if col == 0 {
+            if draft.parse::<f64>().is_err() {
+                self.status = format!("Invalid value: {draft}");
+                cx.notify();
+                return;
+            }
+            value = draft;
+        } else if CivilDate::parse(&draft).is_none() {
+            self.status = "Use YYYY-MM-DD date format".into();
+            cx.notify();
+            return;
+        } else {
+            date = draft;
         }
-        let path = self.project_root.join("temp").join("fitness-sets.csv");
-        let _ = std::fs::create_dir_all(path.parent().unwrap());
-        match std::fs::write(&path, text) {
-            Ok(()) => self.status = format!("Exported {}", path.display()),
-            Err(err) => self.status = format!("Export failed: {err}"),
+        if let Some(db) = self.db.as_ref() {
+            match db.update_process(id, row.exercise_id, row.type_id, &value, &date) {
+                Ok(()) => self.status = "Set updated".into(),
+                Err(err) => self.status = format!("Update failed: {err:#}"),
+            }
         }
+        self.cell_edit = None;
+        self.reload_all(window, cx);
+    }
+
+    fn filter_process_exercise(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mut exercises = vec!["All exercises".to_string()];
+        exercises.extend(self.sets_names.iter().cloned());
+        let index = exercises.iter().position(|item| item == name).unwrap_or(0);
+        self.filter_exercise = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(exercises),
+                Some(IndexPath::new(index)),
+                window,
+                cx,
+            )
+        });
+        self.reload_process(cx);
+        cx.notify();
+    }
+
+    fn filter_process_type(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mut types = vec!["All types".to_string()];
+        let mut seen = HashSet::new();
+        for ty in &self.types {
+            if seen.insert(ty.name.clone()) {
+                types.push(ty.name.clone());
+            }
+        }
+        let index = types.iter().position(|item| item == name).unwrap_or(0);
+        self.filter_type = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(types),
+                Some(IndexPath::new(index)),
+                window,
+                cx,
+            )
+        });
+        self.reload_process(cx);
+        cx.notify();
+    }
+
+    fn filter_process_date(&mut self, date: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(parsed) = CivilDate::parse(date) {
+            self.process_date_filter = true;
+            self.filter_from_date = parsed;
+            self.filter_to_date = parsed;
+            self.filter_from.update(cx, |input, cx| {
+                input.set_value(parsed.format(), window, cx);
+            });
+            self.filter_to.update(cx, |input, cx| {
+                input.set_value(parsed.format(), window, cx);
+            });
+        }
+        self.reload_process(cx);
+        cx.notify();
+    }
+
+    fn clear_process_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.process_date_filter = false;
+        self.reload_filter_selects(window, cx);
+        self.reload_process(cx);
+        cx.notify();
+    }
+
+    fn prompt_process_date(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_process else {
+            return;
+        };
+        let current = self
+            .process
+            .iter()
+            .find(|row| row.id == id)
+            .map(|row| row.date.get(..10).unwrap_or(&row.date).to_string())
+            .unwrap_or_else(|| CivilDate::today().format());
+        let view = cx.entity();
+        crate::text_result::prompt_text(cx, self.dark, "Change date", &current, move |cx, date| {
+            let date = date.trim().to_string();
+            if CivilDate::parse(&date).is_none() {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                if let Some(db) = this.db.as_ref() {
+                    let _ = db.update_process_date(id, &date);
+                }
+                this.status = format!("Date set to {date}");
+                this.reload_process(cx);
+                cx.notify();
+            });
+        });
+    }
+
+    fn confirm_delete_process(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_process else {
+            return;
+        };
+        let view = cx.entity();
+        let dark = self.dark;
+        let _ = window;
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            dark,
+            "Delete set",
+            "Delete the selected set?",
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let _ = db.delete_process(id);
+                    }
+                    this.selected_process = None;
+                    this.reload_process(cx);
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn open_lightbox(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let unit = self
+            .exercises
+            .iter()
+            .find(|ex| ex.name == name)
+            .map(|ex| ex.unit.clone())
+            .unwrap_or_default();
+        let last = self
+            .exercises
+            .iter()
+            .find(|ex| ex.name == name)
+            .and_then(|ex| {
+                self.db
+                    .as_ref()
+                    .and_then(|db| db.last_record(ex.id).ok().flatten())
+            })
+            .map(|(_, value, _)| value)
+            .unwrap_or_else(|| "1".into());
+        if is_seconds_unit(&unit) {
+            let total = last.trim().parse::<f64>().unwrap_or(0.0).round() as i64;
+            let (minutes, seconds) = split_seconds(total);
+            self.lightbox_minutes.update(cx, |input, cx| {
+                input.set_value(minutes.to_string(), window, cx);
+            });
+            self.lightbox_seconds.update(cx, |input, cx| {
+                input.set_value(seconds.to_string(), window, cx);
+            });
+            self.timer_target = Some(total.max(1) as i32);
+        } else {
+            self.lightbox_value.update(cx, |input, cx| {
+                input.set_value(last, window, cx);
+            });
+            self.timer_target = None;
+        }
+        self.timer_phase = TimerPhase::Idle;
+        self.timer_seconds = 3;
+        self.lightbox = Some(name);
+        self.ensure_timer_loop(cx);
+        cx.notify();
+    }
+
+    fn ensure_timer_loop(&mut self, cx: &mut Context<Self>) {
+        if self.timer_loop {
+            return;
+        }
+        self.timer_loop = true;
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let keep = this
+                .update(cx, |this, cx| {
+                    if this.lightbox.is_none() {
+                        this.timer_loop = false;
+                        this.timer_phase = TimerPhase::Idle;
+                        return false;
+                    }
+                    this.tick_lightbox_timer(cx);
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    fn tick_lightbox_timer(&mut self, cx: &mut Context<Self>) {
+        match self.timer_phase {
+            TimerPhase::Countdown => {
+                self.timer_seconds -= 1;
+                if self.timer_seconds <= 0 {
+                    self.timer_phase = TimerPhase::Running;
+                    self.timer_seconds = self.timer_target.unwrap_or(0);
+                }
+                cx.notify();
+            }
+            TimerPhase::Running => {
+                if let Some(target) = self.timer_target {
+                    self.timer_seconds -= 1;
+                    if self.timer_seconds <= 0 {
+                        self.timer_seconds = 0;
+                        self.timer_phase = TimerPhase::Finished;
+                        let _ = target;
+                    }
+                } else {
+                    self.timer_seconds += 1;
+                }
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    fn toggle_lightbox_timer(&mut self, cx: &mut Context<Self>) {
+        match self.timer_phase {
+            TimerPhase::Idle | TimerPhase::Finished => {
+                self.timer_phase = TimerPhase::Countdown;
+                self.timer_seconds = 3;
+            }
+            TimerPhase::Countdown | TimerPhase::Running => {
+                self.timer_phase = TimerPhase::Paused;
+            }
+            TimerPhase::Paused => {
+                self.timer_phase = if self.timer_seconds > 0 && self.timer_target.is_none() {
+                    TimerPhase::Running
+                } else if self.timer_phase == TimerPhase::Paused && self.timer_seconds <= 3 {
+                    TimerPhase::Countdown
+                } else {
+                    TimerPhase::Running
+                };
+            }
+        }
+        self.ensure_timer_loop(cx);
+        cx.notify();
+    }
+
+    fn lightbox_value_text(&self, cx: &App) -> String {
+        let unit = self
+            .lightbox
+            .as_ref()
+            .and_then(|name| self.exercises.iter().find(|ex| ex.name == *name))
+            .map(|ex| ex.unit.as_str())
+            .unwrap_or("");
+        if is_seconds_unit(unit) {
+            let minutes = Self::parse_f64(&self.lightbox_minutes.read(cx).value()).max(0.0) as i64;
+            let seconds =
+                Self::parse_f64(&self.lightbox_seconds.read(cx).value()).clamp(0.0, 59.0) as i64;
+            (minutes * 60 + seconds).to_string()
+        } else {
+            self.lightbox_value.read(cx).value().trim().to_string()
+        }
+    }
+
+    fn confirm_lightbox_set(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.lightbox.clone() else {
+            return;
+        };
+        let value = self.lightbox_value_text(cx);
+        if value.parse::<f64>().is_err() {
+            self.status = format!("Invalid value: {value}");
+            cx.notify();
+            return;
+        }
+        let Some(exercise) = self.exercises.iter().find(|ex| ex.name == name).cloned() else {
+            return;
+        };
+        let type_name = if self.session_active {
+            self.workout_items
+                .iter()
+                .find(|item| Some(item.id) == self.selected_workout_item)
+                .map(|item| item.type_name.clone())
+                .unwrap_or_default()
+        } else {
+            Self::selected_text(&self.type_select, cx)
+        };
+        let type_id = self
+            .db
+            .as_ref()
+            .and_then(|db| db.type_id(exercise.id, &type_name).ok())
+            .unwrap_or(-1);
+        if exercise.is_type_required && type_id < 0 {
+            self.status = "Please select a type".into();
+            cx.notify();
+            return;
+        }
+        let date = CivilDate::today().format();
+        let record = self.record_hit(exercise.id, type_id, &value, &type_name);
+        let process_id = self
+            .db
+            .as_ref()
+            .and_then(|db| db.add_process_id(exercise.id, type_id, &value, &date).ok());
+        let Some(process_id) = process_id else {
+            self.status = "Failed to add set".into();
+            cx.notify();
+            return;
+        };
+        if self.session_active {
+            if let Some(item_id) = self.selected_workout_item {
+                if let Some(db) = self.db.as_ref() {
+                    let _ = db.mark_workout_item(item_id, Some(process_id), true);
+                }
+            }
+        }
+        self.lightbox = None;
+        self.timer_phase = TimerPhase::Idle;
+        self.reload_all(window, cx);
+        if self.session_active {
+            if let Some(next) = self.workout_items.iter().find(|row| !row.is_done).cloned() {
+                self.selected_workout_item = Some(next.id);
+                self.open_lightbox(next.exercise_name.clone(), window, cx);
+            } else {
+                self.session_active = false;
+                self.status = "Workout session finished".into();
+            }
+        } else {
+            self.status = format!("Added {name} {value}");
+        }
+        if let Some(hit) = record {
+            let (title, text) = record_text(&exercise.name, &hit, &exercise.unit);
+            crate::app_menu::show_text_dialog(cx, self.dark, &title, &text);
+        }
+        cx.notify();
+    }
+
+    fn commit_pending_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending_save.take() else {
+            return;
+        };
+        match pending {
+            PendingSave::Sets { date, rows } => {
+                let mut added = 0usize;
+                if let Some(db) = self.db.as_ref() {
+                    for (exercise_name, type_name, value) in rows {
+                        let Some(exercise) = db.exercise_by_name(&exercise_name).ok().flatten()
+                        else {
+                            continue;
+                        };
+                        let type_id = db.type_id(exercise.id, &type_name).unwrap_or(-1);
+                        if db.add_process(exercise.id, type_id, &value, &date).is_ok() {
+                            added += 1;
+                        }
+                    }
+                }
+                self.status = format!("Added {added} sets");
+            }
+            PendingSave::Workout {
+                title,
+                gender,
+                duration,
+                date,
+                rows,
+            } => {
+                if let Some(db) = self.db.as_ref() {
+                    if let Ok(id) = db.save_workout(&title, &gender, duration, &date) {
+                        for (index, (exercise_name, type_name, value)) in rows.iter().enumerate() {
+                            if let Some(exercise) =
+                                db.exercise_by_name(exercise_name).ok().flatten()
+                            {
+                                let type_id = db.type_id(exercise.id, type_name).unwrap_or(-1);
+                                let _ = db.add_workout_item(
+                                    id,
+                                    &exercise,
+                                    type_id,
+                                    type_name,
+                                    value,
+                                    index as i64,
+                                );
+                            }
+                        }
+                        self.selected_workout = Some(id);
+                    }
+                }
+                self.status = format!("Saved {title}");
+            }
+        }
+        self.reload_all(window, cx);
+    }
+
+    fn edit_weight_row(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(row) = self.weights.iter().find(|row| row.id == id).cloned() else {
+            return;
+        };
+        let view = cx.entity();
+        crate::finance::catalog::prompt_fields(
+            cx,
+            self.dark,
+            "Edit weight",
+            vec![
+                ("Weight", format!("{:.2}", row.value)),
+                ("Date", row.date.clone()),
+            ],
+            move |cx, values| {
+                let value = values
+                    .first()
+                    .and_then(|text| text.trim().parse::<f64>().ok());
+                let date = values.get(1).cloned().unwrap_or_default();
+                let Some(value) = value else {
+                    return;
+                };
+                if CivilDate::parse(date.trim()).is_none() {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let _ = db.update_weight(id, value, date.trim());
+                    }
+                    this.weights = this
+                        .db
+                        .as_ref()
+                        .and_then(|db| db.weights().ok())
+                        .unwrap_or_default();
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn save_exercise_fields(
+        &mut self,
+        existing_id: Option<i64>,
+        values: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let name = values
+            .first()
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        if name.is_empty() {
+            return;
+        }
+        let local = values
+            .get(1)
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let unit = values
+            .get(2)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "times".into());
+        let kcal = values
+            .get(3)
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .unwrap_or(0.0);
+        let type_required = values.get(4).is_some_and(|s| {
+            matches!(s.trim().to_ascii_lowercase().as_str(), "yes" | "1" | "true")
+        });
+        let favorite = values.get(5).is_some_and(|s| {
+            matches!(s.trim().to_ascii_lowercase().as_str(), "yes" | "1" | "true")
+        });
+        if let Some(db) = self.db.as_ref() {
+            let result = if let Some(id) = existing_id {
+                db.update_exercise(id, &name, &local, &unit, type_required, kcal, favorite)
+            } else {
+                db.add_exercise_full(&name, &local, &unit, type_required, kcal, favorite)
+            };
+            if let Err(err) = result {
+                self.status = format!("Exercise: {err:#}");
+                cx.notify();
+                return;
+            }
+            self.exercises = db.exercises().unwrap_or_default();
+        }
+        self.status = format!("Saved exercise {name}");
         cx.notify();
     }
 
@@ -5875,22 +6799,77 @@ impl FitnessView {
 
     fn add_exercise_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.page = Page::Exercises;
-        let view = cx.entity();
-        crate::text_result::prompt_text(cx, self.dark, "Add Exercise", "", move |cx, name| {
-            let name = name.trim().to_string();
-            if name.is_empty() {
-                return;
-            }
-            let _ = view.update(cx, |this, cx| {
-                if let Some(db) = this.db.as_ref() {
-                    let _ = db.add_exercise(&name, "times", false, 0.0);
-                }
-                this.status = format!("Added exercise {name}");
-                cx.notify();
-            });
-        });
+        self.prompt_exercise_dialog(None, cx);
         let _ = window;
         cx.notify();
+    }
+
+    fn prompt_exercise_dialog(&mut self, existing: Option<Exercise>, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        let title = if existing.is_some() {
+            "Edit Exercise"
+        } else {
+            "Add Exercise"
+        };
+        let fields = if let Some(exercise) = existing.as_ref() {
+            vec![
+                ("Name", exercise.name.clone()),
+                ("Local", exercise.name_local.clone()),
+                ("Unit", exercise.unit.clone()),
+                (
+                    "Calories per unit",
+                    format!("{}", exercise.calories_per_unit),
+                ),
+                (
+                    "Type required (yes/no)",
+                    if exercise.is_type_required {
+                        "yes".into()
+                    } else {
+                        "no".into()
+                    },
+                ),
+                (
+                    "Favorite (yes/no)",
+                    if exercise.is_favorite {
+                        "yes".into()
+                    } else {
+                        "no".into()
+                    },
+                ),
+            ]
+        } else {
+            vec![
+                ("Name", String::new()),
+                ("Local", String::new()),
+                ("Unit", "times".into()),
+                ("Calories per unit", "0".into()),
+                ("Type required (yes/no)", "no".into()),
+                ("Favorite (yes/no)", "no".into()),
+            ]
+        };
+        let existing_id = existing.map(|exercise| exercise.id);
+        crate::finance::catalog::prompt_fields(cx, self.dark, title, fields, move |cx, values| {
+            let _ = view.update(cx, |this, cx| {
+                this.save_exercise_fields(existing_id, values, cx);
+            });
+        });
+    }
+
+    fn edit_selected_exercise(&mut self, cx: &mut Context<Self>) {
+        let Some(name) = self.selected_exercise.clone() else {
+            self.status = "Select an exercise first".into();
+            cx.notify();
+            return;
+        };
+        let Some(exercise) = self
+            .exercises
+            .iter()
+            .find(|item| item.name == name)
+            .cloned()
+        else {
+            return;
+        };
+        self.prompt_exercise_dialog(Some(exercise), cx);
     }
 
     fn add_type_from_menu(&mut self, cx: &mut Context<Self>) {
@@ -5919,13 +6898,13 @@ impl FitnessView {
         });
     }
 
-    fn open_lightbox_from_menu(&mut self, cx: &mut Context<Self>) {
+    fn open_lightbox_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(name) = self.selected_exercise.clone() {
-            self.lightbox = Some(name);
+            self.open_lightbox(name, window, cx);
         } else {
             self.status = "Select an exercise first".into();
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn render_app_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -5985,7 +6964,7 @@ impl FitnessView {
                         "Export Set Table",
                         LucideIcon::Upload,
                         view.clone(),
-                        |this, _, cx| this.export_sets_csv(cx),
+                        |this, _, cx| this.export_sets_table(false, cx),
                     ))
                     .separator()
                     .item(crate::app_menu::view_item(
@@ -6017,7 +6996,7 @@ impl FitnessView {
                         "Open image in lightbox",
                         LucideIcon::Image,
                         view.clone(),
-                        |this, _, cx| this.open_lightbox_from_menu(cx),
+                        |this, window, cx| this.open_lightbox_from_menu(window, cx),
                     ))
                     .separator()
                     .item(crate::app_menu::view_item(
@@ -6120,6 +7099,18 @@ impl FitnessView {
                 el.child(picker)
             })
             .when_some(self.lightbox.clone(), |el, name| {
+                let unit = self
+                    .exercises
+                    .iter()
+                    .find(|ex| ex.name == name)
+                    .map(|ex| ex.unit.clone())
+                    .unwrap_or_default();
+                let seconds_mode = is_seconds_unit(&unit);
+                let timer_label = match self.timer_phase {
+                    TimerPhase::Countdown => format!("Ready {}", self.timer_seconds),
+                    TimerPhase::Finished => "Done".to_string(),
+                    _ => format_timer(self.timer_seconds),
+                };
                 el.child(
                     div()
                         .id("fit-lightbox")
@@ -6131,47 +7122,251 @@ impl FitnessView {
                         .justify_center()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.lightbox = None;
+                            this.timer_phase = TimerPhase::Idle;
                             cx.notify();
                         }))
                         .child(
-                            v_flex()
-                                .gap_2()
+                            h_flex()
+                                .id("fit-lightbox-card")
+                                .gap_3()
                                 .p_4()
                                 .rounded_lg()
                                 .bg(p.content_bg)
-                                .child({
-                                    let entity = cx.entity();
-                                    let slot = preview_slot_size(
-                                        &self.preview_lightbox_slot,
-                                        (480.0, 480.0),
-                                    );
-                                    div()
-                                        .id("fit-lightbox-preview")
-                                        .w(px(480.))
-                                        .h(px(480.))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .overflow_hidden()
-                                        .on_prepaint(move |bounds, _, cx| {
-                                            entity.update(cx, |this, cx| {
-                                                if store_preview_slot(
-                                                    &this.preview_lightbox_slot,
-                                                    bounds,
-                                                ) {
-                                                    cx.notify();
-                                                }
-                                            });
+                                .on_click(|_, _, cx| cx.stop_propagation())
+                                .child(
+                                    v_flex()
+                                        .gap_2()
+                                        .child({
+                                            let entity = cx.entity();
+                                            let slot = preview_slot_size(
+                                                &self.preview_lightbox_slot,
+                                                (420.0, 420.0),
+                                            );
+                                            div()
+                                                .id("fit-lightbox-preview")
+                                                .w(px(420.))
+                                                .h(px(420.))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .overflow_hidden()
+                                                .on_prepaint(move |bounds, _, cx| {
+                                                    entity.update(cx, |this, cx| {
+                                                        if store_preview_slot(
+                                                            &this.preview_lightbox_slot,
+                                                            bounds,
+                                                        ) {
+                                                            cx.notify();
+                                                        }
+                                                    });
+                                                })
+                                                .child(self.exercise_preview_fitted(
+                                                    &name,
+                                                    true,
+                                                    slot,
+                                                    "fit-avif-lightbox",
+                                                    cx,
+                                                ))
                                         })
-                                        .child(self.exercise_preview_fitted(
-                                            &name,
-                                            true,
-                                            slot,
-                                            "fit-avif-lightbox",
-                                            cx,
-                                        ))
-                                })
-                                .child(div().text_sm().text_color(p.text).child(name)),
+                                        .child(
+                                            div().text_sm().text_color(p.text).child(name.clone()),
+                                        ),
+                                )
+                                .child(
+                                    v_flex()
+                                        .w(px(240.))
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_lg()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(p.text)
+                                                .child(timer_label),
+                                        )
+                                        .child(
+                                            h_flex()
+                                                .gap_1()
+                                                .child(
+                                                    Button::new("fit-timer-start")
+                                                        .icon(LucideIcon::Play)
+                                                        .label("Start")
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            this.timer_phase =
+                                                                TimerPhase::Countdown;
+                                                            this.timer_seconds = 3;
+                                                            this.ensure_timer_loop(cx);
+                                                            cx.notify();
+                                                        })),
+                                                )
+                                                .child(
+                                                    Button::new("fit-timer-pause")
+                                                        .icon(LucideIcon::Pause)
+                                                        .label("Pause")
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            if matches!(
+                                                                this.timer_phase,
+                                                                TimerPhase::Countdown
+                                                                    | TimerPhase::Running
+                                                            ) {
+                                                                this.timer_phase =
+                                                                    TimerPhase::Paused;
+                                                                cx.notify();
+                                                            }
+                                                        })),
+                                                ),
+                                        )
+                                        .child(
+                                            h_flex()
+                                                .gap_1()
+                                                .child(
+                                                    Button::new("fit-timer-stop")
+                                                        .icon(LucideIcon::Square)
+                                                        .label("Stop")
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            this.timer_phase = TimerPhase::Finished;
+                                                            cx.notify();
+                                                        })),
+                                                )
+                                                .child(
+                                                    Button::new("fit-timer-restart")
+                                                        .icon(LucideIcon::RotateCw)
+                                                        .label("Restart")
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            this.timer_phase = TimerPhase::Idle;
+                                                            this.timer_seconds = 3;
+                                                            cx.notify();
+                                                        })),
+                                                ),
+                                        )
+                                        .when(!seconds_mode, |col| {
+                                            col.child(Input::new(&self.lightbox_value)).child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(p.text_secondary)
+                                                    .child(unit.clone()),
+                                            )
+                                        })
+                                        .when(seconds_mode, |col| {
+                                            col.child(
+                                                h_flex()
+                                                    .gap_1()
+                                                    .child(Input::new(&self.lightbox_minutes))
+                                                    .child(
+                                                        div()
+                                                            .text_sm()
+                                                            .text_color(p.text_secondary)
+                                                            .child("min"),
+                                                    )
+                                                    .child(Input::new(&self.lightbox_seconds))
+                                                    .child(
+                                                        div()
+                                                            .text_sm()
+                                                            .text_color(p.text_secondary)
+                                                            .child("sec"),
+                                                    ),
+                                            )
+                                        })
+                                        .child(
+                                            h_flex()
+                                                .gap_2()
+                                                .justify_end()
+                                                .child(
+                                                    Button::new("fit-lightbox-close")
+                                                        .icon(LucideIcon::X)
+                                                        .label("Close")
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            this.lightbox = None;
+                                                            this.timer_phase = TimerPhase::Idle;
+                                                            cx.notify();
+                                                        })),
+                                                )
+                                                .child(
+                                                    Button::new("fit-lightbox-add")
+                                                        .primary()
+                                                        .icon(LucideIcon::CircleCheck)
+                                                        .label("Add set")
+                                                        .on_click(cx.listener(
+                                                            |this, _, window, cx| {
+                                                                this.confirm_lightbox_set(
+                                                                    window, cx,
+                                                                );
+                                                            },
+                                                        )),
+                                                ),
+                                        ),
+                                ),
+                        ),
+                )
+            })
+            .when_some(self.pending_save.clone(), |el, pending| {
+                let (title, lines) = match &pending {
+                    PendingSave::Sets { date, rows } => (
+                        format!("Save voice sets · {date}"),
+                        rows.iter()
+                            .map(|(exercise, kind, value)| format!("{exercise}  {kind}  {value}"))
+                            .collect::<Vec<_>>(),
+                    ),
+                    PendingSave::Workout { title, rows, .. } => (
+                        format!("Save workout · {title}"),
+                        rows.iter()
+                            .map(|(exercise, kind, value)| format!("{exercise}  {kind}  {value}"))
+                            .collect::<Vec<_>>(),
+                    ),
+                };
+                let mut list = v_flex().w_full().gap_1();
+                for line in lines {
+                    list = list.child(div().text_sm().text_color(p.text).child(line));
+                }
+                el.child(
+                    div()
+                        .id("fit-preview")
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(hexa(0x00_00_00, 0.28))
+                        .child(
+                            v_flex()
+                                .w(px(520.))
+                                .max_h(px(520.))
+                                .gap_2()
+                                .p_4()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(p.border)
+                                .bg(p.tile_bg)
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child(title),
+                                )
+                                .child(list)
+                                .child(
+                                    h_flex()
+                                        .justify_end()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("fit-preview-cancel")
+                                                .icon(LucideIcon::X)
+                                                .label("Cancel")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.pending_save = None;
+                                                    this.status = "Save cancelled".into();
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("fit-preview-save")
+                                                .primary()
+                                                .icon(LucideIcon::CircleCheck)
+                                                .label("Save")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.commit_pending_save(window, cx);
+                                                })),
+                                        ),
+                                ),
                         ),
                 )
             })
@@ -6524,4 +7719,33 @@ fn chart_axis_labels(
         }
     }
     labels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_seconds_unit, record_text, split_seconds, RecordHit};
+
+    #[test]
+    fn seconds_units_and_split() {
+        assert!(is_seconds_unit("sec"));
+        assert!(is_seconds_unit("Seconds"));
+        assert!(!is_seconds_unit("min"));
+        assert!(!is_seconds_unit("m"));
+        assert_eq!(split_seconds(125), (2, 5));
+    }
+
+    #[test]
+    fn record_text_names_the_previous_best() {
+        let hit = RecordHit {
+            is_all_time: true,
+            current: 12.0,
+            previous: 10.0,
+            type_name: "10 kg".into(),
+        };
+        let (title, text) = record_text("Curl", &hit, "times");
+        assert_eq!(title, "NEW RECORD!");
+        assert!(text.contains("ALL-TIME"));
+        assert!(text.contains("Previous Best: 10 times"));
+        assert!(text.contains("Curl (10 kg)"));
+    }
 }
