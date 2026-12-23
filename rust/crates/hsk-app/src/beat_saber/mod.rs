@@ -11,13 +11,14 @@ use crate::identity_menu::{div, h_flex, v_flex};
 use db::{
     clear_goal_from_config, clear_status_kind, goal_label, list_songs_without_covers,
     new_clear_window, resolve_db_path, resolve_pack_cover, resolve_place_screenshot,
-    resolve_song_cover, song_cover_stats, BeatSaberDb, ChartProgress, ClearGoalReport, PackSong,
-    PackSummary, ScoreRow, SourceStat, SummaryStats,
+    resolve_song_cover, song_cover_stats, source_summary, BeatSaberDb, ChartProgress,
+    ClearGoalReport, PackSong, PackSummary, ScoreRow, SourceStat, SummaryStats,
 };
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -26,9 +27,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use image::{Frame, ImageReader, RgbaImage};
 use ingest::{
-    adb_devices, archive_place_screenshot, backup_database, backup_root, download_missing_covers,
-    export_pc_saves, export_quest_saves, import_pc_saves, ingest_backup_folder, ingest_player_data,
-    pc_saves_dir, resolve_adb, seed_official_catalog, sync_quest,
+    adb_devices, archive_place_screenshot, backup_database, backup_root, clear_pack_cover,
+    download_missing_covers, export_pc_saves, export_quest_saves, has_dedicated_pack_cover,
+    import_pc_saves, ingest_backup_folder, ingest_player_data, pc_saves_dir, resolve_adb,
+    seed_official_catalog, set_pack_cover_from_file, sync_quest,
 };
 use smallvec::SmallVec;
 
@@ -121,6 +123,15 @@ enum ChartKind {
     Calories,
 }
 
+struct SongDetailState {
+    level_id: String,
+    title: String,
+    pack: String,
+    charts: Vec<ChartProgress>,
+    history: Vec<String>,
+    places: Vec<String>,
+}
+
 pub struct BeatSaberView {
     caption_icon: PathBuf,
     project_root: PathBuf,
@@ -149,6 +160,7 @@ pub struct BeatSaberView {
     cover_cached: usize,
     cover_total: usize,
     missing_covers: Option<Vec<(String, String)>>,
+    song_detail: Option<SongDetailState>,
     covers: HashMap<String, Arc<RenderImage>>,
     busy: bool,
     album_detail_w: f32,
@@ -190,6 +202,13 @@ impl BeatSaberView {
         let db_path = resolve_db_path(&config);
         let db = BeatSaberDb::open(db_path, new_clear_window(&config));
         let _ = seed_official_catalog(&project_root, &db.path);
+        let seed_message = if db.needs_first_run_seed() {
+            let folder = backup_root(&config);
+            let imported = ingest_backup_folder(&project_root, &db.path, &folder);
+            format!("Seeded from backups. {}", imported.message)
+        } else {
+            String::new()
+        };
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search song or pack…"));
         cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) && this.page == Page::Scores {
@@ -234,6 +253,7 @@ impl BeatSaberView {
             cover_cached: 0,
             cover_total: 0,
             missing_covers: None,
+            song_detail: None,
             covers: HashMap::new(),
             busy: false,
             album_detail_w: 420.,
@@ -255,7 +275,74 @@ impl BeatSaberView {
             ),
         };
         view.reload_all();
+        if !seed_message.is_empty() {
+            view.status = seed_message;
+        }
+        view.start_cover_fetch(cx);
         view
+    }
+
+    fn start_cover_fetch(&mut self, cx: &mut Context<Self>) {
+        let skip = std::env::var("HSK_SKIP_COVER_FETCH").is_ok_and(|value| {
+            matches!(value.trim().to_lowercase().as_str(), "1" | "true" | "yes")
+        });
+        if skip || self.cover_total == 0 || self.cover_cached >= self.cover_total {
+            return;
+        }
+        self.run_job("Downloading song covers…", cx, move |_, db_path| {
+            let db = BeatSaberDb::open(db_path, 7);
+            download_missing_covers(&db).message
+        });
+    }
+
+    fn open_song_detail(&mut self, level_id: &str, cx: &mut Context<Self>) {
+        let Some((title, pack, charts)) = self.db.song_detail(level_id) else {
+            self.status = "Song not found.".into();
+            cx.notify();
+            return;
+        };
+        let history = self.db.song_clear_history(level_id);
+        let places = self.db.song_place_history(level_id);
+        if let Some(path) = resolve_song_cover(&self.db.path, level_id) {
+            self.load_cover(&path);
+        }
+        self.song_detail = Some(SongDetailState {
+            level_id: level_id.to_string(),
+            title,
+            pack,
+            charts,
+            history,
+            places,
+        });
+        cx.notify();
+    }
+
+    fn set_album_cover(&mut self, pack: String, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(format!("Set album cover — {pack}").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if set_pack_cover_from_file(&this.db.path, &pack, &path) {
+                    this.status = format!("Saved album cover for {pack}");
+                    this.covers.clear();
+                    this.reload_albums();
+                } else {
+                    this.status = format!("Could not save cover for {pack}");
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn palette(&self) -> Palette {
@@ -1337,6 +1424,46 @@ impl BeatSaberView {
                             cx.notify();
                         }
                     }))
+                    .context_menu({
+                        let view = cx.entity();
+                        let pack = name.clone();
+                        move |menu, _, cx| {
+                            crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                            let dedicated = has_dedicated_pack_cover(&view.read(cx).db.path, &pack);
+                            menu.item(crate::app_menu::view_item(
+                                "Set album cover…",
+                                LucideIcon::Image,
+                                view.clone(),
+                                {
+                                    let pack = pack.clone();
+                                    move |this, _, cx| this.set_album_cover(pack.clone(), cx)
+                                },
+                            ))
+                            .item(crate::app_menu::view_item(
+                                if dedicated {
+                                    "Clear album cover"
+                                } else {
+                                    "Clear album cover"
+                                },
+                                LucideIcon::Eraser,
+                                view.clone(),
+                                {
+                                    let pack = pack.clone();
+                                    move |this, _, cx| {
+                                        if clear_pack_cover(&this.db.path, &pack) {
+                                            this.status = format!("Cleared album cover for {pack}");
+                                            this.covers.clear();
+                                            this.reload_albums();
+                                        } else {
+                                            this.status =
+                                                format!("No dedicated album cover for {pack}");
+                                        }
+                                        cx.notify();
+                                    }
+                                },
+                            ))
+                        }
+                    })
                     .child(self.cover_slot(cover, ALBUM_ICON, pack.is_new))
                     .child(
                         div()
@@ -1409,12 +1536,12 @@ impl BeatSaberView {
                     .child(crate::scroll_pane::vertical(
                         "album-detail",
                         &self.album_detail_scroll,
-                        self.render_album_detail(),
+                        self.render_album_detail(cx),
                     )),
             )
     }
 
-    fn render_album_detail(&self) -> AnyElement {
+    fn render_album_detail(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.palette();
         let Some(pack) = self.selected_pack.clone() else {
             return div()
@@ -1452,13 +1579,14 @@ impl BeatSaberView {
                 ),
         );
         for song in &self.pack_songs {
-            body = body.child(self.render_song_card(song));
+            body = body.child(self.render_song_card(song, cx));
         }
         body.into_any_element()
     }
 
-    fn render_song_card(&self, song: &PackSong) -> impl IntoElement {
+    fn render_song_card(&self, song: &PackSong, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
+        let level_id = song.level_id.clone();
         let cover = resolve_song_cover(&self.db.path, &song.level_id);
         let card_bg = if song.is_new {
             rgb(if self.dark { 0x39_3D_1B } else { NEW_CLEAR_BG }).into()
@@ -1485,6 +1613,10 @@ impl BeatSaberView {
             .border_color(card_stroke)
             .bg(card_bg)
             .tooltip(crate::tooltip::hover(song_card_tooltip(song)))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.open_song_detail(&level_id, cx);
+            }))
             .child(self.cover_slot(cover, SONG_COVER, song.is_new))
             .child(
                 v_flex()
@@ -1637,10 +1769,59 @@ impl BeatSaberView {
                     p.tile_bg
                 })
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selected_score = Some(index);
-                    cx.notify();
+                .on_click(cx.listener({
+                    let level_id = row.level_id.clone();
+                    move |this, event: &ClickEvent, _, cx| {
+                        this.selected_score = Some(index);
+                        if event.click_count() >= 2 {
+                            this.open_song_detail(&level_id, cx);
+                        } else {
+                            cx.notify();
+                        }
+                    }
                 }))
+                .context_menu({
+                    let view = cx.entity();
+                    let level_id = row.level_id.clone();
+                    let screenshot = row.screenshot_relpath.clone();
+                    let places = self.score_mode == ScoreMode::Places;
+                    move |menu, _, cx| {
+                        crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                        let mut menu = menu.item(crate::app_menu::view_item(
+                            "Open song…",
+                            LucideIcon::Music,
+                            view.clone(),
+                            {
+                                let level_id = level_id.clone();
+                                move |this, _, cx| {
+                                    this.selected_score = Some(index);
+                                    this.open_song_detail(&level_id, cx);
+                                }
+                            },
+                        ));
+                        if places {
+                            let path =
+                                resolve_place_screenshot(&view.read(cx).db.path, &screenshot);
+                            menu = menu.item(crate::app_menu::view_item(
+                                "View screenshot…",
+                                LucideIcon::Image,
+                                view.clone(),
+                                move |this, _, cx| {
+                                    if let Some(path) = path.clone() {
+                                        this.status = path.display().to_string();
+                                        let _ = std::process::Command::new("explorer")
+                                            .arg(&path)
+                                            .spawn();
+                                    } else {
+                                        this.status = "No screenshot for this place.".into();
+                                    }
+                                    cx.notify();
+                                },
+                            ));
+                        }
+                        menu
+                    }
+                })
                 .child(self.cover_el(cover, cover_size));
             for (col, cell) in row.cells.iter().enumerate() {
                 let pale = row.is_pale;
@@ -2101,6 +2282,192 @@ impl Render for BeatSaberView {
 }
 
 impl BeatSaberView {
+    fn render_song_detail_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let Some(detail) = self.song_detail.as_ref() else {
+            return div().into_any_element();
+        };
+        let cover = resolve_song_cover(&self.db.path, &detail.level_id);
+        let pc = detail
+            .charts
+            .iter()
+            .filter(|chart| chart.pc.is_some())
+            .count();
+        let quest = detail
+            .charts
+            .iter()
+            .filter(|chart| chart.quest.is_some())
+            .count();
+        let chart_rows: Vec<AnyElement> = detail
+            .charts
+            .iter()
+            .map(|chart| {
+                h_flex()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(div().w(px(140.)).text_xs().child(chart.label.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .child(source_summary(chart.pc.as_ref())),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .child(source_summary(chart.quest.as_ref())),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        let history_rows: Vec<AnyElement> = if detail.history.is_empty() {
+            vec![div()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child("No score history yet.")
+                .into_any_element()]
+        } else {
+            detail
+                .history
+                .iter()
+                .map(|line| div().text_xs().child(line.clone()).into_any_element())
+                .collect()
+        };
+        div()
+            .id("bs-song-backdrop")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(hsla(0., 0., 0., 0.35))
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.song_detail = None;
+                cx.notify();
+            }))
+            .child(
+                v_flex()
+                    .id("bs-song-dialog")
+                    .w(px(760.))
+                    .h(px(520.))
+                    .bg(p.content_bg)
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.border)
+                    .cursor_default()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        h_flex()
+                            .gap_3()
+                            .p_3()
+                            .child(self.cover_slot(cover, 96., false))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_lg()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(detail.title.clone()),
+                                    )
+                                    .child(div().text_sm().text_color(p.text_secondary).child(
+                                        if detail.pack.trim().is_empty() {
+                                            "No pack".to_string()
+                                        } else {
+                                            detail.pack.clone()
+                                        },
+                                    ))
+                                    .child(div().text_xs().text_color(p.text_secondary).child(
+                                        format!(
+                                            "{} charts · PC {pc} · Quest {quest}",
+                                            detail.charts.len()
+                                        ),
+                                    )),
+                            )
+                            .child(
+                                Button::new("bs-song-close")
+                                    .ghost()
+                                    .icon(LucideIcon::X)
+                                    .label("Close")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.song_detail = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .px_3()
+                            .gap_2()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_secondary)
+                            .child(div().w(px(140.)).child("Chart"))
+                            .child(div().flex_1().child("PC"))
+                            .child(div().flex_1().child("Quest")),
+                    )
+                    .child(crate::scroll_pane::vertical(
+                        "bs-song-charts",
+                        &self.covers_scroll,
+                        v_flex().children(chart_rows),
+                    ))
+                    .child(
+                        div()
+                            .px_3()
+                            .pt_2()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Score history"),
+                    )
+                    .child(
+                        v_flex()
+                            .px_3()
+                            .gap_1()
+                            .max_h(px(90.))
+                            .overflow_hidden()
+                            .children(history_rows),
+                    )
+                    .child(
+                        div()
+                            .px_3()
+                            .pt_2()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Place history"),
+                    )
+                    .child(
+                        v_flex()
+                            .px_3()
+                            .pb_3()
+                            .gap_1()
+                            .max_h(px(70.))
+                            .overflow_hidden()
+                            .children(if detail.places.is_empty() {
+                                vec![div()
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .child("No place history yet.")
+                                    .into_any_element()]
+                            } else {
+                                detail
+                                    .places
+                                    .iter()
+                                    .map(|line| {
+                                        div().text_xs().child(line.clone()).into_any_element()
+                                    })
+                                    .collect()
+                            }),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_identity_content(
         &mut self,
         window: &mut Window,
@@ -2130,6 +2497,9 @@ impl BeatSaberView {
             )
             .when(show_missing, |el| {
                 el.child(self.render_missing_covers_overlay(cx))
+            })
+            .when(self.song_detail.is_some(), |el| {
+                el.child(self.render_song_detail_overlay(cx))
             })
     }
 }

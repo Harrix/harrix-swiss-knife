@@ -8,7 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
-use super::db::{covers_root, safe_cover_stem, song_cover_path, song_cover_stats, BeatSaberDb};
+use super::db::{
+    covers_root, pack_cover_path, safe_cover_stem, song_cover_path, song_cover_stats, BeatSaberDb,
+};
 
 const RANK_NAMES: [&str; 8] = ["E", "D", "C", "B", "A", "S", "SS", "SSS"];
 const SAVE_FILE_NAMES: [&str; 5] = [
@@ -573,6 +575,28 @@ pub fn backup_database(db_path: &Path, config: &Value) -> IngestResult {
             message: err.to_string(),
         },
     }
+}
+
+/// Copy a local image into the dedicated pack-cover slot.
+pub fn set_pack_cover_from_file(db_path: &Path, pack: &str, source: &Path) -> bool {
+    if !source.is_file() {
+        return false;
+    }
+    let dest = pack_cover_path(db_path, pack);
+    if let Some(parent) = dest.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    fs::copy(source, &dest).is_ok()
+}
+
+/// Remove a dedicated pack cover so the album falls back to a song cover.
+pub fn clear_pack_cover(db_path: &Path, pack: &str) -> bool {
+    let dest = pack_cover_path(db_path, pack);
+    dest.is_file() && fs::remove_file(dest).is_ok()
+}
+
+pub fn has_dedicated_pack_cover(db_path: &Path, pack: &str) -> bool {
+    pack_cover_path(db_path, pack).is_file()
 }
 
 pub fn download_missing_covers(db: &BeatSaberDb) -> IngestResult {

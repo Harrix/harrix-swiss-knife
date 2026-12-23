@@ -408,6 +408,166 @@ impl BeatSaberDb {
             .collect()
     }
 
+    /// Song title, pack, and current charts for the detail dialog.
+    pub fn song_detail(&self, level_id: &str) -> Option<(String, String, Vec<ChartProgress>)> {
+        let conn = self.conn().ok()?;
+        let (title, pack): (String, String) = conn
+            .query_row(
+                "SELECT COALESCE(title, level_id), COALESCE(pack, '') FROM songs WHERE level_id = ?1",
+                [level_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap_or_else(|_| (level_id.to_string(), String::new()));
+        let latest = self.recent_sync_ids(&conn);
+        let modes: Vec<(String, i32)> = conn
+            .prepare("SELECT characteristic, difficulty FROM song_modes WHERE level_id = ?1")
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([level_id], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .ok()
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let clears: Vec<(String, i32, String, String, i32, i32, Option<i64>)> = conn
+            .prepare(
+                "SELECT characteristic, difficulty, source, rank_name, full_combo, high_score, sync_run_id
+                 FROM clears_current WHERE level_id = ?1",
+            )
+            .ok()
+            .and_then(|mut stmt| {
+                stmt.query_map([level_id], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                    ))
+                })
+                .ok()
+                .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let mut chart_keys: HashSet<(String, i32)> = modes.into_iter().collect();
+        if chart_keys.is_empty() {
+            for diff in STANDARD_DIFFICULTIES {
+                chart_keys.insert(("Standard".into(), diff));
+            }
+        }
+        let mut level_clears: HashMap<(String, i32, String), SourceClear> = HashMap::new();
+        for (characteristic, difficulty, source, rank_name, full_combo, high_score, sync_run_id) in
+            clears
+        {
+            chart_keys.insert((characteristic.clone(), difficulty));
+            let is_new = is_new_for_source(&source, sync_run_id, &latest);
+            level_clears.insert(
+                (characteristic, difficulty, source),
+                SourceClear {
+                    rank_name,
+                    full_combo: full_combo != 0,
+                    high_score,
+                    is_new,
+                },
+            );
+        }
+        let mut keys: Vec<(String, i32)> = chart_keys.into_iter().collect();
+        keys.sort_by(|a, b| chart_sort_key(&a.0, a.1).cmp(&chart_sort_key(&b.0, b.1)));
+        let charts = keys
+            .into_iter()
+            .map(|(characteristic, difficulty)| {
+                let pc = level_clears
+                    .get(&(characteristic.clone(), difficulty, "pc".into()))
+                    .cloned();
+                let quest = level_clears
+                    .get(&(characteristic.clone(), difficulty, "quest".into()))
+                    .cloned();
+                ChartProgress {
+                    label: chart_label(&characteristic, difficulty),
+                    difficulty,
+                    pc,
+                    quest,
+                }
+            })
+            .collect();
+        Some((title, pack, charts))
+    }
+
+    /// Recent clear-history lines for one song, newest first.
+    pub fn song_clear_history(&self, level_id: &str) -> Vec<String> {
+        let Ok(conn) = self.conn() else {
+            return Vec::new();
+        };
+        conn.prepare(
+            "SELECT characteristic, difficulty, source, rank_name, full_combo, high_score, observed_at
+             FROM clears_history WHERE level_id = ?1
+             ORDER BY observed_at DESC, _id DESC LIMIT 40",
+        )
+        .ok()
+        .and_then(|mut stmt| {
+            stmt.query_map([level_id], |row| {
+                let characteristic: String = row.get(0)?;
+                let difficulty: i32 = row.get(1)?;
+                let source: String = row.get(2)?;
+                let rank: String = row.get(3)?;
+                let full_combo: i32 = row.get(4)?;
+                let score: i32 = row.get(5)?;
+                let observed: String = row.get(6)?;
+                let combo = if full_combo != 0 { " FC" } else { "" };
+                Ok(format!(
+                    "{observed} · {source} · {} · {rank}{combo} · {score}",
+                    chart_label(&characteristic, difficulty)
+                ))
+            })
+            .ok()
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default()
+    }
+
+    /// Recent leaderboard places for one song, newest first.
+    pub fn song_place_history(&self, level_id: &str) -> Vec<String> {
+        let Ok(conn) = self.conn() else {
+            return Vec::new();
+        };
+        conn.prepare(
+            "SELECT characteristic, difficulty, source, place, score, observed_at
+             FROM leaderboard_places WHERE level_id = ?1
+             ORDER BY observed_at DESC, _id DESC LIMIT 40",
+        )
+        .ok()
+        .and_then(|mut stmt| {
+            stmt.query_map([level_id], |row| {
+                let characteristic: String = row.get(0)?;
+                let difficulty: i32 = row.get(1)?;
+                let source: String = row.get(2)?;
+                let place: i64 = row.get(3)?;
+                let score: i64 = row.get(4)?;
+                let observed: String = row.get(5)?;
+                Ok(format!(
+                    "{observed} · {source} · {} · #{place} · {score}",
+                    chart_label(&characteristic, difficulty)
+                ))
+            })
+            .ok()
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default()
+    }
+
+    /// True when no sync has completed yet, so backups can seed an empty tracker.
+    pub fn needs_first_run_seed(&self) -> bool {
+        let Ok(conn) = self.conn() else {
+            return false;
+        };
+        conn.query_row("SELECT COUNT(*) FROM sync_runs", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map(|count| count == 0)
+        .unwrap_or(false)
+    }
+
     pub fn score_rows(
         &self,
         mode: &str,
@@ -1222,6 +1382,12 @@ impl BeatSaberDb {
 }
 
 pub fn resolve_db_path(config: &Value) -> PathBuf {
+    if let Ok(override_path) = std::env::var("HSK_BEAT_SABER_DB") {
+        let trimmed = override_path.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
     config
         .get("sqlite_beat_saber")
         .and_then(Value::as_str)
