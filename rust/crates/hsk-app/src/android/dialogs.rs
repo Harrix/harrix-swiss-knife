@@ -3,11 +3,10 @@
 use std::sync::mpsc::Sender;
 
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::Icon;
 
 use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -270,12 +269,26 @@ impl BuildView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let dark = Theme::global(cx).is_dark();
         let mut folders = v_flex()
             .id("android-folders")
             .flex_1()
             .min_h_0()
             .overflow_y_scrollbar()
-            .gap_1();
+            .gap_1()
+            .p_1()
+            .rounded_md()
+            .border_1()
+            .border_color(if dark {
+                rgb(0x3A_3A_3A)
+            } else {
+                rgb(0xDB_DB_DB)
+            })
+            .bg(if dark {
+                rgb(0x20_20_20)
+            } else {
+                rgb(0xFF_FF_FF)
+            });
         for (index, folder) in self.folders.iter().enumerate() {
             let selected = index == self.folder_index;
             let tx = self.tx.clone();
@@ -284,6 +297,7 @@ impl BuildView {
                 format!("android-folder-{index}"),
                 folder,
                 selected,
+                dark,
                 cx.listener(move |this, event: &ClickEvent, window, cx| {
                     this.folder_index = index;
                     if event.click_count() >= 2 {
@@ -302,7 +316,20 @@ impl BuildView {
             .flex_1()
             .min_h_0()
             .overflow_y_scrollbar()
-            .gap_1();
+            .gap_1()
+            .p_1()
+            .rounded_md()
+            .border_1()
+            .border_color(if dark {
+                rgb(0x3A_3A_3A)
+            } else {
+                rgb(0xDB_DB_DB)
+            })
+            .bg(if dark {
+                rgb(0x20_20_20)
+            } else {
+                rgb(0xFF_FF_FF)
+            });
         if self.devices.is_empty() {
             devices = devices.child(
                 div()
@@ -319,6 +346,7 @@ impl BuildView {
                 format!("android-device-{index}"),
                 label,
                 selected,
+                dark,
                 cx.listener(move |this, event: &ClickEvent, window, cx| {
                     this.device_index = index;
                     if event.click_count() >= 2 {
@@ -336,19 +364,19 @@ impl BuildView {
             &self.title,
             v_flex()
                 .size_full()
-                .p_3()
-                .gap_2()
+                .p_4()
+                .gap_3()
                 .child(
                     h_flex()
                         .flex_1()
                         .min_h_0()
-                        .gap_3()
+                        .gap_4()
                         .child(
                             v_flex()
                                 .flex_1()
                                 .min_h_0()
                                 .gap_2()
-                                .child(div().text_sm().child("Folders"))
+                                .child(section_label("Folders", dark))
                                 .child(folders)
                                 .child(
                                     Checkbox::new("android-build-all")
@@ -377,7 +405,8 @@ impl BuildView {
                                 .gap_2()
                                 .child(
                                     h_flex()
-                                        .child(div().text_sm().child("Install device"))
+                                        .items_center()
+                                        .child(section_label("Install device", dark))
                                         .child(div().flex_1())
                                         .child(
                                             Button::new("android-refresh")
@@ -427,24 +456,55 @@ fn persist_variant(root: &std::path::Path, release: bool) {
     );
 }
 
+fn section_label(text: &'static str, dark: bool) -> impl IntoElement {
+    div()
+        .text_sm()
+        .text_color(if dark {
+            rgb(0xF3_F3_F3)
+        } else {
+            rgb(0x1A_1A_1A)
+        })
+        .child(text)
+}
+
 fn select_row(
     id: String,
     label: &str,
     selected: bool,
+    dark: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     div()
         .id(SharedString::from(id))
         .px_2()
-        .py_1()
+        .py_1p5()
         .rounded_md()
         .text_sm()
-        .when(selected, |el| {
-            el.bg(rgb(0xEA_F1_F8))
-                .border_1()
-                .border_color(rgb(0x3A_78_BC))
+        .text_color(if dark {
+            rgb(0xF3_F3_F3)
+        } else {
+            rgb(0x1A_1A_1A)
         })
-        .when(!selected, |el| el.hover(|style| style.bg(rgb(0xF3_F7_FB))))
+        .when(selected, |el| {
+            el.bg(if dark {
+                rgb(0x2A_3F_55)
+            } else {
+                rgb(0xEA_F1_F8)
+            })
+            .border_1()
+            .border_color(rgb(0x3A_78_BC))
+        })
+        .when(!selected, |el| {
+            el.border_1()
+                .border_color(gpui_kit::transparent_black())
+                .hover(|style| {
+                    style.bg(if dark {
+                        rgb(0x2A_2A_2A)
+                    } else {
+                        rgb(0xF3_F7_FB)
+                    })
+                })
+        })
         .cursor_pointer()
         .on_click(on_click)
         .child(label.to_string())
@@ -456,8 +516,14 @@ fn dialog_shell(
     window: &Window,
     cx: &App,
 ) -> impl IntoElement {
+    let dark = Theme::global(cx).is_dark();
     v_flex()
         .size_full()
+        .bg(if dark {
+            rgb(0x20_20_20)
+        } else {
+            rgb(0xFF_FF_FF)
+        })
         .child(crate::dialog_chrome::title_bar(
             format!("{title} - Harrix Swiss Knife"),
             window,
@@ -479,37 +545,33 @@ fn footer(tx: Sender<DialogResult>, accept: DialogResult) -> impl IntoElement {
                     window.remove_window();
                 }),
         )
-        .child(primary_ok("OK", move |window| {
-            let payload = match &accept {
-                DialogResult::Choice(index) => DialogResult::Choice(*index),
-                DialogResult::Checkbox(checked) => DialogResult::Checkbox(*checked),
-                DialogResult::Build(choice) => DialogResult::Build(choice.clone()),
-                DialogResult::Yes => DialogResult::Yes,
-                DialogResult::No => DialogResult::No,
-                DialogResult::Cancel => DialogResult::Cancel,
-            };
-            let _ = tx.send(payload);
-            window.remove_window();
-        }))
+        .child(
+            Button::new("android-ok")
+                .primary()
+                .icon(LucideIcon::CircleCheck)
+                .label("OK")
+                .tooltip("OK")
+                .on_click(move |_, window, _| {
+                    let payload = match &accept {
+                        DialogResult::Choice(index) => DialogResult::Choice(*index),
+                        DialogResult::Checkbox(checked) => DialogResult::Checkbox(*checked),
+                        DialogResult::Build(choice) => DialogResult::Build(choice.clone()),
+                        DialogResult::Yes => DialogResult::Yes,
+                        DialogResult::No => DialogResult::No,
+                        DialogResult::Cancel => DialogResult::Cancel,
+                    };
+                    let _ = tx.send(payload);
+                    window.remove_window();
+                }),
+        )
 }
 
 fn primary_ok(label: &'static str, on_click: impl Fn(&mut Window) + 'static) -> impl IntoElement {
-    div()
-        .id(SharedString::from(format!("android-ok-{label}")))
-        .h(px(32.))
-        .px_3()
-        .flex()
-        .items_center()
-        .gap_1()
-        .rounded_md()
-        .bg(rgb(0x3A_78_BC))
-        .text_sm()
-        .text_color(rgb(0xFF_FF_FF))
-        .cursor_pointer()
-        .hover(|style| style.bg(crate::field_chrome::primary_button_hover()))
+    Button::new(SharedString::from(format!("android-ok-{label}")))
+        .primary()
+        .icon(LucideIcon::CircleCheck)
+        .label(label)
         .on_click(move |_, window, _| on_click(window))
-        .child(Icon::new(LucideIcon::CircleCheck).text_color(rgb(0xFF_FF_FF)))
-        .child(label)
 }
 
 pub fn folder_choices(folders: &[String]) -> Vec<ChoiceItem> {
@@ -639,24 +701,23 @@ fn open_dialog<V: Render>(
 ) {
     let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
     let window_title = format!("{title} - Harrix Swiss Knife");
-    let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title.clone()),
-        cx,
-        move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
-            Theme::change(
-                if dark {
-                    ThemeMode::Dark
-                } else {
-                    ThemeMode::Light
-                },
-                None,
-                cx,
-            );
-            crate::fonts::apply_ui_font(cx);
-            cx.new(|cx| build(window, cx))
-        },
-    );
+    let mut options = crate::dialog_chrome::window_options(bounds, window_title.clone());
+    options.window_background = WindowBackgroundAppearance::Opaque;
+    let _ = gpui_kit::open_window(options, cx, move |window, cx| {
+        crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
+        window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+        Theme::change(
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            Some(window),
+            cx,
+        );
+        crate::fonts::apply_ui_font(cx);
+        cx.new(|cx| build(window, cx))
+    });
 }
 
 fn wait_result(
