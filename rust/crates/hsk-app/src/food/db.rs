@@ -518,6 +518,104 @@ impl FoodDb {
         Ok(())
     }
 
+    pub fn set_log_weight(&self, id: i64, weight: f64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE food_log SET weight = ?1 WHERE _id = ?2",
+            params![weight, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_log_date(&self, id: i64, date: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE food_log SET date = ?1 WHERE _id = ?2",
+            params![date, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_log_calories(&self, id: i64, calories_per_100g: f64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE food_log SET calories_per_100g = ?1 WHERE _id = ?2",
+            params![calories_per_100g, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_item(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM food_items WHERE _id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn recipe_ingredients(&self, recipe_id: i64) -> Result<Vec<(String, f64, Option<f64>)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT name, IFNULL(weight, 0), calories_per_100g
+             FROM recipe_ingredients WHERE recipe_id = ?1 ORDER BY sort_order, _id",
+        )?;
+        let rows = stmt.query_map(params![recipe_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn save_recipe(
+        &self,
+        name: &str,
+        is_drink: bool,
+        ingredients: &[(String, Option<String>, f64, f64, bool)],
+    ) -> Result<i64> {
+        let total_weight: f64 = ingredients.iter().map(|row| row.2).sum();
+        let kcal: f64 = ingredients.iter().map(|row| row.2 * row.3 / 100.0).sum();
+        let per_100 = if total_weight > 0.0 {
+            Some(kcal * 100.0 / total_weight)
+        } else {
+            None
+        };
+        self.conn.execute(
+            "INSERT INTO recipes (name, name_en, is_drink, calories_per_100g, total_weight)
+             VALUES (?1, NULL, ?2, ?3, ?4)",
+            params![name.trim(), i64::from(is_drink), per_100, total_weight],
+        )?;
+        let recipe_id = self.conn.last_insert_rowid();
+        for (index, (ing_name, name_en, weight, calories, drink)) in ingredients.iter().enumerate()
+        {
+            self.conn.execute(
+                "INSERT INTO recipe_ingredients
+                 (recipe_id, name, name_en, weight, calories_per_100g, is_drink, sort_order)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    recipe_id,
+                    ing_name,
+                    name_en,
+                    weight,
+                    calories,
+                    i64::from(*drink),
+                    index as i64
+                ],
+            )?;
+        }
+        Ok(recipe_id)
+    }
+
+    pub fn rename_recipe(&self, id: i64, name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE recipes SET name = ?1 WHERE _id = ?2",
+            params![name.trim(), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_recipe(&self, id: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM recipe_ingredients WHERE recipe_id = ?1",
+            params![id],
+        )?;
+        self.conn
+            .execute("DELETE FROM recipes WHERE _id = ?1", params![id])?;
+        Ok(())
+    }
+
     pub fn day_macros_text(&self, date: &str) -> Result<Option<String>> {
         Ok(self
             .conn

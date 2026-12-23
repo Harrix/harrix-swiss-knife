@@ -4,7 +4,7 @@ mod db;
 mod icons;
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use db::{
@@ -16,7 +16,7 @@ use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
-use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{Select, SelectState};
@@ -247,12 +247,15 @@ pub(crate) struct FoodView {
     icon_cache: IconCache,
     thresholds: CalorieThresholds,
     show_recipes: bool,
+    show_items_catalog: bool,
     show_all: bool,
     is_drink: bool,
     use_date_filter: bool,
     filter_open: bool,
     filter_kind: usize,
     selected_log: Option<i64>,
+    selected_logs: HashSet<i64>,
+    selected_recipe: Option<i64>,
     selected_item: Option<i64>,
     today_kcal: f64,
     today_drinks: i64,
@@ -478,12 +481,15 @@ impl FoodView {
             icon_cache: HashMap::new(),
             thresholds,
             show_recipes: false,
+            show_items_catalog: false,
             show_all: false,
             is_drink: false,
             use_date_filter: false,
             filter_open: false,
             filter_kind: 0,
             selected_log: None,
+            selected_logs: HashSet::new(),
+            selected_recipe: None,
             selected_item: None,
             today_kcal: 0.0,
             today_drinks: 0,
@@ -2182,7 +2188,7 @@ impl FoodView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let selected = self.selected_log == Some(row.id);
+        let selected = self.selected_logs.contains(&row.id) || self.selected_log == Some(row.id);
         let id = row.id;
         let band = if day_index % 2 == 0 {
             p.band_even
@@ -2199,10 +2205,111 @@ impl FoodView {
             .bg(if selected { p.selection } else { band })
             .when(selected, |el| el.border_1().border_color(p.accent))
             .hover(|el| el.bg(p.hover))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                if event.modifiers().control {
+                    if !this.selected_logs.insert(id) {
+                        this.selected_logs.remove(&id);
+                    }
+                } else {
+                    this.selected_logs.clear();
+                    this.selected_logs.insert(id);
+                }
                 this.selected_log = Some(id);
                 cx.notify();
             }))
+            .context_menu({
+                let view = cx.entity();
+                move |menu, _, cx| {
+                    crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                    let _ = view.update(cx, |this, cx| {
+                        if !this.selected_logs.contains(&id) {
+                            this.selected_logs.clear();
+                            this.selected_logs.insert(id);
+                        }
+                        this.selected_log = Some(id);
+                        cx.notify();
+                    });
+                    menu.item(crate::app_menu::view_item(
+                        "Filter by name",
+                        LucideIcon::ListFilter,
+                        view.clone(),
+                        move |this, window, cx| this.filter_selected_name(window, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Filter by date",
+                        LucideIcon::CalendarDays,
+                        view.clone(),
+                        move |this, window, cx| this.filter_selected_date(window, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "I ate half",
+                        LucideIcon::Utensils,
+                        view.clone(),
+                        |this, _, cx| this.scale_selected_logs(0.5, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "I ate a third",
+                        LucideIcon::Utensils,
+                        view.clone(),
+                        |this, _, cx| this.scale_selected_logs(1.0 / 3.0, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "I ate two thirds",
+                        LucideIcon::Utensils,
+                        view.clone(),
+                        |this, _, cx| this.scale_selected_logs(2.0 / 3.0, cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "I ate %…",
+                        LucideIcon::Percent,
+                        view.clone(),
+                        |this, _, cx| this.prompt_eaten_percent(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Move to date…",
+                        LucideIcon::Calendar,
+                        view.clone(),
+                        |this, _, cx| this.prompt_move_log_date(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Recalculate from catalog",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, _, cx| this.recalc_selected_logs(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Add to Food Items",
+                        LucideIcon::Plus,
+                        view.clone(),
+                        |this, _, cx| this.add_selected_log_to_items(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Merge into recipe",
+                        LucideIcon::Layers,
+                        view.clone(),
+                        |this, _, cx| this.merge_selected_into_recipe(cx),
+                    ))
+                    .separator()
+                    .item(crate::app_menu::view_item(
+                        "Export to Excel…",
+                        LucideIcon::FileSpreadsheet,
+                        view.clone(),
+                        |this, _, cx| this.export_log_excel(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Refresh",
+                        LucideIcon::RefreshCw,
+                        view.clone(),
+                        |this, _, cx| this.reload_all(cx),
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Delete",
+                        LucideIcon::Trash,
+                        view.clone(),
+                        |this, _, cx| this.confirm_delete_selected(cx),
+                    ))
+                }
+            })
             .text_sm()
             .text_color(p.text)
             .child(div().w(px(64.)).child(id.to_string()))
@@ -2266,19 +2373,22 @@ impl FoodView {
                 .child(div().w(px(96.)).child("Date"))
                 .child(div().w(px(72.)).child("Calories"))
                 .child(div().w(px(48.)).child("P"))
-                .child(div().w(px(48.)).child("F")),
+                .child(div().w(px(48.)).child("F"))
+                .child(div().w(px(48.)).child("C")),
         );
         for day in &self.stats {
             let analysis = self.macros.get(&day.date);
-            let (p_text, f_text, p_fill, f_fill) = if let Some(row) = analysis {
+            let (p_text, f_text, c_text, p_fill, f_fill, c_fill) = if let Some(row) = analysis {
                 (
                     format!("{:.1}", row.protein_g),
                     format!("{:.1}", row.fat_g),
+                    format!("{:.1}", row.carb_g),
                     macro_fill(row.protein_g, row.norm_protein_g),
                     macro_fill(row.fat_g, row.norm_fat_g),
+                    macro_fill(row.carb_g, row.norm_carb_g),
                 )
             } else {
-                ("—".into(), "—".into(), None, None)
+                ("—".into(), "—".into(), "—".into(), None, None, None)
             };
             table_rows = table_rows.child(
                 h_flex()
@@ -2306,6 +2416,13 @@ impl FoodView {
                     .child({
                         let mut cell = div().w(px(48.)).child(f_text);
                         if let Some(fill) = f_fill {
+                            cell = cell.rounded_sm().bg(fill);
+                        }
+                        cell
+                    })
+                    .child({
+                        let mut cell = div().w(px(48.)).child(c_text);
+                        if let Some(fill) = c_fill {
                             cell = cell.rounded_sm().bg(fill);
                         }
                         cell
@@ -2579,44 +2696,37 @@ impl FoodView {
     }
 
     fn render_compare(&self, p: &Palette) -> impl IntoElement {
-        let mut months: HashMap<String, f64> = HashMap::new();
-        for day in &self.stats {
-            if day.date.len() >= 7 {
-                *months.entry(day.date[..7].to_string()).or_insert(0.0) += day.calories;
+        let series = self.compare_series();
+        let mut y_max = 1.0_f64;
+        for (_, points) in &series {
+            for (_, value) in points {
+                y_max = y_max.max(*value);
             }
         }
-        let mut keys: Vec<String> = months.keys().cloned().collect();
-        keys.sort();
-        if self.chart_metric == ChartMetric::CompareSame {
-            let current = format!("{:02}", CivilDate::today().month);
-            keys.retain(|key| key.get(5..) == Some(current.as_str()));
-        } else {
-            if keys.len() > 12 {
-                keys = keys.split_off(keys.len() - 12);
-            }
-        }
-        let max_v = keys
-            .iter()
-            .map(|key| months.get(key).copied().unwrap_or(0.0))
-            .fold(1.0_f64, f64::max);
-        let mut bars = h_flex().w_full().h(px(220.)).items_end().gap_2();
-        for key in keys {
-            let value = months.get(&key).copied().unwrap_or(0.0);
-            let height = ((value / max_v) * 180.0).max(2.0) as f32;
-            bars = bars.child(
-                v_flex()
-                    .flex_1()
-                    .items_center()
-                    .gap_1()
-                    .child(div().w_full().h(px(height)).rounded_t_md().bg(p.accent))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(p.text_secondary)
-                            .child(key.get(5..).unwrap_or(&key).to_string()),
-                    ),
+        y_max *= 1.08;
+        let y_min = 0.0;
+        let colors = [
+            hexa(0x3A_78_BC, 0.95),
+            hexa(0x4C_AF_50, 0.85),
+            hexa(0xC4_9A_2A, 0.85),
+            hexa(0xCC_58_4C, 0.85),
+            hexa(0x7B_61_FF, 0.85),
+            hexa(0x2A_9D_8F, 0.85),
+        ];
+        let paint_series = series.clone();
+        let grid = p.border;
+        let mut legend = h_flex().w_full().flex_wrap().gap_2();
+        for (index, (label, _)) in series.iter().enumerate() {
+            legend = legend.child(
+                div()
+                    .text_xs()
+                    .text_color(colors[index % colors.len()])
+                    .child(label.clone()),
             );
         }
+        let axis_labels = (1..=31)
+            .map(|day| (day.to_string(), 0.0))
+            .collect::<Vec<_>>();
         v_flex()
             .flex_1()
             .min_h_0()
@@ -2632,9 +2742,95 @@ impl FoodView {
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text)
-                    .child(self.chart_metric.label()),
+                    .child(format!(
+                        "{} · cumulative kcal by day of month",
+                        self.chart_metric.label()
+                    )),
             )
-            .child(bars)
+            .child(legend)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h(px(280.))
+                    .w_full()
+                    .child({
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, _| {
+                                paint_axes(window, bounds, y_min, y_max, grid);
+                                for (index, (_, points)) in paint_series.iter().enumerate() {
+                                    paint_day_series(
+                                        window,
+                                        bounds,
+                                        points,
+                                        y_min,
+                                        y_max,
+                                        colors[index % colors.len()],
+                                    );
+                                }
+                            },
+                        )
+                        .absolute()
+                        .inset_0()
+                    })
+                    .child(chart_axis_labels(
+                        &axis_labels,
+                        y_min,
+                        y_max,
+                        p.text_secondary,
+                        p.text,
+                    )),
+            )
+    }
+
+    fn compare_series(&self) -> Vec<(String, Vec<(u32, f64)>)> {
+        let Some(db) = self.db.as_ref() else {
+            return Vec::new();
+        };
+        let today = CivilDate::today();
+        let mut series = Vec::new();
+        if self.chart_metric == ChartMetric::CompareSame {
+            for index in 0..8 {
+                let year = today.year - index;
+                let dim = crate::soft_calendar::days_in_month(year, today.month);
+                let from = CivilDate::new(year, today.month, 1).format();
+                let to = CivilDate::new(year, today.month, dim).format();
+                let points = db.calories_between(&from, &to).unwrap_or_default();
+                let extend = if index == 0 { today.day.min(dim) } else { dim };
+                series.push((
+                    format!("{} {year}", MONTHS_FULL[today.month as usize - 1]),
+                    cumulative_by_day(&points, extend),
+                ));
+            }
+        } else {
+            for index in 0..6 {
+                let month_start = CivilDate::new(today.year, today.month, 1).add_months(-index);
+                let dim = crate::soft_calendar::days_in_month(month_start.year, month_start.month);
+                let from = month_start.format();
+                let to = if index == 0 {
+                    today.format()
+                } else {
+                    CivilDate::new(month_start.year, month_start.month, dim).format()
+                };
+                let extend = if index == 0 { today.day.min(dim) } else { dim };
+                let points = db.calories_between(&from, &to).unwrap_or_default();
+                let label = format!(
+                    "{} {}",
+                    MONTHS_FULL[month_start.month as usize - 1],
+                    month_start.year
+                );
+                series.push((
+                    if index == 0 {
+                        format!("{label} (Current)")
+                    } else {
+                        label
+                    },
+                    cumulative_by_day(&points, extend),
+                ));
+            }
+        }
+        series
     }
 
     fn render_line_chart(&self, p: &Palette) -> impl IntoElement {
@@ -2856,10 +3052,21 @@ impl FoodView {
         let kcal = Self::parse_f64(&self.kcal_input.read(cx).value());
         let weight = Self::parse_f64(&self.weight_input.read(cx).value());
         if let Some(db) = self.db.as_ref() {
+            let name_en = self
+                .items
+                .iter()
+                .find(|item| item.id == id)
+                .and_then(|item| {
+                    if item.name.trim().to_lowercase() == name.trim().to_lowercase() {
+                        item.name_en.clone()
+                    } else {
+                        None
+                    }
+                });
             let _ = db.update_item(
                 id,
                 &name,
-                None,
+                name_en.as_deref(),
                 self.is_drink,
                 (kcal > 0.0).then_some(kcal),
                 (weight > 0.0).then_some(weight),
@@ -3515,15 +3722,46 @@ impl FoodView {
                 }
                 match outcome {
                     Ok(text) => {
-                        if let Some(db) = this.db.as_ref() {
-                            for row in crate::ai::tsv_rows(&text) {
-                                if row.len() == 2 {
-                                    let _ = db.set_name_en(&row[0], &row[1]);
-                                }
+                        let pairs: Vec<(String, String)> = crate::ai::tsv_rows(&text)
+                            .into_iter()
+                            .filter(|row| row.len() >= 2 && !row[1].trim().is_empty())
+                            .map(|row| (row[0].clone(), row[1].clone()))
+                            .collect();
+                        if pairs.is_empty() {
+                            this.status = "Translate returned no names".into();
+                        } else {
+                            let mut preview = String::from("Name\tEnglish\n");
+                            for (name, english) in &pairs {
+                                preview.push_str(&format!("{name}\t{english}\n"));
                             }
+                            crate::text_result::show_text(
+                                cx,
+                                this.dark,
+                                "Translate with AI — preview",
+                                &preview,
+                            );
+                            let view = cx.entity();
+                            crate::dev::dialogs::open_yes_no(
+                                cx,
+                                this.dark,
+                                "Translate with AI — preview",
+                                &format!("Save {} translation(s)?", pairs.len()),
+                                move |cx, result| {
+                                    if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                                        return;
+                                    }
+                                    let _ = view.update(cx, |this, cx| {
+                                        if let Some(db) = this.db.as_ref() {
+                                            for (name, english) in &pairs {
+                                                let _ = db.set_name_en(name, english);
+                                            }
+                                        }
+                                        this.status = "Food names translated".into();
+                                        this.reload_all(cx);
+                                    });
+                                },
+                            );
                         }
-                        this.status = "Food names translated".into();
-                        this.reload_all(cx);
                     }
                     Err(err) => this.status = format!("Translate failed: {err:#}"),
                 }
@@ -3612,6 +3850,98 @@ fn paint_threshold(
         }
         x += 14.0;
     }
+}
+
+fn cumulative_by_day(points: &[DayCalories], extend_to: u32) -> Vec<(u32, f64)> {
+    let mut daily: Vec<(u32, f64)> = points
+        .iter()
+        .filter_map(|row| {
+            let day = row.date.get(8..10)?.parse().ok()?;
+            Some((day, row.calories))
+        })
+        .collect();
+    daily.sort_by_key(|row| row.0);
+    let mut cumulative = 0.0;
+    let mut series = Vec::new();
+    for (day, value) in daily {
+        cumulative += value;
+        series.push((day, cumulative));
+    }
+    if let Some((last_day, last_value)) = series.last().copied() {
+        if last_day < extend_to {
+            series.push((extend_to, last_value));
+        }
+    }
+    series
+}
+
+fn paint_day_series(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    points: &[(u32, f64)],
+    y_min: f64,
+    y_max: f64,
+    color: Hsla,
+) {
+    if points.is_empty() {
+        return;
+    }
+    let (left, top, right, bottom) = chart_plot_rect(bounds);
+    let mut builder = PathBuilder::stroke(px(1.8));
+    for (index, (day, value)) in points.iter().enumerate() {
+        let t = ((*day).clamp(1, 31) as f32 - 1.0) / 30.0;
+        let x = left + (right - left) * t;
+        let y = y_to_px(*value, y_min, y_max, top, bottom);
+        if index == 0 {
+            builder.move_to(point(px(x), px(y)));
+        } else {
+            builder.line_to(point(px(x), px(y)));
+        }
+    }
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+}
+
+fn round_kcal(value: f64) -> i64 {
+    let rounded = (value / 50.0).round() as i64 * 50;
+    rounded.max(50)
+}
+
+fn estimate_calorie_bands(
+    sex: &str,
+    age: i64,
+    height_cm: f64,
+    weight_kg: f64,
+    activity: &str,
+    lose_weight: bool,
+) -> Option<(f64, f64, f64)> {
+    if !(10..=120).contains(&age)
+        || !(100.0..=250.0).contains(&height_cm)
+        || !(30.0..=300.0).contains(&weight_kg)
+    {
+        return None;
+    }
+    let sex = sex.trim().to_lowercase();
+    if sex != "male" && sex != "female" {
+        return None;
+    }
+    let mut bmr = 10.0 * weight_kg + 6.25 * height_cm - 5.0 * age as f64;
+    bmr += if sex == "male" { 5.0 } else { -161.0 };
+    let factor = match activity.trim().to_lowercase().as_str() {
+        "sedentary" => 1.2,
+        "light" => 1.375,
+        "active" => 1.725,
+        "very_active" => 1.9,
+        _ => 1.55,
+    };
+    let tdee = bmr * factor;
+    let scale = if lose_weight { 0.85 } else { 1.0 };
+    Some((
+        round_kcal(tdee * 0.85 * scale) as f64,
+        round_kcal(tdee * scale) as f64,
+        round_kcal(tdee * 1.2 * scale) as f64,
+    ))
 }
 
 fn paint_polyline(
@@ -3811,15 +4141,9 @@ impl FoodView {
     }
 
     fn show_food_items_catalog(&mut self, cx: &mut Context<Self>) {
-        let mut lines = vec!["Food items".to_string(), String::new()];
-        for item in &self.items {
-            let kcal = item
-                .calories_per_100g
-                .map(|value| format!("{value:.0} kcal/100g"))
-                .unwrap_or_else(|| "—".into());
-            lines.push(format!("{}  ·  {kcal}", item.name));
-        }
-        crate::app_menu::show_text_dialog(cx, self.dark, "Show Food Items", &lines.join("\n"));
+        self.page = Page::Food;
+        self.show_items_catalog = true;
+        cx.notify();
     }
 
     fn add_as_text(&mut self, cx: &mut Context<Self>) {
@@ -3937,7 +4261,7 @@ impl FoodView {
 
     fn setup_calorie_thresholds(&mut self, cx: &mut Context<Self>) {
         let current = format!(
-            "{:.0};{:.0};{:.0}",
+            "{:.0};{:.0};{:.0}   or   male;30;180;80;moderate;no",
             self.thresholds.low, self.thresholds.medium_low, self.thresholds.medium_high
         );
         let view = cx.entity();
@@ -3947,15 +4271,47 @@ impl FoodView {
             "Recalculate calorie thresholds",
             &current,
             move |cx, text| {
-                let parts: Vec<f64> = text
-                    .split(|ch| ch == ';' || ch == ',')
-                    .filter_map(|part| part.trim().parse().ok())
-                    .collect();
-                if parts.len() < 3 {
+                let parts: Vec<&str> = text.split(';').map(str::trim).collect();
+                let bands = if parts.len() >= 5 {
+                    estimate_calorie_bands(
+                        parts[0],
+                        parts[1].parse().unwrap_or(0),
+                        parts[2].replace(',', ".").parse().unwrap_or(0.0),
+                        parts[3].replace(',', ".").parse().unwrap_or(0.0),
+                        parts.get(4).copied().unwrap_or("moderate"),
+                        parts
+                            .get(5)
+                            .is_some_and(|value| matches!(*value, "yes" | "1" | "true")),
+                    )
+                } else {
+                    let nums: Vec<f64> =
+                        parts.iter().filter_map(|part| part.parse().ok()).collect();
+                    if nums.len() < 3 {
+                        None
+                    } else {
+                        Some((nums[0], nums[1], nums[2]))
+                    }
+                };
+                let Some((low, medium_low, medium_high)) = bands else {
                     return;
-                }
+                };
                 let _ = view.update(cx, |this, cx| {
-                    this.save_calorie_thresholds(parts[0], parts[1], parts[2], cx);
+                    let dark = this.dark;
+                    let view = cx.entity();
+                    crate::dev::dialogs::open_yes_no(
+                        cx,
+                        dark,
+                        "Calorie thresholds",
+                        &format!("Save bands {low:.0} / {medium_low:.0} / {medium_high:.0} kcal?"),
+                        move |cx, result| {
+                            if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                                return;
+                            }
+                            let _ = view.update(cx, |this, cx| {
+                                this.save_calorie_thresholds(low, medium_low, medium_high, cx);
+                            });
+                        },
+                    );
                 });
             },
         );
@@ -3992,20 +4348,505 @@ impl FoodView {
     }
 
     fn export_stats_table(&mut self, cx: &mut Context<Self>) {
-        let mut text = String::from("date;calories\n");
-        for day in &self.stats {
-            text.push_str(&format!("{};{:.1}\n", day.date, day.calories));
+        let headers = vec![
+            "Date".into(),
+            "Calories".into(),
+            "Protein".into(),
+            "Fat".into(),
+            "Carbohydrates".into(),
+        ];
+        let rows: Vec<Vec<String>> = self
+            .stats
+            .iter()
+            .map(|day| {
+                let macros = self.macros.get(&day.date);
+                vec![
+                    day.date.clone(),
+                    format!("{:.1}", day.calories),
+                    macros
+                        .map(|row| format!("{:.1}", row.protein_g))
+                        .unwrap_or_default(),
+                    macros
+                        .map(|row| format!("{:.1}", row.fat_g))
+                        .unwrap_or_default(),
+                    macros
+                        .map(|row| format!("{:.1}", row.carb_g))
+                        .unwrap_or_default(),
+                ]
+            })
+            .collect();
+        let start = self.project_root.join("temp");
+        let suggested = crate::table_export::suggested_name("food-stats", true);
+        let view = cx.entity();
+        crate::table_export::save_with_dialog(
+            cx,
+            start,
+            suggested,
+            headers,
+            rows,
+            "Food stats".into(),
+            move |cx, result| {
+                let _ = view.update(cx, |this, cx| {
+                    this.status = match result {
+                        Ok(path) => format!("Exported {}", path.display()),
+                        Err(err) => format!("Export failed: {err}"),
+                    };
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn selected_log_ids(&self) -> Vec<i64> {
+        if !self.selected_logs.is_empty() {
+            let mut ids: Vec<i64> = self.selected_logs.iter().copied().collect();
+            ids.sort_unstable();
+            ids
+        } else {
+            self.selected_log.into_iter().collect()
         }
-        let path = self.project_root.join("temp").join("food-stats.csv");
-        let _ = std::fs::create_dir_all(path.parent().unwrap());
-        match std::fs::write(&path, text) {
-            Ok(()) => {
-                self.status = format!("Exported {}", path.display());
-                let _ = harrix_rslib::file::open_file_or_folder(&path);
-            }
-            Err(err) => self.status = format!("Export failed: {err}"),
-        }
+    }
+
+    fn filter_selected_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_log else {
+            return;
+        };
+        let Some(name) = self
+            .log
+            .iter()
+            .find(|row| row.id == id)
+            .map(|row| row.name.clone())
+        else {
+            return;
+        };
+        self.filter_name.update(cx, |input, cx| {
+            input.set_value(name, window, cx);
+        });
+        self.reload_log(cx);
         cx.notify();
+    }
+
+    fn filter_selected_date(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_log else {
+            return;
+        };
+        let Some(date) = self
+            .log
+            .iter()
+            .find(|row| row.id == id)
+            .and_then(|row| CivilDate::parse(row.day()))
+        else {
+            return;
+        };
+        self.use_date_filter = true;
+        self.filter_from_date = date;
+        self.filter_to_date = date;
+        self.filter_from.update(cx, |input, cx| {
+            input.set_value(date.format(), window, cx);
+        });
+        self.filter_to.update(cx, |input, cx| {
+            input.set_value(date.format(), window, cx);
+        });
+        self.reload_log(cx);
+        cx.notify();
+    }
+
+    fn scale_selected_logs(&mut self, fraction: f64, cx: &mut Context<Self>) {
+        if !(fraction > 0.0 && fraction <= 1.0) {
+            return;
+        }
+        let ids = self.selected_log_ids();
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let mut changed = 0usize;
+        for id in ids {
+            let Some(weight) = self
+                .log
+                .iter()
+                .find(|row| row.id == id)
+                .and_then(|row| row.weight)
+            else {
+                continue;
+            };
+            let scaled = (weight * fraction * 10.0).round() / 10.0;
+            if db.set_log_weight(id, scaled).is_ok() {
+                changed += 1;
+            }
+        }
+        self.status = format!("Updated weight for {changed} row(s)");
+        self.reload_all(cx);
+    }
+
+    fn prompt_eaten_percent(&mut self, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        crate::text_result::prompt_text(cx, self.dark, "I ate %", "50", move |cx, text| {
+            let Ok(percent) = text.trim().replace(',', ".").parse::<f64>() else {
+                return;
+            };
+            if !(percent > 0.0 && percent <= 100.0) {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                this.scale_selected_logs(percent / 100.0, cx);
+            });
+        });
+    }
+
+    fn prompt_move_log_date(&mut self, cx: &mut Context<Self>) {
+        let current = self
+            .selected_log
+            .and_then(|id| self.log.iter().find(|row| row.id == id))
+            .map(|row| row.day().to_string())
+            .unwrap_or_else(|| CivilDate::today().format());
+        let view = cx.entity();
+        crate::text_result::prompt_text(
+            cx,
+            self.dark,
+            "Move to date",
+            &current,
+            move |cx, text| {
+                let Some(date) = CivilDate::parse(&text) else {
+                    return;
+                };
+                let _ = view.update(cx, |this, cx| {
+                    let ids = this.selected_log_ids();
+                    if let Some(db) = this.db.as_ref() {
+                        for id in ids {
+                            let _ = db.set_log_date(id, &date.format());
+                        }
+                    }
+                    this.reload_all(cx);
+                });
+            },
+        );
+    }
+
+    fn recalc_selected_logs(&mut self, cx: &mut Context<Self>) {
+        let ids = self.selected_log_ids();
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let mut changed = 0usize;
+        for id in &ids {
+            let Some(name) = self
+                .log
+                .iter()
+                .find(|row| row.id == *id)
+                .map(|row| row.name.clone())
+            else {
+                continue;
+            };
+            if let Ok(Some(item)) = db.food_item_by_name(&name) {
+                if let Some(kcal) = item.calories_per_100g {
+                    if db.set_log_calories(*id, kcal).is_ok() {
+                        changed += 1;
+                    }
+                }
+            }
+        }
+        self.status = format!("Recalculated {changed} row(s) from catalog");
+        self.reload_all(cx);
+    }
+
+    fn add_selected_log_to_items(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_log else {
+            return;
+        };
+        let Some(row) = self.log.iter().find(|row| row.id == id).cloned() else {
+            return;
+        };
+        if let Some(db) = self.db.as_ref() {
+            let _ = db.add_item(&row.name, row.is_drink, row.calories_per_100g, row.weight);
+        }
+        self.reload_all(cx);
+        self.status = format!("Added {} to Food Items", row.name);
+        cx.notify();
+    }
+
+    fn merge_selected_into_recipe(&mut self, cx: &mut Context<Self>) {
+        let ids = self.selected_log_ids();
+        if ids.len() < 2 {
+            self.status = "Select at least 2 food log rows".into();
+            cx.notify();
+            return;
+        }
+        let ingredients: Vec<(String, Option<String>, f64, f64, bool)> = ids
+            .iter()
+            .filter_map(|id| self.log.iter().find(|row| row.id == *id))
+            .filter(|row| !row.name.trim().is_empty())
+            .map(|row| {
+                (
+                    row.name.clone(),
+                    row.name_en.clone(),
+                    row.weight.unwrap_or(0.0),
+                    row.calories_per_100g.unwrap_or(0.0),
+                    row.is_drink,
+                )
+            })
+            .collect();
+        if ingredients.len() < 2 {
+            self.status = "Select at least 2 ingredients with names".into();
+            cx.notify();
+            return;
+        }
+        let view = cx.entity();
+        crate::text_result::prompt_text(
+            cx,
+            self.dark,
+            "Merge into Recipe",
+            "Recipe name",
+            move |cx, text| {
+                let name = text.trim().to_string();
+                if name.is_empty() {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        match db.save_recipe(&name, false, &ingredients) {
+                            Ok(_) => this.status = format!("Saved recipe {name}"),
+                            Err(err) => this.status = format!("Recipe failed: {err:#}"),
+                        }
+                    }
+                    this.show_recipes = true;
+                    this.reload_all(cx);
+                });
+            },
+        );
+    }
+
+    fn export_log_excel(&mut self, cx: &mut Context<Self>) {
+        let headers = vec![
+            "Id".into(),
+            "Date".into(),
+            "Name".into(),
+            "Weight".into(),
+            "kcal/100g".into(),
+            "kcal".into(),
+            "Drink".into(),
+            "English".into(),
+        ];
+        let rows: Vec<Vec<String>> = self
+            .log
+            .iter()
+            .map(|row| {
+                vec![
+                    row.id.to_string(),
+                    row.date.clone(),
+                    row.name.clone(),
+                    row.weight
+                        .map(|value| format!("{value:.1}"))
+                        .unwrap_or_default(),
+                    row.calories_per_100g
+                        .map(|value| format!("{value:.1}"))
+                        .unwrap_or_default(),
+                    format!("{:.1}", row.kcal()),
+                    if row.is_drink { "yes" } else { "no" }.into(),
+                    row.name_en.clone().unwrap_or_default(),
+                ]
+            })
+            .collect();
+        let start = self.project_root.join("temp");
+        let suggested = crate::table_export::suggested_name("food-log", true);
+        let view = cx.entity();
+        crate::table_export::save_with_dialog(
+            cx,
+            start,
+            suggested,
+            headers,
+            rows,
+            "Food log".into(),
+            move |cx, result| {
+                let _ = view.update(cx, |this, cx| {
+                    this.status = match result {
+                        Ok(path) => format!("Exported {}", path.display()),
+                        Err(err) => format!("Export failed: {err}"),
+                    };
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn confirm_delete_selected(&mut self, cx: &mut Context<Self>) {
+        let ids = self.selected_log_ids();
+        if ids.is_empty() {
+            self.status = "Select a food log row".into();
+            cx.notify();
+            return;
+        }
+        let view = cx.entity();
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            self.dark,
+            "Delete",
+            &format!("Delete {} food log row(s)?", ids.len()),
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        for id in &ids {
+                            let _ = db.delete_log(*id);
+                        }
+                    }
+                    this.selected_log = None;
+                    this.selected_logs.clear();
+                    this.reload_all(cx);
+                });
+            },
+        );
+    }
+
+    fn prompt_rename_recipe(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_recipe else {
+            return;
+        };
+        let current = self
+            .recipes
+            .iter()
+            .find(|row| row.0 == id)
+            .map(|row| row.1.clone())
+            .unwrap_or_default();
+        let view = cx.entity();
+        crate::text_result::prompt_text(
+            cx,
+            self.dark,
+            "Rename recipe",
+            &current,
+            move |cx, text| {
+                let name = text.trim().to_string();
+                if name.is_empty() {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let _ = db.rename_recipe(id, &name);
+                    }
+                    this.reload_all(cx);
+                });
+            },
+        );
+    }
+
+    fn confirm_delete_recipe(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_recipe else {
+            return;
+        };
+        let name = self
+            .recipes
+            .iter()
+            .find(|row| row.0 == id)
+            .map(|row| row.1.clone())
+            .unwrap_or_default();
+        let view = cx.entity();
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            self.dark,
+            "Delete recipe",
+            &format!("Delete recipe {name}?"),
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let _ = db.delete_recipe(id);
+                    }
+                    this.selected_recipe = None;
+                    this.reload_all(cx);
+                });
+            },
+        );
+    }
+
+    fn prompt_edit_catalog_item(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_item else {
+            self.status = "Select a catalog item".into();
+            cx.notify();
+            return;
+        };
+        let Some(item) = self.items.iter().find(|item| item.id == id).cloned() else {
+            return;
+        };
+        let current = format!(
+            "{};{};{}",
+            item.name,
+            item.calories_per_100g.unwrap_or(0.0),
+            item.default_portion_weight.unwrap_or(0.0)
+        );
+        let view = cx.entity();
+        crate::text_result::prompt_text(
+            cx,
+            self.dark,
+            "Edit food item",
+            &current,
+            move |cx, text| {
+                let mut parts = text.split(';');
+                let name = parts.next().unwrap_or("").trim().to_string();
+                if name.is_empty() {
+                    return;
+                }
+                let kcal = parts
+                    .next()
+                    .and_then(|value| value.trim().replace(',', ".").parse::<f64>().ok());
+                let weight = parts
+                    .next()
+                    .and_then(|value| value.trim().replace(',', ".").parse::<f64>().ok());
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let name_en = this.items.iter().find(|row| row.id == id).and_then(|row| {
+                            if row.name.trim().to_lowercase() == name.to_lowercase() {
+                                row.name_en.clone()
+                            } else {
+                                None
+                            }
+                        });
+                        let _ = db.update_item(
+                            id,
+                            &name,
+                            name_en.as_deref(),
+                            item.is_drink,
+                            kcal.filter(|value| *value > 0.0),
+                            weight.filter(|value| *value > 0.0),
+                        );
+                    }
+                    this.reload_all(cx);
+                });
+            },
+        );
+    }
+
+    fn confirm_delete_catalog_item(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_item else {
+            return;
+        };
+        let name = self
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.name.clone())
+            .unwrap_or_default();
+        let view = cx.entity();
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            self.dark,
+            "Delete food item",
+            &format!("Delete {name}?"),
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let _ = db.delete_item(id);
+                    }
+                    this.selected_item = None;
+                    this.reload_all(cx);
+                });
+            },
+        );
     }
 
     fn render_app_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -4070,6 +4911,9 @@ impl FoodView {
                         |this, _, cx| {
                             this.page = Page::Food;
                             this.show_recipes = true;
+                            if this.selected_recipe.is_none() {
+                                this.selected_recipe = this.recipes.first().map(|row| row.0);
+                            }
                             cx.notify();
                         },
                     ))
@@ -4327,17 +5171,47 @@ impl FoodView {
             .when(self.show_recipes, |el| {
                 let mut list = v_flex().w_full().gap_1();
                 for (id, name, kcal) in &self.recipes {
+                    let selected = self.selected_recipe == Some(*id);
+                    let recipe_id = *id;
                     list = list.child(
                         div()
-                            .id(("food-recipe", *id as usize))
+                            .id(("food-recipe", recipe_id as usize))
+                            .w_full()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .when(selected, |row| {
+                                row.bg(p.selection).border_1().border_color(p.accent)
+                            })
                             .text_sm()
                             .text_color(p.text)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.selected_recipe = Some(recipe_id);
+                                cx.notify();
+                            }))
                             .child(format!(
                                 "{name}  {}",
                                 kcal.map(|value| format!("{value:.0} kcal/100g"))
                                     .unwrap_or_default()
                             )),
                     );
+                }
+                let mut ingredients = v_flex().w_full().gap_1();
+                if let Some(recipe_id) = self.selected_recipe {
+                    if let Some(db) = self.db.as_ref() {
+                        for (name, weight, kcal) in
+                            db.recipe_ingredients(recipe_id).unwrap_or_default()
+                        {
+                            ingredients = ingredients.child(
+                                div().text_xs().text_color(p.text_secondary).child(format!(
+                                    "{name}  {weight:.0} g  {}",
+                                    kcal.map(|value| format!("{value:.0} kcal/100g"))
+                                        .unwrap_or_else(|| "—".into())
+                                )),
+                            );
+                        }
+                    }
                 }
                 el.child(
                     div()
@@ -4350,8 +5224,8 @@ impl FoodView {
                         .bg(hexa(0x00_00_00, 0.28))
                         .child(
                             v_flex()
-                                .w(px(420.))
-                                .h(px(420.))
+                                .w(px(480.))
+                                .h(px(520.))
                                 .gap_2()
                                 .p_4()
                                 .rounded_lg()
@@ -4369,16 +5243,136 @@ impl FoodView {
                                     &self.recipes_scroll,
                                     list,
                                 ))
+                                .child(ingredients)
                                 .child(
-                                    h_flex().justify_end().child(
-                                        Button::new("food-recipes-close")
-                                            .icon(LucideIcon::X)
-                                            .label("Close")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.show_recipes = false;
-                                                cx.notify();
-                                            })),
-                                    ),
+                                    h_flex()
+                                        .justify_end()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("food-recipes-rename")
+                                                .icon(LucideIcon::Pencil)
+                                                .label("Rename")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.prompt_rename_recipe(cx);
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("food-recipes-delete")
+                                                .icon(LucideIcon::Trash)
+                                                .label("Delete")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.confirm_delete_recipe(cx);
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("food-recipes-close")
+                                                .icon(LucideIcon::X)
+                                                .label("Close")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.show_recipes = false;
+                                                    cx.notify();
+                                                })),
+                                        ),
+                                ),
+                        ),
+                )
+            })
+            .when(self.show_items_catalog, |el| {
+                let mut list = v_flex().w_full().gap_1();
+                for item in &self.items {
+                    let selected = self.selected_item == Some(item.id);
+                    let item_id = item.id;
+                    let kcal = item
+                        .calories_per_100g
+                        .map(|value| format!("{value:.0} kcal/100g"))
+                        .unwrap_or_else(|| "—".into());
+                    list = list.child(
+                        div()
+                            .id(("food-catalog-item", item_id as usize))
+                            .w_full()
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .when(selected, |row| {
+                                row.bg(p.selection).border_1().border_color(p.accent)
+                            })
+                            .text_sm()
+                            .text_color(p.text)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.selected_item = Some(item_id);
+                                cx.notify();
+                            }))
+                            .child(format!("{}  ·  {kcal}", item.name)),
+                    );
+                }
+                el.child(
+                    div()
+                        .id("food-items-overlay")
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(hexa(0x00_00_00, 0.28))
+                        .child(
+                            v_flex()
+                                .w(px(480.))
+                                .h(px(520.))
+                                .gap_2()
+                                .p_4()
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(p.border)
+                                .bg(p.tile_bg)
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child("Food items"),
+                                )
+                                .child(crate::scroll_pane::vertical(
+                                    "food-items-catalog-scroll",
+                                    &self.recipes_scroll,
+                                    list,
+                                ))
+                                .child(
+                                    h_flex()
+                                        .justify_end()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("food-items-add")
+                                                .icon(LucideIcon::Plus)
+                                                .label("Add")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.add_food_item_from_menu(cx);
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("food-items-edit")
+                                                .icon(LucideIcon::Pencil)
+                                                .label("Edit")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.prompt_edit_catalog_item(cx);
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("food-items-delete")
+                                                .icon(LucideIcon::Trash)
+                                                .label("Delete")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.confirm_delete_catalog_item(cx);
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("food-items-close")
+                                                .icon(LucideIcon::X)
+                                                .label("Close")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.show_items_catalog = false;
+                                                    cx.notify();
+                                                })),
+                                        ),
                                 ),
                         ),
                 )
@@ -4415,4 +5409,33 @@ pub fn open_food_window(
         let _ = hsk_win::clear_gpui_window_topmost(WINDOW_TITLE);
         Ok(handle)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cumulative_by_day, estimate_calorie_bands, round_kcal};
+    use crate::food::db::DayCalories;
+
+    #[test]
+    fn male_moderate_bands_round_to_fifty() {
+        let bands = estimate_calorie_bands("male", 30, 180.0, 80.0, "moderate", false).unwrap();
+        assert_eq!(bands, (2350.0, 2750.0, 3300.0));
+        assert_eq!(round_kcal(2147.0), 2150);
+    }
+
+    #[test]
+    fn cumulative_extends_to_requested_day() {
+        let points = vec![
+            DayCalories {
+                date: "2026-12-02".into(),
+                calories: 100.0,
+            },
+            DayCalories {
+                date: "2026-12-01".into(),
+                calories: 50.0,
+            },
+        ];
+        let series = cumulative_by_day(&points, 4);
+        assert_eq!(series, vec![(1, 50.0), (2, 150.0), (4, 150.0)]);
+    }
 }
