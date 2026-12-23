@@ -459,6 +459,7 @@ struct FitnessView {
     selected_type: Option<String>,
     selected_process: Option<i64>,
     selected_workout: Option<i64>,
+    selected_workout_item: Option<i64>,
     selected_weight: Option<i64>,
     chart_exercise: Option<String>,
     chart_type: Option<String>,
@@ -729,6 +730,7 @@ impl FitnessView {
             selected_type: None,
             selected_process: None,
             selected_workout: None,
+            selected_workout_item: None,
             selected_weight: None,
             chart_exercise: None,
             chart_type: None,
@@ -854,7 +856,11 @@ impl FitnessView {
                         if this.any_form_input_focused(window, cx) {
                             return;
                         }
-                        this.delete_selected_process(window, cx);
+                        if this.page == Page::Workouts {
+                            this.confirm_remove_workout_item(window, cx);
+                        } else {
+                            this.delete_selected_process(window, cx);
+                        }
                     }
                 })
             },
@@ -2897,6 +2903,7 @@ impl FitnessView {
                     .when(!selected, |el| el.hover(|el| el.bg(p.hover)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected_workout = Some(id);
+                        this.selected_workout_item = None;
                         this.reload_workout_items();
                         cx.notify();
                     }))
@@ -2949,13 +2956,16 @@ impl FitnessView {
                         .px_2()
                         .items_center()
                         .gap_2()
+                        .when(self.selected_workout_item == Some(id), |el| {
+                            el.bg(p.selection)
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.selected_workout_item = Some(id);
+                            cx.notify();
+                        }))
                         .child(Checkbox::new(("fit-wdone", index)).checked(done).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                if let Some(db) = this.db.as_ref() {
-                                    let _ = db.set_workout_item_done(id, !done);
-                                }
-                                this.reload_workout_items();
-                                cx.notify();
+                            cx.listener(move |this, _, window, cx| {
+                                this.set_workout_item_done(id, !done, window, cx);
                             }),
                         ))
                         .child(self.thumb(&item.exercise_name, false, 28.))
@@ -5417,18 +5427,23 @@ impl FitnessView {
             cx.notify();
             return;
         };
+        // The session shows the exercise; Done is what logs the set, as in Python.
+        let _ = window;
         self.session_active = true;
-        self.complete_workout_item(item.id, window, cx);
-        if let Some(next) = self.workout_items.iter().find(|row| !row.is_done) {
-            self.status = format!("Next: {}", next.exercise_name);
-        } else {
-            self.session_active = false;
-            self.status = "Workout session finished".into();
-        }
+        self.selected_workout_item = Some(item.id);
+        self.lightbox = Some(item.exercise_name.clone());
+        self.status = format!("Next: {} · mark Done when finished", item.exercise_name).into();
         cx.notify();
     }
 
-    fn complete_workout_item(&mut self, item_id: i64, window: &mut Window, cx: &mut Context<Self>) {
+    /// Done logs the item's target as a set for today; clearing Done removes that set.
+    fn set_workout_item_done(
+        &mut self,
+        item_id: i64,
+        done: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(item) = self
             .workout_items
             .iter()
@@ -5437,23 +5452,92 @@ impl FitnessView {
         else {
             return;
         };
+        if item.is_done == done {
+            return;
+        }
         let Some(db) = self.db.as_ref() else {
             return;
         };
-        let Some(exercise) = db.exercise_by_name(&item.exercise_name).ok().flatten() else {
+        if done {
+            let Some(exercise) = db.exercise_by_name(&item.exercise_name).ok().flatten() else {
+                self.status = format!("Exercise {} not found", item.exercise_name).into();
+                cx.notify();
+                return;
+            };
+            let type_id = db.type_id(exercise.id, &item.type_name).unwrap_or(-1);
+            match db.add_process_id(
+                exercise.id,
+                type_id,
+                &item.target_value,
+                &CivilDate::today().format(),
+            ) {
+                Ok(process_id) => {
+                    let _ = db.mark_workout_item(item_id, Some(process_id), true);
+                }
+                Err(err) => {
+                    self.status = format!("Failed to add process record: {err:#}").into();
+                    cx.notify();
+                    return;
+                }
+            }
+        } else {
+            if let Some(process_id) = item.process_id {
+                let _ = db.delete_process(process_id);
+            }
+            let _ = db.mark_workout_item(item_id, None, false);
+        }
+        self.reload_all(window, cx);
+        if self.session_active {
+            match self.workout_items.iter().find(|row| !row.is_done) {
+                Some(next) => {
+                    self.selected_workout_item = Some(next.id);
+                    self.status =
+                        format!("Next: {} · mark Done when finished", next.exercise_name).into();
+                }
+                None => {
+                    self.session_active = false;
+                    self.status = "Workout session finished".into();
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Delete on the Workouts tab removes the selected workout row, after a question.
+    fn confirm_remove_workout_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self
+            .selected_workout_item
+            .and_then(|id| self.workout_items.iter().find(|row| row.id == id))
+            .cloned()
+        else {
+            self.status = "Select a row to remove".into();
+            cx.notify();
             return;
         };
-        let type_id = db.type_id(exercise.id, &item.type_name).unwrap_or(-1);
-        if let Ok(process_id) = db.add_process_id(
-            exercise.id,
-            type_id,
-            &item.target_value,
-            &CivilDate::today().format(),
-        ) {
-            let _ = db.mark_workout_item(item_id, Some(process_id), true);
-        }
-        self.reload_workout_items();
-        self.reload_all(window, cx);
+        let handle = window.window_handle();
+        let view = cx.entity();
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            self.dark,
+            "Remove exercise?",
+            &format!("Remove {} from this workout?", item.exercise_name),
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                let _ = handle.update(cx, |_, window, cx| {
+                    view.update(cx, |this, cx| {
+                        if let Some(db) = this.db.as_ref() {
+                            let _ = db.delete_workout_item(item.id);
+                        }
+                        this.selected_workout_item = None;
+                        this.reload_workout_items();
+                        cx.notify();
+                    });
+                    let _ = window;
+                });
+            },
+        );
     }
 
     fn delete_process_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {

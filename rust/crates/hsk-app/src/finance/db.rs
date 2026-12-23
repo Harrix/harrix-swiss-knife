@@ -686,6 +686,96 @@ impl FinanceDb {
         Ok(out)
     }
 
+    /// Category totals of one type (`0` expense, `1` income), largest first.
+    pub fn category_totals_by_type(
+        &self,
+        currency_id: i64,
+        date_from: &str,
+        date_to: &str,
+        category_type: i64,
+    ) -> Result<Vec<(String, f64)>> {
+        let (join, conv) = self.conversion_sql(currency_id, true)?;
+        let sql = format!(
+            "SELECT cat.name, COALESCE(SUM({conv}), 0)
+             FROM transactions t
+             JOIN categories cat ON t._id_categories = cat._id
+             {join}
+             WHERE cat.type = ?3 AND t.date BETWEEN ?1 AND ?2
+             GROUP BY cat.name"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![date_from, date_to, category_type], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                row.get::<_, f64>(1)? / 100.0,
+            ))
+        })?;
+        let mut out: Vec<(String, f64)> = rows.filter_map(Result::ok).collect();
+        out.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        Ok(out)
+    }
+
+    /// Expense rows in a date range: `(category, date, description, amount)`.
+    pub fn expense_transactions(
+        &self,
+        currency_id: i64,
+        date_from: &str,
+        date_to: &str,
+    ) -> Result<Vec<(String, String, String, f64)>> {
+        let (join, conv) = self.conversion_sql(currency_id, true)?;
+        let sql = format!(
+            "SELECT cat.name, t.date, IFNULL(t.description, ''), {conv}
+             FROM transactions t
+             JOIN categories cat ON t._id_categories = cat._id
+             {join}
+             WHERE cat.type = 0 AND t.date BETWEEN ?1 AND ?2
+             ORDER BY t.date DESC, t._id DESC"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![date_from, date_to], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                row.get::<_, f64>(3)? / 100.0,
+            ))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    /// Expense rows as `(category, date, amount)` for the expense share chart.
+    pub fn expense_rows_by_category(
+        &self,
+        currency_id: i64,
+        date_from: &str,
+        date_to: &str,
+    ) -> Result<Vec<(String, String, f64)>> {
+        Ok(self
+            .expense_transactions(currency_id, date_from, date_to)?
+            .into_iter()
+            .map(|(name, date, _, amount)| (name, date, amount))
+            .collect())
+    }
+
+    /// Per currency: transaction count and the sum in that currency, without conversion.
+    pub fn transaction_totals_by_currency(&self) -> Result<Vec<(String, i64, f64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT c.code, COUNT(t._id), COALESCE(SUM(t.amount), 0)
+             FROM currencies c
+             LEFT JOIN transactions t ON t._id_currencies = c._id
+             GROUP BY c._id
+             ORDER BY c.code",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                row.get::<_, i64>(1)?,
+                row.get::<_, f64>(2)? / 100.0,
+            ))
+        })?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
     /// Yearly expense totals by category name, in default-currency major units.
     pub fn yearly_expense_by_category(
         &self,

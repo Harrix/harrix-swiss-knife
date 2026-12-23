@@ -903,7 +903,33 @@ impl HabitsView {
                     .min_h_0()
                     .p_3()
                     .gap_2()
-                    .child(div().text_sm().child("Habit"))
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .child(div().flex_1().text_sm().child("Habit"))
+                            .when(!self.archived.is_empty(), |el| {
+                                let show = self.show_archived;
+                                el.child(
+                                    Button::new("hab-show-archived")
+                                        .ghost()
+                                        .icon(if show {
+                                            LucideIcon::EyeOff
+                                        } else {
+                                            LucideIcon::Eye
+                                        })
+                                        .label(format!("Archived ({})", self.archived.len()))
+                                        .tooltip(if show {
+                                            "Hide archived habits"
+                                        } else {
+                                            "Show archived habits"
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.show_archived = !this.show_archived;
+                                            cx.notify();
+                                        })),
+                                )
+                            }),
+                    )
                     .child(
                         h_flex()
                             .id("hab-week-row")
@@ -1144,8 +1170,22 @@ impl HabitsView {
                                     .icon(LucideIcon::Ellipsis)
                                     .tooltip("Habit actions"),
                             )
-                            .content(move |_, _, _| {
-                                habit_detail_menu(view.clone(), show_assign_sport)
+                            .content({
+                                let archived_ids: Vec<i64> =
+                                    self.archived.iter().map(|habit| habit.id).collect();
+                                let archived = self
+                                    .selected_habit()
+                                    .is_some_and(|habit| habit.is_archived);
+                                let show_archived = self.show_archived;
+                                move |_, _, _| {
+                                    habit_detail_menu(
+                                        view.clone(),
+                                        show_assign_sport,
+                                        archived,
+                                        show_archived,
+                                        &archived_ids,
+                                    )
+                                }
                             })
                     }),
             )
@@ -3126,7 +3166,13 @@ fn preview(text: &str) -> String {
     }
 }
 
-fn habit_detail_menu(view: Entity<HabitsView>, show_assign_sport: bool) -> AnyElement {
+fn habit_detail_menu(
+    view: Entity<HabitsView>,
+    show_assign_sport: bool,
+    archived: bool,
+    show_archived: bool,
+    archived_list: &[i64],
+) -> AnyElement {
     let mut items = v_flex().w(px(220.)).p_1().gap_0();
     items = items.child({
         let view = view.clone();
@@ -3156,14 +3202,43 @@ fn habit_detail_menu(view: Entity<HabitsView>, show_assign_sport: bool) -> AnyEl
             .ghost()
             .w_full()
             .icon(LucideIcon::Archive)
-            .label("Archive habit")
+            .label(if archived {
+                "Unarchive habit"
+            } else {
+                "Archive habit"
+            })
             .on_click(move |_, _, cx| {
                 view.update(cx, |this, cx| {
                     this.detail_menu_open = false;
-                    this.archive_selected(true, cx);
+                    this.archive_selected(!archived, cx);
                 });
             })
     });
+    if !archived_list.is_empty() {
+        items = items.child({
+            let view = view.clone();
+            Button::new("hab-detail-show-archived")
+                .ghost()
+                .w_full()
+                .icon(if show_archived {
+                    LucideIcon::EyeOff
+                } else {
+                    LucideIcon::Eye
+                })
+                .label(if show_archived {
+                    "Hide archived habits"
+                } else {
+                    "Show archived habits"
+                })
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |this, cx| {
+                        this.detail_menu_open = false;
+                        this.show_archived = !this.show_archived;
+                        cx.notify();
+                    });
+                })
+        });
+    }
     if show_assign_sport {
         items = items.child({
             let view = view.clone();

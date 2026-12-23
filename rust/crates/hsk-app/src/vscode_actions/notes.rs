@@ -139,7 +139,13 @@ pub fn build_public_extension(source_dir: &Path, publisher: &str) -> Result<Path
         .duration_since(UNIX_EPOCH)
         .map(|item| item.as_millis())
         .unwrap_or(0);
-    let build_dir = std::env::temp_dir().join(format!("harrix-notes-explorer-public-{stamp}"));
+    // Two builds in the same millisecond must not share and wipe one folder.
+    static BUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let serial = BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let build_dir = std::env::temp_dir().join(format!(
+        "harrix-notes-explorer-public-{stamp}-{}-{serial}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&build_dir);
     editors::copy_tree(source_dir, &build_dir, true)?;
     let mut manifest = json!({});

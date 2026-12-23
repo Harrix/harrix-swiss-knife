@@ -260,7 +260,7 @@ fn is_leap(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
-fn weekday_mon0(date: CivilDate) -> u32 {
+pub(crate) fn weekday_mon0(date: CivilDate) -> u32 {
     (days_from_civil(date) + 3).rem_euclid(7) as u32
 }
 

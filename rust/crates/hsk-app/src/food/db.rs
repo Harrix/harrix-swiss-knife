@@ -382,10 +382,25 @@ impl FoodDb {
         calories_per_100g: f64,
         is_drink: bool,
     ) -> Result<()> {
+        // A changed name makes the stored English text stale; the same words keep it.
+        let stored: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT name FROM food_log WHERE _id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let name_changed = stored
+            .as_deref()
+            .is_some_and(|old| old.trim().to_lowercase() != name.trim().to_lowercase());
+        let clear_en = if name_changed { ", name_en = NULL" } else { "" };
         self.conn.execute(
-            "UPDATE food_log
-             SET date = ?1, name = ?2, weight = ?3, calories_per_100g = ?4, is_drink = ?5, name_en = NULL
-             WHERE _id = ?6",
+            &format!(
+                "UPDATE food_log
+                 SET date = ?1, name = ?2, weight = ?3, calories_per_100g = ?4, is_drink = ?5{clear_en}
+                 WHERE _id = ?6"
+            ),
             params![date, name, weight, calories_per_100g, i64::from(is_drink), id],
         )?;
         Ok(())

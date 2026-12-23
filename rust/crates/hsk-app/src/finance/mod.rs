@@ -39,6 +39,18 @@ pub const WINDOW_TITLE: &str = "Finance Tracker";
 const COMPARE_COLORS: [u32; 6] = [
     0x3A_78_BC, 0xCC_58_4C, 0x4C_AF_50, 0xC4_9A_2A, 0x8E_6B_B5, 0x03_83_87,
 ];
+/// Stacked expense bars cycle through these colors, one per category.
+const SHARE_COLORS: [u32; 12] = [
+    0x3A_78_BC, 0xCC_58_4C, 0x4C_AF_50, 0xC4_9A_2A, 0x8E_6B_B5, 0x03_83_87, 0xD9_7B_29, 0x5C_6B_C0,
+    0x8D_6E_63, 0x26_A6_9A, 0xC2_5A_8C, 0x7C_B3_42,
+];
+/// Python shows a share label on a segment only from this percent up.
+const SHARE_LABEL_MIN_PERCENT: f64 = 8.0;
+/// Largest categories kept on the expense share chart; the rest fold into `Other`.
+const SHARE_MAX_CATEGORIES: usize = 12;
+const MONTHS_SHORT: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 const MONTHS_FULL: [&str; 12] = [
     "January",
     "February",
@@ -323,6 +335,8 @@ pub(crate) struct FinanceView {
     selected_exchange: Option<i64>,
     selected_rate: Option<i64>,
     selected_report: usize,
+    report_year: i32,
+    report_month: u32,
     filter_open: bool,
     use_date_filter: bool,
     today_expense: f64,
@@ -338,6 +352,10 @@ pub(crate) struct FinanceView {
     chart_period: usize,
     compare_months: i64,
     chart_series: Vec<(String, Vec<(String, f64)>)>,
+    /// Expense share: period labels and, per category, one amount per period.
+    chart_share: (Vec<String>, Vec<(String, Vec<f64>)>),
+    /// Heatmap: daily expenses keyed by `yyyy-MM-dd`, and the shown date range.
+    chart_heat: (HashMap<String, f64>, String, String),
     chart_title: String,
     chart_categories: HashSet<String>,
     categories_scroll: ScrollHandle,
@@ -647,6 +665,8 @@ impl FinanceView {
             selected_exchange: None,
             selected_rate: None,
             selected_report: 0,
+            report_year: CivilDate::today().year,
+            report_month: CivilDate::today().month,
             filter_open: false,
             use_date_filter: false,
             today_expense: 0.0,
@@ -662,6 +682,8 @@ impl FinanceView {
             chart_period: 1,
             compare_months: 12,
             chart_series: Vec::new(),
+            chart_share: (Vec::new(), Vec::new()),
+            chart_heat: (HashMap::new(), String::new(), String::new()),
             chart_title: "Balance".into(),
             chart_categories: HashSet::new(),
             categories_scroll: ScrollHandle::new(),
@@ -1372,8 +1394,29 @@ impl FinanceView {
             .unwrap_or_default();
         let selected: Vec<String> = self.chart_categories.iter().cloned().collect();
         self.chart_series.clear();
+        self.chart_share = (Vec::new(), Vec::new());
+        self.chart_heat = (HashMap::new(), String::new(), String::new());
         self.chart_title = self.chart_kind.label().to_string();
         match self.chart_kind {
+            ChartKind::ExpenseShare => {
+                let rows = db
+                    .expense_rows_by_category(self.default_id, &from, &to)
+                    .unwrap_or_default();
+                let rows: Vec<_> = rows
+                    .into_iter()
+                    .filter(|(name, _, _)| selected.is_empty() || selected.contains(name))
+                    .collect();
+                self.chart_share = expense_share_stacks(&rows, self.chart_period);
+            }
+            ChartKind::Heatmap => {
+                let mut days = HashMap::new();
+                for day in &flow {
+                    if day.expense > 0.0 {
+                        days.insert(day.date.clone(), day.expense);
+                    }
+                }
+                self.chart_heat = (days, from.clone(), to.clone());
+            }
             ChartKind::Balance => {
                 let mut running = 0.0;
                 let mut points = Vec::new();
@@ -1408,7 +1451,7 @@ impl FinanceView {
                     group_points(points, self.chart_period),
                 ));
             }
-            ChartKind::Category | ChartKind::ExpenseShare | ChartKind::Heatmap => {
+            ChartKind::Category => {
                 let totals = db
                     .category_expense_totals(self.default_id, Some(&from), Some(&to), &selected)
                     .unwrap_or_default();
@@ -1469,12 +1512,24 @@ impl FinanceView {
             self.fill_period_expense_report(false);
             return;
         }
-        if matches!(kind, "Monthly Summary" | "Month Summary") {
+        if matches!(kind, "Monthly Summary") {
             self.fill_period_expense_report(true);
+            return;
+        }
+        if matches!(kind, "Month Summary" | "Year Summary") {
+            self.fill_period_drilldown(kind == "Month Summary");
             return;
         }
         if matches!(kind, "Monthly Income vs Previous Years") {
             self.fill_monthly_income_year_delta();
+            return;
+        }
+        if matches!(kind, "Income vs Expenses") {
+            self.fill_income_vs_expenses();
+            return;
+        }
+        if matches!(kind, "Category Analysis") {
+            self.fill_category_analysis();
             return;
         }
         let Some(db) = self.db.as_ref() else {
@@ -1499,35 +1554,6 @@ impl FinanceView {
                     ]);
                 }
             }
-            "Income vs Expenses" | "Year Summary" => {
-                self.report_headers = vec![
-                    "Year".into(),
-                    "Income".into(),
-                    "Expenses".into(),
-                    "Balance".into(),
-                ];
-                for (year, income, expense) in db
-                    .yearly_income_expense(self.default_id)
-                    .unwrap_or_default()
-                {
-                    self.report_rows.push(vec![
-                        year,
-                        format_amount(income, true, 2),
-                        format_amount(expense, true, 2),
-                        format_amount(income - expense, true, 2),
-                    ]);
-                }
-            }
-            "Category Analysis" => {
-                self.report_headers = vec!["Category".into(), "Expense".into()];
-                for (name, value) in db
-                    .category_expense_totals(self.default_id, None, None, &[])
-                    .unwrap_or_default()
-                {
-                    self.report_rows
-                        .push(vec![name, format_amount(value, true, 2)]);
-                }
-            }
             "Average Salary by Year" => {
                 self.report_headers = vec![
                     "Year".into(),
@@ -1546,20 +1572,146 @@ impl FinanceView {
                 }
             }
             "Currency Analysis" => {
-                self.report_headers = vec!["Currency".into(), "Accounts".into()];
-                let mut totals: Vec<(String, f64)> = db
-                    .currency_account_totals()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .collect();
-                totals.sort_by(|a, b| a.0.cmp(&b.0));
-                for (code, value) in totals {
+                self.report_headers = vec![
+                    "Currency".into(),
+                    "Transaction Count".into(),
+                    "Total Amount".into(),
+                ];
+                for (code, count, total) in db.transaction_totals_by_currency().unwrap_or_default()
+                {
                     self.report_rows
-                        .push(vec![code, format_amount(value, true, 2)]);
+                        .push(vec![code, count.to_string(), format!("{total:.2}")]);
                 }
             }
             _ => {}
         }
+    }
+
+    fn shift_report_period(&mut self, monthly: bool, step: i32) {
+        if monthly {
+            let index = self.report_year * 12 + self.report_month as i32 - 1 + step;
+            self.report_year = index.div_euclid(12);
+            self.report_month = index.rem_euclid(12) as u32 + 1;
+        } else {
+            self.report_year += step;
+        }
+        self.reload_report();
+    }
+
+    /// Income, expenses, and balance for today and the last 7, 30, 90, 365 days.
+    fn fill_income_vs_expenses(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        self.report_headers = vec![
+            "Period".into(),
+            "Income".into(),
+            "Expenses".into(),
+            "Balance".into(),
+        ];
+        let today = CivilDate::today();
+        let money =
+            |value: f64| with_currency(&format_amount(value, true, 2), &self.default_symbol);
+        for (label, days) in [
+            ("Today", 0),
+            ("Last 7 days", 7),
+            ("Last 30 days", 30),
+            ("Last 90 days", 90),
+            ("Last 365 days", 365),
+        ] {
+            let (income, expense) = db
+                .income_vs_expenses(
+                    self.default_id,
+                    Some(&today.add_days(-days).format()),
+                    Some(&today.format()),
+                )
+                .unwrap_or((0.0, 0.0));
+            self.report_rows.push(vec![
+                label.into(),
+                money(income),
+                money(expense),
+                money(income - expense),
+            ]);
+        }
+    }
+
+    /// Expenses and income by category for the last 30 days.
+    fn fill_category_analysis(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        self.report_headers = vec!["Category".into(), "Amount".into(), "Type".into()];
+        let today = CivilDate::today();
+        let (from, to) = (today.add_days(-30).format(), today.format());
+        let money =
+            |value: f64| with_currency(&format_amount(value, true, 2), &self.default_symbol);
+        for (category_type, title, kind) in [(0, "EXPENSES", "Expense"), (1, "INCOME", "Income")] {
+            let totals = db
+                .category_totals_by_type(self.default_id, &from, &to, category_type)
+                .unwrap_or_default();
+            if totals.is_empty() {
+                continue;
+            }
+            self.report_rows
+                .push(vec![title.into(), String::new(), String::new()]);
+            for (name, value) in totals {
+                self.report_rows.push(vec![name, money(value), kind.into()]);
+            }
+        }
+    }
+
+    /// Month or Year Summary: expenses of the chosen period by category, each
+    /// followed by its transactions. Categories and transactions go largest first.
+    fn fill_period_drilldown(&mut self, monthly: bool) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let (from, to) = if monthly {
+            let last = crate::soft_calendar::days_in_month(self.report_year, self.report_month);
+            (
+                format!("{:04}-{:02}-01", self.report_year, self.report_month),
+                format!("{:04}-{:02}-{last:02}", self.report_year, self.report_month),
+            )
+        } else {
+            (
+                format!("{:04}-01-01", self.report_year),
+                format!("{:04}-12-31", self.report_year),
+            )
+        };
+        self.report_headers = vec!["Category / Item".into(), "Amount".into(), "Date".into()];
+        let money =
+            |value: f64| with_currency(&format_amount(value, true, 2), &self.default_symbol);
+        let mut groups: Vec<(String, f64, Vec<(String, String, f64)>)> = Vec::new();
+        for (name, date, description, amount) in db
+            .expense_transactions(self.default_id, &from, &to)
+            .unwrap_or_default()
+        {
+            match groups.iter_mut().find(|group| group.0 == name) {
+                Some(group) => {
+                    group.1 += amount;
+                    group.2.push((date, description, amount));
+                }
+                None => groups.push((name, amount, vec![(date, description, amount)])),
+            }
+        }
+        groups.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let grand: f64 = groups.iter().map(|group| group.1).sum();
+        for (name, total, mut items) in groups {
+            items.sort_by(|a, b| b.2.total_cmp(&a.2));
+            self.report_rows
+                .push(vec![name, money(total), String::new()]);
+            for (date, description, amount) in items {
+                let item = if description.trim().is_empty() {
+                    "—".to_string()
+                } else {
+                    description
+                };
+                self.report_rows
+                    .push(vec![format!("    {item}"), money(amount), date]);
+            }
+        }
+        self.report_rows
+            .push(vec!["TOTAL".into(), money(grand), String::new()]);
     }
 
     fn fill_monthly_income_year_delta(&mut self) {
@@ -3701,11 +3853,14 @@ impl FinanceView {
                                                     .value()
                                                     .parse::<i64>()
                                                     .unwrap_or(0);
-                                                if let Some(db) = this.db.as_ref() {
-                                                    let _ = db.delete_rates_last_days(days);
+                                                if days <= 0 {
+                                                    this.status =
+                                                        "Number of days must be greater than 0"
+                                                            .into();
+                                                    cx.notify();
+                                                    return;
                                                 }
-                                                this.reload_rates(cx);
-                                                cx.notify();
+                                                this.confirm_delete_rates(days, cx);
                                             })),
                                     ),
                             )
@@ -4070,15 +4225,21 @@ impl FinanceView {
                     .h_full()
                     .gap_2()
                     .child(self.render_chart_toolbar(window, p, cx))
-                    .child(self.render_series_chart(
-                        &self.chart_title,
-                        &self.chart_series,
-                        matches!(
-                            self.chart_kind,
-                            ChartKind::CompareLast | ChartKind::CompareSame
-                        ),
-                        p,
-                    )),
+                    .child(match self.chart_kind {
+                        ChartKind::ExpenseShare => self.render_share_chart(p).into_any_element(),
+                        ChartKind::Heatmap => self.render_heatmap(p).into_any_element(),
+                        _ => self
+                            .render_series_chart(
+                                &self.chart_title,
+                                &self.chart_series,
+                                matches!(
+                                    self.chart_kind,
+                                    ChartKind::CompareLast | ChartKind::CompareSame
+                                ),
+                                p,
+                            )
+                            .into_any_element(),
+                    }),
             )
     }
 
@@ -4250,6 +4411,61 @@ impl FinanceView {
                                     .child(div().text_sm().text_color(p.text).child(*label))
                             })),
                     ))
+                    .when(
+                        matches!(
+                            REPORT_TYPES.get(self.selected_report),
+                            Some(&"Month Summary" | &"Year Summary")
+                        ),
+                        |el| {
+                            let monthly =
+                                REPORT_TYPES.get(self.selected_report) == Some(&"Month Summary");
+                            let label = if monthly {
+                                format!(
+                                    "{} {}",
+                                    MONTHS_FULL[(self.report_month.clamp(1, 12) - 1) as usize],
+                                    self.report_year
+                                )
+                            } else {
+                                self.report_year.to_string()
+                            };
+                            el.child(Self::group(
+                                "Period",
+                                p,
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        Button::new("fin-report-prev")
+                                            .ghost()
+                                            .icon(LucideIcon::ChevronLeft)
+                                            .tooltip("Previous period")
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.shift_report_period(monthly, -1);
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .text_color(p.text)
+                                            .flex()
+                                            .justify_center()
+                                            .child(label),
+                                    )
+                                    .child(
+                                        Button::new("fin-report-next")
+                                            .ghost()
+                                            .icon(LucideIcon::ChevronRight)
+                                            .tooltip("Next period")
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.shift_report_period(monthly, 1);
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ))
+                        },
+                    )
                     .child(Self::group(
                         "Quick Summary",
                         p,
@@ -4415,6 +4631,249 @@ impl FinanceView {
             )
     }
 
+    /// Stacked bars of expenses by period; each segment shows its share of the period.
+    fn render_share_chart(&self, p: &Palette) -> impl IntoElement {
+        let (labels, stacks) = self.chart_share.clone();
+        let symbol = self.default_symbol.clone();
+        let totals: Vec<f64> = (0..labels.len())
+            .map(|i| stacks.iter().map(|(_, values)| values[i]).sum())
+            .collect();
+        let y_max = totals.iter().copied().fold(1.0_f64, f64::max);
+        let legend = stacks
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| {
+                div()
+                    .text_xs()
+                    .text_color(hexa(SHARE_COLORS[i % SHARE_COLORS.len()], 1.0))
+                    .child(name.clone())
+            })
+            .collect::<Vec<_>>();
+        let axis = labels
+            .iter()
+            .map(|label| (label.clone(), 0.0))
+            .collect::<Vec<_>>();
+        let muted = p.text_secondary;
+        let grid = p.border;
+        let ink = p.text;
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .gap_2()
+            .child(
+                div()
+                    .w_full()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .flex()
+                    .justify_center()
+                    .child("Expense share"),
+            )
+            .child(h_flex().gap_3().flex_wrap().children(legend))
+            .when(labels.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .child("No expenses in this period."),
+                )
+            })
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h(px(280.))
+                    .w_full()
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, window, cx| {
+                                paint_axes(window, bounds, 0.0, y_max, grid);
+                                let (left, top, right, bottom) = chart_plot_rect(bounds);
+                                let n = labels.len().max(1) as f32;
+                                let slot = (right - left) / n;
+                                let width = (slot * 0.72).max(2.0);
+                                for (i, total) in totals.iter().enumerate() {
+                                    let x = left + slot * i as f32 + (slot - width) / 2.0;
+                                    let mut base = 0.0_f64;
+                                    for (c, (_, values)) in stacks.iter().enumerate() {
+                                        let value = values[i];
+                                        if value <= 0.0 {
+                                            continue;
+                                        }
+                                        let y_top = y_to_px(base + value, 0.0, y_max, top, bottom);
+                                        let y_bottom = y_to_px(base, 0.0, y_max, top, bottom);
+                                        let color = hexa(SHARE_COLORS[c % SHARE_COLORS.len()], 1.0);
+                                        window.paint_quad(fill(
+                                            Bounds::from_corners(
+                                                point(px(x), px(y_top)),
+                                                point(px(x + width), px(y_bottom)),
+                                            ),
+                                            color,
+                                        ));
+                                        let percent = 100.0 * value / total;
+                                        if percent >= SHARE_LABEL_MIN_PERCENT
+                                            && y_bottom - y_top >= 12.0
+                                        {
+                                            paint_chart_text(
+                                                window,
+                                                cx,
+                                                &format!("{percent:.1}%"),
+                                                x,
+                                                (y_top + y_bottom) / 2.0 - 7.0,
+                                                width,
+                                                ink,
+                                            );
+                                        }
+                                        base += value;
+                                    }
+                                    if *total > 0.0 {
+                                        let y_top = y_to_px(*total, 0.0, y_max, top, bottom);
+                                        paint_chart_text(
+                                            window,
+                                            cx,
+                                            &with_currency(&format!("{total:.0}"), &symbol),
+                                            x - slot * 0.14,
+                                            y_top - 15.0,
+                                            slot,
+                                            ink,
+                                        );
+                                    }
+                                }
+                            },
+                        )
+                        .absolute()
+                        .inset_0(),
+                    )
+                    .child(chart_axis_labels(&axis, 0.0, y_max, muted)),
+            )
+    }
+
+    /// Calendar heatmap of daily expenses over the chart date range.
+    fn render_heatmap(&self, p: &Palette) -> impl IntoElement {
+        let (days, from, to) = self.chart_heat.clone();
+        let symbol = self.default_symbol.clone();
+        let total: f64 = days.values().sum();
+        let active = days.len();
+        let peak = days.values().copied().fold(0.0_f64, f64::max);
+        let dark = p.window_bg.l < 0.5;
+        let empty = if dark {
+            hexa(0x2A_2A_2A, 1.0)
+        } else {
+            hexa(0xEB_ED_F0, 1.0)
+        };
+        let accent = 0x3A_78_BC;
+        let muted = p.text_secondary;
+        let stats = format!(
+            "Total {} · {} days with expenses · busiest day {}",
+            with_currency(&format_amount(total, true, 2), &symbol),
+            active,
+            with_currency(&format_amount(peak, true, 2), &symbol),
+        );
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.tile_bg)
+            .gap_2()
+            .child(
+                div()
+                    .w_full()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .flex()
+                    .justify_center()
+                    .child("Heatmap"),
+            )
+            .child(div().text_xs().text_color(muted).child(stats))
+            .child(
+                div().flex_1().min_h(px(200.)).w_full().child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, cx| {
+                            let (Some(start), Some(end)) =
+                                (CivilDate::parse(&from), CivilDate::parse(&to))
+                            else {
+                                return;
+                            };
+                            // Weeks run top to bottom in columns of seven days.
+                            let lead = crate::soft_calendar::weekday_mon0(start) as i32;
+                            let mut span = 0;
+                            let mut cursor = start;
+                            while cursor.format() <= end.format() && span < 4000 {
+                                span += 1;
+                                cursor = cursor.add_days(1);
+                            }
+                            let weeks = ((lead + span) as f32 / 7.0).ceil().max(1.0);
+                            let left = px_f32(bounds.origin.x) + 28.0;
+                            let top = px_f32(bounds.origin.y) + 4.0;
+                            let avail_w = px_f32(bounds.size.width) - 32.0;
+                            let avail_h = px_f32(bounds.size.height) - 8.0;
+                            let cell = (avail_w / weeks).min(avail_h / 7.0).clamp(3.0, 22.0);
+                            let gap = (cell * 0.18).max(1.0);
+                            for index in 0..span {
+                                let day = start.add_days(index);
+                                let slot = lead + index;
+                                let (week, weekday) = (slot / 7, slot % 7);
+                                let amount = days.get(&day.format()).copied().unwrap_or(0.0);
+                                let color = if amount <= 0.0 || peak <= 0.0 {
+                                    empty
+                                } else {
+                                    // Four steps, as in the Python heatmap bins.
+                                    let step = ((amount / peak) * 4.0).ceil().clamp(1.0, 4.0);
+                                    hexa(accent, 0.3 + 0.175 * step as f32)
+                                };
+                                let x = left + week as f32 * cell;
+                                let y = top + weekday as f32 * cell;
+                                window.paint_quad(fill(
+                                    Bounds::from_corners(
+                                        point(px(x), px(y)),
+                                        point(px(x + cell - gap), px(y + cell - gap)),
+                                    ),
+                                    color,
+                                ));
+                                if day.day == 1 && cell >= 9.0 {
+                                    paint_chart_text(
+                                        window,
+                                        cx,
+                                        MONTHS_SHORT[(day.month - 1) as usize],
+                                        x,
+                                        top + 7.0 * cell + 2.0,
+                                        cell * 2.2,
+                                        muted,
+                                    );
+                                }
+                            }
+                            for (row, label) in [(0, "Mon"), (2, "Wed"), (4, "Fri")] {
+                                paint_chart_text(
+                                    window,
+                                    cx,
+                                    label,
+                                    left - 28.0,
+                                    top + row as f32 * cell - 2.0,
+                                    26.0,
+                                    muted,
+                                );
+                            }
+                        },
+                    )
+                    .size_full(),
+                ),
+            )
+    }
+
     fn render_calendar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let model = self.cal;
         let today = CivilDate::today();
@@ -4501,6 +4960,34 @@ impl FinanceView {
             .bg(p.tile_bg)
             .shadow_lg()
             .child(grid)
+    }
+
+    /// Ask before deleting recent exchange rates, as Python does.
+    fn confirm_delete_rates(&mut self, days: i64, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            self.dark,
+            "Confirm Deletion",
+            &format!(
+                "Are you sure you want to delete exchange rates for the last {days} days?\n\nThis action cannot be undone."
+            ),
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                view.update(cx, |this, cx| {
+                    let deleted = this
+                        .db
+                        .as_ref()
+                        .and_then(|db| db.delete_rates_last_days(days).ok())
+                        .unwrap_or(0);
+                    this.status = format!("Deleted {deleted} exchange rates").into();
+                    this.reload_rates(cx);
+                    cx.notify();
+                });
+            },
+        );
     }
 
     fn delete_selected_tx(&mut self, cx: &mut Context<Self>) {
@@ -5566,6 +6053,92 @@ fn group_points_with(daily: Vec<(String, f64)>, period: usize, sum: bool) -> Vec
         out.push((key, value));
     }
     out
+}
+
+/// Stacked expense amounts per chart period, as Python `compute_period_expense_share_stacks`.
+///
+/// `rows` are `(category, yyyy-MM-dd, amount)`. Returns period labels and, per
+/// category, one amount per period. Categories go largest first; past
+/// [`SHARE_MAX_CATEGORIES`] the smallest fold into `Other`.
+fn expense_share_stacks(
+    rows: &[(String, String, f64)],
+    period: usize,
+) -> (Vec<String>, Vec<(String, Vec<f64>)>) {
+    let key_of = |date: &str| match period {
+        0 => date.to_string(),
+        2 => date.get(..4).unwrap_or(date).to_string(),
+        _ => date.get(..7).unwrap_or(date).to_string(),
+    };
+    let mut labels: Vec<String> = rows.iter().map(|(_, date, _)| key_of(date)).collect();
+    labels.sort();
+    labels.dedup();
+    if labels.is_empty() {
+        return (labels, Vec::new());
+    }
+    let mut totals: HashMap<&str, f64> = HashMap::new();
+    for (name, _, amount) in rows {
+        *totals.entry(name.as_str()).or_default() += amount;
+    }
+    let mut ranked: Vec<&str> = totals
+        .iter()
+        .filter(|(_, total)| **total > 0.0)
+        .map(|(name, _)| *name)
+        .collect();
+    ranked.sort_by(|a, b| totals[b].total_cmp(&totals[a]).then_with(|| a.cmp(b)));
+    let (kept, folded): (Vec<&str>, Vec<&str>) = if ranked.len() > SHARE_MAX_CATEGORIES {
+        (
+            ranked[..SHARE_MAX_CATEGORIES - 1].to_vec(),
+            ranked[SHARE_MAX_CATEGORIES - 1..].to_vec(),
+        )
+    } else {
+        (ranked, Vec::new())
+    };
+    let mut stacks: Vec<(String, Vec<f64>)> = kept
+        .iter()
+        .map(|name| (name.to_string(), vec![0.0; labels.len()]))
+        .collect();
+    if !folded.is_empty() {
+        stacks.push(("Other".into(), vec![0.0; labels.len()]));
+    }
+    for (name, date, amount) in rows {
+        let Ok(slot) = labels.binary_search(&key_of(date)) else {
+            continue;
+        };
+        let target = kept
+            .iter()
+            .position(|kept_name| kept_name == name)
+            .or_else(|| folded.contains(&name.as_str()).then_some(kept.len()));
+        if let Some(index) = target {
+            stacks[index].1[slot] += amount;
+        }
+    }
+    (labels, stacks)
+}
+
+/// One centered line of small chart text inside `width`, clipped by the window.
+fn paint_chart_text(
+    window: &mut Window,
+    cx: &mut App,
+    text: &str,
+    x: f32,
+    y: f32,
+    width: f32,
+    color: Hsla,
+) {
+    let run = TextRun {
+        len: text.len(),
+        font: window.text_style().font(),
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window
+        .text_system()
+        .shape_line(text.to_string().into(), px(10.), &[run], None);
+    let text_width = px_f32(line.width);
+    let origin = point(px(x + ((width - text_width) / 2.0).max(0.0)), px(y));
+    let _ = line.paint(origin, px(13.), gpui_kit::TextAlign::Left, None, window, cx);
 }
 
 fn category_has_token(name: &str, token: &str) -> bool {

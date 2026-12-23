@@ -91,6 +91,8 @@ pub struct WorkoutItem {
     pub target_value: String,
     pub unit: String,
     pub is_done: bool,
+    /// Sets row logged when the item was marked done.
+    pub process_id: Option<i64>,
     pub calories_per_unit: f64,
     pub calories_modifier: f64,
 }
@@ -178,7 +180,7 @@ impl FitnessDb {
         let mut stmt = self.conn.prepare(
             "SELECT _id, name, IFNULL(unit, ''), is_type_required, IFNULL(calories_per_unit, 0),
                     IFNULL(name_local, ''), IFNULL(is_favorite, 0)
-             FROM exercises ORDER BY is_favorite DESC, _id ASC",
+             FROM exercises ORDER BY is_favorite DESC, name ASC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(Exercise {
@@ -286,7 +288,6 @@ impl FitnessDb {
         Ok(self.conn.last_insert_rowid())
     }
 
-    #[allow(dead_code)]
     pub fn delete_process(&self, id: i64) -> Result<()> {
         self.conn
             .execute("DELETE FROM process WHERE _id = ?1", params![id])?;
@@ -637,7 +638,7 @@ impl FitnessDb {
         let mut stmt = self.conn.prepare(
             "SELECT wi._id, wi.exercise_name, IFNULL(wi.type_name, ''), wi.target_value,
                     IFNULL(e.unit, ''), wi.is_done, IFNULL(e.calories_per_unit, 0),
-                    IFNULL(t.calories_modifier, 1)
+                    IFNULL(t.calories_modifier, 1), wi.process_id
              FROM workout_items wi
              LEFT JOIN exercises e ON e._id = wi._id_exercises
              LEFT JOIN types t ON t._id = wi._id_types AND t._id_exercises = wi._id_exercises
@@ -654,6 +655,7 @@ impl FitnessDb {
                 is_done: row.get::<_, i64>(5)? != 0,
                 calories_per_unit: row.get(6)?,
                 calories_modifier: row.get(7)?,
+                process_id: row.get(8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -674,7 +676,13 @@ impl FitnessDb {
         Ok(self.conn.last_insert_rowid())
     }
 
-    #[allow(dead_code)]
+    /// Remove one exercise row from a saved workout.
+    pub fn delete_workout_item(&self, item_id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM workout_items WHERE _id = ?1", params![item_id])?;
+        Ok(())
+    }
+
     pub fn delete_workout(&self, id: i64) -> Result<()> {
         self.conn.execute(
             "DELETE FROM workout_items WHERE workout_id = ?1",
@@ -732,14 +740,6 @@ impl FitnessDb {
             ))
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-    }
-
-    pub fn set_workout_item_done(&self, item_id: i64, done: bool) -> Result<()> {
-        self.conn.execute(
-            "UPDATE workout_items SET is_done = ?1 WHERE _id = ?2",
-            params![i64::from(done), item_id],
-        )?;
-        Ok(())
     }
 
     pub fn last_exercises(&self, today: &str) -> Result<Vec<LastExercise>> {
