@@ -20,6 +20,7 @@ pub fn enable_utf8() {
 /// Print one service line and remember it for the current action result.
 pub fn print_line(line: &str) {
     write_line(line);
+    crate::action_log::append(line);
     if let Ok(mut live) = LIVE_LINES.lock() {
         live.push(line.to_string());
     }
@@ -60,6 +61,7 @@ pub fn print_note(line: &str) {
 /// Python prints this when a toast/action worker is cancelled.
 pub fn print_cancelled() {
     write_line("❌ Request cancelled by user.");
+    crate::action_log::finish_with("❌ Request cancelled by user.");
     let _ = take_live();
 }
 

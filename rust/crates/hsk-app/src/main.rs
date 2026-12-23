@@ -1,7 +1,7 @@
 //! Rust tray shell + GPUI windows; catalog actions run natively.
-
 mod about_window;
 mod action_hotkeys;
+mod action_log;
 mod ai;
 mod ai_screenshot_fab;
 mod android;
@@ -10,6 +10,8 @@ mod beat_saber;
 mod bg_jobs;
 mod caption_chrome;
 mod catalog;
+mod cell_edit;
+mod charts;
 mod clipboard_image;
 mod commands_window;
 mod config;
@@ -59,6 +61,7 @@ mod splitter;
 mod system_blur;
 mod table_export;
 mod table_list;
+mod table_result;
 mod text_actions;
 mod text_result;
 mod toast;
@@ -792,6 +795,9 @@ fn run_native_action(cx: &mut App, action_id: &str) -> bool {
 }
 
 pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
+    if let Some(globals) = cx.try_global::<AppGlobals>() {
+        crate::action_log::begin(&globals.project_root(), action_id);
+    }
     if run_native_action(cx, action_id) {
         if crate::bg_jobs::pending() {
             let id = action_id.to_string();
@@ -801,10 +807,12 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
                 if crate::bg_jobs::cancelled_count() == cancelled_before {
                     let _ = cx.update(|cx| record_gui_usage(cx, &id));
                 }
+                crate::action_log::finish();
             })
             .detach();
         } else {
             record_gui_usage(cx, action_id);
+            crate::action_log::finish();
         }
         return;
     }
@@ -839,6 +847,8 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
                 crate::toast::show(cx, "Cancelled", 1800, true);
             } else if let Err(err) = outcome {
                 crate::text_result::show_text(cx, dark, "Action failed", &format!("{err:#}"));
+            } else {
+                crate::action_log::finish();
             }
         });
         crate::bg_jobs::end();
@@ -866,6 +876,7 @@ fn run() -> Result<()> {
 
     console::enable_utf8();
     let project_root = find_project_root()?;
+    crate::action_log::prune(&crate::action_log::output_dir(&project_root));
     let catalog = native_catalog::load(&project_root);
     let prefs = native_prefs::load(&project_root);
     hsk_win::window_vis::set_app_dark_mode(prefs.dark());

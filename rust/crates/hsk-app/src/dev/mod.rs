@@ -1735,7 +1735,7 @@ fn install_cli(root: &Path) -> String {
 }
 
 fn open_logs(cx: &mut App, root: &Path, dark: bool) {
-    let dir = root.join("temp").join("action_output");
+    let dir = crate::action_log::output_dir(root);
     let mut files: Vec<PathBuf> = dir
         .read_dir()
         .ok()

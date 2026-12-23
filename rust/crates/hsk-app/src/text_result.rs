@@ -13,6 +13,8 @@ struct ResultView {
     title: String,
     body: Entity<TextareaState>,
     extra: String,
+    markdown: bool,
+    folder: Option<std::path::PathBuf>,
 }
 
 impl Render for ResultView {
@@ -27,8 +29,11 @@ impl ResultView {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let copy = self.body.read(cx).value().to_string();
+        let save_text = copy.clone();
+        let folder = self.folder.clone();
+        let rendered = self.markdown.then(|| markdown_view(&copy));
         v_flex()
             .size_full()
             .child(crate::dialog_chrome::title_bar(
@@ -42,6 +47,16 @@ impl ResultView {
                     .min_h_0()
                     .p_3()
                     .gap_2()
+                    .when_some(rendered, |el, view| {
+                        el.child(
+                            div()
+                                .id("result-markdown")
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .child(view),
+                        )
+                    })
                     .child(Textarea::new(&self.body).h_full())
                     .when(!self.extra.is_empty(), |el| {
                         el.child(div().text_sm().child(self.extra.clone()))
@@ -64,6 +79,30 @@ impl ResultView {
                                     })),
                             )
                             .child(
+                                Button::new("result-save")
+                                    .icon(LucideIcon::Save)
+                                    .label("Save")
+                                    .tooltip("Save Markdown")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        save_markdown(cx, save_text.clone());
+                                        this.extra = "Save…".into();
+                                        cx.notify();
+                                    })),
+                            )
+                            .when_some(folder, |el, folder| {
+                                el.child(
+                                    Button::new("result-folder")
+                                        .icon(LucideIcon::FolderOpen)
+                                        .label("Open folder")
+                                        .tooltip("Open folder")
+                                        .on_click(move |_, _, _| {
+                                            let _ = std::process::Command::new("explorer")
+                                                .arg(&folder)
+                                                .spawn();
+                                        }),
+                                )
+                            })
+                            .child(
                                 Button::new("result-ok")
                                     .primary()
                                     .icon(LucideIcon::CircleCheck)
@@ -73,7 +112,123 @@ impl ResultView {
                             ),
                     ),
             )
+            .into_any_element()
     }
+}
+
+fn looks_like_markdown(text: &str) -> bool {
+    text.lines().any(|line| {
+        let trimmed = line.trim_start();
+        trimmed.starts_with('#')
+            || trimmed.starts_with("- ")
+            || trimmed.starts_with("* ")
+            || trimmed.starts_with("```")
+            || trimmed.contains("**")
+    })
+}
+
+fn markdown_view(text: &str) -> AnyElement {
+    let mut col = v_flex().gap_1().w_full();
+    let mut in_code = false;
+    let mut code = String::new();
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            if in_code {
+                col = col.child(
+                    div()
+                        .w_full()
+                        .p_2()
+                        .rounded_md()
+                        .bg(rgb(0xF5_F5_F5))
+                        .text_sm()
+                        .child(code.clone()),
+                );
+                code.clear();
+                in_code = false;
+            } else {
+                in_code = true;
+            }
+            continue;
+        }
+        if in_code {
+            if !code.is_empty() {
+                code.push('\n');
+            }
+            code.push_str(line);
+            continue;
+        }
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("### ") {
+            col = col.child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(plain_md(rest)),
+            );
+        } else if let Some(rest) = trimmed.strip_prefix("## ") {
+            col = col.child(
+                div()
+                    .text_base()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(plain_md(rest)),
+            );
+        } else if let Some(rest) = trimmed.strip_prefix("# ") {
+            col = col.child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::BOLD)
+                    .child(plain_md(rest)),
+            );
+        } else if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
+            col = col.child(div().text_sm().child(format!("• {}", plain_md(rest))));
+        } else if trimmed.is_empty() {
+            col = col.child(div().h(px(6.)));
+        } else {
+            col = col.child(div().text_sm().child(plain_md(trimmed)));
+        }
+    }
+    if in_code && !code.is_empty() {
+        col = col.child(div().text_sm().child(code));
+    }
+    col.into_any_element()
+}
+
+fn plain_md(text: &str) -> String {
+    text.replace("**", "").replace('`', "")
+}
+
+fn save_markdown(cx: &mut App, text: String) {
+    let start = std::env::temp_dir();
+    let rx = cx.prompt_for_new_path(&start, Some("result.md"));
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(mut path))) = rx.await else {
+            return;
+        };
+        if path.extension().is_none() {
+            path.set_extension("md");
+        }
+        let mut body = text;
+        if !body.ends_with('\n') {
+            body.push('\n');
+        }
+        let name = path
+            .file_name()
+            .and_then(|item| item.to_str())
+            .unwrap_or("result.md")
+            .to_string();
+        let saved = std::fs::write(&path, body).is_ok();
+        let _ = cx.update(|cx| {
+            if saved {
+                crate::toast::show(cx, &format!("Saved: {name}"), 1800, true);
+            } else {
+                crate::toast::show(cx, "Could not save Markdown", 2200, true);
+            }
+        });
+    })
+    .detach();
 }
 
 struct PromptView {
@@ -417,12 +572,29 @@ pub fn prompt_text(
 
 /// Show `text` in a result window and copy it to the clipboard.
 pub fn show_text(cx: &mut App, dark: bool, title: &str, text: &str) {
+    show_result(cx, dark, title, text, None);
+}
+
+/// Show a result and offer Open folder for `folder`.
+pub fn show_result(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    text: &str,
+    folder: Option<std::path::PathBuf>,
+) {
     crate::console::print_result(text);
+    crate::action_log::finish_with(text);
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
     crate::toast::show(cx, "Copied to Clipboard", 1600, true);
     let title = title.to_string();
     let body_text = text.to_string();
-    let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);
+    let markdown = looks_like_markdown(text);
+    let bounds = Bounds::centered(
+        None,
+        size(px(720.), px(if markdown { 640. } else { 520. })),
+        cx,
+    );
     let window_title = title.clone();
     let _ = gpui_kit::open_window(
         crate::dialog_chrome::window_options(bounds, window_title.clone()),
@@ -444,6 +616,8 @@ pub fn show_text(cx: &mut App, dark: bool, title: &str, text: &str) {
                 title,
                 body,
                 extra: "Copied to clipboard".into(),
+                markdown,
+                folder,
             })
         },
     );

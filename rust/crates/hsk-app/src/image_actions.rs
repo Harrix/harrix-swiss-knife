@@ -76,6 +76,13 @@ pub fn run_paths(
                 return;
             }
             match outcome {
+                Ok((title, text)) if action == "OnRecognizeTableWithAI" => {
+                    if let Some(tables) = crate::table_result::parse_tables(&text) {
+                        crate::table_result::show_tables(cx, dark, &title, tables);
+                    } else {
+                        text_result::show_text(cx, dark, &title, &table_as_tsv(&text));
+                    }
+                }
                 Ok((title, text)) => text_result::show_text(cx, dark, &title, &text),
                 Err(err) => text_result::show_text(cx, dark, "AI error", &format!("{err:#}")),
             }
@@ -163,7 +170,7 @@ fn execute(
             let prompt = table_prompt(project_root)?;
             let model = ai_table_model(project_root);
             let answer = ai::ask(project_root, &prompt, &[image], model.as_deref())?;
-            Ok(("Recognize table".into(), table_as_tsv(&answer)))
+            Ok(("Recognize table".into(), answer))
         }
         "OnRecognizeTextWithOcr" => {
             let text = ocr::recognize_file(image_path)?;

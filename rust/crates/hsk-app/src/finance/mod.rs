@@ -48,9 +48,6 @@ const SHARE_COLORS: [u32; 12] = [
 const SHARE_LABEL_MIN_PERCENT: f64 = 8.0;
 /// Largest categories kept on the expense share chart; the rest fold into `Other`.
 const SHARE_MAX_CATEGORIES: usize = 12;
-const MONTHS_SHORT: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
 const MONTHS_FULL: [&str; 12] = [
     "January",
     "February",
@@ -357,6 +354,8 @@ pub(crate) struct FinanceView {
     /// Heatmap: daily expenses keyed by `yyyy-MM-dd`, and the shown date range.
     chart_heat: (HashMap<String, f64>, String, String),
     chart_title: String,
+    chart_hover: String,
+    chart_plot: Cell<Option<Bounds<Pixels>>>,
     chart_categories: HashSet<String>,
     categories_scroll: ScrollHandle,
     chart_categories_scroll: ScrollHandle,
@@ -685,6 +684,8 @@ impl FinanceView {
             chart_share: (Vec::new(), Vec::new()),
             chart_heat: (HashMap::new(), String::new(), String::new()),
             chart_title: "Balance".into(),
+            chart_hover: String::new(),
+            chart_plot: Cell::new(None),
             chart_categories: HashSet::new(),
             categories_scroll: ScrollHandle::new(),
             chart_categories_scroll: ScrollHandle::new(),
@@ -4044,6 +4045,7 @@ impl FinanceView {
                         &[("Rate".into(), series)],
                         false,
                         p,
+                        cx,
                     ))
                     .child(self.table_header(&["From", "To", "Rate", "Date"], p))
                     .child(crate::scroll_pane::vertical(
@@ -4237,6 +4239,7 @@ impl FinanceView {
                                     ChartKind::CompareLast | ChartKind::CompareSame
                                 ),
                                 p,
+                                cx,
                             )
                             .into_any_element(),
                     }),
@@ -4551,7 +4554,8 @@ impl FinanceView {
         series: &[(String, Vec<(String, f64)>)],
         by_day: bool,
         p: &Palette,
-    ) -> impl IntoElement {
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut y_min = 0.0_f64;
         let mut y_max = 1.0_f64;
         for (_, points) in series {
@@ -4569,6 +4573,9 @@ impl FinanceView {
             .map(|(_, pts)| pts.clone())
             .unwrap_or_default();
         let paint = series.clone();
+        let hover_series = series.to_vec();
+        let hover = self.chart_hover.clone();
+        let entity = cx.entity();
         v_flex()
             .flex_1()
             .min_h_0()
@@ -4589,27 +4596,75 @@ impl FinanceView {
                     .justify_center()
                     .child(title.to_string()),
             )
-            .child(
-                h_flex()
-                    .gap_3()
-                    .children(series.iter().enumerate().map(|(i, (name, _))| {
-                        div()
-                            .text_xs()
-                            .text_color(hexa(COMPARE_COLORS[i % COMPARE_COLORS.len()], 1.0))
-                            .child(name.clone())
-                    })),
-            )
+            .when(!hover.is_empty(), |el| {
+                el.child(
+                    div()
+                        .w_full()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .flex()
+                        .justify_center()
+                        .child(hover),
+                )
+            })
+            .child(h_flex().gap_3().children(series.iter().enumerate().map(
+                |(i, (name, points))| {
+                    let tip = points
+                        .get(crate::charts::nearest_index(1.0, points.len()).unwrap_or(0))
+                        .map(|(x, y)| crate::charts::point_tip(x, &format!("{y:.2}")))
+                        .unwrap_or_else(|| name.clone());
+                    div()
+                        .id(("fin-series-legend", i))
+                        .text_xs()
+                        .text_color(hexa(COMPARE_COLORS[i % COMPARE_COLORS.len()], 1.0))
+                        .tooltip(crate::tooltip::hover(tip))
+                        .child(name.clone())
+                },
+            )))
             .child(
                 div()
+                    .id("fin-series-plot")
                     .relative()
                     .flex_1()
                     .min_h(px(280.))
                     .w_full()
+                    .on_prepaint(move |bounds, _, cx| {
+                        entity.update(cx, |this, _| this.chart_plot.set(Some(bounds)));
+                    })
+                    .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                        let Some(bounds) = this.chart_plot.get() else {
+                            return;
+                        };
+                        let (left, _, right, _) = chart_plot_rect(bounds);
+                        let width = (right - left).max(1.0);
+                        let fraction = ((px_f32(event.position.x) - left) / width).clamp(0.0, 1.0);
+                        let Some((_, points)) = hover_series.first() else {
+                            return;
+                        };
+                        let Some(index) = crate::charts::nearest_index(fraction, points.len())
+                        else {
+                            return;
+                        };
+                        let mut parts = Vec::new();
+                        for (name, rows) in &hover_series {
+                            if let Some((label, value)) = rows.get(index) {
+                                parts.push(format!(
+                                    "{name}: {}",
+                                    crate::charts::point_tip(label, &format!("{value:.2}"))
+                                ));
+                            }
+                        }
+                        let tip = parts.join(" · ");
+                        if this.chart_hover != tip {
+                            this.chart_hover = tip;
+                            cx.notify();
+                        }
+                    }))
                     .child({
                         let grid = p.border;
                         canvas(
                             |_, _, _| {},
-                            move |bounds, _, window, _| {
+                            move |bounds, _, window, cx| {
                                 paint_axes(window, bounds, y_min, y_max, grid);
                                 for (i, (_, points)) in paint.iter().enumerate() {
                                     paint_polyline(
@@ -4621,6 +4676,31 @@ impl FinanceView {
                                         by_day,
                                         hexa(COMPARE_COLORS[i % COMPARE_COLORS.len()], 1.0),
                                     );
+                                    let values: Vec<f64> =
+                                        points.iter().map(|(_, value)| *value).collect();
+                                    let (left, top, right, bottom) = chart_plot_rect(bounds);
+                                    for index in crate::charts::labeled_indexes(&values) {
+                                        let Some((label, value)) = points.get(index) else {
+                                            continue;
+                                        };
+                                        let x = if points.len() <= 1 {
+                                            (left + right) / 2.0
+                                        } else {
+                                            left + (right - left)
+                                                * (index as f32 / (points.len() - 1) as f32)
+                                        };
+                                        let y = y_to_px(*value, y_min, y_max, top, bottom);
+                                        paint_chart_text(
+                                            window,
+                                            cx,
+                                            &format!("{value:.0}"),
+                                            x - 18.0,
+                                            y - 14.0,
+                                            36.0,
+                                            hexa(COMPARE_COLORS[i % COMPARE_COLORS.len()], 1.0),
+                                        );
+                                        let _ = label;
+                                    }
                                 }
                             },
                         )
@@ -4629,16 +4709,21 @@ impl FinanceView {
                     })
                     .child(chart_axis_labels(&labels, y_min, y_max, p.text_secondary)),
             )
+            .into_any_element()
     }
 
     /// Stacked bars of expenses by period; each segment shows its share of the period.
-    fn render_share_chart(&self, p: &Palette) -> impl IntoElement {
+    fn render_share_chart(&self, p: &Palette) -> AnyElement {
         let (labels, stacks) = self.chart_share.clone();
         let symbol = self.default_symbol.clone();
         let totals: Vec<f64> = (0..labels.len())
             .map(|i| stacks.iter().map(|(_, values)| values[i]).sum())
             .collect();
         let y_max = totals.iter().copied().fold(1.0_f64, f64::max);
+        let slices: Vec<(String, f64)> = stacks
+            .iter()
+            .map(|(name, values)| (name.clone(), values.iter().sum()))
+            .collect();
         let legend = stacks
             .iter()
             .enumerate()
@@ -4754,22 +4839,18 @@ impl FinanceView {
                     )
                     .child(chart_axis_labels(&axis, 0.0, y_max, muted)),
             )
+            .child(crate::charts::pie_chart(slices, p.text, muted))
+            .into_any_element()
     }
 
     /// Calendar heatmap of daily expenses over the chart date range.
-    fn render_heatmap(&self, p: &Palette) -> impl IntoElement {
+    fn render_heatmap(&self, p: &Palette) -> AnyElement {
         let (days, from, to) = self.chart_heat.clone();
         let symbol = self.default_symbol.clone();
         let total: f64 = days.values().sum();
         let active = days.len();
         let peak = days.values().copied().fold(0.0_f64, f64::max);
         let dark = p.window_bg.l < 0.5;
-        let empty = if dark {
-            hexa(0x2A_2A_2A, 1.0)
-        } else {
-            hexa(0xEB_ED_F0, 1.0)
-        };
-        let accent = 0x3A_78_BC;
         let muted = p.text_secondary;
         let stats = format!(
             "Total {} · {} days with expenses · busiest day {}",
@@ -4799,79 +4880,25 @@ impl FinanceView {
             )
             .child(div().text_xs().text_color(muted).child(stats))
             .child(
-                div().flex_1().min_h(px(200.)).w_full().child(
-                    canvas(
-                        |_, _, _| {},
-                        move |bounds, _, window, cx| {
-                            let (Some(start), Some(end)) =
-                                (CivilDate::parse(&from), CivilDate::parse(&to))
-                            else {
-                                return;
-                            };
-                            // Weeks run top to bottom in columns of seven days.
-                            let lead = crate::soft_calendar::weekday_mon0(start) as i32;
-                            let mut span = 0;
-                            let mut cursor = start;
-                            while cursor.format() <= end.format() && span < 4000 {
-                                span += 1;
-                                cursor = cursor.add_days(1);
-                            }
-                            let weeks = ((lead + span) as f32 / 7.0).ceil().max(1.0);
-                            let left = px_f32(bounds.origin.x) + 28.0;
-                            let top = px_f32(bounds.origin.y) + 4.0;
-                            let avail_w = px_f32(bounds.size.width) - 32.0;
-                            let avail_h = px_f32(bounds.size.height) - 8.0;
-                            let cell = (avail_w / weeks).min(avail_h / 7.0).clamp(3.0, 22.0);
-                            let gap = (cell * 0.18).max(1.0);
-                            for index in 0..span {
-                                let day = start.add_days(index);
-                                let slot = lead + index;
-                                let (week, weekday) = (slot / 7, slot % 7);
-                                let amount = days.get(&day.format()).copied().unwrap_or(0.0);
-                                let color = if amount <= 0.0 || peak <= 0.0 {
-                                    empty
-                                } else {
-                                    // Four steps, as in the Python heatmap bins.
-                                    let step = ((amount / peak) * 4.0).ceil().clamp(1.0, 4.0);
-                                    hexa(accent, 0.3 + 0.175 * step as f32)
-                                };
-                                let x = left + week as f32 * cell;
-                                let y = top + weekday as f32 * cell;
-                                window.paint_quad(fill(
-                                    Bounds::from_corners(
-                                        point(px(x), px(y)),
-                                        point(px(x + cell - gap), px(y + cell - gap)),
-                                    ),
-                                    color,
-                                ));
-                                if day.day == 1 && cell >= 9.0 {
-                                    paint_chart_text(
-                                        window,
-                                        cx,
-                                        MONTHS_SHORT[(day.month - 1) as usize],
-                                        x,
-                                        top + 7.0 * cell + 2.0,
-                                        cell * 2.2,
-                                        muted,
-                                    );
-                                }
-                            }
-                            for (row, label) in [(0, "Mon"), (2, "Wed"), (4, "Fri")] {
-                                paint_chart_text(
-                                    window,
-                                    cx,
-                                    label,
-                                    left - 28.0,
-                                    top + row as f32 * cell - 2.0,
-                                    26.0,
-                                    muted,
-                                );
-                            }
+                div()
+                    .id("fin-heatmap-scroll")
+                    .flex_1()
+                    .min_h(px(200.))
+                    .w_full()
+                    .overflow_x_scroll()
+                    .child(crate::charts::calendar_heatmap(
+                        days,
+                        from,
+                        to,
+                        {
+                            let symbol = symbol.clone();
+                            move |amount| with_currency(&format_amount(amount, true, 2), &symbol)
                         },
-                    )
-                    .size_full(),
-                ),
+                        dark,
+                        muted,
+                    )),
             )
+            .into_any_element()
     }
 
     fn render_calendar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
