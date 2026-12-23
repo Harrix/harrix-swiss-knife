@@ -249,14 +249,14 @@ pub fn open_for_app(cx: &mut App, root: PathBuf, dark: bool, app_id: &str, windo
     let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
     let shell_title = window_title.clone();
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::with_title(
+        crate::dialog_chrome::make_modal(crate::dialog_chrome::with_title(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitleBar::title_bar_options()),
                 ..Default::default()
             },
             shell_title.clone(),
-        ),
+        )),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, &shell_title);

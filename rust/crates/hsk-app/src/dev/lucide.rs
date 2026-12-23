@@ -32,7 +32,11 @@ pub fn sync_lucide_icons(root: &Path, config: &Value) -> Result<LucideSync, Stri
     let dest = lucide_dir(root);
     std::fs::create_dir_all(&dest).map_err(|err| err.to_string())?;
     let old_version = read_version(&dest);
-    let mut log = vec![format!("Fetching lucide-static metadata from {NPM_LATEST}")];
+    let mut log = Vec::new();
+    push_log(
+        &mut log,
+        format!("Fetching lucide-static metadata from {NPM_LATEST}"),
+    );
     let meta = http::fetch_json(NPM_LATEST, root, config)?;
     let version = meta
         .get("version")
@@ -45,7 +49,10 @@ pub fn sync_lucide_icons(root: &Path, config: &Value) -> Result<LucideSync, Stri
         .and_then(Value::as_str)
         .ok_or_else(|| "lucide-static metadata is missing tarball".to_string())?
         .to_string();
-    log.push(format!("Downloading lucide-static {version}: {tarball}"));
+    push_log(
+        &mut log,
+        format!("Downloading lucide-static {version}: {tarball}"),
+    );
     let tmp = std::env::temp_dir().join(format!("lucide-static-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|err| err.to_string())?;
@@ -97,7 +104,7 @@ pub fn sync_lucide_icons(root: &Path, config: &Value) -> Result<LucideSync, Stri
         let name = svg.file_name().unwrap_or_default();
         std::fs::copy(svg, stage.join(name)).map_err(|err| err.to_string())?;
     }
-    log.push(format!("Optimizing {} SVGs…", svgs.len()));
+    push_log(&mut log, format!("Optimizing {} SVGs…", svgs.len()));
     let mut staged: Vec<PathBuf> = std::fs::read_dir(&stage)
         .map_err(|err| err.to_string())?
         .flatten()
@@ -107,7 +114,10 @@ pub fn sync_lucide_icons(root: &Path, config: &Value) -> Result<LucideSync, Stri
     staged.sort();
     for (index, svg) in staged.iter().enumerate() {
         if index == 0 || (index + 1) % 250 == 0 || index + 1 == staged.len() {
-            log.push(format!("Optimizing SVGs… {}/{}", index + 1, staged.len()));
+            push_log(
+                &mut log,
+                format!("Optimizing SVGs… {}/{}", index + 1, staged.len()),
+            );
         }
         harrix_rslib::img::optimize_svg(svg, None).map_err(|err| err.to_string())?;
     }
@@ -131,10 +141,13 @@ pub fn sync_lucide_icons(root: &Path, config: &Value) -> Result<LucideSync, Stri
                 .count()
         })
         .unwrap_or(0);
-    log.push(format!(
-        "Replacing {local_count} local SVGs with {} from npm…",
-        svgs.len()
-    ));
+    push_log(
+        &mut log,
+        format!(
+            "Replacing {local_count} local SVGs with {} from npm…",
+            svgs.len()
+        ),
+    );
     if let Ok(entries) = std::fs::read_dir(&dest) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -154,10 +167,13 @@ pub fn sync_lucide_icons(root: &Path, config: &Value) -> Result<LucideSync, Stri
         }
     }
     let svg_count = svgs.len();
-    log.push(format!(
-        "Wrote and optimized {svg_count} SVGs to {} (lucide-static {version})",
-        dest.display()
-    ));
+    push_log(
+        &mut log,
+        format!(
+            "Wrote and optimized {svg_count} SVGs to {} (lucide-static {version})",
+            dest.display()
+        ),
+    );
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(LucideSync {
         dest,
@@ -166,6 +182,11 @@ pub fn sync_lucide_icons(root: &Path, config: &Value) -> Result<LucideSync, Stri
         svg_count,
         log,
     })
+}
+
+fn push_log(log: &mut Vec<String>, line: String) {
+    crate::console::print_line(&line);
+    log.push(line);
 }
 
 pub fn commit_lucide_updates(root: &Path, dest: &Path) -> (bool, String) {

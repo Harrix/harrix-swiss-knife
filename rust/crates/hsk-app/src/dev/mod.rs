@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::identity_menu::{div, h_flex, v_flex};
+use gpui_kit::assets::IconName as LucideIcon;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -147,6 +149,12 @@ pub fn open_usage_stats(cx: &mut App, select_class: Option<&str>) {
 
 fn show_now(cx: &mut App, dark: bool, title: &str, text: String) {
     crate::text_result::show_text(cx, dark, title, &text);
+}
+
+fn push_lucide_line(lines: &mut Vec<String>, line: impl Into<String>) {
+    let line = line.into();
+    crate::console::print_line(&line);
+    lines.push(line);
 }
 
 fn show_bg(cx: &mut App, dark: bool, title: &str, job: impl FnOnce() -> String + Send + 'static) {
@@ -361,21 +369,28 @@ fn lucide_job(root: &Path) -> String {
                 )
             };
             let mut lines = result.log;
-            lines.push(summary);
-            lines.push(format!("Folder: {}", result.dest.display()));
+            push_lucide_line(&mut lines, summary);
+            push_lucide_line(&mut lines, format!("Folder: {}", result.dest.display()));
             if lucide::lucide_git_changes(root, &result.dest) {
                 let (ok, detail) = lucide::commit_lucide_updates(root, &result.dest);
-                lines.push(if ok {
-                    format!("✅ {detail}")
-                } else {
-                    format!("❌ {detail}")
-                });
+                push_lucide_line(
+                    &mut lines,
+                    if ok {
+                        format!("✅ {detail}")
+                    } else {
+                        format!("❌ {detail}")
+                    },
+                );
             } else {
-                lines.push("No Git changes under the Lucide folder.".into());
+                push_lucide_line(&mut lines, "No Git changes under the Lucide folder.");
             }
             lines.join("\n")
         }
-        Err(err) => format!("❌ {err}"),
+        Err(err) => {
+            let text = format!("❌ {err}");
+            crate::console::print_line(&text);
+            text
+        }
     }
 }
 
@@ -1848,6 +1863,16 @@ impl LogsView {
                         .p_3()
                         .text_sm()
                         .child(preview),
+                ),
+            )
+            .child(
+                h_flex().flex_shrink_0().justify_end().p_3().child(
+                    Button::new("logs-ok")
+                        .primary()
+                        .icon(LucideIcon::CircleCheck)
+                        .label("OK")
+                        .tooltip("OK")
+                        .on_click(|_, window, _| window.remove_window()),
                 ),
             )
     }

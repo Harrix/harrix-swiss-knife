@@ -583,7 +583,8 @@ pub fn download_missing_covers(db: &BeatSaberDb) -> IngestResult {
         if dest.is_file() {
             continue;
         }
-        if let Some(bytes) = beatleader_cover_url(&level_id).and_then(|url| download_bytes(&url).ok())
+        if let Some(bytes) =
+            beatleader_cover_url(&level_id).and_then(|url| download_bytes(&url).ok())
         {
             if !bytes.is_empty() {
                 let _ = fs::write(&dest, bytes);

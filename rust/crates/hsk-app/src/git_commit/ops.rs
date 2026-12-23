@@ -164,8 +164,12 @@ pub fn configured_roots(project_root: &Path) -> Vec<PathBuf> {
 }
 
 pub fn snippets_db(project_root: &Path) -> Option<PathBuf> {
-    crate::config::load_app_config(project_root)
-        .and_then(|config| config.get("sqlite_snippets").and_then(Value::as_str).map(PathBuf::from))
+    crate::config::load_app_config(project_root).and_then(|config| {
+        config
+            .get("sqlite_snippets")
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+    })
 }
 
 pub fn unique_repos(roots: &[PathBuf]) -> Vec<PathBuf> {
@@ -198,7 +202,11 @@ pub fn scan_all(project_root: &Path) -> Vec<RepoStatus> {
     order_statuses(statuses, None)
 }
 
-pub fn refresh_known(project_root: &Path, repos: &[PathBuf], prefer: Option<&Path>) -> Vec<RepoStatus> {
+pub fn refresh_known(
+    project_root: &Path,
+    repos: &[PathBuf],
+    prefer: Option<&Path>,
+) -> Vec<RepoStatus> {
     let statuses = map_parallel(repos, |repo| build_status(repo, false, true, project_root));
     order_statuses(statuses, prefer)
 }
@@ -239,7 +247,11 @@ pub fn status_line(statuses: &[RepoStatus]) -> String {
     let push = statuses.iter().filter(|row| row.unpushed > 0).count();
     let attention = statuses.iter().filter(|row| row.needs_attention()).count();
     if attention == 0 {
-        let noun = if count == 1 { "repository" } else { "repositories" };
+        let noun = if count == 1 {
+            "repository"
+        } else {
+            "repositories"
+        };
         return format!("No commit or push needed · {count} {noun} listed.");
     }
     let mut parts = Vec::new();
@@ -270,9 +282,12 @@ pub fn day_summary(project_root: &Path) -> CommitDaySummary {
         add_bucket(&mut today_counts, &row.2, row.0);
         add_bucket(&mut yesterday_counts, &row.2, row.1);
     }
-    today_counts.total = today_counts.public + today_counts.private + today_counts.local + today_counts.other;
-    yesterday_counts.total =
-        yesterday_counts.public + yesterday_counts.private + yesterday_counts.local + yesterday_counts.other;
+    today_counts.total =
+        today_counts.public + today_counts.private + today_counts.local + today_counts.other;
+    yesterday_counts.total = yesterday_counts.public
+        + yesterday_counts.private
+        + yesterday_counts.local
+        + yesterday_counts.other;
     CommitDaySummary {
         today: today_counts,
         yesterday: yesterday_counts,
@@ -313,7 +328,15 @@ pub fn push_branch(repo: &Path) -> Result<String, String> {
     if origin_url(repo).is_empty() {
         return Err("No remote".into());
     }
-    let upstream = git_run(repo, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]);
+    let upstream = git_run(
+        repo,
+        &[
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+        ],
+    );
     let out = if upstream.ok && !upstream.stdout.trim().is_empty() {
         git_run(repo, &["push"])
     } else {
@@ -478,7 +501,9 @@ pub fn load_quick_paste(db: Option<&Path>) -> Vec<String> {
     let Ok(conn) = Connection::open(path) else {
         return Vec::new();
     };
-    let Ok(mut stmt) = conn.prepare("SELECT value FROM items WHERE zone = 'phrase' ORDER BY sort_index, _id") else {
+    let Ok(mut stmt) =
+        conn.prepare("SELECT value FROM items WHERE zone = 'phrase' ORDER BY sort_index, _id")
+    else {
         return Vec::new();
     };
     let rows = stmt.query_map([], |row| row.get::<_, String>(0));
@@ -492,7 +517,11 @@ pub fn load_quick_paste(db: Option<&Path>) -> Vec<String> {
     }
 }
 
-pub fn rank_suggestions(selected: &HashSet<String>, history: &[HistoryEntry], quick_paste: &[String]) -> Vec<String> {
+pub fn rank_suggestions(
+    selected: &HashSet<String>,
+    history: &[HistoryEntry],
+    quick_paste: &[String],
+) -> Vec<String> {
     let selected: HashSet<String> = selected
         .iter()
         .map(|path| path.replace('\\', "/"))
@@ -555,11 +584,7 @@ pub fn rank_suggestions(selected: &HashSet<String>, history: &[HistoryEntry], qu
         .filter(|subject| !seen.contains(&canonical_subject(subject)))
         .cloned()
         .collect();
-    frequent.sort_by(|a, b| {
-        counts[b]
-            .cmp(&counts[a])
-            .then(first[a].cmp(&first[b]))
-    });
+    frequent.sort_by(|a, b| counts[b].cmp(&counts[a]).then(first[a].cmp(&first[b])));
     for subject in frequent {
         let text = canonical_subject(subject.trim());
         if !text.is_empty() && seen.insert(text.clone()) {
@@ -578,7 +603,10 @@ pub fn rank_suggestions(selected: &HashSet<String>, history: &[HistoryEntry], qu
 pub fn filter_suggestions(subjects: &[String], query: &str) -> Vec<(String, bool)> {
     let needle = query.trim();
     if needle.is_empty() {
-        return subjects.iter().map(|subject| (subject.clone(), true)).collect();
+        return subjects
+            .iter()
+            .map(|subject| (subject.clone(), true))
+            .collect();
     }
     let fold = needle.to_lowercase();
     let swapped = harrix_rslib::text::swap_keyboard_layout(needle).to_lowercase();
@@ -602,8 +630,13 @@ pub fn open_github_desktop(repo: &Path) -> Result<String, String> {
     }
     let path_arg = repo.to_string_lossy().to_string();
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let bat = PathBuf::from(&local).join("GitHubDesktop").join("bin").join("github.bat");
-        let exe = PathBuf::from(&local).join("GitHubDesktop").join("GitHubDesktop.exe");
+        let bat = PathBuf::from(&local)
+            .join("GitHubDesktop")
+            .join("bin")
+            .join("github.bat");
+        let exe = PathBuf::from(&local)
+            .join("GitHubDesktop")
+            .join("GitHubDesktop.exe");
         if bat.is_file() {
             spawn_detached(&["cmd", "/c", &bat.to_string_lossy(), &path_arg], repo);
             return Ok(bat.display().to_string());
@@ -621,9 +654,15 @@ pub fn open_github_desktop(repo: &Path) -> Result<String, String> {
 }
 
 pub fn add_git_root(project_root: &Path, folder: &Path) -> (bool, String, Vec<FoundRepo>) {
-    let resolved = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+    let resolved = folder
+        .canonicalize()
+        .unwrap_or_else(|_| folder.to_path_buf());
     if !resolved.is_dir() {
-        return (false, format!("Folder not found: {}", resolved.display()), Vec::new());
+        return (
+            false,
+            format!("Folder not found: {}", resolved.display()),
+            Vec::new(),
+        );
     }
     let config_path = project_root.join("config").join("config.json");
     let mut items: Vec<String> = configured_roots(project_root)
@@ -631,7 +670,9 @@ pub fn add_git_root(project_root: &Path, folder: &Path) -> (bool, String, Vec<Fo
         .map(|path| path.to_string_lossy().replace('\\', "/"))
         .collect();
     let posix = resolved.to_string_lossy().replace('\\', "/");
-    let already = items.iter().any(|item| path_key(Path::new(item)) == path_key(&resolved));
+    let already = items
+        .iter()
+        .any(|item| path_key(Path::new(item)) == path_key(&resolved));
     if !already {
         items.push(posix.clone());
         let _ = harrix_rslib::dev::config_update_value(
@@ -700,7 +741,12 @@ pub fn ensure_day_cache(project_root: &Path, force: bool) {
     });
 }
 
-pub fn commits_by_day(project_root: &Path, scope: &str, start: CivilDateKey, end: CivilDateKey) -> HashMap<CivilDateKey, i32> {
+pub fn commits_by_day(
+    project_root: &Path,
+    scope: &str,
+    start: CivilDateKey,
+    end: CivilDateKey,
+) -> HashMap<CivilDateKey, i32> {
     ensure_day_cache(project_root, false);
     let mut counts = HashMap::new();
     let cache = DAY_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -752,7 +798,12 @@ pub fn file_glyph(status: &str) -> (&'static str, &'static str) {
     }
 }
 
-fn build_status(repo: &Path, resolve_visibility: bool, fresh_unpushed: bool, project_root: &Path) -> RepoStatus {
+fn build_status(
+    repo: &Path,
+    resolve_visibility: bool,
+    fresh_unpushed: bool,
+    project_root: &Path,
+) -> RepoStatus {
     let repo = repo.canonicalize().unwrap_or_else(|_| repo.to_path_buf());
     let files = list_changed(&repo);
     let mut access = read_access(&repo);
@@ -822,7 +873,10 @@ fn access_from_remote(remote: &str, visibility: Option<&str>) -> Access {
 }
 
 fn list_changed(repo: &Path) -> Vec<ChangedFile> {
-    let out = git_run(repo, &["-c", "core.quotepath=false", "status", "--porcelain"]);
+    let out = git_run(
+        repo,
+        &["-c", "core.quotepath=false", "status", "--porcelain"],
+    );
     if !out.ok || out.stdout.trim().is_empty() {
         return Vec::new();
     }
@@ -927,7 +981,10 @@ fn unpushed_count(repo: &Path, fresh: bool) -> i32 {
 }
 
 fn invalidate_unpushed(repo: Option<&Path>) {
-    let mut guard = UNPUSHED.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap();
+    let mut guard = UNPUSHED
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap();
     if let Some(repo) = repo {
         guard.remove(&path_key(repo));
     } else {
@@ -1032,7 +1089,10 @@ fn visibility_from_payload(status: u16, body: &str) -> String {
     let Ok(value) = serde_json::from_str::<Value>(body) else {
         return "unknown".into();
     };
-    let visibility = value.get("visibility").and_then(Value::as_str).unwrap_or("");
+    let visibility = value
+        .get("visibility")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let private = value.get("private").and_then(Value::as_bool);
     if visibility == "public" || private == Some(false) {
         "public".into()
@@ -1185,7 +1245,11 @@ fn parse_offset_minutes(raw: &str) -> Option<i32> {
         return Some(0);
     }
     let sign_at = raw.rfind(['+', '-']).filter(|index| *index >= 19)?;
-    let sign = if raw.as_bytes()[sign_at] == b'-' { -1 } else { 1 };
+    let sign = if raw.as_bytes()[sign_at] == b'-' {
+        -1
+    } else {
+        1
+    };
     let rest = &raw[sign_at + 1..];
     let hour: i32 = rest.get(0..2)?.parse().ok()?;
     let minute: i32 = rest.get(3..5).unwrap_or("00").parse().ok()?;
@@ -1234,12 +1298,22 @@ fn local_offset_minutes() -> i32 {
             GetLocalTime(&mut local);
             GetSystemTime(&mut utc);
         }
-        let local_min = days_from_civil(CivilDate::new(local.year as i32, local.month as u32, local.day as u32)) as i64
+        let local_min = days_from_civil(CivilDate::new(
+            local.year as i32,
+            local.month as u32,
+            local.day as u32,
+        )) as i64
             * 24
             * 60
             + local.hour as i64 * 60
             + local.minute as i64;
-        let utc_min = days_from_civil(CivilDate::new(utc.year as i32, utc.month as u32, utc.day as u32)) as i64 * 24 * 60
+        let utc_min = days_from_civil(CivilDate::new(
+            utc.year as i32,
+            utc.month as u32,
+            utc.day as u32,
+        )) as i64
+            * 24
+            * 60
             + utc.hour as i64 * 60
             + utc.minute as i64;
         return (local_min - utc_min) as i32;
@@ -1290,9 +1364,17 @@ fn find_git_repos(root: &Path) -> Vec<PathBuf> {
             .unwrap_or_default()
             .to_string_lossy()
             .to_lowercase()
-            .cmp(&b.file_name().unwrap_or_default().to_string_lossy().to_lowercase())
+            .cmp(
+                &b.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_lowercase(),
+            )
     });
-    children.into_iter().filter(|path| is_git_repo(path)).collect()
+    children
+        .into_iter()
+        .filter(|path| is_git_repo(path))
+        .collect()
 }
 
 fn is_git_repo(path: &Path) -> bool {
@@ -1359,7 +1441,13 @@ fn canonical_subject(subject: &str) -> String {
 fn filenames_for_match(paths: &HashSet<String>) -> HashSet<String> {
     let mut names = HashSet::new();
     for path in paths {
-        let name = path.replace('\\', "/").rsplit('/').next().unwrap_or("").trim().to_string();
+        let name = path
+            .replace('\\', "/")
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_string();
         if name.is_empty() {
             continue;
         }
@@ -1395,7 +1483,11 @@ fn porcelain_code(status: &str) -> char {
 }
 
 fn is_untracked(status: &str) -> bool {
-    let text: String = status.chars().chain(std::iter::repeat(' ')).take(2).collect();
+    let text: String = status
+        .chars()
+        .chain(std::iter::repeat(' '))
+        .take(2)
+        .collect();
     text == "??" || text.trim() == "?"
 }
 

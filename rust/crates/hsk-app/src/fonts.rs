@@ -47,6 +47,15 @@ pub fn install_app_fonts(cx: &mut App) {
     apply_ui_font(cx);
 }
 
+/// Let GDI text rendering (screenshot labels) use the bundled families too.
+pub fn register_gdi_fonts() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        hsk_win::text_tile::register_memory_fonts(ROBOTO_FONTS);
+        hsk_win::text_tile::register_memory_fonts(JETBRAINS_MONO_FONTS);
+    });
+}
+
 /// Re-apply Roboto and the brand primary color after `Theme::change`.
 pub fn apply_ui_font(cx: &mut App) {
     Theme::update(cx, |theme| {

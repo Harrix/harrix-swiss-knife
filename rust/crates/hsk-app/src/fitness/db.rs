@@ -860,10 +860,9 @@ impl FitnessDb {
     }
 
     pub fn exercise_by_name(&self, name: &str) -> Result<Option<Exercise>> {
-        Ok(self
-            .exercises()?
-            .into_iter()
-            .find(|item| item.name.eq_ignore_ascii_case(name) || item.name_local.eq_ignore_ascii_case(name)))
+        Ok(self.exercises()?.into_iter().find(|item| {
+            item.name.eq_ignore_ascii_case(name) || item.name_local.eq_ignore_ascii_case(name)
+        }))
     }
 
     pub fn type_id(&self, exercise_id: i64, type_name: &str) -> Result<i64> {
@@ -911,7 +910,12 @@ impl FitnessDb {
         Ok(())
     }
 
-    pub fn mark_workout_item(&self, item_id: i64, process_id: Option<i64>, done: bool) -> Result<()> {
+    pub fn mark_workout_item(
+        &self,
+        item_id: i64,
+        process_id: Option<i64>,
+        done: bool,
+    ) -> Result<()> {
         self.conn.execute(
             "UPDATE workout_items SET is_done = ?1, process_id = ?2 WHERE _id = ?3",
             params![i64::from(done), process_id, item_id],

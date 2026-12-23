@@ -6,7 +6,13 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 /// Run one Quick launcher markdown choice without the Python worker.
-pub fn run(cx: &mut gpui_kit::App, project_root: PathBuf, dark: bool, title: String, ai_screenshot: bool) {
+pub fn run(
+    cx: &mut gpui_kit::App,
+    project_root: PathBuf,
+    dark: bool,
+    title: String,
+    ai_screenshot: bool,
+) {
     let needs_name = matches!(
         title.as_str(),
         "New note"
@@ -23,7 +29,12 @@ pub fn run(cx: &mut gpui_kit::App, project_root: PathBuf, dark: bool, title: Str
         match execute(&project_root, &title, None, ai_screenshot) {
             Ok(path) => {
                 open_editor(&project_root, &path);
-                crate::text_result::show_text(cx, dark, &title, &format!("Created {}", path.display()));
+                crate::text_result::show_text(
+                    cx,
+                    dark,
+                    &title,
+                    &format!("Created {}", path.display()),
+                );
             }
             Err(err) => crate::text_result::show_text(cx, dark, &title, &format!("{err:#}")),
         }
@@ -57,7 +68,12 @@ pub fn run(cx: &mut gpui_kit::App, project_root: PathBuf, dark: bool, title: Str
     .detach();
 }
 
-fn execute(project_root: &Path, title: &str, chosen: Option<PathBuf>, ai_screenshot: bool) -> Result<PathBuf> {
+fn execute(
+    project_root: &Path,
+    title: &str,
+    chosen: Option<PathBuf>,
+    ai_screenshot: bool,
+) -> Result<PathBuf> {
     let beginning = beginning_of_md(project_root);
     let path = match title {
         "New diary note" => {
@@ -97,7 +113,12 @@ fn execute(project_root: &Path, title: &str, chosen: Option<PathBuf>, ai_screens
     Ok(path)
 }
 
-fn create_note(project_root: &Path, chosen: &Path, title: &str, beginning: &str) -> Result<PathBuf> {
+fn create_note(
+    project_root: &Path,
+    chosen: &Path,
+    title: &str,
+    beginning: &str,
+) -> Result<PathBuf> {
     let stem = chosen
         .file_stem()
         .and_then(|s| s.to_str())
@@ -112,7 +133,9 @@ fn create_note(project_root: &Path, chosen: &Path, title: &str, beginning: &str)
         text.push_str(&format!("\n# {stem}\n\n\n---\n\n"));
     } else if title == "New Jupyter notebook" {
         text = inject_key(&text, "type", "jupyter");
-        text.push_str(&format!("\n# {stem}\n\n[{filename}.ipynb](files/{filename}.ipynb)\n"));
+        text.push_str(&format!(
+            "\n# {stem}\n\n[{filename}.ipynb](files/{filename}.ipynb)\n"
+        ));
     } else {
         text.push_str(&format!("\n# {stem}\n\n\n"));
     }
@@ -175,7 +198,9 @@ fn create_from_template(
         .get("path_target")
         .and_then(Value::as_str)
         .map(PathBuf::from)
-        .unwrap_or_else(|| config_path(project_root, "path_notes").unwrap_or_else(|_| project_root.to_path_buf()));
+        .unwrap_or_else(|| {
+            config_path(project_root, "path_notes").unwrap_or_else(|_| project_root.to_path_buf())
+        });
     let chosen = chosen.unwrap_or_else(|| target.join("note"));
     let stem = chosen
         .file_stem()
@@ -192,13 +217,18 @@ fn create_from_template(
         std::fs::read_to_string(project_root.join(template_file))
             .with_context(|| format!("read {template_file}"))?
     };
-    let mut filled = body.replace("{{Title:line@note_name}}", &stem).replace("{{Title:line}}", &stem);
+    let mut filled = body
+        .replace("{{Title:line@note_name}}", &stem)
+        .replace("{{Title:line}}", &stem);
     filled = strip_placeholders(&filled);
     if ai_screenshot {
         filled.push_str("\n\n_Filled from a screenshot in the Rust launcher._\n");
     }
     let text = format!("{}\n{filled}", beginning.trim_end());
-    let with_images = template.get("note_with_images").and_then(Value::as_bool).unwrap_or(false);
+    let with_images = template
+        .get("note_with_images")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let parent = if chosen.parent().is_some_and(|path| path.is_dir()) {
         chosen.parent().unwrap().to_path_buf()
     } else {
@@ -282,7 +312,13 @@ fn inject_key(text: &str, key: &str, value: &str) -> String {
         return format!("---\n{key}: {value}\n---\n{stripped}");
     }
     let mut lines: Vec<&str> = stripped.lines().collect();
-    if let Some(end) = lines.iter().enumerate().skip(1).find(|(_, line)| line.trim() == "---").map(|(i, _)| i) {
+    if let Some(end) = lines
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, line)| line.trim() == "---")
+        .map(|(i, _)| i)
+    {
         let mut replaced = false;
         for line in lines.iter_mut().take(end).skip(1) {
             if line.split(':').next().map(str::trim) == Some(key) {

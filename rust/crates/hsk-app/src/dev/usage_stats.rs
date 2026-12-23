@@ -163,7 +163,7 @@ pub fn open(cx: &mut App, root: &Path, dark: bool, select_class: Option<&str>) {
         titlebar.title = Some(WINDOW_TITLE.into());
     }
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::with_title(options, WINDOW_TITLE),
+        crate::dialog_chrome::make_modal(crate::dialog_chrome::with_title(options, WINDOW_TITLE)),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, WINDOW_TITLE);

@@ -2818,55 +2818,118 @@ impl HabitsView {
             .presentation_db
             .clone()
             .unwrap_or_else(|| resolve_habits_db_path(&self.project_root));
-        let analysis = ticktick_sync::analyze(&self.project_root, &db_path);
-        match analysis {
-            Ok(plan) if !plan.needs_apply => {
-                crate::app_menu::show_text_dialog(
-                    cx,
-                    self.dark,
-                    "Sync with TickTick",
-                    &format!("{}\n\nNothing to sync.", plan.summary),
-                );
-            }
-            Ok(plan) => {
-                let view = cx.entity();
-                let dark = self.dark;
-                let root = self.project_root.clone();
-                crate::dev::dialogs::open_yes_no(
-                    cx,
-                    dark,
-                    "Sync with TickTick",
-                    &format!("{}\n\nApply this sync now?", plan.summary),
-                    move |cx, result| {
-                        if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
-                            return;
-                        }
-                        let applied = ticktick_sync::apply(&root, &db_path);
-                        let _ = view.update(cx, |this, cx| {
-                            this.reload(cx);
-                            match applied {
-                                Ok(text) => crate::app_menu::show_text_dialog(
+        let root = self.project_root.clone();
+        let (cancel, toast) = crate::toast::begin_progress(cx, "Analyzing TickTick sync…", 0);
+        crate::toast::set_progress(cx, toast, 0, 0, "Reading HSK and TickTick habits");
+        cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
+            let root_job = root.clone();
+            let db_job = db_path.clone();
+            let analysis = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::job_cancel::install(&job_cancel);
+                    let analysis = ticktick_sync::analyze(&root_job, &db_job);
+                    crate::job_cancel::clear();
+                    analysis
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                crate::toast::close(cx, toast);
+                if cancel.is_cancelled() {
+                    crate::toast::show(cx, "Cancelled", 1800, true);
+                    cx.notify();
+                    return;
+                }
+                match analysis {
+                    Ok(plan) if !plan.needs_apply => {
+                        crate::app_menu::show_text_dialog(
+                            cx,
+                            this.dark,
+                            "Sync with TickTick",
+                            &format!("{}\n\nNothing to sync.", plan.summary),
+                        );
+                    }
+                    Ok(plan) => {
+                        let view = cx.entity();
+                        let dark = this.dark;
+                        let apply_root = root.clone();
+                        let apply_db = db_path.clone();
+                        crate::dev::dialogs::open_yes_no(
+                            cx,
+                            dark,
+                            "Sync with TickTick",
+                            &format!("{}\n\nApply this sync now?", plan.summary),
+                            move |cx, result| {
+                                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                                    return;
+                                }
+                                let (cancel, toast) =
+                                    crate::toast::begin_progress(cx, "Syncing with TickTick…", 1);
+                                crate::toast::set_progress(
                                     cx,
-                                    this.dark,
-                                    "Sync with TickTick",
-                                    &text,
-                                ),
-                                Err(err) => crate::app_menu::show_text_dialog(
-                                    cx,
-                                    this.dark,
-                                    "Sync with TickTick",
-                                    &err,
-                                ),
-                            }
-                        });
-                    },
-                );
-            }
-            Err(err) => {
-                crate::app_menu::show_text_dialog(cx, self.dark, "Sync with TickTick", &err)
-            }
-        }
-        cx.notify();
+                                    toast,
+                                    0,
+                                    1,
+                                    "Writing HSK and TickTick",
+                                );
+                                let view = view.clone();
+                                let apply_root = apply_root.clone();
+                                let apply_db = apply_db.clone();
+                                cx.spawn(async move |cx| {
+                                    let job_cancel = cancel.clone();
+                                    let applied = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            crate::job_cancel::install(&job_cancel);
+                                            let applied =
+                                                ticktick_sync::apply(&apply_root, &apply_db);
+                                            crate::job_cancel::clear();
+                                            applied
+                                        })
+                                        .await;
+                                    let _ = cx.update(|cx| {
+                                        crate::toast::close(cx, toast);
+                                        if cancel.is_cancelled() {
+                                            crate::toast::show(cx, "Cancelled", 1800, true);
+                                            return;
+                                        }
+                                        let _ = view.update(cx, |this, cx| {
+                                            this.reload(cx);
+                                            match applied {
+                                                Ok(text) => crate::app_menu::show_text_dialog(
+                                                    cx,
+                                                    this.dark,
+                                                    "Sync with TickTick",
+                                                    &text,
+                                                ),
+                                                Err(err) => crate::app_menu::show_text_dialog(
+                                                    cx,
+                                                    this.dark,
+                                                    "Sync with TickTick",
+                                                    &err,
+                                                ),
+                                            }
+                                        });
+                                    });
+                                })
+                                .detach();
+                            },
+                        );
+                    }
+                    Err(err) => {
+                        crate::app_menu::show_text_dialog(
+                            cx,
+                            this.dark,
+                            "Sync with TickTick",
+                            &err,
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn render_app_menus(&self, cx: &mut Context<Self>) -> impl IntoElement {

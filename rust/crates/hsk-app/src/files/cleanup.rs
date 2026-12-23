@@ -32,15 +32,27 @@ impl CleanupTarget {
 }
 
 pub fn run_action(cx: &mut App, root: PathBuf, dark: bool) {
-    let title = "Clean temporary files";
-    show_now(cx, dark, title, "🔵 Scanning cleanup targets…".into());
+    let (cancel, toast) = crate::toast::begin_countdown(cx, "Scanning cleanup targets…");
     let root_scan = root.clone();
     cx.spawn(async move |cx| {
+        let job_cancel = cancel.clone();
         let targets = cx
             .background_executor()
-            .spawn(async move { discover_targets(&root_scan) })
+            .spawn(async move {
+                crate::job_cancel::install(&job_cancel);
+                let targets = discover_targets(&root_scan);
+                crate::job_cancel::clear();
+                targets
+            })
             .await;
-        let _ = cx.update(|cx| after_scan(cx, root, dark, targets));
+        let _ = cx.update(|cx| {
+            crate::toast::close(cx, toast);
+            if cancel.is_cancelled() {
+                crate::toast::show(cx, "Cancelled", 1800, true);
+                return;
+            }
+            after_scan(cx, root, dark, targets);
+        });
     })
     .detach();
 }
@@ -114,6 +126,9 @@ fn after_scan(cx: &mut App, root: PathBuf, dark: bool, targets: Vec<CleanupTarge
 fn discover_targets(root: &Path) -> Vec<CleanupTarget> {
     let mut found = Vec::new();
     for spec in candidate_specs(root) {
+        if crate::job_cancel::cancelled() {
+            break;
+        }
         let size = (spec.size_fn)();
         if size <= 0 {
             continue;
@@ -405,6 +420,9 @@ fn clean_target(root: &Path, id: &str) -> Result<Vec<String>, String> {
 }
 
 fn folder_size(path: &Path) -> i64 {
+    if crate::job_cancel::cancelled() {
+        return 0;
+    }
     if !path.exists() {
         return 0;
     }
@@ -429,6 +447,9 @@ fn walkdir_files(path: &Path) -> Vec<PathBuf> {
             continue;
         };
         for entry in entries.flatten() {
+            if crate::job_cancel::cancelled() {
+                return files;
+            }
             let child = entry.path();
             if child.is_dir() {
                 stack.push(child);

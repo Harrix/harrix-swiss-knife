@@ -180,9 +180,9 @@ impl SnippetsDb {
 
     pub fn has_value(&self, zone: &str, value: &str, exclude: Option<i64>) -> bool {
         let needle = normalize_value(zone, value);
-        self.list_items(zone).into_iter().any(|item| {
-            exclude != Some(item.id) && values_equal(zone, &item.value, &needle)
-        })
+        self.list_items(zone)
+            .into_iter()
+            .any(|item| exclude != Some(item.id) && values_equal(zone, &item.value, &needle))
     }
 
     pub fn replace_zone(&self, zone: &str, items: &[(String, String)]) {
@@ -247,13 +247,16 @@ pub fn matches_search(item: &SnippetItem, query: &str) -> bool {
     let swapped = harrix_rslib::text::swap_keyboard_layout(needle).to_lowercase();
     let hay = item.value.to_lowercase();
     let hint = item.hint.to_lowercase();
-    hay.contains(&folded) || hay.contains(&swapped) || hint.contains(&folded) || hint.contains(&swapped)
+    hay.contains(&folded)
+        || hay.contains(&swapped)
+        || hint.contains(&folded)
+        || hint.contains(&swapped)
 }
 
 pub fn sort_items(mut items: Vec<SnippetItem>, mode: &str, descending: bool) -> Vec<SnippetItem> {
     if mode == "used" {
-        items.sort_by(|left, right| {
-            match (&left.last_used_at, &right.last_used_at) {
+        items.sort_by(
+            |left, right| match (&left.last_used_at, &right.last_used_at) {
                 (Some(a), Some(b)) => {
                     if descending {
                         a.cmp(b)
@@ -264,8 +267,8 @@ pub fn sort_items(mut items: Vec<SnippetItem>, mode: &str, descending: bool) -> 
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
                 (None, None) => left.value.to_lowercase().cmp(&right.value.to_lowercase()),
-            }
-        });
+            },
+        );
     } else if mode == "added" {
         items.sort_by(|left, right| {
             let order = left
@@ -306,7 +309,11 @@ fn pin_dashes(items: Vec<SnippetItem>) -> Vec<SnippetItem> {
         }
     }
     dashes.sort_by_key(|(rank, _)| *rank);
-    dashes.into_iter().map(|(_, item)| item).chain(rest).collect()
+    dashes
+        .into_iter()
+        .map(|(_, item)| item)
+        .chain(rest)
+        .collect()
 }
 
 fn dash_rank(value: &str) -> Option<u8> {

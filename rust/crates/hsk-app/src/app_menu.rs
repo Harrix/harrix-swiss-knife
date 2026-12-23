@@ -19,7 +19,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::caption_chrome::{CAPTION_COMPACT_PX, CAPTION_ROW_PX};
-use crate::identity_menu::{div, v_flex};
+use crate::identity_menu::{div, h_flex, v_flex};
 
 thread_local! {
     static MENU_DARK: Cell<bool> = const { Cell::new(false) };
@@ -171,24 +171,26 @@ pub fn help_menu(
     project_root: PathBuf,
     dark: bool,
 ) -> PopupMenu {
-    let shortcuts_title = format!("{app_name} — Keyboard shortcuts");
     menu.item(app_item(
         "Keyboard shortcuts",
         LucideIcon::Keyboard,
-        move |_, cx| show_text_dialog(cx, dark, &shortcuts_title, &shortcuts),
+        move |_, cx| show_shortcuts_help(cx, dark, app_name, &shortcuts),
     ))
     .item(app_item("About", LucideIcon::Info, move |_, cx| {
         show_app_about(cx, dark, app_name, about_description, &project_root);
     }))
 }
 
-/// Show the shared keyboard-shortcuts dialog for `app_name`.
+/// Show the shared keyboard-shortcuts window. Python keeps this non-modal.
 pub fn show_shortcuts_help(cx: &mut App, dark: bool, app_name: &str, shortcuts: &str) {
-    show_text_dialog(
+    show_text_window(
         cx,
         dark,
         &format!("{app_name} — Keyboard shortcuts"),
         shortcuts,
+        false,
+        true,
+        false,
     );
 }
 
@@ -249,28 +251,49 @@ pub fn reveal_database(path: Option<PathBuf>, dark: bool, cx: &mut App) {
 
 /// Fixed dialog with selectable text. Does not copy to the clipboard.
 pub fn show_text_dialog(cx: &mut App, dark: bool, title: &str, text: &str) {
+    crate::console::print_text(text);
+    let copy = title == "About";
+    show_text_window(cx, dark, title, text, true, false, copy);
+}
+
+fn show_text_window(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    text: &str,
+    modal: bool,
+    close_only: bool,
+    copy: bool,
+) {
     let title = title.to_string();
     let body = text.to_string();
     let bounds = Bounds::centered(None, size(px(640.), px(420.)), cx);
     let window_title = title.clone();
-    let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title.clone()),
-        cx,
-        move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
-            Theme::change(
-                if dark {
-                    ThemeMode::Dark
-                } else {
-                    ThemeMode::Light
-                },
-                Some(window),
-                cx,
-            );
-            crate::fonts::apply_ui_font(cx);
-            cx.new(|_| TextDialog { title, body, dark })
-        },
-    );
+    let options = if modal {
+        crate::dialog_chrome::window_options(bounds, window_title.clone())
+    } else {
+        crate::dialog_chrome::nonmodal_window_options(bounds, window_title.clone())
+    };
+    let _ = gpui_kit::open_window(options, cx, move |window, cx| {
+        crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
+        Theme::change(
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            Some(window),
+            cx,
+        );
+        crate::fonts::apply_ui_font(cx);
+        cx.new(|_| TextDialog {
+            title,
+            body,
+            dark,
+            close_only,
+            copy,
+        })
+    });
 }
 
 /// Tracker About text matching Python `AppWindowMixin.on_about`.
@@ -306,6 +329,8 @@ struct TextDialog {
     title: String,
     body: String,
     dark: bool,
+    close_only: bool,
+    copy: bool,
 }
 
 impl Render for TextDialog {
@@ -349,6 +374,41 @@ impl TextDialog {
                     .overflow_y_scrollbar()
                     .child(self.body.clone()),
             )
+            .child(self.footer())
+    }
+
+    fn footer(&self) -> impl IntoElement {
+        let copy_text = self.body.clone();
+        h_flex()
+            .flex_shrink_0()
+            .gap_2()
+            .p_3()
+            .justify_end()
+            .when(self.copy, |row| {
+                row.child(
+                    Button::new("text-dialog-copy")
+                        .icon(LucideIcon::ClipboardCopy)
+                        .label("Copy")
+                        .tooltip("Copy")
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                        }),
+                )
+            })
+            .child(if self.close_only {
+                Button::new("text-dialog-close")
+                    .icon(LucideIcon::X)
+                    .label("Close")
+                    .tooltip("Close")
+                    .on_click(|_, window, _| window.remove_window())
+            } else {
+                Button::new("text-dialog-ok")
+                    .primary()
+                    .icon(LucideIcon::CircleCheck)
+                    .label("OK")
+                    .tooltip("OK")
+                    .on_click(|_, window, _| window.remove_window())
+            })
     }
 }
 

@@ -34,7 +34,8 @@ fn save_json(path: &Path, value: &Value) {
 /// Load Commands window prefs from `config.json` / `config-temp.json`.
 pub fn load(root: &Path) -> Prefs {
     let config = crate::config::load_app_config(root).unwrap_or(Value::Null);
-    let temp = harrix_rslib::dev::config_load(config_path(root), true, false).unwrap_or(Value::Null);
+    let temp =
+        harrix_rslib::dev::config_load(config_path(root), true, false).unwrap_or(Value::Null);
     let show = config
         .get("show_main_window_on_startup")
         .and_then(Value::as_bool)
@@ -51,8 +52,16 @@ pub fn load(root: &Path) -> Prefs {
         .to_string();
     Prefs {
         show_on_startup: show,
-        ui_theme: if theme == "dark" { "dark".into() } else { "light".into() },
-        sort_mode: if sort == "newest" { "newest".into() } else { "menu".into() },
+        ui_theme: if theme == "dark" {
+            "dark".into()
+        } else {
+            "light".into()
+        },
+        sort_mode: if sort == "newest" {
+            "newest".into()
+        } else {
+            "menu".into()
+        },
     }
 }
 
@@ -63,7 +72,8 @@ pub fn set_theme(root: &Path, theme: &str) -> Prefs {
     } else {
         "light"
     };
-    let _ = harrix_rslib::dev::config_update_value("ui_theme", json!(theme), config_path(root), false);
+    let _ =
+        harrix_rslib::dev::config_update_value("ui_theme", json!(theme), config_path(root), false);
     load(root)
 }
 
@@ -123,7 +133,11 @@ pub fn recent_ids(root: &Path, limit: usize) -> Vec<String> {
         })
         .collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    ranked.into_iter().take(limit.max(1)).map(|(_, id)| id).collect()
+    ranked
+        .into_iter()
+        .take(limit.max(1))
+        .map(|(_, id)| id)
+        .collect()
 }
 
 /// Increment GUI usage counters for `class_name`.
@@ -138,9 +152,9 @@ pub fn record_gui(root: &Path, class_name: &str) {
     }
     let stamp = now_stamp();
     let obj = data.as_object_mut().expect("object");
-    let entry = obj.entry(class_name.to_string()).or_insert_with(|| {
-        json!({"count": 0, "gui": 0, "cli": 0, "last_used": "", "last_used_gui": ""})
-    });
+    let entry = obj.entry(class_name.to_string()).or_insert_with(
+        || json!({"count": 0, "gui": 0, "cli": 0, "last_used": "", "last_used_gui": ""}),
+    );
     if let Some(map) = entry.as_object_mut() {
         let count = map.get("count").and_then(Value::as_i64).unwrap_or(0) + 1;
         let gui = map.get("gui").and_then(Value::as_i64).unwrap_or(0) + 1;

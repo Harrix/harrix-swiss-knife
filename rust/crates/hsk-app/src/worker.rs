@@ -120,8 +120,8 @@ impl WorkerProcess {
 /// One-shot Python bridge for catalog actions not yet ported to native Rust.
 pub fn run_action_once(project_root: &Path, action_id: &str) -> Result<()> {
     let worker = spawn_worker(project_root)?;
-    let mut client = WorkerClient::connect("127.0.0.1", worker.port)
-        .context("connect to one-shot worker")?;
+    let mut client =
+        WorkerClient::connect("127.0.0.1", worker.port).context("connect to one-shot worker")?;
     let result = client.run_action(action_id);
     worker.shutdown();
     result.map(|_| ())

@@ -112,6 +112,12 @@ impl RecordView {
                         h_flex()
                             .gap_2()
                             .child(
+                                Button::new("record-close")
+                                    .icon(LucideIcon::X)
+                                    .label("Close")
+                                    .on_click(|_, window, _| window.remove_window()),
+                            )
+                            .child(
                                 Button::new("record-start")
                                     .primary()
                                     .icon(LucideIcon::CircleDot)

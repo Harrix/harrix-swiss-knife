@@ -4786,19 +4786,31 @@ impl FinanceView {
         let joined = names.join("\n");
         self.status = "Translating descriptions…".into();
         cx.notify();
+        let (cancel, toast) = crate::toast::begin_http(cx, "Translating descriptions…");
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let prompt = crate::ai::build_prompt(
-                        &root,
-                        "finance_transactions_translate_descriptions",
-                        &[("TRANSACTION_DESCRIPTIONS", &joined)],
-                    )?;
-                    crate::ai::ask(&root, &prompt, &[], None)
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let prompt = crate::ai::build_prompt(
+                            &root,
+                            "finance_transactions_translate_descriptions",
+                            &[("TRANSACTION_DESCRIPTIONS", &joined)],
+                        )?;
+                        crate::ai::ask(&root, &prompt, &[], None)
+                    };
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 match outcome {
                     Ok(text) => {
                         if let Some(db) = this.db.as_ref() {
@@ -4837,24 +4849,47 @@ impl FinanceView {
                 .and_then(Result::ok)
                 .flatten()
                 .unwrap_or_default();
+            if paths.is_empty() {
+                let _ = this.update(cx, |this, cx| {
+                    this.status = "Add with AI cancelled".into();
+                    cx.notify();
+                });
+                return;
+            }
+            let Ok((cancel, toast)) =
+                this.update(cx, |_, cx| crate::toast::begin_http(cx, "Add with AI…"))
+            else {
+                return;
+            };
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut images = Vec::new();
-                    for path in paths {
-                        if let Ok(bytes) = std::fs::read(&path) {
-                            images.push((bytes, "image/png".into()));
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let mut images = Vec::new();
+                        for path in paths {
+                            if let Ok(bytes) = std::fs::read(&path) {
+                                images.push((bytes, "image/png".into()));
+                            }
                         }
-                    }
-                    let prompt = crate::ai::build_prompt(
-                        &root,
-                        "finance_purchases_to_tsv",
-                        &[("RAW_DATA", "")],
-                    )?;
-                    crate::ai::ask(&root, &prompt, &images, None)
+                        let prompt = crate::ai::build_prompt(
+                            &root,
+                            "finance_purchases_to_tsv",
+                            &[("RAW_DATA", "")],
+                        )?;
+                        crate::ai::ask(&root, &prompt, &images, None)
+                    };
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 match outcome {
                     Ok(text) => {
                         let mut added = 0usize;
@@ -4917,36 +4952,50 @@ impl FinanceView {
         let date = CivilDate::today().format();
         self.status = "Add with AI…".into();
         cx.notify();
+        let (cancel, toast) = crate::toast::begin_http(cx, "Add with AI…");
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let prompt = crate::ai::build_prompt(
-                        &root,
-                        "finance_purchases_to_tsv",
-                        &[("RAW_DATA", "")],
-                    )?;
-                    crate::ai::ask(&root, &prompt, &images, None)
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let prompt = crate::ai::build_prompt(
+                            &root,
+                            "finance_purchases_to_tsv",
+                            &[("RAW_DATA", "")],
+                        )?;
+                        crate::ai::ask(&root, &prompt, &images, None)
+                    };
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| match outcome {
-                Ok(text) => {
-                    let view = cx.entity();
-                    let dark = this.dark;
-                    let date = date.clone();
-                    crate::text_result::prompt_text(
-                        cx,
-                        dark,
-                        "Review purchases",
-                        &text,
-                        move |cx, edited| {
-                            let _ = view.update(cx, |this, cx| {
-                                this.apply_ai_purchases(Ok(edited), &date, cx);
-                            });
-                        },
-                    );
+            let _ = this.update(cx, |this, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
                 }
-                Err(err) => this.apply_ai_purchases(Err(err), &date, cx),
+                match outcome {
+                    Ok(text) => {
+                        let view = cx.entity();
+                        let dark = this.dark;
+                        let date = date.clone();
+                        crate::text_result::prompt_text(
+                            cx,
+                            dark,
+                            "Review purchases",
+                            &text,
+                            move |cx, edited| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.apply_ai_purchases(Ok(edited), &date, cx);
+                                });
+                            },
+                        );
+                    }
+                    Err(err) => this.apply_ai_purchases(Err(err), &date, cx),
+                }
             });
         })
         .detach();

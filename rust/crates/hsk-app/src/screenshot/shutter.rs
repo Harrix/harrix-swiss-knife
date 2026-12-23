@@ -1,4 +1,4 @@
-//! Python-parity shutter panel for region capture.
+//! Python-parity shutter panel for region capture and the arrange-mode plate.
 
 use std::rc::Rc;
 
@@ -7,7 +7,7 @@ use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::OverlayView;
+use super::{color, place_popup, popup_options, Overlay, OverlayResult};
 use crate::identity_menu::{div, h_flex, v_flex};
 
 const BUTTON: f32 = 40.;
@@ -19,221 +19,211 @@ const SWITCH_W: f32 = 44.;
 const SWITCH_H: f32 = 26.;
 const SWITCH_KNOB: f32 = 22.;
 const LABEL_W: f32 = BUTTON + CONTROL_GAP + SWITCH_W;
+const LABEL_LINE: f32 = 18.;
+const CELL_GAP: f32 = 4.;
 const RADIUS: f32 = 16.;
 const EDGE: f32 = 12.;
 
+const ARRANGE_TITLE: &str = "Screenshot arrange";
+const ARRANGE_W: f32 = LABEL_W + PAD * 2.;
+const ARRANGE_H: f32 = (BUTTON + CELL_GAP + LABEL_LINE) * 2. + ROW_GAP + PAD * 2.;
+
+const EDIT_KEYS: [&str; 5] = [
+    "←↑↓→ move 1 px",
+    "Shift+arrows 10 px",
+    "Ctrl+arrows resize",
+    "Double-click W/H to type",
+    "Enter confirm",
+];
+
 fn panel_fill() -> Hsla {
-    let mut color = rgb(0x282828);
-    color.a = 200. / 255.;
-    color.into()
+    color(0x28_28_28, 200)
 }
 
 fn icon_fill() -> Hsla {
-    let mut color = rgb(0xffffff);
-    color.a = 28. / 255.;
-    color.into()
-}
-
-fn icon_fill_hover() -> Hsla {
-    let mut color = rgb(0xffffff);
-    color.a = 55. / 255.;
-    color.into()
-}
-
-fn icon_border() -> Hsla {
-    let mut color = rgb(0xffffff);
-    color.a = 45. / 255.;
-    color.into()
-}
-
-fn checked_fill() -> Hsla {
-    let mut color = rgb(0x0072ca);
-    color.a = 220. / 255.;
-    color.into()
-}
-
-fn switch_off() -> Hsla {
-    let mut color = rgb(0x5a5a5f);
-    color.a = 230. / 255.;
-    color.into()
+    color(0xFF_FF_FF, 28)
 }
 
 fn label_color() -> Hsla {
-    rgb(0xf2f2f2).into()
+    rgb(0xF2_F2_F2).into()
 }
 
-fn icon_idle() -> Hsla {
-    rgb(0xe8e8ea).into()
+/// Icon, caption, and tooltip of one panel cell.
+struct Cell {
+    id: &'static str,
+    icon: LucideIcon,
+    label: &'static str,
+    hint: &'static str,
 }
 
-impl OverlayView {
-    pub(super) fn render_shutter(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let viewport = window.viewport_size();
-        let measured = self.panel_size.get();
-        if !self.panel_moved {
-            self.panel_x = EDGE;
-            let height = if measured.1 > 1. {
-                measured.1
-            } else if self.collapsed {
-                BUTTON + PAD * 2. + 22.
-            } else {
-                560.
-            };
-            self.panel_y = ((f32::from(viewport.height) - height) * 0.5).max(EDGE);
+impl Overlay {
+    pub(super) fn render_shutter(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let panel = self.render_panel(cx);
+        let host = div().absolute().flex().flex_col();
+        match self.panel_at {
+            Some(at) => host.left(at.x).top(at.y),
+            None => host.left(px(EDGE)).top_0().bottom_0().justify_center(),
         }
-        let size_cell = Rc::clone(&self.panel_size);
+        .child(panel)
+    }
+
+    fn render_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let bounds_cell = Rc::clone(&self.panel_bounds);
         let collapsed = self.collapsed;
+        let capture = !self.options.pick_region;
+        let options = &self.options;
         v_flex()
             .id("shot-shutter")
-            .absolute()
-            .left(px(self.panel_x))
-            .top(px(self.panel_y))
+            .relative()
             .gap(px(ROW_GAP))
             .p(px(PAD))
             .rounded(px(RADIUS))
             .bg(panel_fill())
             .occlude()
+            .cursor(CursorStyle::OpenHand)
             .font_family(crate::fonts::UI_FONT_FAMILY)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    this.panel_drag = Some((
-                        f32::from(event.position.x) - this.panel_x,
-                        f32::from(event.position.y) - this.panel_y,
-                    ));
-                    this.panel_moved = true;
+                    let origin = this.panel_bounds.get().origin;
+                    this.panel_at = Some(origin);
+                    this.panel_drag = Some(event.position - origin);
                     cx.notify();
-                }),
-            )
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                let Some((dx, dy)) = this.panel_drag else {
-                    return;
-                };
-                if event.pressed_button != Some(MouseButton::Left) {
-                    return;
-                }
-                this.panel_x = (f32::from(event.position.x) - dx).max(0.);
-                this.panel_y = (f32::from(event.position.y) - dy).max(0.);
-                cx.notify();
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.panel_drag = None;
-                    cx.stop_propagation();
                 }),
             )
             .child(
                 canvas(
-                    move |bounds, _, _| {
-                        size_cell
-                            .set((f32::from(bounds.size.width), f32::from(bounds.size.height)));
-                    },
-                    |_, _, _, _| {},
+                    move |bounds, _, _| bounds_cell.set(bounds),
+                    |_, (), _, _| {},
                 )
                 .absolute()
+                .inset_0()
                 .size_full(),
             )
             .child(self.action_cell(
-                "shot-collapse",
                 if collapsed {
-                    LucideIcon::PanelLeftOpen
+                    Cell {
+                        id: "shot-collapse",
+                        icon: LucideIcon::PanelLeftOpen,
+                        label: "Expand",
+                        hint: "Expand tools panel",
+                    }
                 } else {
-                    LucideIcon::PanelLeftClose
+                    Cell {
+                        id: "shot-collapse",
+                        icon: LucideIcon::PanelLeftClose,
+                        label: "Collapse",
+                        hint: "Collapse tools panel",
+                    }
                 },
-                if collapsed { "Expand" } else { "Collapse" },
                 collapsed,
                 cx,
-                |this, _, _| this.collapsed = !this.collapsed,
+                |this, _| this.collapsed = !this.collapsed,
             ))
             .when(!collapsed, |panel| {
                 panel
                     .child(self.action_cell(
-                        "shot-desktop",
-                        LucideIcon::AppWindow,
-                        "Desktop",
+                        Cell {
+                            id: "shot-desktop",
+                            icon: LucideIcon::AppWindow,
+                            label: "Desktop",
+                            hint: "Desktop — interact with other windows (OpenBoard-style)",
+                        },
                         false,
                         cx,
-                        |this, window, cx| {
-                            this.finish(super::OverlayResult::Arrange, window, cx);
+                        |this, cx| this.finish(OverlayResult::Arrange, cx),
+                    ))
+                    .when(capture, |panel| {
+                        panel.child(self.toggle_cell(
+                            Cell {
+                                id: "shot-adjust",
+                                icon: LucideIcon::Move,
+                                label: "Adjust",
+                                hint: "Adjust region after select (Enter confirms)",
+                            },
+                            options.adjust,
+                            cx,
+                            |this, _| this.options.adjust = !this.options.adjust,
+                        ))
+                    })
+                    .child(self.toggle_cell(
+                        Cell {
+                            id: "shot-guides",
+                            icon: LucideIcon::Ruler,
+                            label: "Guides",
+                            hint: "Composition guides: thirds, diagonal, size, and angle",
+                        },
+                        options.guides,
+                        cx,
+                        |this, _| {
+                            this.options.guides = !this.options.guides;
+                            this.size_edit = None;
                         },
                     ))
-                    .child(self.toggle_cell(
-                        "shot-adjust",
-                        LucideIcon::Move,
-                        "Adjust",
-                        self.options.adjust,
-                        cx,
-                        |this, _, _| this.options.adjust = !this.options.adjust,
-                    ))
-                    .child(self.toggle_cell(
-                        "shot-guides",
-                        LucideIcon::Ruler,
-                        "Guides",
-                        self.options.guides,
-                        cx,
-                        |this, _, _| this.options.guides = !this.options.guides,
-                    ))
-                    .when(!self.options.pick_region, |panel| {
+                    .when(capture, |panel| {
+                        panel.child(self.toggle_cell(
+                            Cell {
+                                id: "shot-keep",
+                                icon: LucideIcon::Eye,
+                                label: "Show Harrix app",
+                                hint: "Keep Harrix Swiss Knife windows visible in the screenshot",
+                            },
+                            options.keep_windows,
+                            cx,
+                            |this, cx| {
+                                this.options.keep_windows = !this.options.keep_windows;
+                                this.finish(OverlayResult::Retake, cx);
+                            },
+                        ))
+                    })
+                    .when(capture && !options.return_image, |panel| {
                         panel
                             .child(self.toggle_cell(
-                                "shot-keep",
-                                LucideIcon::Eye,
-                                "Show Harrix app",
-                                self.options.keep_windows,
-                                cx,
-                                |this, window, cx| {
-                                    let keep = !this.options.keep_windows;
-                                    this.finish(
-                                        super::OverlayResult::Retake { keep_windows: keep },
-                                        window,
-                                        cx,
-                                    );
+                                Cell {
+                                    id: "shot-clip",
+                                    icon: LucideIcon::ClipboardCopy,
+                                    label: "Clipboard only",
+                                    hint: "Clipboard only (skip preview)",
                                 },
-                            ))
-                            .child(self.toggle_cell(
-                                "shot-clip",
-                                LucideIcon::ClipboardCopy,
-                                "Clipboard only",
-                                self.options.clipboard_only,
+                                options.clipboard_only,
                                 cx,
-                                |this, _, _| {
+                                |this, _| {
                                     this.options.clipboard_only = !this.options.clipboard_only;
-                                    if this.options.clipboard_only {
-                                        this.options.ocr_translate = false;
-                                    }
+                                    this.options.ocr_translate = false;
                                 },
                             ))
                             .child(self.toggle_cell(
-                                "shot-ocr",
-                                LucideIcon::Languages,
-                                "OCR + translate",
-                                self.options.ocr_translate,
+                                Cell {
+                                    id: "shot-ocr",
+                                    icon: LucideIcon::Languages,
+                                    label: "OCR + translate",
+                                    hint: "OCR + translate (skip preview)",
+                                },
+                                options.ocr_translate,
                                 cx,
-                                |this, _, _| {
+                                |this, _| {
                                     this.options.ocr_translate = !this.options.ocr_translate;
-                                    if this.options.ocr_translate {
-                                        this.options.clipboard_only = false;
-                                    }
+                                    this.options.clipboard_only = false;
                                 },
                             ))
                     })
                     .child(self.action_cell(
-                        "shot-cancel",
-                        LucideIcon::X,
-                        "Cancel",
+                        Cell {
+                            id: "shot-cancel",
+                            icon: LucideIcon::X,
+                            label: "Cancel",
+                            hint: if capture {
+                                "Cancel screenshot"
+                            } else {
+                                "Cancel"
+                            },
+                        },
                         false,
                         cx,
-                        |this, window, cx| {
-                            this.finish(super::OverlayResult::Cancel, window, cx);
-                        },
+                        |this, cx| this.finish(OverlayResult::Cancel, cx),
                     ))
-                    .when(self.options.adjust, |panel| {
+                    .when(self.edit.is_some(), |panel| {
                         panel.child(
                             div()
                                 .w(px(LABEL_W))
@@ -243,11 +233,7 @@ impl OverlayView {
                                 .bg(icon_fill())
                                 .text_color(label_color())
                                 .text_size(px(12.))
-                                .child("←↑↓→ move 1 px")
-                                .child("Shift+arrows 10 px")
-                                .child("Ctrl+arrows resize")
-                                .child("Double-click W/H to type")
-                                .child("Enter confirm"),
+                                .children(EDIT_KEYS.map(|line| div().child(line))),
                         )
                     })
             })
@@ -255,212 +241,266 @@ impl OverlayView {
 
     fn action_cell(
         &self,
-        id: &'static str,
-        icon: LucideIcon,
-        label: &'static str,
+        cell: Cell,
         centered: bool,
         cx: &mut Context<Self>,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> impl IntoElement {
+        let label = cell.label;
         v_flex()
             .when(centered, |cell| cell.items_center())
-            .gap(px(4.))
-            .child(self.icon_button(id, icon, false, cx, on_click))
+            .gap(px(CELL_GAP))
+            .child(
+                icon_plate(&cell, false).on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    on_click(this, cx);
+                    cx.notify();
+                })),
+            )
             .child(cell_label(label, centered))
     }
 
     fn toggle_cell(
         &self,
-        id: &'static str,
-        icon: LucideIcon,
-        label: &'static str,
+        cell: Cell,
         checked: bool,
         cx: &mut Context<Self>,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> impl IntoElement {
-        let switch_id = match id {
-            "shot-adjust" => "shot-adjust-switch",
-            "shot-guides" => "shot-guides-switch",
-            "shot-keep" => "shot-keep-switch",
-            "shot-clip" => "shot-clip-switch",
-            _ => "shot-ocr-switch",
-        };
-        let on_click = Rc::new(on_click);
-        let icon_click = Rc::clone(&on_click);
-        let switch_click = Rc::clone(&on_click);
+        let label = cell.label;
         v_flex()
-            .gap(px(4.))
+            .gap(px(CELL_GAP))
             .child(
                 h_flex()
+                    .id(SharedString::from(format!("{}-row", cell.id)))
                     .gap(px(CONTROL_GAP))
                     .items_center()
-                    .child(
-                        self.icon_button(id, icon, checked, cx, move |this, window, cx| {
-                            icon_click(this, window, cx);
-                        }),
-                    )
-                    .child(
-                        self.switch_control(switch_id, checked, cx, move |this, window, cx| {
-                            switch_click(this, window, cx);
-                        }),
-                    ),
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        on_click(this, cx);
+                        cx.notify();
+                    }))
+                    .child(icon_plate(&cell, checked))
+                    .child(switch_track(checked)),
             )
             .child(cell_label(label, false))
     }
+}
 
-    fn icon_button(
-        &self,
-        id: &'static str,
-        icon: LucideIcon,
-        checked: bool,
-        cx: &mut Context<Self>,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> impl IntoElement {
-        div()
-            .id(id)
-            .w(px(BUTTON))
-            .h(px(BUTTON))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(if checked {
-                rgb(0x0072ca).into()
-            } else {
-                icon_border()
-            })
-            .bg(if checked { checked_fill() } else { icon_fill() })
-            .when(!checked, |button| {
-                button.hover(|style| style.bg(icon_fill_hover()))
-            })
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                on_click(this, window, cx);
-                cx.notify();
-            }))
-            .child(Icon::new(icon).with_size(px(ICON)).text_color(if checked {
-                rgb(0xffffff).into()
-            } else {
-                icon_idle()
-            }))
-    }
-
-    fn switch_control(
-        &self,
-        id: &'static str,
-        checked: bool,
-        cx: &mut Context<Self>,
-        on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-    ) -> impl IntoElement {
-        let knob_x = if checked {
-            SWITCH_W - SWITCH_KNOB - 2.
+/// Square icon button. A press on it never starts dragging the plate.
+fn icon_plate(cell: &Cell, checked: bool) -> Stateful<Div> {
+    gpui_kit::div()
+        .id(cell.id)
+        .w(px(BUTTON))
+        .h(px(BUTTON))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(if checked {
+            color(0x00_72_CA, 240)
         } else {
-            2.
-        };
-        div()
-            .id(id)
-            .w(px(SWITCH_W))
-            .h(px(SWITCH_H))
-            .rounded(px(SWITCH_H / 2.))
-            .bg(if checked {
-                rgb(0x0072ca).into()
+            color(0xFF_FF_FF, 45)
+        })
+        .bg(if checked {
+            color(0x00_72_CA, 220)
+        } else {
+            icon_fill()
+        })
+        .hover(move |style| {
+            style.bg(if checked {
+                color(0x00_60_AB, 240)
             } else {
-                switch_off()
+                color(0xFF_FF_FF, 55)
             })
-            .relative()
-            .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                on_click(this, window, cx);
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .absolute()
-                    .left(px(knob_x))
-                    .top(px((SWITCH_H - SWITCH_KNOB) * 0.5))
-                    .w(px(SWITCH_KNOB))
-                    .h(px(SWITCH_KNOB))
-                    .rounded_full()
-                    .bg(if checked {
-                        Hsla::from(rgb(0xffffff))
-                    } else {
-                        Hsla::from(rgb(0x96969b))
-                    }),
-            )
-    }
+        })
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .tooltip(crate::tooltip::hover(cell.hint))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            Icon::new(cell.icon.clone())
+                .with_size(px(ICON))
+                .text_color(rgb(if checked { 0xFF_FF_FF } else { 0xE8_E8_EA })),
+        )
+}
+
+fn switch_track(checked: bool) -> impl IntoElement {
+    let knob_x = if checked {
+        SWITCH_W - SWITCH_KNOB - 2.
+    } else {
+        2.
+    };
+    div()
+        .w(px(SWITCH_W))
+        .h(px(SWITCH_H))
+        .rounded(px(SWITCH_H / 2.))
+        .bg(if checked {
+            color(0x00_72_CA, 255)
+        } else {
+            color(0x5A_5A_5F, 230)
+        })
+        .relative()
+        .child(
+            div()
+                .absolute()
+                .left(px(knob_x))
+                .top(px((SWITCH_H - SWITCH_KNOB) * 0.5))
+                .w(px(SWITCH_KNOB))
+                .h(px(SWITCH_KNOB))
+                .rounded_full()
+                .bg(rgb(if checked { 0xFF_FF_FF } else { 0x96_96_9B })),
+        )
 }
 
 fn cell_label(label: &'static str, centered: bool) -> impl IntoElement {
     div()
         .w(px(LABEL_W))
+        .min_h(px(LABEL_LINE))
+        .line_height(px(LABEL_LINE))
         .text_size(px(12.5))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(label_color())
+        .whitespace_nowrap()
         .when(centered, |text| text.text_center())
         .child(label)
 }
 
-/// Compact arrange-mode plate: Capture and Cancel, matching the Python shutter.
-pub(super) fn arrange_panel(
-    cx: &mut Context<super::ArrangeView>,
-    on_capture: impl Fn(&mut Window, &mut App) + 'static,
-    on_cancel: impl Fn(&mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    v_flex()
-        .id("shot-arrange-panel")
-        .gap(px(ROW_GAP))
-        .p(px(PAD))
-        .rounded(px(RADIUS))
-        .bg(panel_fill())
-        .font_family(crate::fonts::UI_FONT_FAMILY)
-        .child(arrange_action(
-            "arrange-camera",
-            LucideIcon::Camera,
-            "Capture",
-            cx,
-            on_capture,
-        ))
-        .child(arrange_action(
-            "arrange-cancel",
-            LucideIcon::X,
-            "Cancel",
-            cx,
-            on_cancel,
-        ))
+type ArrangeDone = Rc<dyn Fn(bool, &mut App)>;
+
+/// Small stay-on-top plate shown while the desktop can be rearranged.
+struct ArrangeView {
+    focus: FocusHandle,
+    /// Pointer offset inside the window while the plate is dragged.
+    grip: Option<(i32, i32)>,
+    on_done: ArrangeDone,
 }
 
-fn arrange_action(
-    id: &'static str,
-    icon: LucideIcon,
-    label: &'static str,
-    cx: &mut Context<super::ArrangeView>,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    v_flex()
-        .gap(px(4.))
-        .child(
-            div()
-                .id(id)
-                .w(px(BUTTON))
-                .h(px(BUTTON))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(icon_border())
-                .bg(icon_fill())
-                .hover(|style| style.bg(icon_fill_hover()))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .on_click(cx.listener(move |_, _, window, cx| {
-                    on_click(window, cx);
-                }))
-                .child(Icon::new(icon).with_size(px(ICON)).text_color(icon_idle())),
-        )
-        .child(cell_label(label, false))
+/// Show the plate at the left center of the primary screen.
+///
+/// `on_done` receives `true` for Capture and `false` for Cancel or Escape.
+pub fn open_arrange_window(cx: &mut App, on_done: impl Fn(bool, &mut App) + 'static) {
+    let on_done: ArrangeDone = Rc::new(on_done);
+    let Some(screen) = hsk_win::list_screens().into_iter().next() else {
+        on_done(false, cx);
+        return;
+    };
+    let center = (screen.x + screen.width / 2, screen.y + screen.height / 2);
+    let (left, top, _, area_h) = hsk_win::screen_capture::work_area_at(center.0, center.1);
+    let scale = hsk_win::scale_factor_at(center.0, center.1);
+    let width = (ARRANGE_W * scale).ceil() as i32;
+    let height = (ARRANGE_H * scale).ceil() as i32;
+    let place = hsk_win::ScreenInfo {
+        x: left + (EDGE * scale) as i32,
+        y: top + (area_h - height) / 2,
+        width,
+        height,
+        ..screen
+    };
+    let options = popup_options(
+        ARRANGE_TITLE,
+        &place,
+        WindowBackgroundAppearance::Transparent,
+    );
+    let open = gpui_kit::open_window(options, cx, move |window, cx| {
+        crate::fonts::apply_ui_font(cx);
+        window.set_background_appearance(WindowBackgroundAppearance::Transparent);
+        let view = cx.new(|cx| ArrangeView {
+            focus: cx.focus_handle(),
+            grip: None,
+            on_done,
+        });
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        view
+    });
+    cx.spawn(async move |cx| {
+        let _ = open.await;
+        let _ = cx.update(|_| {
+            let _ = hsk_win::prepare_gpui_popup(ARRANGE_TITLE);
+            place_popup(ARRANGE_TITLE, place.x, place.y, width, height);
+            let radius = (RADIUS * scale).round() as i32;
+            let _ =
+                hsk_win::set_gpui_popup_regions(ARRANGE_TITLE, &[(0, 0, width, height, radius)]);
+            let _ = hsk_win::activate_gpui_window(ARRANGE_TITLE);
+        });
+    })
+    .detach();
+}
+
+impl ArrangeView {
+    fn finish(&self, ok: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let done = Rc::clone(&self.on_done);
+        window.remove_window();
+        cx.defer(move |cx| done(ok, cx));
+    }
+
+    fn action(&self, cell: Cell, ok: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let label = cell.label;
+        v_flex()
+            .gap(px(CELL_GAP))
+            .child(
+                icon_plate(&cell, false).on_click(cx.listener(move |this, _, window, cx| {
+                    this.finish(ok, window, cx);
+                })),
+            )
+            .child(cell_label(label, false))
+    }
+}
+
+impl Render for ArrangeView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let capture = Cell {
+            id: "arrange-camera",
+            icon: LucideIcon::Camera,
+            label: "Capture",
+            hint: "Capture region",
+        };
+        let cancel = Cell {
+            id: "arrange-cancel",
+            icon: LucideIcon::X,
+            label: "Cancel",
+            hint: "Cancel screenshot",
+        };
+        let content = v_flex()
+            .id("screenshot-arrange")
+            .track_focus(&self.focus)
+            .size_full()
+            .gap(px(ROW_GAP))
+            .p(px(PAD))
+            .rounded(px(RADIUS))
+            .bg(panel_fill())
+            .font_family(crate::fonts::UI_FONT_FAMILY)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    this.finish(false, window, cx);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, _| {
+                    let window = hsk_win::window_vis::gpui_window_rect(ARRANGE_TITLE);
+                    if let (Some(cursor), Some(rect)) = (hsk_win::cursor_pos(), window) {
+                        this.grip = Some((cursor.0 - rect.0, cursor.1 - rect.1));
+                    }
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| {
+                let (Some(grip), Some(MouseButton::Left)) = (this.grip, event.pressed_button)
+                else {
+                    this.grip = None;
+                    return;
+                };
+                let rect = hsk_win::window_vis::gpui_window_rect(ARRANGE_TITLE);
+                if let (Some(cursor), Some((_, _, width, height))) = (hsk_win::cursor_pos(), rect) {
+                    let (x, y) = (cursor.0 - grip.0, cursor.1 - grip.1);
+                    let _ = hsk_win::place_gpui_topmost_window(ARRANGE_TITLE, x, y, width, height);
+                }
+            }))
+            .child(self.action(capture, true, cx))
+            .child(self.action(cancel, false, cx));
+        crate::identity_menu::attach(window, cx, content)
+    }
 }

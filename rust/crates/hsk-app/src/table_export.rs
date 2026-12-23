@@ -9,7 +9,12 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 /// Write `headers` + `rows` using the path suffix (`.xlsx` or `.csv`).
-pub fn write_table(path: &Path, headers: &[String], rows: &[Vec<String>], sheet: &str) -> Result<()> {
+pub fn write_table(
+    path: &Path,
+    headers: &[String],
+    rows: &[Vec<String>],
+    sheet: &str,
+) -> Result<()> {
     if path
         .extension()
         .and_then(|ext| ext.to_str())
@@ -73,14 +78,25 @@ fn csv_cell(value: &str) -> String {
 }
 
 fn write_xlsx(path: &Path, headers: &[String], rows: &[Vec<String>], sheet: &str) -> Result<()> {
-    let file = File::create(path).with_context(|| format!("Failed to create {}", path.display()))?;
+    let file =
+        File::create(path).with_context(|| format!("Failed to create {}", path.display()))?;
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     let sheet_name = sanitize_sheet_name(sheet);
     write_zip_entry(&mut zip, "[Content_Types].xml", CONTENT_TYPES, options)?;
     write_zip_entry(&mut zip, "_rels/.rels", ROOT_RELS, options)?;
-    write_zip_entry(&mut zip, "xl/workbook.xml", &workbook_xml(&sheet_name), options)?;
-    write_zip_entry(&mut zip, "xl/_rels/workbook.xml.rels", WORKBOOK_RELS, options)?;
+    write_zip_entry(
+        &mut zip,
+        "xl/workbook.xml",
+        &workbook_xml(&sheet_name),
+        options,
+    )?;
+    write_zip_entry(
+        &mut zip,
+        "xl/_rels/workbook.xml.rels",
+        WORKBOOK_RELS,
+        options,
+    )?;
     write_zip_entry(&mut zip, "xl/styles.xml", STYLES, options)?;
     write_zip_entry(
         &mut zip,

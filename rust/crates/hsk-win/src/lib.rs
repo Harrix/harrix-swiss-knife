@@ -4,11 +4,15 @@ pub mod app_icon;
 pub mod drag_move;
 pub mod hotkey;
 pub mod menu_icon;
+pub mod raster_ops;
+pub mod save_dialog;
 pub mod screen_capture;
 pub mod single_instance;
+pub mod snap_rects;
 pub mod svg_raster;
 pub mod system_menu;
 pub mod text_draw;
+pub mod text_tile;
 pub mod tray;
 pub mod window_placement;
 pub mod window_vis;
@@ -39,13 +43,12 @@ pub use window_placement::{
     WorkArea, STANDARD_ASPECT_RATIO, STANDARD_WIDTH,
 };
 pub use window_vis::{
-    activate_gpui_window, cursor_pos, destroy_gpui_windows, gpui_popup_scale,
-    gpui_window_minimized, gpui_window_rect, gpui_window_visible, hide_gpui_window,
-    clear_gpui_window_topmost, hide_gpui_windows, hide_visible_gpui_windows, monitor_id_at,
+    activate_gpui_window, clear_gpui_window_topmost, cursor_pos, destroy_gpui_windows,
+    gpui_popup_scale, gpui_window_minimized, gpui_window_rect, gpui_window_visible,
+    hide_gpui_window, hide_gpui_windows, hide_visible_gpui_windows, monitor_id_at,
     place_gpui_topmost_window, place_gpui_window, position_gpui_popup, prepare_gpui_fab_window,
-    prepare_gpui_popup, print_file,
-    restore_gpui_windows, scale_factor_at, set_gpui_popup_regions, set_gpui_window_hit_rects,
-    show_gpui_window, show_gpui_windows,
+    prepare_gpui_popup, print_file, restore_gpui_windows, scale_factor_at, set_gpui_popup_regions,
+    set_gpui_window_hit_rects, show_gpui_window, show_gpui_windows,
 };
 
 /// Drop tray, hotkeys, subclasses, and leftover GPUI HWNDs before process exit.

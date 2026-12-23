@@ -160,11 +160,14 @@ fn run_generate(
     deploy_remote: Option<String>,
 ) {
     let html_for_deploy = html_folder.clone();
+    let (cancel, toast) = crate::toast::begin_countdown(cx, "Generating static site…");
     cx.spawn(async move |cx| {
         let root_job = root.clone();
+        let job_cancel = cancel.clone();
         let (ok, text) = cx
             .background_executor()
             .spawn(async move {
+                crate::job_cancel::install(&job_cancel);
                 let config = load_config(&root_job);
                 let opts = pyssg::GenerateOpts {
                     md_folder,
@@ -178,10 +181,17 @@ fn run_generate(
                     icons_per_page: cfg_i64(&config, "site_icons_per_page", 96),
                     icons_language: cfg_or(&config, "site_icons_language", "en"),
                 };
-                pyssg::generate_site(&root_job, &opts)
+                let result = pyssg::generate_site(&root_job, &opts);
+                crate::job_cancel::clear();
+                result
             })
             .await;
         let _ = cx.update(|cx| {
+            crate::toast::close(cx, toast);
+            if cancel.is_cancelled() {
+                crate::toast::show(cx, "Cancelled", 1800, true);
+                return;
+            }
             if ok && deploy::should_offer_deploy(&html_for_deploy, deploy_remote.as_deref()) {
                 let generated = text.clone();
                 dialogs::open_yes_no(

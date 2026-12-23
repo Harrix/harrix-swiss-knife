@@ -290,19 +290,39 @@ impl GitCommitView {
         self.busy = true;
         self.status = "Checking all repositories…".into();
         let root = self.project_root.clone();
+        let cancel = crate::job_cancel::Token::new();
+        let toast = crate::toast::countdown(cx, "Checking all repositories…", cancel.clone());
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let statuses = cx
                 .background_executor()
                 .spawn({
                     let root = root.clone();
-                    async move { scan_all(&root) }
+                    async move {
+                        crate::job_cancel::install(&job_cancel);
+                        let statuses = scan_all(&root);
+                        crate::job_cancel::clear();
+                        statuses
+                    }
                 })
                 .await;
+            if cancel.is_cancelled() {
+                let _ = this.update(cx, |this, cx| {
+                    crate::toast::close(cx, toast);
+                    crate::toast::show(cx, "Cancelled", 1800, true);
+                    this.busy = false;
+                    this.status = "Scan cancelled".into();
+                    cx.notify();
+                });
+                return;
+            }
             let summary = cx
                 .background_executor()
                 .spawn(async move { day_summary(&root) })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                crate::toast::close(cx, toast);
+                print_scan_report(&this.project_root, &statuses);
                 this.apply_statuses(statuses, true, cx);
                 this.summary = summary;
                 this.busy = false;
@@ -500,22 +520,29 @@ impl GitCommitView {
                 repo.file_name().unwrap_or_default().to_string_lossy()
             )
         };
+        let (cancel, toast) = crate::toast::begin_countdown(cx, &self.status);
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn({
                     let repo = repo.clone();
                     async move {
-                        let committed = commit_selected(&repo, &paths, &subject)?;
-                        if push_after {
-                            match push_branch(&repo) {
-                                Ok(detail) => Ok(format!("{committed} · {detail}")),
-                                Err(err) => Err(format!("Committed, push failed: {err}")),
+                        crate::job_cancel::install(&job_cancel);
+                        let result = (|| {
+                            let committed = commit_selected(&repo, &paths, &subject)?;
+                            if push_after {
+                                match push_branch(&repo) {
+                                    Ok(detail) => Ok(format!("{committed} · {detail}")),
+                                    Err(err) => Err(format!("Committed, push failed: {err}")),
+                                }
+                            } else {
+                                Ok(committed)
                             }
-                        } else {
-                            Ok(committed)
-                        }
+                        })();
+                        crate::job_cancel::clear();
+                        result
                     }
                 })
                 .await;
@@ -532,6 +559,14 @@ impl GitCommitView {
                 .spawn(async move { day_summary(&root) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                crate::toast::close(cx, toast);
+                if cancel.is_cancelled() {
+                    crate::toast::show(cx, "Cancelled", 1800, true);
+                    this.busy = false;
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 this.busy = false;
                 this.summary = summary;
                 this.history.remove(&repo.to_string_lossy().to_string());
@@ -564,13 +599,20 @@ impl GitCommitView {
             "Pushing {}…",
             repo.file_name().unwrap_or_default().to_string_lossy()
         );
+        let (cancel, toast) = crate::toast::begin_countdown(cx, &self.status);
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn({
                     let repo = repo.clone();
-                    async move { push_branch(&repo) }
+                    async move {
+                        crate::job_cancel::install(&job_cancel);
+                        let outcome = push_branch(&repo);
+                        crate::job_cancel::clear();
+                        outcome
+                    }
                 })
                 .await;
             let status = cx
@@ -581,6 +623,14 @@ impl GitCommitView {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                crate::toast::close(cx, toast);
+                if cancel.is_cancelled() {
+                    crate::toast::show(cx, "Cancelled", 1800, true);
+                    this.busy = false;
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 this.busy = false;
                 this.status = match outcome {
                     Ok(detail) => detail,
@@ -612,26 +662,41 @@ impl GitCommitView {
         let root = self.project_root.clone();
         self.busy = true;
         self.status = format!("Pushing {} repositories…", repos.len());
+        let (cancel, toast) = crate::toast::begin_countdown(cx, &self.status);
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let report = cx
                 .background_executor()
                 .spawn({
                     let root = root.clone();
                     async move {
+                        crate::job_cancel::install(&job_cancel);
                         let mut lines = Vec::new();
                         for repo in &repos {
+                            if crate::job_cancel::cancelled() {
+                                break;
+                            }
                             match push_branch(repo) {
                                 Ok(detail) => lines.push(format!("{}: {detail}", repo.display())),
                                 Err(err) => lines.push(format!("{}: {err}", repo.display())),
                             }
                         }
                         let statuses = scan_all(&root);
+                        crate::job_cancel::clear();
                         (lines.join("\n"), statuses)
                     }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                crate::toast::close(cx, toast);
+                if cancel.is_cancelled() {
+                    crate::toast::show(cx, "Cancelled", 1800, true);
+                    this.busy = false;
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 this.busy = false;
                 this.status = report.0;
                 this.apply_statuses(report.1, true, cx);
@@ -652,16 +717,29 @@ impl GitCommitView {
             "Checking {}…",
             repo.file_name().unwrap_or_default().to_string_lossy()
         );
+        let (cancel, toast) = crate::toast::begin_countdown(cx, &self.status);
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let status = cx
                 .background_executor()
                 .spawn({
                     let repo = repo.clone();
-                    async move { check_one(&root, &repo) }
+                    async move {
+                        crate::job_cancel::install(&job_cancel);
+                        let status = check_one(&root, &repo);
+                        crate::job_cancel::clear();
+                        status
+                    }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                crate::toast::close(cx, toast);
+                if cancel.is_cancelled() {
+                    crate::toast::show(cx, "Cancelled", 1800, true);
+                    cx.notify();
+                    return;
+                }
                 let mut next = this.statuses.clone();
                 if let Some(slot) = next.iter_mut().find(|row| row.path == status.path) {
                     *slot = status.clone();
@@ -732,13 +810,22 @@ impl GitCommitView {
         let root = self.project_root.clone();
         self.confirm_discard = None;
         self.busy = true;
+        let noun = if paths.len() == 1 { "file" } else { "files" };
+        let (cancel, toast) =
+            crate::toast::begin_countdown(cx, &format!("Discarding {} {noun}…", paths.len()));
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn({
                     let repo = repo.clone();
-                    async move { discard_paths(&repo, &paths) }
+                    async move {
+                        crate::job_cancel::install(&job_cancel);
+                        let outcome = discard_paths(&repo, &paths);
+                        crate::job_cancel::clear();
+                        outcome
+                    }
                 })
                 .await;
             let status = cx
@@ -749,6 +836,14 @@ impl GitCommitView {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                crate::toast::close(cx, toast);
+                if cancel.is_cancelled() {
+                    crate::toast::show(cx, "Cancelled", 1800, true);
+                    this.busy = false;
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 this.busy = false;
                 this.status = match outcome {
                     Ok(detail) => detail,
@@ -773,10 +868,13 @@ impl GitCommitView {
         self.chart_status = "Loading commits…".into();
         let root = self.project_root.clone();
         let scope = self.chart_scope.clone();
+        let (cancel, toast) = crate::toast::begin_countdown(cx, "Loading commits…");
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let payload = cx
                 .background_executor()
                 .spawn(async move {
+                    crate::job_cancel::install(&job_cancel);
                     ensure_day_cache(&root, force);
                     let years = commit_years(&root, &scope);
                     let start = CivilDateKey {
@@ -786,10 +884,18 @@ impl GitCommitView {
                     };
                     let end = CivilDateKey::from(CivilDate::today());
                     let counts = commits_by_day(&root, &scope, start, end);
+                    crate::job_cancel::clear();
                     (years, counts)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                crate::toast::close(cx, toast);
+                if cancel.is_cancelled() {
+                    this.chart_status = "Chart load cancelled".into();
+                    crate::toast::show(cx, "Cancelled", 1800, true);
+                    cx.notify();
+                    return;
+                }
                 this.chart_years = payload.0;
                 this.chart_counts = payload.1;
                 this.chart_ready = true;
@@ -2169,4 +2275,63 @@ pub fn open_git_commit_window(
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
         Ok(handle)
     })
+}
+
+fn print_scan_report(project_root: &std::path::Path, statuses: &[RepoStatus]) {
+    let roots = ops::configured_roots(project_root);
+    if roots.is_empty() {
+        crate::console::print_note("❌ `paths_git_roots` is missing or empty in config.json.");
+        return;
+    }
+    crate::console::print_note(&format!(
+        "🔵 Scanned {} root(s) from `paths_git_roots`",
+        roots.len()
+    ));
+    for root in &roots {
+        if root.is_dir() {
+            crate::console::print_note(&format!("  • {}", root.display()));
+        } else {
+            crate::console::print_note(&format!("⚪ Skip missing root: {}", root.display()));
+        }
+    }
+    let dirty: Vec<&RepoStatus> = statuses
+        .iter()
+        .filter(|repo| repo.needs_attention())
+        .collect();
+    if dirty.is_empty() {
+        crate::console::print_note("✅ No repositories need a commit or push");
+        return;
+    }
+    let commit_count = dirty.iter().filter(|repo| !repo.files.is_empty()).count();
+    let push_count = dirty.iter().filter(|repo| repo.unpushed > 0).count();
+    if commit_count > 0 && push_count == 0 {
+        crate::console::print_note(&format!(
+            "🔶 {} repository(ies) need a commit:",
+            dirty.len()
+        ));
+    } else if push_count > 0 && commit_count == 0 {
+        crate::console::print_note(&format!(
+            "🔶 {} public repository(ies) need a push:",
+            dirty.len()
+        ));
+    } else {
+        crate::console::print_note(&format!(
+            "🔶 {} repository(ies) need a commit or push:",
+            dirty.len()
+        ));
+    }
+    for repo in dirty {
+        let mut parts = Vec::new();
+        if !repo.files.is_empty() {
+            parts.push(format!("{} change(s)", repo.files.len()));
+        }
+        if repo.unpushed > 0 {
+            parts.push(format!("{} unpushed", repo.unpushed));
+        }
+        crate::console::print_note(&format!(
+            "  • {} ({})",
+            repo.path.display(),
+            parts.join(", ")
+        ));
+    }
 }

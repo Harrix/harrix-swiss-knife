@@ -36,16 +36,12 @@ pub fn compute_app_window_placement(
     standard_width: f32,
 ) -> AppWindowPlacement {
     if available.width <= 0.0 || available.height <= 0.0 {
-        return AppWindowPlacement::Maximize {
-            restore: available,
-        };
+        return AppWindowPlacement::Maximize { restore: available };
     }
 
     let aspect = available.width / available.height;
     if aspect <= STANDARD_ASPECT_RATIO {
-        return AppWindowPlacement::Maximize {
-            restore: available,
-        };
+        return AppWindowPlacement::Maximize { restore: available };
     }
 
     let window_width = standard_width.min(available.width).max(1.0);

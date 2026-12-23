@@ -204,7 +204,7 @@ pub fn open_manage_pinned(
     let paths = crate::icons_catalog::pinned_list(&project_root);
     let bounds = Bounds::centered(None, size(px(640.), px(480.)), cx);
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::with_title(
+        crate::dialog_chrome::make_modal(crate::dialog_chrome::with_title(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitleBar::title_bar_options()),
@@ -212,7 +212,7 @@ pub fn open_manage_pinned(
                 ..Default::default()
             },
             WINDOW_TITLE,
-        ),
+        )),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, WINDOW_TITLE);

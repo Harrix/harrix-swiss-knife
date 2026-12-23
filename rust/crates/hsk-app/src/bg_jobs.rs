@@ -33,20 +33,47 @@ pub fn show_text_bg(
 ) {
     begin();
     let title = title.to_string();
+    let cancel = crate::job_cancel::Token::new();
+    let toast = crate::toast::countdown(cx, &title, cancel.clone());
     cx.spawn(async move |cx| {
+        let job_cancel = cancel.clone();
         let text = cx
             .background_executor()
             .spawn(async move {
-                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)) {
+                crate::job_cancel::install(&job_cancel);
+                let text = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)) {
                     Ok(text) => text,
                     Err(_) => "Action failed: background job panicked".into(),
-                }
+                };
+                crate::job_cancel::clear();
+                text
             })
             .await;
-        let _ = cx.update(|cx| crate::text_result::show_text(cx, dark, &title, &text));
+        let cancelled = cancel.is_cancelled() || text == "Command cancelled";
+        let _ = cx.update(|cx| {
+            crate::toast::close(cx, toast);
+            if cancelled {
+                crate::bg_jobs::mark_cancelled();
+                crate::toast::show(cx, "Cancelled", 1800, true);
+            } else {
+                crate::text_result::show_text(cx, dark, &title, &text);
+            }
+        });
         end();
     })
     .detach();
+}
+
+static CANCELLED: AtomicUsize = AtomicUsize::new(0);
+
+/// Remember that the latest finished job was cancelled by the user.
+pub fn mark_cancelled() {
+    CANCELLED.fetch_add(1, Ordering::SeqCst);
+}
+
+/// Snapshot of cancelled-job count, used to skip usage recording.
+pub fn cancelled_count() -> usize {
+    CANCELLED.load(Ordering::SeqCst)
 }
 
 /// Wait until tracked jobs finish. A short lead-in lets the action register work.

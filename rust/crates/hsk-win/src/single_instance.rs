@@ -7,9 +7,9 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use windows::core::HSTRING;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
-use windows::core::HSTRING;
 
 const ACTIVATE_PAYLOAD: &[u8] = b"show\n";
 static ACTIVATE_PORT: AtomicU16 = AtomicU16::new(0);
@@ -71,8 +71,13 @@ pub fn claim_instance(mutex_name: &str) -> Result<InstanceRole> {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
                 let mut buf = [0u8; 32];
-                let Ok(n) = stream.read(&mut buf) else { continue };
-                if buf[..n].windows(ACTIVATE_PAYLOAD.len()).any(|w| w == ACTIVATE_PAYLOAD) {
+                let Ok(n) = stream.read(&mut buf) else {
+                    continue;
+                };
+                if buf[..n]
+                    .windows(ACTIVATE_PAYLOAD.len())
+                    .any(|w| w == ACTIVATE_PAYLOAD)
+                {
                     let _ = tx.send(());
                 }
             }
@@ -89,7 +94,8 @@ fn activate_port_path() -> std::path::PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir());
-    base.join("HarrixSwissKnife").join("rust-tray-activate.port")
+    base.join("HarrixSwissKnife")
+        .join("rust-tray-activate.port")
 }
 
 fn write_activate_port(port: u16) -> Result<()> {
@@ -103,7 +109,8 @@ fn write_activate_port(port: u16) -> Result<()> {
 
 fn read_activate_port() -> Result<u16> {
     let path = activate_port_path();
-    let text = std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
     text.trim()
         .parse()
         .with_context(|| format!("parse activate port from {}", path.display()))

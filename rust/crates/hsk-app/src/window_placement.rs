@@ -4,12 +4,8 @@
 //! `apply_app_window_size_and_position` / `compute_app_window_geometry`):
 //! maximize on standard-aspect work areas; centered `1920`-wide window on ultrawide.
 
-use gpui_kit::{
-    point, px, size, App, Bounds, Pixels, WindowBounds,
-};
-use hsk_win::{
-    compute_app_window_placement, AppWindowPlacement, WorkArea, STANDARD_WIDTH,
-};
+use gpui_kit::{point, px, size, App, Bounds, Pixels, WindowBounds};
+use hsk_win::{compute_app_window_placement, AppWindowPlacement, WorkArea, STANDARD_WIDTH};
 
 /// Resolve [`WindowBounds`] for a new app window on the primary display work area.
 ///
@@ -31,9 +27,7 @@ pub fn app_window_bounds_with_width(cx: &App, standard_width: f32) -> WindowBoun
         AppWindowPlacement::Maximize { restore } => {
             WindowBounds::Maximized(bounds_from_work_area(restore))
         }
-        AppWindowPlacement::Windowed(rect) => {
-            WindowBounds::Windowed(bounds_from_work_area(rect))
-        }
+        AppWindowPlacement::Windowed(rect) => WindowBounds::Windowed(bounds_from_work_area(rect)),
     }
 }
 

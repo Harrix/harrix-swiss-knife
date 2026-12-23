@@ -329,23 +329,45 @@ impl IconsView {
             "Checking icons…".into()
         };
         cx.notify();
+        let (cancel, toast) = crate::toast::begin_progress(
+            cx,
+            if beautify {
+                "Beautifying icons…"
+            } else {
+                "Checking icons…"
+            },
+            0,
+        );
         cx.spawn(async move |_this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let repo = crate::icons_jobs::icons_repo(&root)
-                        .ok_or_else(|| "Icons repository is not configured".to_string())?;
-                    if beautify {
-                        crate::icons_jobs::beautify_and_optimize(&repo)
-                            .map_err(|err| err.to_string())
-                    } else {
-                        crate::icons_jobs::check_images(&repo).map_err(|err| err.to_string())
-                    }
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let repo = crate::icons_jobs::icons_repo(&root)
+                            .ok_or_else(|| "Icons repository is not configured".to_string())?;
+                        if beautify {
+                            crate::icons_jobs::beautify_and_optimize(&repo)
+                                .map_err(|err| err.to_string())
+                        } else {
+                            crate::icons_jobs::check_images(&repo).map_err(|err| err.to_string())
+                        }
+                    };
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
-            let _ = cx.update(|cx| match outcome {
-                Ok(text) => crate::app_menu::show_text_dialog(cx, dark, "Vector Icons", &text),
-                Err(err) => crate::app_menu::show_text_dialog(cx, dark, "Vector Icons", &err),
+            let _ = cx.update(|cx| {
+                crate::toast::close(cx, toast);
+                if cancel.is_cancelled() {
+                    crate::toast::show(cx, "Cancelled", 1800, true);
+                    return;
+                }
+                match outcome {
+                    Ok(text) => crate::app_menu::show_text_dialog(cx, dark, "Vector Icons", &text),
+                    Err(err) => crate::app_menu::show_text_dialog(cx, dark, "Vector Icons", &err),
+                }
             });
         })
         .detach();

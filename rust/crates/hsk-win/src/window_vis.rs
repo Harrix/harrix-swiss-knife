@@ -3,8 +3,13 @@
 //! Each app window must be toggled by title — never all at once — so Commands
 //! and Vector Icons stay independent.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::LazyLock;
+use std::thread;
+use std::time::Duration;
 
+use parking_lot::Mutex;
 use windows::core::BOOL;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
@@ -18,16 +23,22 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, GetActiveWindow, IsWindowEnabled, SetActiveWindow,
+};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, EnumWindows, GetClassNameW, GetCursorPos, GetWindowLongW, GetWindowRect,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE,
-    HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
-    WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
+    DestroyWindow, EnumWindows, GetClassNameW, GetClientRect, GetCursorPos, GetWindowLongW,
+    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, ShowWindow,
+    GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
+    SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
 };
+
+static DISABLED_OWNERS: LazyLock<Mutex<HashMap<isize, u32>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// App Fluent dark mode. GPUI Windows paints Mica from the OS appearance, so a
 /// light Windows theme otherwise leaves dark translucent fills washed gray.
@@ -170,6 +181,52 @@ pub fn gpui_window_minimized(title: &str) -> bool {
         return false;
     };
     unsafe { IsIconic(hwnd) }.as_bool()
+}
+
+/// Grow a titled GPUI window until its client area matches `client_w`×`client_h`.
+///
+/// GPUI currently opens some Windows dialogs shorter than the requested client
+/// size, which clips the bottom padding under the footer buttons. The window
+/// stays centered on its current midpoint. A client that is already large
+/// enough is left unchanged.
+pub fn fit_gpui_client_size(title: &str, client_w: i32, client_h: i32) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    let client_w = client_w.max(1);
+    let client_h = client_h.max(1);
+    unsafe {
+        let mut window_rect = RECT::default();
+        let mut client_rect = RECT::default();
+        if GetWindowRect(hwnd, &mut window_rect).is_err()
+            || GetClientRect(hwnd, &mut client_rect).is_err()
+        {
+            return false;
+        }
+        let have_w = (client_rect.right - client_rect.left).max(1);
+        let have_h = (client_rect.bottom - client_rect.top).max(1);
+        if have_w >= client_w && have_h >= client_h {
+            return true;
+        }
+        let chrome_w = (window_rect.right - window_rect.left) - have_w;
+        let chrome_h = (window_rect.bottom - window_rect.top) - have_h;
+        let new_w = client_w.max(have_w) + chrome_w;
+        let new_h = client_h.max(have_h) + chrome_h;
+        let old_w = window_rect.right - window_rect.left;
+        let old_h = window_rect.bottom - window_rect.top;
+        let x = window_rect.left - (new_w - old_w) / 2;
+        let y = window_rect.top - (new_h - old_h) / 2;
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            new_w,
+            new_h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .is_ok()
+    }
 }
 
 /// Screen rectangle of a titled GPUI window as `(x, y, width, height)`.
@@ -573,4 +630,195 @@ pub fn set_gpui_popup_regions(title: &str, rects: &[(i32, i32, i32, i32, i32)]) 
         }
         true
     }
+}
+
+fn hwnd_title(hwnd: HWND) -> String {
+    let mut text = [0u16; 512];
+    let n = unsafe { GetWindowTextW(hwnd, &mut text) };
+    if n <= 0 {
+        String::new()
+    } else {
+        String::from_utf16_lossy(&text[..n as usize])
+    }
+}
+
+fn hwnd_is_our_gpui(hwnd: HWND) -> bool {
+    if hwnd.is_invalid() {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    if pid != unsafe { GetCurrentProcessId() } {
+        return false;
+    }
+    let mut class = [0u16; 32];
+    let n = unsafe { GetClassNameW(hwnd, &mut class) };
+    String::from_utf16_lossy(&class[..n.max(0) as usize]) == "Zed::Window"
+}
+
+fn is_transient_owner_title(title: &str) -> bool {
+    title.starts_with("HSK Toast ") || title.starts_with("Tray menu")
+}
+
+fn hwnd_is_modal_dialog(hwnd: HWND) -> bool {
+    let ex = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+    ex & WS_EX_DLGMODALFRAME.0 != 0
+}
+
+fn visible_app_owner(hwnd: HWND) -> bool {
+    hwnd_is_our_gpui(hwnd)
+        && unsafe { IsWindowVisible(hwnd) }.as_bool()
+        && !unsafe { IsIconic(hwnd) }.as_bool()
+        && !hwnd_is_modal_dialog(hwnd)
+        && !is_transient_owner_title(&hwnd_title(hwnd))
+}
+
+fn visible_enabled_owner(hwnd: HWND) -> bool {
+    visible_app_owner(hwnd) && unsafe { IsWindowEnabled(hwnd) }.as_bool()
+}
+
+fn first_visible_owner() -> Option<HWND> {
+    const PREFERRED: [&str; 2] = ["Maintenance checklist", "Commands - Harrix Swiss Knife"];
+    for title in PREFERRED {
+        if let Some(hwnd) = gpui_hwnd_for_title(title) {
+            if visible_enabled_owner(hwnd) {
+                return Some(hwnd);
+            }
+        }
+    }
+    let mut found = None;
+    each_gpui_hwnd(|hwnd| {
+        if found.is_none() && visible_enabled_owner(hwnd) {
+            found = Some(hwnd);
+        }
+    });
+    found
+}
+
+/// Make a GPUI owner window active so the next `WindowKind::Dialog` can parent to it.
+///
+/// GPUI Windows uses `GetActiveWindow()` as the dialog owner. After a toast or a
+/// tray action that window may be missing, so fall back to Maintenance, Commands,
+/// or another visible app window.
+pub fn ensure_dialog_owner() {
+    let active = unsafe { GetActiveWindow() };
+    if visible_enabled_owner(active) {
+        return;
+    }
+    if let Some(hwnd) = first_visible_owner() {
+        unsafe {
+            let _ = SetActiveWindow(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+/// HWND of the current modal owner after [`ensure_dialog_owner`].
+pub fn dialog_owner_hwnd() -> Option<isize> {
+    ensure_dialog_owner();
+    let active = unsafe { GetActiveWindow() };
+    if visible_enabled_owner(active) {
+        Some(active.0 as isize)
+    } else {
+        first_visible_owner().map(|hwnd| hwnd.0 as isize)
+    }
+}
+
+/// Enable or disable a top-level window by HWND bits.
+pub fn set_hwnd_enabled(hwnd_bits: isize, enabled: bool) -> bool {
+    let hwnd = HWND(hwnd_bits as *mut _);
+    if !hwnd_is_our_gpui(hwnd) {
+        return false;
+    }
+    unsafe { EnableWindow(hwnd, enabled).as_bool() }
+}
+
+fn latest_modal_dialog() -> Option<HWND> {
+    let mut found = None;
+    each_gpui_hwnd(|hwnd| {
+        if hwnd_is_modal_dialog(hwnd) && unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            found = Some(hwnd);
+        }
+    });
+    found
+}
+
+fn resolve_modal_owner(dialog: HWND) -> Option<HWND> {
+    let active = unsafe { GetActiveWindow() };
+    if active != dialog && visible_app_owner(active) {
+        return Some(active);
+    }
+    first_visible_owner()
+        .filter(|hwnd| *hwnd != dialog)
+        .or_else(|| {
+            let mut found = None;
+            each_gpui_hwnd(|hwnd| {
+                if found.is_none() && hwnd != dialog && visible_app_owner(hwnd) {
+                    found = Some(hwnd);
+                }
+            });
+            found
+        })
+}
+
+fn retain_disabled_owner(owner_bits: isize) {
+    let mut counts = DISABLED_OWNERS.lock();
+    let count = counts.entry(owner_bits).or_insert(0);
+    *count += 1;
+    if *count == 1 {
+        let _ = set_hwnd_enabled(owner_bits, false);
+    }
+}
+
+fn release_disabled_owner(owner_bits: isize) {
+    let mut counts = DISABLED_OWNERS.lock();
+    let Some(count) = counts.get_mut(&owner_bits) else {
+        let _ = set_hwnd_enabled(owner_bits, true);
+        return;
+    };
+    *count = count.saturating_sub(1);
+    if *count == 0 {
+        counts.remove(&owner_bits);
+        drop(counts);
+        let _ = set_hwnd_enabled(owner_bits, true);
+        unsafe {
+            let _ = SetForegroundWindow(HWND(owner_bits as *mut _));
+        }
+    }
+}
+
+/// Parent a GPUI `WindowKind::Dialog` to its owner and block that owner until close.
+///
+/// GPUI reads `GetActiveWindow()` while the window is created. A toast can become
+/// that window first, so re-bind after the dialog HWND exists.
+pub fn bind_modal_dialog(dialog_title: &str) {
+    let dialog = gpui_hwnd_for_title(dialog_title).or_else(latest_modal_dialog);
+    let Some(dialog) = dialog else {
+        return;
+    };
+    if !hwnd_is_modal_dialog(dialog) {
+        return;
+    }
+    let Some(owner) = resolve_modal_owner(dialog) else {
+        return;
+    };
+    let owner_bits = owner.0 as isize;
+    let dialog_bits = dialog.0 as isize;
+    unsafe {
+        let _ = SetWindowLongPtrW(dialog, GWLP_HWNDPARENT, owner_bits);
+        let _ = SetForegroundWindow(dialog);
+    }
+    retain_disabled_owner(owner_bits);
+    thread::Builder::new()
+        .name("hsk-modal-owner".into())
+        .spawn(move || {
+            let dialog = HWND(dialog_bits as *mut _);
+            while unsafe { IsWindow(Some(dialog)) }.as_bool() {
+                thread::sleep(Duration::from_millis(50));
+            }
+            release_disabled_owner(owner_bits);
+        })
+        .ok();
 }

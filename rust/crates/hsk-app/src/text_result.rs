@@ -47,18 +47,30 @@ impl ResultView {
                         el.child(div().text_sm().child(self.extra.clone()))
                     })
                     .child(
-                        h_flex().gap_2().child(
-                            Button::new("result-copy")
-                                .primary()
-                                .icon(LucideIcon::ClipboardCopy)
-                                .label("Copy")
-                                .tooltip("Copy")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                                    this.extra = "Copied".into();
-                                    cx.notify();
-                                })),
-                        ),
+                        h_flex()
+                            .gap_2()
+                            .justify_end()
+                            .child(
+                                Button::new("result-copy")
+                                    .icon(LucideIcon::ClipboardCopy)
+                                    .label("Copy")
+                                    .tooltip("Copy")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            copy.clone(),
+                                        ));
+                                        this.extra = "Copied".into();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("result-ok")
+                                    .primary()
+                                    .icon(LucideIcon::CircleCheck)
+                                    .label("OK")
+                                    .tooltip("OK")
+                                    .on_click(|_, window, _| window.remove_window()),
+                            ),
                     ),
             )
     }
@@ -405,7 +417,9 @@ pub fn prompt_text(
 
 /// Show `text` in a result window and copy it to the clipboard.
 pub fn show_text(cx: &mut App, dark: bool, title: &str, text: &str) {
+    crate::console::print_result(text);
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+    crate::toast::show(cx, "Copied to Clipboard", 1600, true);
     let title = title.to_string();
     let body_text = text.to_string();
     let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);

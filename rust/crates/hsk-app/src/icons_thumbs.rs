@@ -104,7 +104,7 @@ fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderI
         px.swap(0, 2);
     }
     let buffer = RgbaImage::from_raw(w, h, rgba)?;
-    Some(Arc::new(RenderImage::new(SmallVec::from_const([Frame::new(
-        buffer,
-    )]))))
+    Some(Arc::new(RenderImage::new(SmallVec::from_const([
+        Frame::new(buffer),
+    ]))))
 }

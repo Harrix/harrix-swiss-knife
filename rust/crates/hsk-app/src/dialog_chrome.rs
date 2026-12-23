@@ -4,6 +4,8 @@
 //! minimize, no maximize, and no full-screen expand. GPUI drops
 //! `WS_THICKFRAME` and `WS_MAXIMIZEBOX` when `is_resizable` is false.
 
+use std::cell::RefCell;
+
 use crate::identity_menu::{div, h_flex};
 use gpui_kit::component::theme::Theme;
 use gpui_kit::component::Icon;
@@ -11,14 +13,39 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
 
-/// Window options for a Python-style fixed dialog.
+thread_local! {
+    static PENDING_CLIENT: RefCell<Option<(String, Size<Pixels>)>> = const { RefCell::new(None) };
+}
+
+/// Window options for a Python-style fixed modal dialog.
 pub fn window_options(bounds: Bounds<Pixels>, title: impl Into<SharedString>) -> WindowOptions {
+    make_modal(nonmodal_window_options(bounds, title))
+}
+
+/// Same chrome as [`window_options`], without modality.
+///
+/// Python keyboard-shortcuts help stays non-modal so the app can be used beside it.
+pub fn nonmodal_window_options(
+    bounds: Bounds<Pixels>,
+    title: impl Into<SharedString>,
+) -> WindowOptions {
+    let title = title.into();
+    PENDING_CLIENT.with(|pending| {
+        *pending.borrow_mut() = Some((title.to_string(), bounds.size));
+    });
     let mut options = gpui_kit::component::TitleBar::window_options();
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
     options.is_resizable = false;
     options.is_minimizable = false;
     options.window_min_size = Some(bounds.size);
     with_title(options, title)
+}
+
+/// Parent the next window to the active owner and block that owner until close.
+pub fn make_modal(mut options: WindowOptions) -> WindowOptions {
+    hsk_win::window_vis::ensure_dialog_owner();
+    options.kind = WindowKind::Dialog;
+    options
 }
 
 /// Put `title` on the HWND so the Windows taskbar shows the window name.
@@ -33,6 +60,23 @@ pub fn with_title(mut options: WindowOptions, title: impl Into<SharedString>) ->
 pub fn apply_taskbar_chrome(window: &mut Window, title: &str) {
     window.set_window_title(title);
     apply_taskbar_icon();
+    hsk_win::window_vis::bind_modal_dialog(title);
+    fit_pending_client_size(window, title);
+}
+
+/// Restore the client size requested by [`window_options`] after GPUI opens the HWND.
+fn fit_pending_client_size(window: &Window, title: &str) {
+    let Some((pending_title, size)) = PENDING_CLIENT.with(|pending| pending.borrow_mut().take())
+    else {
+        return;
+    };
+    if pending_title != title {
+        return;
+    }
+    let scale = window.scale_factor();
+    let client_w = (f32::from(size.width) * scale).round() as i32;
+    let client_h = (f32::from(size.height) * scale).round() as i32;
+    let _ = hsk_win::window_vis::fit_gpui_client_size(title, client_w, client_h);
 }
 
 /// Set the process HSK icon on every open GPUI window.

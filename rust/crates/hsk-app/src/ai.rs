@@ -126,11 +126,7 @@ fn api_key(ai: &Value, provider: &str) -> String {
 }
 
 /// Prompt template from `ai.prompts`, with `{{NAME}}` substitutions.
-pub fn build_prompt(
-    project_root: &Path,
-    key: &str,
-    vars: &[(&str, &str)],
-) -> Result<String> {
+pub fn build_prompt(project_root: &Path, key: &str, vars: &[(&str, &str)]) -> Result<String> {
     let config = load_app_config(project_root).context("config.json")?;
     let template = config
         .get("ai")
@@ -240,7 +236,10 @@ pub fn chat(
     let mut request = config.build();
     if conn.provider == "openrouter" {
         request = request
-            .header("HTTP-Referer", "https://github.com/Harrix/harrix-swiss-knife")
+            .header(
+                "HTTP-Referer",
+                "https://github.com/Harrix/harrix-swiss-knife",
+            )
             .header("X-Title", "Harrix Swiss Knife");
     }
     let mut response = request
@@ -325,6 +324,10 @@ pub fn tsv_rows(text: &str) -> Vec<Vec<String>> {
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with("```"))
-        .map(|line| line.split('\t').map(|cell| cell.trim().to_string()).collect())
+        .map(|line| {
+            line.split('\t')
+                .map(|cell| cell.trim().to_string())
+                .collect()
+        })
         .collect()
 }

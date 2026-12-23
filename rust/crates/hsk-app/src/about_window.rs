@@ -345,10 +345,7 @@ pub fn open_about_window(
     let logo = project_root.join("src/harrix_swiss_knife/assets/logo.svg");
     let open = gpui_kit::open_window(options, cx, move |window, cx| {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
-        window.set_window_title(WINDOW_TITLE);
-        if icon_path.is_file() {
-            let _ = hsk_win::apply_window_icons(Some(icon_path.as_path()));
-        }
+        crate::dialog_chrome::apply_taskbar_chrome(window, WINDOW_TITLE);
         let caption_icon = crate::caption_chrome::caption_icon_path(&icon_path);
         let logo = if logo.is_file() {
             logo

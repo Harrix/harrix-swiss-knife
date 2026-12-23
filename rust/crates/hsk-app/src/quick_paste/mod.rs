@@ -1,6 +1,6 @@
 //! GPUI Quick paste — Python `apps/snippets` overlay.
 
-mod db;
+pub(crate) mod db;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -536,20 +536,32 @@ impl QuickPasteView {
         let root = self.project_root.clone();
         self.status = "Picking emoji…".into();
         cx.notify();
+        let (cancel, toast) = crate::toast::begin_http(cx, "Picking emoji…");
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let conn = crate::ai::connection(&root, false)?;
-                    let prompt = crate::ai::build_prompt(
-                        &root,
-                        "snippets_emoji_suggest",
-                        &[("QUERY", &query)],
-                    )?;
-                    crate::ai::chat(&conn, &prompt, &[], None, None)
+                    crate::job_cancel::install(&job_cancel);
+                    let result = {
+                        let conn = crate::ai::connection(&root, false)?;
+                        let prompt = crate::ai::build_prompt(
+                            &root,
+                            "snippets_emoji_suggest",
+                            &[("QUERY", &query)],
+                        )?;
+                        crate::ai::chat(&conn, &prompt, &[], None, None)
+                    };
+                    crate::job_cancel::clear();
+                    result
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 match result {
                     Ok(text) => {
                         this.ai_emoji = parse_emoji_response(&text);

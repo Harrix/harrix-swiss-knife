@@ -44,26 +44,41 @@ pub fn run_paths(
         return;
     }
     let action = action_id.to_string();
+    let toast_label = if image_paths.len() > 1 {
+        format!("Recognizing {} images…", image_paths.len())
+    } else {
+        "Working with AI…".into()
+    };
+    let (cancel, toast) = crate::toast::begin_http(cx, &toast_label);
     cx.spawn(async move |cx| {
         let root = project_root.clone();
         let paths = image_paths.clone();
         let action_for_job = action.clone();
         let note_for_job = note.clone();
+        let job_cancel = cancel.clone();
         let outcome = cx
             .background_executor()
             .spawn(async move {
-                execute_many(
+                crate::job_cancel::install(&job_cancel);
+                let outcome = execute_many(
                     &root,
                     &action_for_job,
                     &paths,
                     note_for_job.as_deref(),
                     ask_note,
-                )
+                );
+                crate::job_cancel::clear();
+                outcome
             })
             .await;
-        let _ = cx.update(|cx| match outcome {
-            Ok((title, text)) => text_result::show_text(cx, dark, &title, &text),
-            Err(err) => text_result::show_text(cx, dark, "AI error", &format!("{err:#}")),
+        let _ = cx.update(|cx| {
+            if crate::toast::finish_http(cx, toast, &cancel) {
+                return;
+            }
+            match outcome {
+                Ok((title, text)) => text_result::show_text(cx, dark, &title, &text),
+                Err(err) => text_result::show_text(cx, dark, "AI error", &format!("{err:#}")),
+            }
         });
     })
     .detach();
@@ -169,7 +184,7 @@ fn execute(
     }
 }
 
-fn ocr_text_to_markdown(text: &str) -> String {
+pub(crate) fn ocr_text_to_markdown(text: &str) -> String {
     let paragraphs: Vec<&str> = text
         .split('\n')
         .map(str::trim)

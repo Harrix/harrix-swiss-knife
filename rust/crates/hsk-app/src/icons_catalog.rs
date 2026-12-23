@@ -24,7 +24,8 @@ const VIEW_MODES: &[(&str, &str)] = &[
 /// Load the startup icons library and return a GPUI snapshot.
 pub fn bootstrap(project_root: &Path) -> IconsSnapshot {
     match resolve_startup(project_root) {
-        Some(path) => open_folder(project_root, &path).unwrap_or_else(|err| empty_snapshot(project_root, &err.to_string())),
+        Some(path) => open_folder(project_root, &path)
+            .unwrap_or_else(|err| empty_snapshot(project_root, &err.to_string())),
         None => empty_snapshot(project_root, "No icons folder configured. Use Open folder…"),
     }
 }
@@ -48,7 +49,10 @@ pub fn set_pref(project_root: &Path, key: &str, value: Value) -> Result<IconsSna
     let config_path = config_path(project_root);
     match key {
         "icon_size" => {
-            let size = value.as_u64().unwrap_or(ICON_SIZE_DEFAULT as u64).clamp(64, 256);
+            let size = value
+                .as_u64()
+                .unwrap_or(ICON_SIZE_DEFAULT as u64)
+                .clamp(64, 256);
             let mut sizes = temp_object(project_root, "vector_icons_icon_sizes");
             sizes.insert(folder_key(&root), json!(size));
             let _ = harrix_rslib::dev::config_update_value(
@@ -277,10 +281,18 @@ fn delete_flat_family(root: &Path, family: &RawFamily) -> Result<()> {
 
 fn delete_note_family(root: &Path, family: &RawFamily) -> Result<()> {
     let folder = family.folder.trim().replace('\\', "/");
-    if folder.is_empty() || folder == "." || folder == "icons" || Path::new(&folder).components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+    if folder.is_empty()
+        || folder == "."
+        || folder == "icons"
+        || Path::new(&folder)
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
         anyhow::bail!("Refusing to delete unsafe folder `{}`", family.folder);
     }
-    let note_dir = (root.join(&folder)).canonicalize().unwrap_or_else(|_| root.join(&folder));
+    let note_dir = (root.join(&folder))
+        .canonicalize()
+        .unwrap_or_else(|_| root.join(&folder));
     let icons_root = (root.join("icons"))
         .canonicalize()
         .unwrap_or_else(|_| root.join("icons"));
@@ -475,7 +487,10 @@ fn snapshot(project_root: &Path, root: &Path) -> Result<IconsSnapshot> {
     let favorites = favorites_for(project_root, root);
     let pinned = pinned_paths(project_root);
     let root_key = folder_key(root);
-    let families: Vec<IconFamily> = catalog.iter().map(|family| family_payload(family, root)).collect();
+    let families: Vec<IconFamily> = catalog
+        .iter()
+        .map(|family| family_payload(family, root))
+        .collect();
     let grid = build_grid(&catalog, root, &view_mode);
     let mut categories = BTreeSet::new();
     let mut folders = BTreeSet::new();
@@ -567,12 +582,28 @@ fn family_from_json(item: &Value) -> RawFamily {
         .unwrap_or_default();
     RawFamily {
         id: item.get("id").and_then(Value::as_str).unwrap_or("").into(),
-        title: item.get("title").and_then(Value::as_str).unwrap_or("").into(),
+        title: item
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .into(),
         categories: string_list(item.get("categories")),
         tags: string_list(item.get("tags")),
-        folder: item.get("folder").and_then(Value::as_str).unwrap_or("").into(),
-        featured: item.get("featured").and_then(Value::as_str).unwrap_or("").into(),
-        date: item.get("date").and_then(Value::as_str).unwrap_or("").into(),
+        folder: item
+            .get("folder")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .into(),
+        featured: item
+            .get("featured")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .into(),
+        date: item
+            .get("date")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .into(),
         variants,
     }
 }
@@ -583,7 +614,8 @@ fn scan_flat(root: &Path) -> Result<Vec<RawFamily>> {
     if files.is_empty() {
         anyhow::bail!("No SVG/AI/PDF/EPS icons found in {}", root.display());
     }
-    let mut groups: std::collections::BTreeMap<String, Vec<PathBuf>> = std::collections::BTreeMap::new();
+    let mut groups: std::collections::BTreeMap<String, Vec<PathBuf>> =
+        std::collections::BTreeMap::new();
     for path in files {
         let rel = path.strip_prefix(root).unwrap_or(&path);
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
@@ -592,7 +624,10 @@ fn scan_flat(root: &Path) -> Result<Vec<RawFamily>> {
         } else {
             stem.to_string()
         };
-        let parent = rel.parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        let parent = rel
+            .parent()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
         let id = if parent.is_empty() || parent == "." {
             family
         } else {
@@ -646,7 +681,11 @@ fn scan_flat(root: &Path) -> Result<Vec<RawFamily>> {
                             .to_string_lossy()
                             .replace('\\', "/")
                     };
-                    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+                    let name = path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_string();
                     (file, name)
                 })
                 .collect(),
@@ -743,7 +782,10 @@ fn create_note_from_source(root: &Path, family_id: &str, source: &Path) -> Resul
     if !md_path.is_file() {
         write_note_markdown(&md_path, family_id, &featured)?;
     }
-    append_icon_to_note(&md_path, dest_img.file_name().and_then(|n| n.to_str()).unwrap_or(""))?;
+    append_icon_to_note(
+        &md_path,
+        dest_img.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+    )?;
     Ok(note_dir)
 }
 
@@ -1051,7 +1093,15 @@ fn iter_note_dirs(icons_dir: &Path) -> Vec<PathBuf> {
                 .to_ascii_lowercase();
             if matches!(
                 name.as_str(),
-                ".git" | ".hg" | ".svn" | "__pycache__" | "node_modules" | ".venv" | "venv" | "img" | "files"
+                ".git"
+                    | ".hg"
+                    | ".svn"
+                    | "__pycache__"
+                    | "node_modules"
+                    | ".venv"
+                    | "venv"
+                    | "img"
+                    | "files"
             ) {
                 continue;
             }
@@ -1138,7 +1188,10 @@ fn collect_flat(dir: &Path, out: &mut Vec<PathBuf>) {
             continue;
         }
         if matches!(
-            path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
+            path.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .as_deref(),
             Some("svg" | "ai" | "pdf" | "eps")
         ) {
             out.push(path);
@@ -1268,7 +1321,11 @@ fn available_modes(families: &[RawFamily]) -> Vec<String> {
 
 fn classify(stem: &str) -> String {
     let text = stem.to_ascii_lowercase();
-    if let Some(rest) = text.split("_line-").nth(1).or_else(|| text.split("-line-").nth(1)) {
+    if let Some(rest) = text
+        .split("_line-")
+        .nth(1)
+        .or_else(|| text.split("-line-").nth(1))
+    {
         let digits: String = rest.chars().take_while(|ch| ch.is_ascii_digit()).collect();
         if !digits.is_empty() {
             return format!("line-{digits}");
@@ -1276,7 +1333,11 @@ fn classify(stem: &str) -> String {
     }
     for color in ["white", "black", "gray", "grey"] {
         if text.split(['_', '-']).any(|part| part == color) {
-            return if color == "grey" { "gray".into() } else { color.into() };
+            return if color == "grey" {
+                "gray".into()
+            } else {
+                color.into()
+            };
         }
     }
     "color".into()
@@ -1366,7 +1427,9 @@ fn resolve_startup(project_root: &Path) -> Option<PathBuf> {
             return Some(candidate);
         }
     }
-    pinned_paths(project_root).into_iter().find(|path| path.is_dir())
+    pinned_paths(project_root)
+        .into_iter()
+        .find(|path| path.is_dir())
 }
 
 fn last_folder(project_root: &Path) -> Option<PathBuf> {
@@ -1378,7 +1441,12 @@ fn last_folder(project_root: &Path) -> Option<PathBuf> {
 fn remember_folder(project_root: &Path, root: &Path) {
     let config = config_path(project_root);
     let key = folder_key(root);
-    let _ = harrix_rslib::dev::config_update_value("vector_icons_last_folder", json!(key), &config, true);
+    let _ = harrix_rslib::dev::config_update_value(
+        "vector_icons_last_folder",
+        json!(key),
+        &config,
+        true,
+    );
     let mut recent = recent_folders(project_root);
     recent.retain(|item| item != &key);
     recent.insert(0, key);
@@ -1423,7 +1491,10 @@ fn pinned_paths(project_root: &Path) -> Vec<PathBuf> {
     let Some(config) = crate::config::load_app_config(project_root) else {
         return Vec::new();
     };
-    if let Some(list) = config.get("path_vector_icons_pinned").and_then(Value::as_array) {
+    if let Some(list) = config
+        .get("path_vector_icons_pinned")
+        .and_then(Value::as_array)
+    {
         return list
             .iter()
             .filter_map(Value::as_str)
@@ -1512,7 +1583,12 @@ fn temp_object(project_root: &Path, key: &str) -> serde_json::Map<String, Value>
 
 fn temp_string(project_root: &Path, key: &str, fallback: &str) -> String {
     temp_config(project_root)
-        .and_then(|config| config.get(key).and_then(Value::as_str).map(ToOwned::to_owned))
+        .and_then(|config| {
+            config
+                .get(key)
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+        })
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| fallback.to_string())
 }

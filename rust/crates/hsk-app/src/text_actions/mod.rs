@@ -93,34 +93,46 @@ fn start_clipboard_fix(cx: &mut App, root: PathBuf, dark: bool) {
         );
         return;
     }
+    let (cancel, toast) = crate::toast::begin_http(cx, "Fix text with AI…");
     cx.spawn(async move |cx| {
         let root_job = root.clone();
+        let job_cancel = cancel.clone();
         let result = cx
             .background_executor()
-            .spawn(async move { complete_text(&root_job, "text_fix_ru_clipboard", &input) })
+            .spawn(async move {
+                crate::job_cancel::install(&job_cancel);
+                let result = complete_text(&root_job, "text_fix_ru_clipboard", &input);
+                crate::job_cancel::clear();
+                result
+            })
             .await;
-        let _ = cx.update(|cx| match result {
-            Ok(text) if !text.trim().is_empty() => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-                show_now(
+        let _ = cx.update(|cx| {
+            if crate::toast::finish_http(cx, toast, &cancel) {
+                return;
+            }
+            match result {
+                Ok(text) if !text.trim().is_empty() => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    show_now(
+                        cx,
+                        dark,
+                        "Fix text with AI from clipboard",
+                        "✅ Fixed text copied to clipboard.",
+                    );
+                }
+                Ok(_) => show_now(
                     cx,
                     dark,
                     "Fix text with AI from clipboard",
-                    "✅ Fixed text copied to clipboard.",
-                );
+                    "❌ BotHub error: empty response.",
+                ),
+                Err(err) => show_now(
+                    cx,
+                    dark,
+                    "Fix text with AI from clipboard",
+                    &format!("❌ {err}"),
+                ),
             }
-            Ok(_) => show_now(
-                cx,
-                dark,
-                "Fix text with AI from clipboard",
-                "❌ BotHub error: empty response.",
-            ),
-            Err(err) => show_now(
-                cx,
-                dark,
-                "Fix text with AI from clipboard",
-                &format!("❌ {err}"),
-            ),
         });
     })
     .detach();
@@ -139,22 +151,33 @@ fn start_word_forms(cx: &mut App, root: PathBuf, dark: bool) {
                 show_now(cx, dark, "Word forms", "❌ Word is empty.");
                 return;
             }
+            let (cancel, toast) = crate::toast::begin_http(cx, "Word forms…");
             cx.spawn(async move |cx| {
             let root_job = root.clone();
             let lemma = word.clone();
+            let job_cancel = cancel.clone();
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let prompt = crate::ai::build_prompt(
-                        &root_job,
-                        "russian_word_forms",
-                        &[("WORD", lemma.as_str())],
-                    )
-                    .map_err(|err| err.to_string())?;
-                    crate::ai::ask(&root_job, &prompt, &[], None).map_err(|err| format!("{err:#}"))
+                    crate::job_cancel::install(&job_cancel);
+                    let result = {
+                        let prompt = crate::ai::build_prompt(
+                            &root_job,
+                            "russian_word_forms",
+                            &[("WORD", lemma.as_str())],
+                        )
+                        .map_err(|err| err.to_string())?;
+                        crate::ai::ask(&root_job, &prompt, &[], None).map_err(|err| format!("{err:#}"))
+                    };
+                    crate::job_cancel::clear();
+                    result
                 })
                 .await;
-            let _ = cx.update(|cx| match result {
+            let _ = cx.update(|cx| {
+            if crate::toast::finish_http(cx, toast, &cancel) {
+                return;
+            }
+            match result {
                 Ok(response) => {
                     let forms = word_forms::parse_russian_word_forms(&response, &word);
                     if forms.is_empty() {
@@ -191,6 +214,7 @@ fn start_word_forms(cx: &mut App, root: PathBuf, dark: bool) {
                     "Add word forms with AI…",
                     &format!("❌ {err}"),
                 ),
+            }
             });
         })
         .detach();
@@ -260,20 +284,32 @@ fn process_speech(
     audio_path: PathBuf,
     mime_type: String,
 ) {
+    let (cancel, toast) = crate::toast::begin_http(cx, "Speech to text…");
     cx.spawn(async move |cx| {
         let root_job = root.clone();
         let path = audio_path.clone();
         let mime = mime_type.clone();
+        let job_cancel = cancel.clone();
         let result = cx
             .background_executor()
-            .spawn(async move { transcribe_then_fix(&root_job, &path, &mime) })
+            .spawn(async move {
+                crate::job_cancel::install(&job_cancel);
+                let result = transcribe_then_fix(&root_job, &path, &mime);
+                crate::job_cancel::clear();
+                result
+            })
             .await;
-        let _ = cx.update(|cx| match result {
-            Ok(text) => {
-                pending::clear(&store);
-                show_speech_result(cx, root, dark, text);
+        let _ = cx.update(|cx| {
+            if crate::toast::finish_http(cx, toast, &cancel) {
+                return;
             }
-            Err(err) => handle_speech_failure(cx, root, dark, store, &err),
+            match result {
+                Ok(text) => {
+                    pending::clear(&store);
+                    show_speech_result(cx, root, dark, text);
+                }
+                Err(err) => handle_speech_failure(cx, root, dark, store, &err),
+            }
         });
     })
     .detach();
@@ -350,74 +386,84 @@ fn run_text_job(
     noninteractive: bool,
 ) {
     let input = text.clone();
+    let (cancel, toast) = crate::toast::begin_http(cx, "Working with AI…");
     cx.spawn(async move |cx| {
         let root_job = root.clone();
         let job_kind = job.clone();
+        let job_cancel = cancel.clone();
         let result = cx
             .background_executor()
             .spawn(async move {
+                crate::job_cancel::install(&job_cancel);
                 let key = match job_kind {
                     TextJob::Fix => "text_fix_ru",
                     TextJob::Rewrite => "text_rewrite_ru",
                 };
-                complete_text(&root_job, key, &input)
+                let result = complete_text(&root_job, key, &input);
+                crate::job_cancel::clear();
+                result
             })
             .await;
-        let _ = cx.update(|cx| match result {
-            Ok(out) if !out.trim().is_empty() => {
-                cx.write_to_clipboard(ClipboardItem::new_string(out.clone()));
-                let (title, rerun) = match job {
-                    TextJob::Fix => {
-                        if noninteractive {
-                            ("Fixed text (copied to clipboard)", "Fix again")
-                        } else {
-                            ("Fixed text diff (Before/After)", "Fix again")
-                        }
-                    }
-                    TextJob::Rewrite => {
-                        if noninteractive {
-                            ("Rewritten text (copied to clipboard)", "Rewrite again")
-                        } else {
-                            ("Rewritten text diff (Before/After)", "Rewrite again")
-                        }
-                    }
-                };
-                let before = if noninteractive {
-                    None
-                } else {
-                    Some(text.clone())
-                };
-                show_result(
-                    cx,
-                    dark,
-                    title,
-                    before,
-                    out,
-                    ResultButtons {
-                        rerun_label: Some(rerun.into()),
-                        rewrite: false,
-                        ask_ai: false,
-                        translate: false,
-                    },
-                    {
-                        let root = root.clone();
-                        let job = job.clone();
-                        move |cx, action, current| match action {
-                            ResultAction::Rerun => match job {
-                                TextJob::Fix => {
-                                    start_fix(cx, root, dark, Some(current), noninteractive)
-                                }
-                                TextJob::Rewrite => {
-                                    start_rewrite(cx, root, dark, Some(current), noninteractive)
-                                }
-                            },
-                            _ => {}
-                        }
-                    },
-                );
+        let _ = cx.update(|cx| {
+            if crate::toast::finish_http(cx, toast, &cancel) {
+                return;
             }
-            Ok(_) => show_now(cx, dark, "BotHub Error", "Empty response from BotHub."),
-            Err(err) => show_now(cx, dark, "BotHub Error", &format!("❌ {err}")),
+            match result {
+                Ok(out) if !out.trim().is_empty() => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(out.clone()));
+                    let (title, rerun) = match job {
+                        TextJob::Fix => {
+                            if noninteractive {
+                                ("Fixed text (copied to clipboard)", "Fix again")
+                            } else {
+                                ("Fixed text diff (Before/After)", "Fix again")
+                            }
+                        }
+                        TextJob::Rewrite => {
+                            if noninteractive {
+                                ("Rewritten text (copied to clipboard)", "Rewrite again")
+                            } else {
+                                ("Rewritten text diff (Before/After)", "Rewrite again")
+                            }
+                        }
+                    };
+                    let before = if noninteractive {
+                        None
+                    } else {
+                        Some(text.clone())
+                    };
+                    show_result(
+                        cx,
+                        dark,
+                        title,
+                        before,
+                        out,
+                        ResultButtons {
+                            rerun_label: Some(rerun.into()),
+                            rewrite: false,
+                            ask_ai: false,
+                            translate: false,
+                        },
+                        {
+                            let root = root.clone();
+                            let job = job.clone();
+                            move |cx, action, current| match action {
+                                ResultAction::Rerun => match job {
+                                    TextJob::Fix => {
+                                        start_fix(cx, root, dark, Some(current), noninteractive)
+                                    }
+                                    TextJob::Rewrite => {
+                                        start_rewrite(cx, root, dark, Some(current), noninteractive)
+                                    }
+                                },
+                                _ => {}
+                            }
+                        },
+                    );
+                }
+                Ok(_) => show_now(cx, dark, "BotHub Error", "Empty response from BotHub."),
+                Err(err) => show_now(cx, dark, "BotHub Error", &format!("❌ {err}")),
+            }
         });
     })
     .detach();
@@ -449,36 +495,48 @@ fn show_speech_result(cx: &mut App, root: PathBuf, dark: bool, text: String) {
 }
 
 fn ask_speech_question(cx: &mut App, root: PathBuf, dark: bool, question: String) {
+    let (cancel, toast) = crate::toast::begin_http(cx, "Asking AI…");
     cx.spawn(async move |cx| {
         let root_job = root.clone();
+        let job_cancel = cancel.clone();
         let result = cx
             .background_executor()
-            .spawn(async move { complete_text(&root_job, "speech_answer", &question) })
+            .spawn(async move {
+                crate::job_cancel::install(&job_cancel);
+                let result = complete_text(&root_job, "speech_answer", &question);
+                crate::job_cancel::clear();
+                result
+            })
             .await;
-        let _ = cx.update(|cx| match result {
-            Ok(answer) if !answer.trim().is_empty() => {
-                cx.write_to_clipboard(ClipboardItem::new_string(answer.clone()));
-                show_result(
-                    cx,
-                    dark,
-                    "Ask AI answer",
-                    None,
-                    answer,
-                    ResultButtons {
-                        rerun_label: Some("Record new".into()),
-                        rewrite: false,
-                        ask_ai: false,
-                        translate: false,
-                    },
-                    move |cx, action, _| {
-                        if matches!(action, ResultAction::Rerun) {
-                            start_speech(cx, root, dark);
-                        }
-                    },
-                );
+        let _ = cx.update(|cx| {
+            if crate::toast::finish_http(cx, toast, &cancel) {
+                return;
             }
-            Ok(_) => show_now(cx, dark, "BotHub Error", "Empty response from BotHub."),
-            Err(err) => show_now(cx, dark, "BotHub Error", &format!("❌ {err}")),
+            match result {
+                Ok(answer) if !answer.trim().is_empty() => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(answer.clone()));
+                    show_result(
+                        cx,
+                        dark,
+                        "Ask AI answer",
+                        None,
+                        answer,
+                        ResultButtons {
+                            rerun_label: Some("Record new".into()),
+                            rewrite: false,
+                            ask_ai: false,
+                            translate: false,
+                        },
+                        move |cx, action, _| {
+                            if matches!(action, ResultAction::Rerun) {
+                                start_speech(cx, root, dark);
+                            }
+                        },
+                    );
+                }
+                Ok(_) => show_now(cx, dark, "BotHub Error", "Empty response from BotHub."),
+                Err(err) => show_now(cx, dark, "BotHub Error", &format!("❌ {err}")),
+            }
         });
     })
     .detach();
@@ -489,47 +547,59 @@ fn translate_speech_text(cx: &mut App, root: PathBuf, dark: bool, original: Stri
     if source.is_empty() {
         return;
     }
+    let (cancel, toast) = crate::toast::begin_http(cx, "Translating…");
     cx.spawn(async move |cx| {
         let root_job = root.clone();
         let text = source.clone();
+        let job_cancel = cancel.clone();
         let result = cx
             .background_executor()
             .spawn(async move {
-                let code = crate::ai::local_language_code(&root_job);
-                let name = crate::ai::local_language_name(&code);
-                let prompt = crate::ai::build_prompt(
-                    &root_job,
-                    "text_translate_to_local",
-                    &[
-                        ("TEXT", text.as_str()),
-                        ("LOCAL_LANGUAGE", name),
-                        ("LOCAL_LANGUAGE_CODE", code.as_str()),
-                    ],
-                )
-                .map_err(|err| err.to_string())?;
-                crate::ai::ask(&root_job, &prompt, &[], None).map_err(|err| format!("{err:#}"))
+                crate::job_cancel::install(&job_cancel);
+                let result = {
+                    let code = crate::ai::local_language_code(&root_job);
+                    let name = crate::ai::local_language_name(&code);
+                    let prompt = crate::ai::build_prompt(
+                        &root_job,
+                        "text_translate_to_local",
+                        &[
+                            ("TEXT", text.as_str()),
+                            ("LOCAL_LANGUAGE", name),
+                            ("LOCAL_LANGUAGE_CODE", code.as_str()),
+                        ],
+                    )
+                    .map_err(|err| err.to_string())?;
+                    crate::ai::ask(&root_job, &prompt, &[], None).map_err(|err| format!("{err:#}"))
+                };
+                crate::job_cancel::clear();
+                result
             })
             .await;
-        let _ = cx.update(|cx| match result {
-            Ok(translation) if !translation.trim().is_empty() => {
-                cx.write_to_clipboard(ClipboardItem::new_string(source.clone()));
-                show_result(
-                    cx,
-                    dark,
-                    "Recognized text + translation",
-                    Some(source),
-                    translation,
-                    ResultButtons {
-                        rerun_label: None,
-                        rewrite: false,
-                        ask_ai: false,
-                        translate: false,
-                    },
-                    |_, _, _| {},
-                );
+        let _ = cx.update(|cx| {
+            if crate::toast::finish_http(cx, toast, &cancel) {
+                return;
             }
-            Ok(_) => show_now(cx, dark, "Translate", "AI returned an empty translation"),
-            Err(err) => show_now(cx, dark, "BotHub Error", &format!("❌ {err}")),
+            match result {
+                Ok(translation) if !translation.trim().is_empty() => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(source.clone()));
+                    show_result(
+                        cx,
+                        dark,
+                        "Recognized text + translation",
+                        Some(source),
+                        translation,
+                        ResultButtons {
+                            rerun_label: None,
+                            rewrite: false,
+                            ask_ai: false,
+                            translate: false,
+                        },
+                        |_, _, _| {},
+                    );
+                }
+                Ok(_) => show_now(cx, dark, "Translate", "AI returned an empty translation"),
+                Err(err) => show_now(cx, dark, "BotHub Error", &format!("❌ {err}")),
+            }
         });
     })
     .detach();

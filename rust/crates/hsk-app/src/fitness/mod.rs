@@ -4734,10 +4734,13 @@ impl FitnessView {
             .format();
         self.status = "Recording voice…".into();
         cx.notify();
+        let (cancel, toast) = crate::toast::begin_http(cx, "Recording voice…");
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
+                    crate::job_cancel::install(&job_cancel);
                     let wav = crate::speech::record_wav(&root, 6)?;
                     let transcript = crate::ai::transcribe(&root, &wav, "audio/wav")?;
                     let prompt = crate::ai::build_prompt(
@@ -4757,10 +4760,17 @@ impl FitnessView {
                             ),
                         ],
                     )?;
-                    crate::ai::ask(&root, &prompt, &[], None)
+                    let outcome = crate::ai::ask(&root, &prompt, &[], None);
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 match outcome {
                     Ok(text) => {
                         let mut added = 0usize;
@@ -4854,25 +4864,37 @@ impl FitnessView {
         self.status = "Generating workout…".into();
         cx.notify();
         let gender_save = gender.clone();
+        let (cancel, toast) = crate::toast::begin_http(cx, "Generating workout…");
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let prompt = crate::ai::build_prompt(
-                        &root,
-                        "fitness_workout_generate",
-                        &[
-                            ("GENDER", &gender),
-                            ("DURATION_MIN", &duration.to_string()),
-                            ("WORKOUT_PREFERENCES", &preferences),
-                            ("EXERCISES", &catalog),
-                            ("RECENT_SETS", &recent),
-                        ],
-                    )?;
-                    crate::ai::ask(&root, &prompt, &[], None)
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let prompt = crate::ai::build_prompt(
+                            &root,
+                            "fitness_workout_generate",
+                            &[
+                                ("GENDER", &gender),
+                                ("DURATION_MIN", &duration.to_string()),
+                                ("WORKOUT_PREFERENCES", &preferences),
+                                ("EXERCISES", &catalog),
+                                ("RECENT_SETS", &recent),
+                            ],
+                        )?;
+                        crate::ai::ask(&root, &prompt, &[], None)
+                    };
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 match outcome {
                     Ok(text) => {
                         let mut title = format!("Workout {}", CivilDate::today().format());

@@ -3074,19 +3074,31 @@ impl FoodView {
         let root = self.project_root.clone();
         self.status = "Looking up calories…".into();
         cx.notify();
+        let (cancel, toast) = crate::toast::begin_http(cx, "Looking up calories…");
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let prompt = crate::ai::build_prompt(
-                        &root,
-                        "food_kcal_lookup",
-                        &[("FOOD_NAME", &name)],
-                    )?;
-                    crate::ai::ask(&root, &prompt, &[], None)
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let prompt = crate::ai::build_prompt(
+                            &root,
+                            "food_kcal_lookup",
+                            &[("FOOD_NAME", &name)],
+                        )?;
+                        crate::ai::ask(&root, &prompt, &[], None)
+                    };
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 match outcome {
                     Ok(text) => {
                         if let Some(row) = crate::ai::tsv_rows(&text).into_iter().next() {
@@ -3171,27 +3183,40 @@ impl FoodView {
         let high = thresholds.medium_high.to_string();
         self.status = format!("Analyzing macros for {day}…");
         cx.notify();
+        let toast_message = format!("Analyzing macros for {day}…");
+        let (cancel, toast) = crate::toast::begin_http(cx, &toast_message);
         cx.spawn(async move |this, cx| {
             let day_for_job = day.clone();
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let prompt = crate::ai::build_prompt(
-                        &root,
-                        "food_day_macros",
-                        &[
-                            ("DATE", &day_for_job),
-                            ("DAY_MENU", &menu),
-                            ("LOCAL_LANGUAGE", &language),
-                            ("KCAL_LOW", &low),
-                            ("KCAL_MEDIUM_LOW", &mid),
-                            ("KCAL_MEDIUM_HIGH", &high),
-                        ],
-                    )?;
-                    crate::ai::ask(&root, &prompt, &[], None)
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let prompt = crate::ai::build_prompt(
+                            &root,
+                            "food_day_macros",
+                            &[
+                                ("DATE", &day_for_job),
+                                ("DAY_MENU", &menu),
+                                ("LOCAL_LANGUAGE", &language),
+                                ("KCAL_LOW", &low),
+                                ("KCAL_MEDIUM_LOW", &mid),
+                                ("KCAL_MEDIUM_HIGH", &high),
+                            ],
+                        )?;
+                        crate::ai::ask(&root, &prompt, &[], None)
+                    };
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 match outcome {
                     Ok(text) => {
                         let nums = parse_macro_numbers(&text);
@@ -3278,55 +3303,78 @@ impl FoodView {
                 Vec::new()
             };
             let clipboard_image = clipboard.clone();
+            let toast_label = if voice {
+                "Recording voice…"
+            } else {
+                "Add with AI…"
+            };
+            let Ok((cancel, toast)) =
+                this.update(cx, |_, cx| crate::toast::begin_http(cx, toast_label))
+            else {
+                return;
+            };
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let raw = if voice {
-                        let wav = crate::speech::record_wav(&root, 6)?;
-                        crate::ai::transcribe(&root, &wav, "audio/wav")?
-                    } else {
-                        String::new()
-                    };
-                    let mut images = Vec::new();
-                    if let Some(image) = clipboard_image {
-                        images.push(image);
-                    }
-                    for path in paths {
-                        if let Ok(bytes) = std::fs::read(path) {
-                            images.push((bytes, "image/png".into()));
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let raw = if voice {
+                            let wav = crate::speech::record_wav(&root, 6)?;
+                            crate::ai::transcribe(&root, &wav, "audio/wav")?
+                        } else {
+                            String::new()
+                        };
+                        let mut images = Vec::new();
+                        if let Some(image) = clipboard_image {
+                            images.push(image);
                         }
-                    }
-                    let key = if voice {
-                        "food_voice_log_to_tsv"
-                    } else {
-                        "food_log_to_tsv"
+                        for path in paths {
+                            if let Ok(bytes) = std::fs::read(path) {
+                                images.push((bytes, "image/png".into()));
+                            }
+                        }
+                        let key = if voice {
+                            "food_voice_log_to_tsv"
+                        } else {
+                            "food_log_to_tsv"
+                        };
+                        let prompt = crate::ai::build_prompt(&root, key, &[("RAW_DATA", &raw)])?;
+                        crate::ai::ask(&root, &prompt, &images, None)
                     };
-                    let prompt = crate::ai::build_prompt(&root, key, &[("RAW_DATA", &raw)])?;
-                    crate::ai::ask(&root, &prompt, &images, None)
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| match outcome {
-                Ok(text) => {
-                    let view = cx.entity();
-                    let dark = this.dark;
-                    crate::text_result::prompt_text(
-                        cx,
-                        dark,
-                        "Review food rows",
-                        &text,
-                        move |cx, edited| {
-                            let _ = view.update(cx, |this, cx| {
-                                let added = this.apply_food_tsv(&date, &edited);
-                                this.status = format!("Added {added} food rows");
-                                this.reload_all(cx);
-                                cx.notify();
-                            });
-                        },
-                    );
-                }
-                Err(err) => {
-                    this.status = format!("Food AI failed: {err:#}");
+            let _ = this.update(cx, |this, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
                     cx.notify();
+                    return;
+                }
+                match outcome {
+                    Ok(text) => {
+                        let view = cx.entity();
+                        let dark = this.dark;
+                        crate::text_result::prompt_text(
+                            cx,
+                            dark,
+                            "Review food rows",
+                            &text,
+                            move |cx, edited| {
+                                let _ = view.update(cx, |this, cx| {
+                                    let added = this.apply_food_tsv(&date, &edited);
+                                    this.status = format!("Added {added} food rows");
+                                    this.reload_all(cx);
+                                    cx.notify();
+                                });
+                            },
+                        );
+                    }
+                    Err(err) => {
+                        this.status = format!("Food AI failed: {err:#}");
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -3342,37 +3390,51 @@ impl FoodView {
         let date = self.entry_date.format();
         self.status = "Add with AI…".into();
         cx.notify();
+        let (cancel, toast) = crate::toast::begin_http(cx, "Add with AI…");
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let prompt =
-                        crate::ai::build_prompt(&root, "food_log_to_tsv", &[("RAW_DATA", "")])?;
-                    crate::ai::ask(&root, &prompt, &images, None)
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let prompt =
+                            crate::ai::build_prompt(&root, "food_log_to_tsv", &[("RAW_DATA", "")])?;
+                        crate::ai::ask(&root, &prompt, &images, None)
+                    };
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| match outcome {
-                Ok(text) => {
-                    let view = cx.entity();
-                    let dark = this.dark;
-                    crate::text_result::prompt_text(
-                        cx,
-                        dark,
-                        "Review food rows",
-                        &text,
-                        move |cx, edited| {
-                            let _ = view.update(cx, |this, cx| {
-                                let added = this.apply_food_tsv(&date, &edited);
-                                this.status = format!("Added {added} food rows");
-                                this.reload_all(cx);
-                                cx.notify();
-                            });
-                        },
-                    );
-                }
-                Err(err) => {
-                    this.status = format!("Food AI failed: {err:#}");
+            let _ = this.update(cx, |this, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
                     cx.notify();
+                    return;
+                }
+                match outcome {
+                    Ok(text) => {
+                        let view = cx.entity();
+                        let dark = this.dark;
+                        crate::text_result::prompt_text(
+                            cx,
+                            dark,
+                            "Review food rows",
+                            &text,
+                            move |cx, edited| {
+                                let _ = view.update(cx, |this, cx| {
+                                    let added = this.apply_food_tsv(&date, &edited);
+                                    this.status = format!("Added {added} food rows");
+                                    this.reload_all(cx);
+                                    cx.notify();
+                                });
+                            },
+                        );
+                    }
+                    Err(err) => {
+                        this.status = format!("Food AI failed: {err:#}");
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -3426,19 +3488,31 @@ impl FoodView {
         let joined = names.join("\n");
         self.status = "Translating food names…".into();
         cx.notify();
+        let (cancel, toast) = crate::toast::begin_http(cx, "Translating food names…");
         cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let prompt = crate::ai::build_prompt(
-                        &root,
-                        "food_log_translate_names",
-                        &[("FOOD_NAMES", &joined)],
-                    )?;
-                    crate::ai::ask(&root, &prompt, &[], None)
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let prompt = crate::ai::build_prompt(
+                            &root,
+                            "food_log_translate_names",
+                            &[("FOOD_NAMES", &joined)],
+                        )?;
+                        crate::ai::ask(&root, &prompt, &[], None)
+                    };
+                    crate::job_cancel::clear();
+                    outcome
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
                 match outcome {
                     Ok(text) => {
                         if let Some(db) = this.db.as_ref() {

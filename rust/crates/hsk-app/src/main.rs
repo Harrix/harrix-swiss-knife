@@ -13,6 +13,7 @@ mod catalog;
 mod clipboard_image;
 mod commands_window;
 mod config;
+mod console;
 mod dev;
 mod dialog_chrome;
 mod field_chrome;
@@ -35,6 +36,7 @@ mod identity_menu;
 mod image_actions;
 mod images;
 mod ipc;
+mod job_cancel;
 mod maintenance;
 mod markdown;
 mod markdown_choice;
@@ -59,6 +61,7 @@ mod table_export;
 mod table_list;
 mod text_actions;
 mod text_result;
+mod toast;
 mod tooltip;
 mod tray_menu;
 mod tray_menu_geom;
@@ -515,6 +518,7 @@ pub(crate) fn show_or_open_maintenance_window(cx: &mut App) {
             })
             .is_ok();
         if activated {
+            crate::console::print_note("✅ Maintenance checklist is already open");
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -535,6 +539,7 @@ pub(crate) fn show_or_open_maintenance_window(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.maintenance_window.lock() = Some(handle);
                 }
+                crate::console::print_note("✅ Maintenance checklist opened");
             });
         }
         Err(err) => eprintln!("failed to open Maintenance checklist: {err:#}"),
@@ -790,9 +795,12 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     if run_native_action(cx, action_id) {
         if crate::bg_jobs::pending() {
             let id = action_id.to_string();
+            let cancelled_before = crate::bg_jobs::cancelled_count();
             cx.spawn(async move |cx| {
                 crate::bg_jobs::wait_idle(cx).await;
-                let _ = cx.update(|cx| record_gui_usage(cx, &id));
+                if crate::bg_jobs::cancelled_count() == cancelled_before {
+                    let _ = cx.update(|cx| record_gui_usage(cx, &id));
+                }
             })
             .detach();
         } else {
@@ -812,15 +820,27 @@ pub(crate) fn run_action_id(cx: &mut App, action_id: &str) {
     let dark = globals.dark();
     let id = action_id.to_string();
     crate::bg_jobs::begin();
+    let cancel = crate::job_cancel::Token::new();
+    let toast = crate::toast::countdown(cx, &id, cancel.clone());
     cx.spawn(async move |cx| {
-        let outcome = std::thread::spawn(move || worker::run_action_once(&root, &id))
-            .join()
-            .unwrap_or_else(|_| Err(anyhow::anyhow!("worker thread panicked")));
-        if let Err(err) = outcome {
-            let _ = cx.update(|cx| {
+        let job_cancel = cancel.clone();
+        let outcome = std::thread::spawn(move || {
+            crate::job_cancel::install(&job_cancel);
+            let outcome = worker::run_action_once(&root, &id);
+            crate::job_cancel::clear();
+            outcome
+        })
+        .join()
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("worker thread panicked")));
+        let _ = cx.update(|cx| {
+            crate::toast::close(cx, toast);
+            if cancel.is_cancelled() {
+                crate::bg_jobs::mark_cancelled();
+                crate::toast::show(cx, "Cancelled", 1800, true);
+            } else if let Err(err) = outcome {
                 crate::text_result::show_text(cx, dark, "Action failed", &format!("{err:#}"));
-            });
-        }
+            }
+        });
         crate::bg_jobs::end();
     })
     .detach();
@@ -844,6 +864,7 @@ fn run() -> Result<()> {
     };
     std::mem::forget(_mutex);
 
+    console::enable_utf8();
     let project_root = find_project_root()?;
     let catalog = native_catalog::load(&project_root);
     let prefs = native_prefs::load(&project_root);

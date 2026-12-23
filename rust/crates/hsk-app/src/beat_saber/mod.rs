@@ -520,10 +520,31 @@ impl BeatSaberView {
         cx.notify();
         let root = self.project_root.clone();
         let db_path = self.db.path.clone();
+        let cover_job = label.contains("cover");
+        let (cancel, toast) = if cover_job {
+            crate::toast::begin_progress(cx, label, 0)
+        } else {
+            crate::toast::begin_countdown(cx, label)
+        };
         cx.spawn(async move |this, cx| {
-            let message = cx.background_spawn(async move { job(root, db_path) }).await;
+            let job_cancel = cancel.clone();
+            let message = cx
+                .background_spawn(async move {
+                    crate::job_cancel::install(&job_cancel);
+                    let message = job(root, db_path);
+                    crate::job_cancel::clear();
+                    message
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
+                crate::toast::close(cx, toast);
                 this.busy = false;
+                if cancel.is_cancelled() || message == "Command cancelled" {
+                    this.status = "Cancelled".into();
+                    crate::toast::show(cx, "Cancelled", 1800, true);
+                    cx.notify();
+                    return;
+                }
                 this.status = message;
                 this.reload_all();
                 cx.notify();

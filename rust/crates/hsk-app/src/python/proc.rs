@@ -73,6 +73,17 @@ pub fn run_argv(
                     text: combine(&stdout, &stderr),
                 };
             }
+            Ok(None) if crate::job_cancel::cancelled() => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = join_pipe(stdout_handle);
+                let _ = join_pipe(stderr_handle);
+                return CmdOut {
+                    ok: false,
+                    code: -1,
+                    text: "Command cancelled".into(),
+                };
+            }
             Ok(None) if start.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
