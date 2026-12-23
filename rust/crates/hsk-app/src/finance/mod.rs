@@ -1,9 +1,11 @@
 //! GPUI Finance tracker — Python `apps/finance` parity, using gallery Fluent components.
 
+mod catalog;
 mod db;
 mod format;
 mod fx;
 mod icons;
+mod suggest;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -295,6 +297,14 @@ enum TxItem {
     Row(usize),
 }
 
+/// One Month/Year Summary category and its expense lines.
+#[derive(Clone)]
+struct ReportGroup {
+    name: String,
+    total: String,
+    items: Vec<(String, String, String)>,
+}
+
 pub(crate) struct FinanceView {
     caption_icon: PathBuf,
     project_root: PathBuf,
@@ -365,6 +375,18 @@ pub(crate) struct FinanceView {
     report_scroll: ScrollHandle,
     report_headers: Vec<String>,
     report_rows: Vec<Vec<String>>,
+    /// Month/Year Summary groups. Empty for flat reports.
+    report_groups: Vec<ReportGroup>,
+    report_open: HashSet<String>,
+    cell_edit_tx: Option<i64>,
+    cell_edit_col: usize,
+    cell_input: Entity<InputState>,
+    category_hints: Vec<String>,
+    description_hints: Vec<String>,
+    description_pool: Vec<String>,
+    category_history: Vec<(String, String, i64)>,
+    category_filter_override: Option<String>,
+    startup_rates_started: bool,
     description_input: Entity<InputState>,
     amount_input: Entity<InputState>,
     date_input: Entity<InputState>,
@@ -440,6 +462,7 @@ impl FinanceView {
         let two_years_ago = today.add_months(-24);
         let description_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("What did you buy?"));
+        let cell_input = cx.new(|cx| InputState::new(window, cx));
         let amount_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value("100.00")
@@ -586,8 +609,17 @@ impl FinanceView {
         })
         .detach();
         cx.subscribe_in(&description_input, window, |this, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.refresh_entry_hints(cx);
+            }
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.add_transaction(cx);
+            }
+        })
+        .detach();
+        cx.subscribe_in(&cell_input, window, |this, _, event, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.commit_cell_edit(cx);
             }
         })
         .detach();
@@ -695,6 +727,17 @@ impl FinanceView {
             report_scroll: ScrollHandle::new(),
             report_headers: Vec::new(),
             report_rows: Vec::new(),
+            report_groups: Vec::new(),
+            report_open: HashSet::new(),
+            cell_edit_tx: None,
+            cell_edit_col: 0,
+            cell_input,
+            category_hints: Vec::new(),
+            description_hints: Vec::new(),
+            description_pool: Vec::new(),
+            category_history: Vec::new(),
+            category_filter_override: None,
+            startup_rates_started: false,
             description_input,
             amount_input,
             date_input,
@@ -791,6 +834,15 @@ impl FinanceView {
                     }
                     let key = event.keystroke.key.as_str();
                     let mods = &event.keystroke.modifiers;
+                    if this.cell_edit_tx.is_some() && key == "escape" {
+                        this.cell_edit_tx = None;
+                        cx.notify();
+                        return;
+                    }
+                    if this.cell_edit_tx.is_some() && key == "enter" {
+                        this.commit_cell_edit(cx);
+                        return;
+                    }
                     if key == "c" && mods.control && !mods.alt && !mods.shift {
                         if this.any_form_input_focused(window, cx) {
                             return;
@@ -809,6 +861,7 @@ impl FinanceView {
         };
         view.bind_tx_scroll(cx);
         view.reload_all(window, cx);
+        view.start_startup_rates(cx);
         view
     }
 
@@ -927,7 +980,9 @@ impl FinanceView {
                 "Income" => Some(1),
                 _ => None,
             },
-            category_name: if category.is_empty() || category == "All categories" {
+            category_name: if let Some(name) = self.category_filter_override.clone() {
+                Some(name)
+            } else if category.is_empty() || category == "All categories" {
                 None
             } else {
                 Some(category)
@@ -987,6 +1042,10 @@ impl FinanceView {
         self.categories = categories;
         self.expense_categories = expense_categories;
         self.income_categories = income_categories;
+        if let Some(db) = self.db.as_ref() {
+            self.description_pool = db.recent_descriptions(400).unwrap_or_default();
+            self.category_history = db.category_history(800).unwrap_or_default();
+        }
         if self.chart_categories.is_empty() {
             for category in &self.categories {
                 self.chart_categories.insert(category.name.clone());
@@ -1509,6 +1568,7 @@ impl FinanceView {
             .unwrap_or("Monthly Summary");
         self.report_headers.clear();
         self.report_rows.clear();
+        self.report_groups.clear();
         if matches!(kind, "Yearly Summary") {
             self.fill_period_expense_report(false);
             return;
@@ -1697,19 +1757,25 @@ impl FinanceView {
         }
         groups.sort_by(|a, b| b.1.total_cmp(&a.1));
         let grand: f64 = groups.iter().map(|group| group.1).sum();
+        self.report_groups.clear();
         for (name, total, mut items) in groups {
             items.sort_by(|a, b| b.2.total_cmp(&a.2));
-            self.report_rows
-                .push(vec![name, money(total), String::new()]);
-            for (date, description, amount) in items {
-                let item = if description.trim().is_empty() {
-                    "—".to_string()
-                } else {
-                    description
-                };
-                self.report_rows
-                    .push(vec![format!("    {item}"), money(amount), date]);
-            }
+            let lines = items
+                .into_iter()
+                .map(|(date, description, amount)| {
+                    let item = if description.trim().is_empty() {
+                        "—".to_string()
+                    } else {
+                        description
+                    };
+                    (item, money(amount), date)
+                })
+                .collect();
+            self.report_groups.push(ReportGroup {
+                name,
+                total: money(total),
+                items: lines,
+            });
         }
         self.report_rows
             .push(vec!["TOTAL".into(), money(grand), String::new()]);
@@ -2679,6 +2745,52 @@ impl FinanceView {
                                 ),
                                 p,
                             ))
+                            .children(self.description_hints.iter().enumerate().map(
+                                |(ix, hint)| {
+                                    let text = hint.clone();
+                                    div()
+                                        .id(format!("fin-desc-hint-{ix}"))
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(p.hover))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.description_input.update(cx, |state, cx| {
+                                                state.set_value(text.clone(), window, cx);
+                                            });
+                                            this.description_hints.clear();
+                                            this.refresh_entry_hints(cx);
+                                        }))
+                                        .child(
+                                            div().text_xs().text_color(p.text).child(hint.clone()),
+                                        )
+                                },
+                            ))
+                            .when(!self.category_hints.is_empty(), |el| {
+                                el.child(h_flex().gap_1().children(
+                                    self.category_hints.iter().enumerate().map(|(ix, hint)| {
+                                        let name = hint.clone();
+                                        div()
+                                            .id(format!("fin-cat-hint-{ix}"))
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .bg(p.selection)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.selected_category = Some(name.clone());
+                                                cx.notify();
+                                            }))
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(p.text)
+                                                    .child(format!("Use {hint}")),
+                                            )
+                                    }),
+                                ))
+                            })
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -3189,17 +3301,113 @@ impl FinanceView {
                 this.selected_tx = Some(id);
                 cx.notify();
             }))
-            .on_mouse_down(MouseButton::Left, {
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    if event.click_count >= 2 {
-                        this.load_tx_into_form(id, window, cx);
-                    }
-                })
-            })
             .context_menu({
+                let category_name = row.category_name.clone();
+                let date = row.date.clone();
+                let description = row.description.clone();
                 move |menu, _, cx| {
                     crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                    let filter_name = category_name.clone();
+                    let form_date = date.clone();
+                    let item_name = description.clone();
                     menu.item(
+                        PopupMenuItem::new("Edit in form")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Pencil))
+                            .on_click({
+                                let view = view.clone();
+                                move |_, window, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.load_tx_into_form(id, window, cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Copy")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::ClipboardCopy))
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.selected_tx = Some(id);
+                                        this.copy_selected_tx(cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Set date")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Calendar))
+                            .on_click({
+                                let view = view.clone();
+                                let form_date = form_date.clone();
+                                move |_, window, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.date_input.update(cx, |state, cx| {
+                                            state.set_value(form_date.clone(), window, cx);
+                                        });
+                                        cx.notify();
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Change transaction date…")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::CalendarDays))
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.selected_tx = Some(id);
+                                        this.change_selected_tx_date(cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Add to Standard Items")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::ListPlus))
+                            .on_click({
+                                let view = view.clone();
+                                let item_name = item_name.clone();
+                                let filter_name = filter_name.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.add_standard_from_tx(&item_name, &filter_name, cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Filter by category")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::ListFilter))
+                            .on_click({
+                                let view = view.clone();
+                                let filter_name = category_name.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.category_filter_override = Some(filter_name.clone());
+                                        this.filter_open = true;
+                                        this.reload_transactions(cx);
+                                        cx.notify();
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Clear filters")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::ListX))
+                            .on_click({
+                                let view = view.clone();
+                                move |_, window, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.clear_tx_filters(window, cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .separator()
+                    .item(
                         PopupMenuItem::new("Save")
                             .icon(crate::app_menu::menu_icon(LucideIcon::Save))
                             .on_click({
@@ -3221,6 +3429,18 @@ impl FinanceView {
                                     let _ = view.update(cx, |this, cx| {
                                         this.selected_tx = Some(id);
                                         this.delete_selected_tx(cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Refresh")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::RefreshCw))
+                            .on_click({
+                                let view = view.clone();
+                                move |_, window, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.reload_all(window, cx);
                                     });
                                 }
                             }),
@@ -3259,16 +3479,7 @@ impl FinanceView {
                     .text_color(p.text_secondary)
                     .child(id.to_string()),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_sm()
-                    .text_color(p.text)
-                    .child(row.description.clone()),
-            )
+            .child(self.tx_edit_cell(id, 0, row.description.clone(), true, p, cx))
             .child(
                 div()
                     .flex_1()
@@ -3279,13 +3490,7 @@ impl FinanceView {
                     .text_color(p.text_secondary)
                     .child(row.description_en.clone()),
             )
-            .child(
-                div()
-                    .w(px(110.))
-                    .text_sm()
-                    .text_color(if row.is_income() { p.success } else { p.text })
-                    .child(amount),
-            )
+            .child(self.tx_edit_cell(id, 1, amount, false, p, cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -3313,15 +3518,7 @@ impl FinanceView {
                     .text_color(p.text)
                     .child(row.currency_code.clone()),
             )
-            .child(
-                div()
-                    .w(px(90.))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_sm()
-                    .text_color(p.text_secondary)
-                    .child(row.tag.clone()),
-            )
+            .child(self.tx_edit_cell(id, 2, row.tag.clone(), false, p, cx))
     }
 
     fn tx_table_header(&self, p: &Palette) -> impl IntoElement {
@@ -3462,6 +3659,69 @@ impl FinanceView {
                                         this.selected_account = Some(account_id);
                                         cx.notify();
                                     }))
+                                    .on_mouse_down(MouseButton::Left, {
+                                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                            if event.click_count >= 2 {
+                                                this.selected_account = Some(account_id);
+                                                this.edit_selected_account(cx);
+                                            }
+                                        })
+                                    })
+                                    .context_menu({
+                                        let view = cx.entity();
+                                        move |menu, _, cx| {
+                                            crate::app_menu::set_menu_dark(
+                                                Theme::global(cx).is_dark(),
+                                            );
+                                            menu.item(
+                                                PopupMenuItem::new("Edit")
+                                                    .icon(crate::app_menu::menu_icon(
+                                                        LucideIcon::Pencil,
+                                                    ))
+                                                    .on_click({
+                                                        let view = view.clone();
+                                                        move |_, _, cx| {
+                                                            let _ = view.update(cx, |this, cx| {
+                                                                this.selected_account =
+                                                                    Some(account_id);
+                                                                this.edit_selected_account(cx);
+                                                            });
+                                                        }
+                                                    }),
+                                            )
+                                            .item(
+                                                PopupMenuItem::new("Add Account")
+                                                    .icon(crate::app_menu::menu_icon(
+                                                        LucideIcon::Plus,
+                                                    ))
+                                                    .on_click({
+                                                        let view = view.clone();
+                                                        move |_, _, cx| {
+                                                            let _ = view.update(cx, |this, cx| {
+                                                                this.add_account_now(cx);
+                                                            });
+                                                        }
+                                                    }),
+                                            )
+                                            .separator()
+                                            .item(
+                                                PopupMenuItem::new("Delete")
+                                                    .icon(crate::app_menu::menu_icon(
+                                                        LucideIcon::Trash,
+                                                    ))
+                                                    .on_click({
+                                                        let view = view.clone();
+                                                        move |_, _, cx| {
+                                                            let _ = view.update(cx, |this, cx| {
+                                                                this.selected_account =
+                                                                    Some(account_id);
+                                                                this.delete_selected_account(cx);
+                                                            });
+                                                        }
+                                                    }),
+                                            )
+                                        }
+                                    })
                                     .bg(band)
                                     .when(selected, |el| {
                                         el.bg(p.selection).border_1().border_color(p.accent)
@@ -3716,6 +3976,51 @@ impl FinanceView {
                                     this.selected_exchange = Some(exchange_id);
                                     cx.notify();
                                 }))
+                                .on_mouse_down(MouseButton::Left, {
+                                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                        if event.click_count >= 2 {
+                                            this.selected_exchange = Some(exchange_id);
+                                            this.edit_selected_exchange(cx);
+                                        }
+                                    })
+                                })
+                                .context_menu({
+                                    let view = cx.entity();
+                                    move |menu, _, cx| {
+                                        crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                                        menu.item(
+                                            PopupMenuItem::new("Edit")
+                                                .icon(crate::app_menu::menu_icon(
+                                                    LucideIcon::Pencil,
+                                                ))
+                                                .on_click({
+                                                    let view = view.clone();
+                                                    move |_, _, cx| {
+                                                        let _ = view.update(cx, |this, cx| {
+                                                            this.selected_exchange =
+                                                                Some(exchange_id);
+                                                            this.edit_selected_exchange(cx);
+                                                        });
+                                                    }
+                                                }),
+                                        )
+                                        .separator()
+                                        .item(
+                                            PopupMenuItem::new("Delete")
+                                                .icon(crate::app_menu::menu_icon(LucideIcon::Trash))
+                                                .on_click({
+                                                    let view = view.clone();
+                                                    move |_, _, cx| {
+                                                        let _ = view.update(cx, |this, cx| {
+                                                            this.selected_exchange =
+                                                                Some(exchange_id);
+                                                            this.delete_selected_exchange(cx);
+                                                        });
+                                                    }
+                                                }),
+                                        )
+                                    }
+                                })
                                 .child(
                                     div()
                                         .w(px(48.))
@@ -4527,6 +4832,7 @@ impl FinanceView {
                         v_flex()
                             .min_w(px((self.report_headers.len().max(1) as f32) * 108.))
                             .child(self.report_table_header(p))
+                            .children(self.report_group_rows(p, cx))
                             .children(self.report_rows.iter().enumerate().map(|(i, row)| {
                                 h_flex()
                                     .id(format!("fin-report-row-{i}"))
@@ -5225,6 +5531,7 @@ impl FinanceView {
             }
         }
         let mut accounts_balance = 0.0;
+        let mut revisions: Vec<(i64, String, i64)> = Vec::new();
         let mut lines = vec![
             format!(
                 "Accounting total (latest rates): {}",
@@ -5253,10 +5560,16 @@ impl FinanceView {
                 format_comma_amount(account.balance_major()),
                 format_amount(minor_to_major(diff, account.subdivision), true, 2)
             ));
-            if diff != 0 {
+            if diff != 0
+                && !revisions
+                    .iter()
+                    .any(|(currency_id, _, _)| *currency_id == account.currency_id)
+            {
+                revisions.push((account.currency_id, account.currency_code.clone(), diff));
                 lines.push(format!(
-                    "Revision not applied automatically for {}",
-                    account.currency_code
+                    "Revision available for {}: {}",
+                    account.currency_code,
+                    format_amount(minor_to_major(diff, account.subdivision), true, 2)
                 ));
             }
         }
@@ -5270,6 +5583,7 @@ impl FinanceView {
         crate::text_result::show_text(cx, self.dark, "Balance check", &lines.join("\n"));
         self.status = "Balance check finished".into();
         cx.notify();
+        self.offer_balance_revisions(revisions, cx);
     }
 
     fn update_rates_now(&mut self, cx: &mut Context<Self>) {
@@ -5653,102 +5967,36 @@ impl FinanceView {
     }
 
     fn show_categories_catalog(&mut self, cx: &mut Context<Self>) {
-        let mut lines = vec!["Expense / income categories".to_string(), String::new()];
-        for category in &self.categories {
-            let kind = if category.category_type == 1 {
-                "Income"
-            } else {
-                "Expense"
-            };
-            lines.push(format!("{kind}: {}", category.name));
-        }
-        lines.push(String::new());
-        lines.push("To add a category, type expense:Name or income:Name.".into());
-        crate::app_menu::show_text_dialog(cx, self.dark, "Categories", &lines.join("\n"));
-        let view = cx.entity();
-        crate::text_result::prompt_text(
-            cx,
-            self.dark,
-            "Add category",
-            "expense:",
-            move |cx, text| {
-                let text = text.trim().to_string();
-                if text.is_empty() || text == "expense:" {
-                    return;
-                }
-                let (kind, name) = if let Some(rest) = text.strip_prefix("income:") {
-                    (1, rest.trim())
-                } else if let Some(rest) = text.strip_prefix("expense:") {
-                    (0, rest.trim())
-                } else {
-                    (0, text.as_str())
-                };
-                if name.is_empty() {
-                    return;
-                }
-                let _ = view.update(cx, |this, cx| {
-                    if let Some(db) = this.db.as_ref() {
-                        let _ = db.add_category(name, kind);
-                        this.categories = db.categories().unwrap_or_default();
-                        this.expense_categories = db.categories_by_type(0).unwrap_or_default();
-                        this.income_categories = db.categories_by_type(1).unwrap_or_default();
-                    }
-                    this.status = format!("Added category {name}");
-                    cx.notify();
-                });
-            },
-        );
+        self.open_catalog_window(catalog::CatalogKind::Categories, cx);
     }
 
     fn show_currencies_catalog(&mut self, cx: &mut Context<Self>) {
-        let mut lines = vec!["Currencies".to_string(), String::new()];
-        for currency in &self.currencies {
-            lines.push(format!(
-                "{}  {}  {}",
-                currency.code, currency.name, currency.symbol
-            ));
-        }
-        lines.push(String::new());
-        lines.push("To add a currency, type CODE;Name;Symbol".into());
-        crate::app_menu::show_text_dialog(cx, self.dark, "Currencies", &lines.join("\n"));
-        let view = cx.entity();
-        crate::text_result::prompt_text(
-            cx,
-            self.dark,
-            "Add currency",
-            "USD;US Dollar;$",
-            move |cx, text| {
-                let parts: Vec<&str> = text.split(';').map(str::trim).collect();
-                if parts.len() < 3 || parts[0].is_empty() {
-                    return;
-                }
-                let _ = view.update(cx, |this, cx| {
-                    if let Some(db) = this.db.as_ref() {
-                        let _ = db.add_currency(parts[0], parts[1], parts[2], 100);
-                        this.currencies = db.currencies().unwrap_or_default();
-                    }
-                    this.status = format!("Added currency {}", parts[0]);
-                    cx.notify();
-                });
-            },
-        );
+        self.open_catalog_window(catalog::CatalogKind::Currencies, cx);
     }
 
     fn show_standard_items(&mut self, cx: &mut Context<Self>) {
-        let rows = self
-            .db
-            .as_ref()
-            .and_then(|db| db.standard_items().ok())
-            .unwrap_or_default();
-        let mut lines = vec!["Standard items".to_string(), String::new()];
-        for (_id, name, name_en, category) in rows {
-            if name_en.is_empty() {
-                lines.push(format!("{name}  ·  {category}"));
-            } else {
-                lines.push(format!("{name}  ({name_en})  ·  {category}"));
-            }
-        }
-        crate::app_menu::show_text_dialog(cx, self.dark, "Standard Items", &lines.join("\n"));
+        self.open_catalog_window(catalog::CatalogKind::StandardItems, cx);
+    }
+
+    fn open_catalog_window(&mut self, kind: catalog::CatalogKind, cx: &mut Context<Self>) {
+        let Some(path) = self.caption_db_path() else {
+            return;
+        };
+        let view = cx.entity().downgrade();
+        let dark = self.dark;
+        let root = self.project_root.clone();
+        catalog::open_catalog(cx, dark, kind, path, root, move |cx| {
+            let _ = view.update(cx, |this, cx| {
+                if let Some(db) = this.db.as_ref() {
+                    this.categories = db.categories().unwrap_or_default();
+                    this.expense_categories = db.categories_by_type(0).unwrap_or_default();
+                    this.income_categories = db.categories_by_type(1).unwrap_or_default();
+                    this.currencies = db.currencies().unwrap_or_default();
+                }
+                this.reload_transactions(cx);
+                cx.notify();
+            });
+        });
     }
 
     fn refresh_accounts(&mut self, cx: &mut Context<Self>) {
@@ -6013,6 +6261,531 @@ impl FinanceView {
                     .with_priority(gpui_kit::base::POPUP_PRIORITY),
                 )
             })
+    }
+
+    fn tx_edit_cell(
+        &self,
+        id: i64,
+        col: usize,
+        text: String,
+        flex: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let editing = self.cell_edit_tx == Some(id) && self.cell_edit_col == col;
+        div()
+            .when(flex, |el| el.flex_1().min_w_0())
+            .when(!flex && col == 1, |el| el.w(px(110.)))
+            .when(!flex && col == 2, |el| el.w(px(90.)))
+            .on_mouse_down(MouseButton::Left, {
+                let text = text.clone();
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if event.click_count >= 2 {
+                        this.begin_cell_edit(id, col, text.clone(), window, cx);
+                        cx.stop_propagation();
+                    }
+                })
+            })
+            .child(if editing {
+                Input::new(&self.cell_input).w_full().into_any_element()
+            } else {
+                div()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(text)
+                    .into_any_element()
+            })
+    }
+
+    fn begin_cell_edit(
+        &mut self,
+        id: i64,
+        col: usize,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_tx = Some(id);
+        self.cell_edit_tx = Some(id);
+        self.cell_edit_col = col;
+        let draft = if col == 1 {
+            text.trim_start_matches(['+', '-']).to_string()
+        } else {
+            text
+        };
+        self.cell_input.update(cx, |state, cx| {
+            state.set_value(draft, window, cx);
+            state.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn commit_cell_edit(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.cell_edit_tx else {
+            return;
+        };
+        let draft = self.cell_input.read(cx).value().to_string();
+        let Some(row) = self.transactions.iter().find(|row| row.id == id).cloned() else {
+            self.cell_edit_tx = None;
+            return;
+        };
+        let mut description = row.description.clone();
+        let mut amount = row.amount_major();
+        let mut tag = row.tag.clone();
+        match self.cell_edit_col {
+            0 => description = draft,
+            1 => {
+                let Some(parsed) = parse_amount(&draft) else {
+                    self.status = "Amount is invalid".into();
+                    cx.notify();
+                    return;
+                };
+                amount = parsed;
+            }
+            _ => tag = draft,
+        }
+        let category_id = self
+            .db
+            .as_ref()
+            .and_then(|db| db.category_id_by_name(&row.category_name).ok().flatten())
+            .unwrap_or(0);
+        if let Some(db) = self.db.as_ref() {
+            match db.update_transaction(
+                id,
+                amount,
+                &description,
+                category_id,
+                row.currency_id,
+                &row.date,
+                &tag,
+            ) {
+                Ok(()) => self.status = "Transaction updated".into(),
+                Err(err) => self.status = format!("Update failed: {err:#}"),
+            }
+        }
+        self.cell_edit_tx = None;
+        self.reload_transactions(cx);
+        self.reload_summaries();
+        cx.notify();
+    }
+
+    fn refresh_entry_hints(&mut self, cx: &mut Context<Self>) {
+        let description = self.description_input.read(cx).value().to_string();
+        self.description_hints =
+            suggest::suggest_descriptions(&description, &self.description_pool);
+        let names: Vec<String> = self
+            .categories
+            .iter()
+            .map(|category| category.name.clone())
+            .collect();
+        self.category_hints =
+            suggest::suggest_categories(&description, &self.category_history, &names);
+        cx.notify();
+    }
+
+    fn clear_tx_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.category_filter_override = None;
+        self.search_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.use_date_filter = false;
+        self.reload_transactions(cx);
+        cx.notify();
+    }
+
+    fn change_selected_tx_date(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_tx else {
+            return;
+        };
+        let current = self
+            .transactions
+            .iter()
+            .find(|row| row.id == id)
+            .map(|row| row.date.clone())
+            .unwrap_or_else(|| CivilDate::today().format());
+        let view = cx.entity();
+        crate::text_result::prompt_text(cx, self.dark, "Change date", &current, move |cx, date| {
+            let date = date.trim().to_string();
+            if CivilDate::parse(&date).is_none() {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                if let Some(db) = this.db.as_ref() {
+                    let _ = db.set_transaction_date(id, &date);
+                }
+                this.reload_transactions(cx);
+                this.reload_summaries();
+                cx.notify();
+            });
+        });
+    }
+
+    fn add_standard_from_tx(&mut self, name: &str, category: &str, cx: &mut Context<Self>) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let Some(category_id) = db.category_id_by_name(category).ok().flatten() else {
+            self.status = "Unknown category".into();
+            cx.notify();
+            return;
+        };
+        match db.add_standard_item(name, category_id) {
+            Ok(()) => self.status = format!("Added standard item {name}"),
+            Err(err) => self.status = format!("Standard item failed: {err:#}"),
+        }
+        cx.notify();
+    }
+
+    fn edit_selected_account(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_account else {
+            self.status = "Select an account".into();
+            cx.notify();
+            return;
+        };
+        let Some(account) = self.accounts.iter().find(|row| row.id == id).cloned() else {
+            return;
+        };
+        let view = cx.entity();
+        catalog::prompt_fields(
+            cx,
+            self.dark,
+            "Edit account",
+            vec![
+                ("Name", account.name.clone()),
+                ("Balance", format_comma_amount(account.balance_major())),
+                ("Currency", account.currency_code.clone()),
+                (
+                    "Liquid (yes/no)",
+                    if account.is_liquid { "yes" } else { "no" }.into(),
+                ),
+                (
+                    "Cash (yes/no)",
+                    if account.is_cash { "yes" } else { "no" }.into(),
+                ),
+            ],
+            move |cx, values| {
+                let _ = view.update(cx, |this, cx| {
+                    this.save_account_fields(id, &values, cx);
+                });
+            },
+        );
+    }
+
+    fn save_account_fields(&mut self, id: i64, values: &[String], cx: &mut Context<Self>) {
+        if values.len() < 5 {
+            return;
+        }
+        let Some(balance) = parse_amount(&values[1]) else {
+            self.status = "Balance is invalid".into();
+            cx.notify();
+            return;
+        };
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let currency_id = db
+            .currency_by_code(values[2].trim())
+            .ok()
+            .flatten()
+            .map(|currency| currency.id)
+            .unwrap_or(self.default_id);
+        let liquid = values[3].trim().eq_ignore_ascii_case("yes");
+        let cash = values[4].trim().eq_ignore_ascii_case("yes");
+        match db.update_account(id, &values[0], balance, currency_id, liquid, cash) {
+            Ok(()) => {
+                self.accounts = db.accounts().unwrap_or_default();
+                self.account_total = db.total_accounts_balance(self.default_id).unwrap_or(0.0);
+                self.status = "Account updated".into();
+            }
+            Err(err) => self.status = format!("Account update failed: {err:#}"),
+        }
+        cx.notify();
+    }
+
+    fn edit_selected_exchange(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_exchange else {
+            self.status = "Select an exchange".into();
+            cx.notify();
+            return;
+        };
+        let Some(row) = self.exchanges.iter().find(|row| row.id == id).cloned() else {
+            return;
+        };
+        let view = cx.entity();
+        catalog::prompt_fields(
+            cx,
+            self.dark,
+            "Edit exchange",
+            vec![
+                ("From", row.from_code.clone()),
+                ("To", row.to_code.clone()),
+                (
+                    "Amount from",
+                    format_amount(
+                        minor_to_major(row.amount_from_minor, row.from_subdivision),
+                        true,
+                        2,
+                    ),
+                ),
+                (
+                    "Amount to",
+                    format_amount(
+                        minor_to_major(row.amount_to_minor, row.to_subdivision),
+                        true,
+                        2,
+                    ),
+                ),
+                ("Rate", format!("{}", row.rate)),
+                (
+                    "Fee",
+                    format_amount(minor_to_major(row.fee_minor, row.from_subdivision), true, 2),
+                ),
+                ("Date", row.date.clone()),
+                ("Description", row.description.clone()),
+            ],
+            move |cx, values| {
+                let _ = view.update(cx, |this, cx| {
+                    this.save_exchange_fields(id, &values, cx);
+                });
+            },
+        );
+    }
+
+    fn save_exchange_fields(&mut self, id: i64, values: &[String], cx: &mut Context<Self>) {
+        if values.len() < 8 {
+            return;
+        }
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let Some(from) = db.currency_by_code(values[0].trim()).ok().flatten() else {
+            self.status = "Unknown from currency".into();
+            cx.notify();
+            return;
+        };
+        let Some(to) = db.currency_by_code(values[1].trim()).ok().flatten() else {
+            self.status = "Unknown to currency".into();
+            cx.notify();
+            return;
+        };
+        let amount_from = parse_amount(&values[2]).unwrap_or(0.0);
+        let amount_to = parse_amount(&values[3]).unwrap_or(0.0);
+        let rate = parse_amount(&values[4]).unwrap_or(0.0);
+        let fee = parse_amount(&values[5]).unwrap_or(0.0);
+        match db.update_exchange(
+            id,
+            from.id,
+            to.id,
+            amount_from,
+            amount_to,
+            rate,
+            fee,
+            values[6].trim(),
+            &values[7],
+        ) {
+            Ok(()) => {
+                self.exchanges = db.exchanges().unwrap_or_default();
+                self.status = "Exchange updated".into();
+            }
+            Err(err) => self.status = format!("Exchange update failed: {err:#}"),
+        }
+        cx.notify();
+    }
+
+    fn report_group_rows(&self, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut rows = Vec::new();
+        for (index, group) in self.report_groups.iter().enumerate() {
+            let open = self.report_open.contains(&group.name);
+            let name = group.name.clone();
+            let marker = if open { "▾" } else { "▸" };
+            rows.push(
+                h_flex()
+                    .id(format!("fin-report-group-{index}"))
+                    .px_2()
+                    .py_1()
+                    .gap_2()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.report_open.insert(name.clone()) {
+                            this.report_open.remove(&name);
+                        }
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .w(px(280.))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(format!("{marker} {}", group.name)),
+                    )
+                    .child(
+                        div()
+                            .w(px(140.))
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(group.total.clone()),
+                    )
+                    .child(div().w(px(120.)))
+                    .into_any_element(),
+            );
+            if open {
+                for (item_ix, (item, amount, date)) in group.items.iter().enumerate() {
+                    rows.push(
+                        h_flex()
+                            .id(format!("fin-report-item-{index}-{item_ix}"))
+                            .px_2()
+                            .py_1()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .w(px(280.))
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_sm()
+                                    .text_color(p.text_secondary)
+                                    .child(format!("    {item}")),
+                            )
+                            .child(div().w(px(140.)).text_sm().child(amount.clone()))
+                            .child(div().w(px(120.)).text_sm().child(date.clone()))
+                            .into_any_element(),
+                    );
+                }
+            }
+        }
+        rows
+    }
+
+    fn offer_balance_revisions(
+        &mut self,
+        revisions: Vec<(i64, String, i64)>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((currency_id, code, diff)) = revisions.first().cloned() else {
+            return;
+        };
+        let rest = revisions.into_iter().skip(1).collect::<Vec<_>>();
+        let view = cx.entity();
+        let message = format!(
+            "Add a revision for {code} so the journal matches the accounts?\nDifference: {diff} minor units."
+        );
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            self.dark,
+            "Balance revision",
+            &message,
+            move |cx, result| {
+                let _ = view.update(cx, |this, cx| {
+                    if matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                        this.apply_balance_revision(currency_id, &code, diff, cx);
+                    }
+                    this.offer_balance_revisions(rest.clone(), cx);
+                });
+            },
+        );
+    }
+
+    fn apply_balance_revision(
+        &mut self,
+        currency_id: i64,
+        code: &str,
+        diff: i64,
+        cx: &mut Context<Self>,
+    ) {
+        let today = CivilDate::today().format();
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        for id in db
+            .revision_ids_on_date(currency_id, &today)
+            .unwrap_or_default()
+        {
+            let _ = db.delete_transaction(id);
+        }
+        if diff == 0 {
+            return;
+        }
+        let income = diff > 0;
+        let category = if income {
+            "Revision Income"
+        } else {
+            "Revision Expense"
+        };
+        let category_type = if income { 1 } else { 0 };
+        let Some(category_id) = db
+            .category_id_by_name_and_type(category, category_type)
+            .ok()
+            .flatten()
+        else {
+            self.status = format!("Category '{category}' not found");
+            cx.notify();
+            return;
+        };
+        let subdivision = db
+            .currency_by_id(currency_id)
+            .ok()
+            .flatten()
+            .map(|currency| currency.subdivision)
+            .unwrap_or(100);
+        let amount = minor_to_major(diff.abs(), subdivision);
+        match db.add_transaction(
+            amount,
+            &format!("Revision for {code}"),
+            category_id,
+            currency_id,
+            &today,
+            "revision",
+        ) {
+            Ok(()) => self.status = format!("Revision added for {code}"),
+            Err(err) => self.status = format!("Revision failed: {err:#}"),
+        }
+        self.reload_transactions(cx);
+        self.reload_summaries();
+        cx.notify();
+    }
+
+    fn start_startup_rates(&mut self, cx: &mut Context<Self>) {
+        if self.startup_rates_started || std::env::var_os("HSK_SKIP_STARTUP_RATES").is_some() {
+            return;
+        }
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        match fx::rates_need_update(db) {
+            Ok(false) => return,
+            Ok(true) => {}
+            Err(err) => {
+                self.status = format!("Rate check failed: {err:#}");
+                return;
+            }
+        }
+        self.startup_rates_started = true;
+        let path = db.path.clone();
+        let root = self.project_root.clone();
+        self.status = "Updating exchange rates…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let db = FinanceDb::open(path, &root)?;
+                    fx::update_missing_rates(&db)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.status = match outcome {
+                    Ok(message) => message,
+                    Err(err) => format!("Rate update failed: {err:#}"),
+                };
+                this.reload_rates(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 

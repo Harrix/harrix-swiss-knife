@@ -8,6 +8,21 @@ use serde_json::Value;
 
 use super::db::FinanceDb;
 
+/// True when a non-USD currency has no rate for yesterday.
+pub fn rates_need_update(db: &FinanceDb) -> Result<bool> {
+    let day = yesterday();
+    for currency in db.currencies()? {
+        if currency.code == "USD" {
+            continue;
+        }
+        let have = db.rate_dates(currency.id)?;
+        if !have.iter().any(|date| date == &day) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Fill missing rates from the first transaction through yesterday.
 pub fn update_missing_rates(db: &FinanceDb) -> Result<String> {
     db.clean_invalid_rates()?;
