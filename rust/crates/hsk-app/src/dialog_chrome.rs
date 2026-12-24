@@ -7,11 +7,18 @@
 use std::cell::RefCell;
 
 use crate::identity_menu::{div, h_flex};
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::theme::Theme;
 use gpui_kit::component::Icon;
 use gpui_kit::component::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::*;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+/// Lowest dialog: the caption and one row of buttons.
+const MIN_HEIGHT: f32 = 80.;
+/// Screen space left free above and below the tallest dialog.
+const SCREEN_MARGIN: f32 = 96.;
 
 thread_local! {
     static PENDING_CLIENT: RefCell<Option<(String, Size<Pixels>)>> = const { RefCell::new(None) };
@@ -37,7 +44,8 @@ pub fn nonmodal_window_options(
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
     options.is_resizable = false;
     options.is_minimizable = false;
-    options.window_min_size = Some(bounds.size);
+    // `fit_height` may make the window lower than its first size.
+    options.window_min_size = Some(size(bounds.size.width, px(MIN_HEIGHT)));
     with_title(options, title)
 }
 
@@ -77,6 +85,53 @@ fn fit_pending_client_size(window: &Window, title: &str) {
     let client_w = (f32::from(size.width) * scale).round() as i32;
     let client_h = (f32::from(size.height) * scale).round() as i32;
     let _ = hsk_win::window_vis::fit_gpui_client_size(title, client_w, client_h);
+}
+
+/// Make the window exactly as tall as `content`, up to `max_height`.
+///
+/// `content` is the root column with the title bar, the body, and the buttons. It must
+/// not set its own height: lists inside it (`flex_1` + `min_h_0` + scrolling) take the
+/// height of their rows and start to scroll at the limit. The window follows later
+/// changes too, for example when a status line appears.
+///
+/// Dialogs built around a text editor that fills the window do not need this.
+pub fn fit_height<E>(content: E, max_height: f32, window: &mut Window, cx: &mut App) -> E
+where
+    E: Styled + ParentElement,
+{
+    let limit = window.display(cx).map_or(max_height, |display| {
+        max_height.min(f32::from(display.bounds().size.height) - SCREEN_MARGIN)
+    });
+    let fitted = window.use_keyed_state("dialog-fit-height", cx, |_, _| None::<i32>);
+    content
+        .relative()
+        .w_full()
+        .max_h(px(limit))
+        .on_prepaint(move |bounds, window, cx| {
+            let scale = window.scale_factor();
+            let want = (f32::from(bounds.size.height) * scale).ceil() as i32;
+            // React to the content only: if another program resizes the window, leave it.
+            let previous = *fitted.read(cx);
+            if previous == Some(want) {
+                return;
+            }
+            let Ok(handle) = HasWindowHandle::window_handle(window) else {
+                return;
+            };
+            let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+                return;
+            };
+            let hwnd = handle.hwnd.get();
+            // Only the first fit keeps the dialog centered; later the caption stays put.
+            let first = previous.is_none();
+            fitted.update(cx, |fitted, _| *fitted = Some(want));
+            // Windows reports the new size back to GPUI at once, so leave this frame first.
+            cx.foreground_executor()
+                .spawn(async move {
+                    hsk_win::window_vis::set_client_height(hwnd, want, first);
+                })
+                .detach();
+        })
 }
 
 /// Set the process HSK icon on every open GPUI window.

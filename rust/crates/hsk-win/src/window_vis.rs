@@ -230,6 +230,42 @@ pub fn fit_gpui_client_size(title: &str, client_w: i32, client_h: i32) -> bool {
     }
 }
 
+/// Set the client height of `hwnd` in physical pixels, keeping its width.
+///
+/// With `keep_center` the window shrinks or grows around its middle, otherwise
+/// its top edge stays in place.
+pub fn set_client_height(hwnd: isize, client_h: i32, keep_center: bool) -> bool {
+    let hwnd = HWND(hwnd as *mut _);
+    unsafe {
+        let mut window_rect = RECT::default();
+        let mut client_rect = RECT::default();
+        if GetWindowRect(hwnd, &mut window_rect).is_err()
+            || GetClientRect(hwnd, &mut client_rect).is_err()
+        {
+            return false;
+        }
+        let delta = client_h.max(1) - (client_rect.bottom - client_rect.top);
+        if delta == 0 {
+            return true;
+        }
+        let y = if keep_center {
+            window_rect.top - delta / 2
+        } else {
+            window_rect.top
+        };
+        SetWindowPos(
+            hwnd,
+            None,
+            window_rect.left,
+            y,
+            window_rect.right - window_rect.left,
+            window_rect.bottom - window_rect.top + delta,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .is_ok()
+    }
+}
+
 /// Screen rectangle of a titled GPUI window as `(x, y, width, height)`.
 pub fn gpui_window_rect(title: &str) -> Option<(i32, i32, i32, i32)> {
     let hwnd = gpui_hwnd_for_title(title)?;

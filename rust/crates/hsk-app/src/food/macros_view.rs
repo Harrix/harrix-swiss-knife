@@ -224,15 +224,14 @@ impl MacrosView {
                             .on_click(|_, window, _| window.remove_window()),
                     ),
             );
-        v_flex()
-            .size_full()
+        let content = v_flex()
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,
                 cx,
             ))
-            .child(body)
-            .into_any_element()
+            .child(body);
+        crate::dialog_chrome::fit_height(content, 720., window, cx).into_any_element()
     }
 }
 

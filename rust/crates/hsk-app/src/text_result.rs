@@ -500,8 +500,7 @@ impl LinePromptView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let tx_ok = self.tx.clone();
-        v_flex()
-            .size_full()
+        let content = v_flex()
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,
@@ -509,8 +508,6 @@ impl LinePromptView {
             ))
             .child(
                 v_flex()
-                    .flex_1()
-                    .min_h_0()
                     .p_3()
                     .gap_2()
                     .child(div().text_sm().child(self.label.clone()))
@@ -537,7 +534,8 @@ impl LinePromptView {
                                     })),
                             ),
                     ),
-            )
+            );
+        crate::dialog_chrome::fit_height(content, 480., window, cx)
     }
 }
 
@@ -696,7 +694,7 @@ pub fn prompt_line(
     let title_owned = title.to_string();
     let label_owned = label.to_string();
     let initial = initial.to_string();
-    let bounds = Bounds::centered(None, size(px(420.), px(188.)), cx);
+    let bounds = Bounds::centered(None, size(px(420.), px(164.)), cx);
     let window_title = title_owned.clone();
     let _ = gpui_kit::open_window(
         crate::dialog_chrome::window_options(bounds, window_title.clone()),

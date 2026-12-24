@@ -9,6 +9,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 
@@ -218,8 +219,7 @@ impl FormView {
                 );
             }
         }
-        v_flex()
-            .size_full()
+        let content = v_flex()
             .child(crate::dialog_chrome::title_bar(&self.title, window, cx))
             .child(
                 div()
@@ -233,7 +233,9 @@ impl FormView {
                 v_flex()
                     .p_3()
                     .gap_2()
-                    .child(div().text_sm().child(self.status.clone()))
+                    .when(!self.status.is_empty(), |el| {
+                        el.child(div().text_sm().child(self.status.clone()))
+                    })
                     .child(
                         h_flex()
                             .gap_2()
@@ -266,7 +268,8 @@ impl FormView {
                                     })),
                             ),
                     ),
-            )
+            );
+        crate::dialog_chrome::fit_height(content, 720., window, cx)
     }
 
     fn collect(&self, cx: &App) -> HashMap<String, String> {

@@ -125,12 +125,14 @@ impl ListView {
         dialog_shell(
             &self.title,
             v_flex()
-                .size_full()
+                .w_full()
+                .min_h_0()
                 .p_3()
                 .gap_2()
                 .child(div().text_sm().child(self.prompt.clone()))
                 .child(list)
                 .child(footer(self.tx.clone(), DialogResult::Choice(self.selected))),
+            520.,
             window,
             cx,
         )
@@ -161,7 +163,8 @@ impl CheckboxView {
         dialog_shell(
             &self.title,
             v_flex()
-                .size_full()
+                .w_full()
+                .min_h_0()
                 .p_3()
                 .gap_3()
                 .child(div().text_sm().child(self.prompt.clone()))
@@ -174,11 +177,11 @@ impl CheckboxView {
                             cx.notify();
                         })),
                 )
-                .child(div().flex_1())
                 .child(footer(
                     self.tx.clone(),
                     DialogResult::Checkbox(self.checked),
                 )),
+            720.,
             window,
             cx,
         )
@@ -209,11 +212,11 @@ impl YesNoView {
         dialog_shell(
             &self.title,
             v_flex()
-                .size_full()
+                .w_full()
+                .min_h_0()
                 .p_3()
                 .gap_3()
                 .child(div().text_sm().child(self.message.clone()))
-                .child(div().flex_1())
                 .child(
                     h_flex()
                         .gap_2()
@@ -232,6 +235,7 @@ impl YesNoView {
                             window.remove_window();
                         })),
                 ),
+            720.,
             window,
             cx,
         )
@@ -385,11 +389,13 @@ impl BuildView {
         dialog_shell(
             &self.title,
             v_flex()
-                .size_full()
+                .w_full()
+                .min_h_0()
                 .p_4()
                 .gap_3()
                 .child(
                     h_flex()
+                        .items_stretch()
                         .flex_1()
                         .min_h_0()
                         .gap_4()
@@ -450,6 +456,7 @@ impl BuildView {
                     self.tx.clone(),
                     DialogResult::Build(self.current_choice()),
                 )),
+            768.,
             window,
             cx,
         )
@@ -535,12 +542,12 @@ fn select_row(
 fn dialog_shell(
     title: &str,
     body: impl IntoElement,
-    window: &Window,
-    cx: &App,
+    max_height: f32,
+    window: &mut Window,
+    cx: &mut App,
 ) -> impl IntoElement {
     let dark = Theme::global(cx).is_dark();
-    v_flex()
-        .size_full()
+    let content = v_flex()
         .bg(if dark {
             rgb(0x20_20_20)
         } else {
@@ -551,7 +558,8 @@ fn dialog_shell(
             window,
             cx,
         ))
-        .child(body)
+        .child(body);
+    crate::dialog_chrome::fit_height(content, max_height, window, cx)
 }
 
 fn footer(tx: Sender<DialogResult>, accept: DialogResult) -> impl IntoElement {
@@ -650,7 +658,7 @@ pub fn open_checkbox(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, title, 720., 360., {
+    open_dialog(cx, dark, title, 720., 180., {
         let title = title.to_string();
         let prompt = prompt.to_string();
         let choice = choice.to_string();
@@ -673,7 +681,7 @@ pub fn open_yes_no(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, title, 640., 280., {
+    open_dialog(cx, dark, title, 640., 140., {
         let title = title.to_string();
         let message = message.to_string();
         move |_window, _cx| YesNoView { title, message, tx }

@@ -655,64 +655,61 @@ impl FieldsView {
         let tx_ok = self.tx.clone();
         let tx_cancel = self.tx.clone();
         let inputs = self.inputs.clone();
-        v_flex()
-            .size_full()
-            .child(crate::dialog_chrome::title_bar(
-                self.title.clone(),
-                window,
-                cx,
-            ))
-            .child(
-                v_flex()
-                    .id("prompt-fields-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .gap_2()
-                    .p_3()
-                    .children(
-                        self.labels
-                            .iter()
-                            .zip(self.inputs.iter())
-                            .map(|(label, input)| {
+        let content =
+            v_flex()
+                .child(crate::dialog_chrome::title_bar(
+                    self.title.clone(),
+                    window,
+                    cx,
+                ))
+                .child(
+                    v_flex()
+                        .id("prompt-fields-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .gap_2()
+                        .p_3()
+                        .children(self.labels.iter().zip(self.inputs.iter()).map(
+                            |(label, input)| {
                                 v_flex()
                                     .gap_1()
                                     .child(div().text_sm().child(label.clone()))
                                     .child(Input::new(input).w_full())
-                            }),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .p_3()
-                    .justify_end()
-                    .child(
-                        Button::new("fin-fields-cancel")
-                            .icon(LucideIcon::X)
-                            .label("Cancel")
-                            .on_click(move |_, window, cx| {
-                                let _ = tx_cancel.send(None);
-                                window.remove_window();
-                                let _ = cx;
-                            }),
-                    )
-                    .child(
-                        Button::new("fin-fields-ok")
-                            .primary()
-                            .icon(LucideIcon::CircleCheck)
-                            .label("OK")
-                            .on_click(move |_, window, cx| {
-                                let values = inputs
-                                    .iter()
-                                    .map(|input| input.read(cx).value().to_string())
-                                    .collect();
-                                let _ = tx_ok.send(Some(values));
-                                window.remove_window();
-                            }),
-                    ),
-            )
-            .into_any_element()
+                            },
+                        )),
+                )
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .p_3()
+                        .justify_end()
+                        .child(
+                            Button::new("fin-fields-cancel")
+                                .icon(LucideIcon::X)
+                                .label("Cancel")
+                                .on_click(move |_, window, cx| {
+                                    let _ = tx_cancel.send(None);
+                                    window.remove_window();
+                                    let _ = cx;
+                                }),
+                        )
+                        .child(
+                            Button::new("fin-fields-ok")
+                                .primary()
+                                .icon(LucideIcon::CircleCheck)
+                                .label("OK")
+                                .on_click(move |_, window, cx| {
+                                    let values = inputs
+                                        .iter()
+                                        .map(|input| input.read(cx).value().to_string())
+                                        .collect();
+                                    let _ = tx_ok.send(Some(values));
+                                    window.remove_window();
+                                }),
+                        ),
+                );
+        crate::dialog_chrome::fit_height(content, 720., window, cx).into_any_element()
     }
 }
 
@@ -726,7 +723,8 @@ pub fn prompt_fields(
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
     let title_owned = title.to_string();
-    let height = (168.0 + fields.len() as f32 * 58.0).clamp(280.0, 720.0);
+    // First guess; `fit_height` sets the real height.
+    let height = (108.0 + fields.len() as f32 * 64.0).min(720.0);
     let bounds = Bounds::centered(None, size(px(460.), px(height)), cx);
     let window_title = title_owned.clone();
     let labels: Vec<String> = fields

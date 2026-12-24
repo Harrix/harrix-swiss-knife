@@ -177,13 +177,11 @@ impl Render for ColorInfo {
                 )
         });
         let content = v_flex()
-            .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(crate::dialog_chrome::title_bar(COLOR_TITLE, window, cx))
             .child(
                 v_flex()
-                    .flex_1()
                     .p_4()
                     .gap_2()
                     .child(
@@ -215,7 +213,6 @@ impl Render for ColorInfo {
                             ),
                     )
                     .children(rows)
-                    .child(div().flex_1())
                     .child(
                         h_flex().w_full().justify_end().child(
                             Button::new("color-close")
@@ -225,6 +222,7 @@ impl Render for ColorInfo {
                         ),
                     ),
             );
+        let content = crate::dialog_chrome::fit_height(content, 720., window, cx);
         crate::identity_menu::attach(window, cx, content)
     }
 }
@@ -349,7 +347,6 @@ impl Render for SizeDialog {
                 .child(div().text_sm().child("px"))
         };
         let content = v_flex()
-            .size_full()
             .bg(background)
             .text_color(foreground)
             .on_key_down(|event: &KeyDownEvent, window, _| {
@@ -360,7 +357,6 @@ impl Render for SizeDialog {
             .child(crate::dialog_chrome::title_bar(SIZE_TITLE, window, cx))
             .child(
                 v_flex()
-                    .flex_1()
                     .p_4()
                     .gap_2()
                     .child(row("Width", &self.width))
@@ -374,7 +370,6 @@ impl Render for SizeDialog {
                                 cx.notify();
                             })),
                     )
-                    .child(div().flex_1())
                     .child(
                         h_flex()
                             .w_full()
@@ -390,6 +385,7 @@ impl Render for SizeDialog {
                             ),
                     ),
             );
+        let content = crate::dialog_chrome::fit_height(content, 720., window, cx);
         crate::identity_menu::attach(window, cx, content)
     }
 }
@@ -442,7 +438,6 @@ impl Render for NoteDialog {
         let theme = Theme::global(cx);
         let empty = self.note.read(cx).value().trim().is_empty();
         let content = v_flex()
-            .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
             .on_key_down(|event: &KeyDownEvent, window, _| {
@@ -453,12 +448,10 @@ impl Render for NoteDialog {
             .child(crate::dialog_chrome::title_bar(NOTE_TITLE, window, cx))
             .child(
                 v_flex()
-                    .flex_1()
                     .p_4()
                     .gap_2()
                     .child(div().text_sm().child("Note for the AI:"))
                     .child(Textarea::new(&self.note).h(px(150.)))
-                    .child(div().flex_1())
                     .child(
                         h_flex()
                             .w_full()
@@ -472,6 +465,7 @@ impl Render for NoteDialog {
                             ))),
                     ),
             );
+        let content = crate::dialog_chrome::fit_height(content, 720., window, cx);
         crate::identity_menu::attach(window, cx, content)
     }
 }

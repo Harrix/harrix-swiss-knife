@@ -267,7 +267,7 @@ fn show_text_window(
 ) {
     let title = title.to_string();
     let body = text.to_string();
-    let bounds = Bounds::centered(None, size(px(640.), px(420.)), cx);
+    let bounds = Bounds::centered(None, size(px(640.), px(240.)), cx);
     let window_title = title.clone();
     let options = if modal {
         crate::dialog_chrome::window_options(bounds, window_title.clone())
@@ -356,8 +356,7 @@ impl TextDialog {
         } else {
             rgb(0x1A_1A_1A)
         };
-        v_flex()
-            .size_full()
+        let content = v_flex()
             .bg(bg)
             .text_color(text)
             .child(crate::dialog_chrome::title_bar(
@@ -374,7 +373,8 @@ impl TextDialog {
                     .overflow_y_scrollbar()
                     .child(self.body.clone()),
             )
-            .child(self.footer())
+            .child(self.footer());
+        crate::dialog_chrome::fit_height(content, 560., window, cx)
     }
 
     fn footer(&self) -> impl IntoElement {

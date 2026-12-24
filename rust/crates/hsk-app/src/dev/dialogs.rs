@@ -85,12 +85,14 @@ impl ListView {
         dialog_shell(
             &self.title,
             v_flex()
-                .size_full()
+                .w_full()
+                .min_h_0()
                 .p_3()
                 .gap_2()
                 .child(div().text_sm().child(self.prompt.clone()))
                 .child(list)
                 .child(footer(self.tx.clone(), DialogResult::Choice(self.selected))),
+            520.,
             window,
             cx,
         )
@@ -121,7 +123,8 @@ impl YesNoView {
         dialog_shell(
             &self.title,
             v_flex()
-                .size_full()
+                .w_full()
+                .min_h_0()
                 .p_3()
                 .gap_3()
                 .child(div().text_sm().child(self.message.clone()))
@@ -142,6 +145,7 @@ impl YesNoView {
                             window.remove_window();
                         })),
                 ),
+            720.,
             window,
             cx,
         )
@@ -241,7 +245,8 @@ impl ChecksView {
         dialog_shell(
             &self.title,
             v_flex()
-                .size_full()
+                .w_full()
+                .min_h_0()
                 .p_3()
                 .gap_2()
                 .child(div().text_sm().child(self.prompt.clone()))
@@ -249,6 +254,7 @@ impl ChecksView {
                 .when(!self.presets.is_empty(), |el| el.child(preset_row))
                 .child(body)
                 .child(footer(self.tx.clone(), DialogResult::Checks(flags))),
+            640.,
             window,
             cx,
         )
@@ -288,11 +294,13 @@ impl DualView {
         dialog_shell(
             &self.title,
             v_flex()
-                .size_full()
+                .w_full()
+                .min_h_0()
                 .p_3()
                 .gap_2()
                 .child(
                     h_flex()
+                        .items_stretch()
                         .flex_1()
                         .min_h_0()
                         .gap_3()
@@ -326,6 +334,7 @@ impl DualView {
                         ),
                 )
                 .child(footer(self.tx.clone(), payload)),
+            620.,
             window,
             cx,
         )
@@ -412,11 +421,11 @@ fn select_row(
 fn dialog_shell(
     title: &str,
     body: impl IntoElement,
-    window: &Window,
-    cx: &App,
+    max_height: f32,
+    window: &mut Window,
+    cx: &mut App,
 ) -> impl IntoElement {
-    v_flex()
-        .size_full()
+    let content = v_flex()
         .child(crate::dialog_chrome::title_bar(
             format!("{title} - Harrix Swiss Knife"),
             window,
@@ -427,9 +436,11 @@ fn dialog_shell(
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .overflow_hidden()
+                .flex()
+                .flex_col()
                 .child(body),
-        )
+        );
+    crate::dialog_chrome::fit_height(content, max_height, window, cx)
 }
 
 fn footer(tx: Sender<DialogResult>, accept: DialogResult) -> impl IntoElement {
@@ -513,7 +524,7 @@ pub fn open_yes_no(
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, title, 640., 300., {
+    open_dialog(cx, dark, title, 640., 140., {
         let title = title.to_string();
         let message = message.to_string();
         move |_window, _cx| YesNoView { title, message, tx }

@@ -66,8 +66,7 @@ impl ExerciseDialogView {
         let type_required = self.type_required;
         let favorite = self.favorite;
         let dumbbells = self.dumbbells;
-        v_flex()
-            .size_full()
+        let content = v_flex()
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,
@@ -184,8 +183,8 @@ impl ExerciseDialogView {
                                 window.remove_window();
                             }),
                     ),
-            )
-            .into_any_element()
+            );
+        crate::dialog_chrome::fit_height(content, 720., window, cx).into_any_element()
     }
 
     fn fill_with_ai(&mut self, _window: &mut Window, cx: &mut Context<Self>) {

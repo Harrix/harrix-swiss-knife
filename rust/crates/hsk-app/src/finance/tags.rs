@@ -61,8 +61,7 @@ impl TagPickView {
             .map(|(tag, _)| tag.clone())
             .collect::<Vec<_>>()
             .join(", ");
-        v_flex()
-            .size_full()
+        let content = v_flex()
             .child(crate::dialog_chrome::title_bar("Choose tags", window, cx))
             .child(
                 v_flex().flex_1().min_h_0().p_3().gap_2().child(list).child(
@@ -89,8 +88,8 @@ impl TagPickView {
                                 }),
                         ),
                 ),
-            )
-            .into_any_element()
+            );
+        crate::dialog_chrome::fit_height(content, 520., window, cx).into_any_element()
     }
 }
 

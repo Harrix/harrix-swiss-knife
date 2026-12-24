@@ -184,8 +184,7 @@ impl EditorView {
                 !self.is_used(draft.original_name.as_deref().unwrap_or(&draft.name))
             })
         });
-        v_flex()
-            .size_full()
+        let content = v_flex()
             .bg(bg)
             .text_color(text)
             .child(crate::dialog_chrome::title_bar(
@@ -367,6 +366,7 @@ impl EditorView {
                                     })),
                             ),
                     ),
-            )
+            );
+        crate::dialog_chrome::fit_height(content, 520., window, cx)
     }
 }

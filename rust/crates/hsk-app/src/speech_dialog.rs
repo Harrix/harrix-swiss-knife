@@ -381,8 +381,7 @@ impl SpeechView {
             rgb(0x5C_63_70)
         };
 
-        v_flex()
-            .size_full()
+        let content = v_flex()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
@@ -501,7 +500,8 @@ impl SpeechView {
                         .child(self.drop_zone(cx))
                     })
                     .child(self.footer(can_recognize, has_recording, has_file, recording, cx)),
-            )
+            );
+        crate::dialog_chrome::fit_height(content, 720., window, cx)
     }
 
     fn record_controls(

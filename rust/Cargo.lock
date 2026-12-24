@@ -3471,6 +3471,7 @@ dependencies = [
  "parking_lot",
  "percent-encoding",
  "png",
+ "raw-window-handle",
  "regex",
  "rusqlite",
  "rustls",
