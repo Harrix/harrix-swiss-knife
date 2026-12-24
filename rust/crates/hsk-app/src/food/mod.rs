@@ -126,7 +126,6 @@ impl ChartMetric {
 struct Palette {
     window_bg: Hsla,
     titlebar_bg: Hsla,
-    content_bg: Hsla,
     tile_bg: Hsla,
     border: Hsla,
     text: Hsla,
@@ -144,7 +143,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0x20_20_20, 0.40),
                 titlebar_bg: hexa(0x1C_1C_1C, 0.0),
-                content_bg: hexa(0x14_14_14, 0.0),
                 tile_bg: hexa(0x2A_2A_2A, 0.72),
                 border: hexa(0xFF_FF_FF, 0.08),
                 text: hexa(0xFF_FF_FF, 0.94),
@@ -159,7 +157,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0xF3_F3_F3, 0.30),
                 titlebar_bg: hexa(0xEB_EB_EB, 0.0),
-                content_bg: hexa(0xFF_FF_FF, 0.50),
                 tile_bg: hexa(0xFF_FF_FF, 0.78),
                 border: hexa(0x00_00_00, 0.07),
                 text: hexa(0x1A_1A_1A, 0.94),
@@ -1700,7 +1697,7 @@ impl FoodView {
                                             .child("Weight:"),
                                     )
                                     .child(
-                                        div().flex_1().child(NumberInput::new(&self.weight_input)),
+                                        div().flex_1().child(NumberInput::new(&self.weight_input).bg(crate::field_chrome::field_fill(cx))),
                                     )
                                     .child(div().text_sm().text_color(p.text_secondary).child("g")),
                             )
@@ -1729,7 +1726,7 @@ impl FoodView {
                                         div()
                                             .flex_1()
                                             .min_w(px(120.))
-                                            .child(NumberInput::new(&self.kcal_input)),
+                                            .child(NumberInput::new(&self.kcal_input).bg(crate::field_chrome::field_fill(cx))),
                                     )
                                     .child(
                                         div()
@@ -2007,7 +2004,7 @@ impl FoodView {
                                     div()
                                         .id("food-filter-type")
                                         .tooltip(crate::tooltip::hover("Type"))
-                                        .child(Select::new(&self.filter_type).w(px(120.))),
+                                        .child(Select::new(&self.filter_type).bg(crate::field_chrome::field_fill(cx)).w(px(120.))),
                                 )
                                 .child(
                                     div()
@@ -2779,7 +2776,11 @@ impl FoodView {
                                             .text_color(p.text_secondary)
                                             .child("Period"),
                                     )
-                                    .child(Select::new(&self.stats_period).w(px(110.)))
+                                    .child(
+                                        Select::new(&self.stats_period)
+                                            .bg(crate::field_chrome::field_fill(cx))
+                                            .w(px(110.)),
+                                    )
                                     .child(
                                         div().text_sm().text_color(p.text_secondary).child("From:"),
                                     )
@@ -6084,7 +6085,7 @@ impl FoodView {
             .size_full()
             .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
             .child(self.render_titlebar(window, cx))
-            .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+            .child(div().flex_1().min_h_0().child(page))
             .child(
                 div()
                     .w_full()
@@ -6147,14 +6148,20 @@ impl FoodView {
                                         .text_color(p.text)
                                         .child("From portion"),
                                 )
-                                .child(NumberInput::new(&self.portion_weight))
+                                .child(
+                                    NumberInput::new(&self.portion_weight)
+                                        .bg(crate::field_chrome::field_fill(cx)),
+                                )
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(p.text_secondary)
                                         .child("Weight, g"),
                                 )
-                                .child(NumberInput::new(&self.portion_kcal))
+                                .child(
+                                    NumberInput::new(&self.portion_kcal)
+                                        .bg(crate::field_chrome::field_fill(cx)),
+                                )
                                 .child(
                                     div()
                                         .text_xs()

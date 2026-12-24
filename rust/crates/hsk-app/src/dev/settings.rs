@@ -142,10 +142,7 @@ impl SettingsView {
             .max(200.);
         v_flex()
             .size_full()
-            .bg(crate::caption_chrome::window_fill(
-                self.dark,
-                rgb(0xF3_F3_F3).into(),
-            ))
+            .bg(crate::dialog_chrome::fill(cx))
             .child(
                 crate::caption_chrome::caption_title_bar()
                     .h(px(crate::caption_chrome::CAPTION_ROW_PX))

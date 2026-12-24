@@ -53,7 +53,6 @@ struct Palette {
     window_bg: Hsla,
     titlebar_bg: Hsla,
     sidebar_bg: Hsla,
-    content_bg: Hsla,
     tile_bg: Hsla,
     tile_hover: Hsla,
     tile_pressed: Hsla,
@@ -73,7 +72,6 @@ impl Palette {
             window_bg: hexa(0xF3_F3_F3, 0.30),
             titlebar_bg: hexa(0xEB_EB_EB, 0.0),
             sidebar_bg: hexa(0xFF_FF_FF, 0.0),
-            content_bg: hexa(0xFF_FF_FF, 0.50),
             tile_bg: hexa(0xFF_FF_FF, 0.70),
             tile_hover: hexa(0xF9_F9_F9, 0.50),
             tile_pressed: hexa(0xF0_F0_F0, 0.70),
@@ -92,7 +90,6 @@ impl Palette {
             window_bg: hexa(0x20_20_20, 0.40),
             titlebar_bg: hexa(0x1C_1C_1C, 0.0),
             sidebar_bg: hexa(0x00_00_00, 0.0),
-            content_bg: hexa(0x14_14_14, 0.0),
             tile_bg: hexa(0xFF_FF_FF, 0.0512),
             tile_hover: hexa(0xFF_FF_FF, 0.0837),
             tile_pressed: hexa(0xFF_FF_FF, 0.12),
@@ -1234,8 +1231,7 @@ impl CommandsView {
             .flex_col()
             .p_4()
             .overflow_y_scroll()
-            .track_scroll(&self.cards_scroll)
-            .bg(p.content_bg);
+            .track_scroll(&self.cards_scroll);
 
         let empty = || {
             div()

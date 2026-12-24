@@ -111,7 +111,6 @@ impl Page {
 struct Palette {
     window_bg: Hsla,
     titlebar_bg: Hsla,
-    content_bg: Hsla,
     tile_bg: Hsla,
     border: Hsla,
     text: Hsla,
@@ -128,7 +127,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0x20_20_20, 0.30),
                 titlebar_bg: hexa(0x2A_2A_2A, 0.0),
-                content_bg: hexa(0x1A_1A_1A, 0.0),
                 tile_bg: hexa(0x2A_2A_2A, 0.72),
                 border: hexa(0xFF_FF_FF, 0.08),
                 text: hexa(0xFF_FF_FF, 0.94),
@@ -142,7 +140,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0xF3_F3_F3, 0.30),
                 titlebar_bg: hexa(0xEB_EB_EB, 0.0),
-                content_bg: hexa(0xFF_FF_FF, 0.50),
                 tile_bg: hexa(0xFF_FF_FF, 0.78),
                 border: hexa(0x00_00_00, 0.07),
                 text: hexa(0x1A_1A_1A, 0.94),
@@ -1653,7 +1650,7 @@ impl HabitsView {
                     .id("hab-all-cmt-dialog")
                     .w(px(640.))
                     .h(px(420.))
-                    .bg(p.content_bg)
+                    .bg(crate::caption_chrome::popup_fill(self.dark))
                     .rounded(px(8.))
                     .border_1()
                     .border_color(p.border)
@@ -2180,7 +2177,7 @@ impl HabitsView {
                                 let band = if index % 2 == 0 {
                                     p.hover
                                 } else {
-                                    p.content_bg
+                                    transparent_black()
                                 };
                                 h_flex()
                                     .id(SharedString::from(format!("hab-date-{date}")))
@@ -3481,7 +3478,7 @@ impl HabitsView {
                     .size_full()
                     .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
                     .child(self.render_titlebar(window, cx))
-                    .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+                    .child(div().flex_1().min_h_0().child(page))
                     .child(
                         div()
                             .px_3()

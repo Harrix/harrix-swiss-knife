@@ -50,7 +50,7 @@ pub fn primary_button_hover() -> Hsla {
     hexa(ACCENT_BUTTON_HOVER, 1.0)
 }
 
-/// Fill for text fields that sit directly on a gray dialog.
+/// Fill for text fields, which sit directly on the gray window.
 ///
 /// The kit takes the light field color from the theme background, which is clear.
 pub fn field_fill(cx: &App) -> Hsla {
@@ -140,7 +140,7 @@ pub fn with_clear_tip(
     clear_tip: impl Into<SharedString>,
 ) -> impl IntoElement {
     let show_clear = !state.read(cx).value().is_empty();
-    let field = field.cleanable(false).w_full();
+    let field = field.cleanable(false).w_full().bg(field_fill(cx));
     let field = if show_clear {
         field.pr(px(CLEAR_PAD_PX))
     } else {
@@ -277,7 +277,10 @@ fn wrap_sized(
     };
     let radius = Theme::global(cx).radius;
     let show_clear = clearable && !state.read(cx).value().is_empty();
-    let field = field.cleanable(false).focus_bordered(false);
+    let field = field
+        .cleanable(false)
+        .focus_bordered(false)
+        .bg(field_fill(cx));
     let field = if fill { field.w_full() } else { field };
     let field = if show_clear {
         field.pr(px(CLEAR_PAD_PX))

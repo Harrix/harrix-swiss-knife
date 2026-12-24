@@ -185,7 +185,6 @@ impl ChartKind {
 struct Palette {
     window_bg: Hsla,
     titlebar_bg: Hsla,
-    content_bg: Hsla,
     tile_bg: Hsla,
     border: Hsla,
     text: Hsla,
@@ -203,7 +202,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0x20_20_20, 0.40),
                 titlebar_bg: hexa(0x1C_1C_1C, 0.0),
-                content_bg: hexa(0x14_14_14, 0.0),
                 tile_bg: hexa(0x2A_2A_2A, 0.72),
                 border: hexa(0xFF_FF_FF, 0.08),
                 text: hexa(0xFF_FF_FF, 0.94),
@@ -218,7 +216,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0xF3_F3_F3, 0.30),
                 titlebar_bg: hexa(0xEB_EB_EB, 0.0),
-                content_bg: hexa(0xFF_FF_FF, 0.50),
                 tile_bg: hexa(0xFF_FF_FF, 0.78),
                 border: hexa(0x00_00_00, 0.07),
                 text: hexa(0x1A_1A_1A, 0.94),
@@ -2386,6 +2383,7 @@ impl FinanceView {
             }))
             .child(
                 Input::new(&self.amount_input)
+                    .bg(crate::field_chrome::field_fill(cx))
                     .w_full()
                     .pr(px(18.))
                     .text_align(TextAlign::Right),
@@ -2810,7 +2808,10 @@ impl FinanceView {
                                             .child(self.compact_amount_input(p, cx)),
                                     )
                                     .child(
-                                        div().w(px(80.)).child(Select::new(&self.currency_select)),
+                                        div().w(px(80.)).child(
+                                            Select::new(&self.currency_select)
+                                                .bg(crate::field_chrome::field_fill(cx)),
+                                        ),
                                     ),
                             )
                             .child(
@@ -3047,21 +3048,30 @@ impl FinanceView {
                                 .id("fin-filter-type")
                                 .w(px(140.))
                                 .tooltip(crate::tooltip::hover("Type"))
-                                .child(Select::new(&self.filter_type)),
+                                .child(
+                                    Select::new(&self.filter_type)
+                                        .bg(crate::field_chrome::field_fill(cx)),
+                                ),
                         )
                         .child(
                             div()
                                 .id("fin-filter-category")
                                 .w(px(180.))
                                 .tooltip(crate::tooltip::hover("Category"))
-                                .child(Select::new(&self.filter_category)),
+                                .child(
+                                    Select::new(&self.filter_category)
+                                        .bg(crate::field_chrome::field_fill(cx)),
+                                ),
                         )
                         .child(
                             div()
                                 .id("fin-filter-currency")
                                 .w(px(150.))
                                 .tooltip(crate::tooltip::hover("Currency"))
-                                .child(Select::new(&self.filter_currency)),
+                                .child(
+                                    Select::new(&self.filter_currency)
+                                        .bg(crate::field_chrome::field_fill(cx)),
+                                ),
                         )
                         .child(
                             Checkbox::new("fin-use-date")
@@ -3894,11 +3904,17 @@ impl FinanceView {
                                     .gap_2()
                                     .items_center()
                                     .child(div().w(px(90.)).text_sm().child("From:"))
-                                    .child(div().flex_1().child(Select::new(&self.exchange_from)))
                                     .child(
-                                        div()
-                                            .w(px(120.))
-                                            .child(NumberInput::new(&self.exchange_from_amount)),
+                                        div().flex_1().child(
+                                            Select::new(&self.exchange_from)
+                                                .bg(crate::field_chrome::field_fill(cx)),
+                                        ),
+                                    )
+                                    .child(
+                                        div().w(px(120.)).child(
+                                            NumberInput::new(&self.exchange_from_amount)
+                                                .bg(crate::field_chrome::field_fill(cx)),
+                                        ),
                                     ),
                             )
                             .child(
@@ -3906,11 +3922,17 @@ impl FinanceView {
                                     .gap_2()
                                     .items_center()
                                     .child(div().w(px(90.)).text_sm().child("To:"))
-                                    .child(div().flex_1().child(Select::new(&self.exchange_to)))
                                     .child(
-                                        div()
-                                            .w(px(120.))
-                                            .child(NumberInput::new(&self.exchange_to_amount)),
+                                        div().flex_1().child(
+                                            Select::new(&self.exchange_to)
+                                                .bg(crate::field_chrome::field_fill(cx)),
+                                        ),
+                                    )
+                                    .child(
+                                        div().w(px(120.)).child(
+                                            NumberInput::new(&self.exchange_to_amount)
+                                                .bg(crate::field_chrome::field_fill(cx)),
+                                        ),
                                     ),
                             )
                             .child(
@@ -3919,7 +3941,10 @@ impl FinanceView {
                                     .items_center()
                                     .child(div().w(px(90.)).text_sm().child("Rate:"))
                                     .child(
-                                        div().flex_1().child(NumberInput::new(&self.exchange_rate)),
+                                        div().flex_1().child(
+                                            NumberInput::new(&self.exchange_rate)
+                                                .bg(crate::field_chrome::field_fill(cx)),
+                                        ),
                                     )
                                     .child(
                                         Button::new("fin-calc-to")
@@ -3937,7 +3962,10 @@ impl FinanceView {
                                     .items_center()
                                     .child(div().w(px(90.)).text_sm().child("Fee:"))
                                     .child(
-                                        div().flex_1().child(NumberInput::new(&self.exchange_fee)),
+                                        div().flex_1().child(
+                                            NumberInput::new(&self.exchange_fee)
+                                                .bg(crate::field_chrome::field_fill(cx)),
+                                        ),
                                     )
                                     .child(
                                         Button::new("fin-calc-fee")
@@ -4216,7 +4244,10 @@ impl FinanceView {
                                     .items_center()
                                     .child(div().text_sm().child("Delete the last"))
                                     .child(
-                                        div().w(px(110.)).child(NumberInput::new(&self.rate_days)),
+                                        div().w(px(110.)).child(
+                                            NumberInput::new(&self.rate_days)
+                                                .bg(crate::field_chrome::field_fill(cx)),
+                                        ),
                                     )
                                     .child(div().text_sm().child("days"))
                                     .child(
@@ -4255,9 +4286,10 @@ impl FinanceView {
                                         cx,
                                     )))
                                     .child(
-                                        div()
-                                            .w(px(130.))
-                                            .child(NumberInput::new(&self.rate_update_value)),
+                                        div().w(px(130.)).child(
+                                            NumberInput::new(&self.rate_update_value)
+                                                .bg(crate::field_chrome::field_fill(cx)),
+                                        ),
                                     )
                                     .child(
                                         Button::new("fin-rate-save")
@@ -4291,7 +4323,10 @@ impl FinanceView {
                         p,
                         v_flex()
                             .gap_2()
-                            .child(Select::new(&self.rates_currency))
+                            .child(
+                                Select::new(&self.rates_currency)
+                                    .bg(crate::field_chrome::field_fill(cx)),
+                            )
                             .child(self.date_field(
                                 "fin-rates-from",
                                 DateTarget::RatesFrom,
@@ -4633,11 +4668,9 @@ impl FinanceView {
                 .gap_2()
                 .items_center()
                 .child(div().text_sm().child("Number of months:"))
-                .child(
-                    div()
-                        .w(px(80.))
-                        .child(NumberInput::new(&self.compare_input)),
-                )
+                .child(div().w(px(80.)).child(
+                    NumberInput::new(&self.compare_input).bg(crate::field_chrome::field_fill(cx)),
+                ))
                 .child(
                     Button::new("fin-chart-refresh")
                         .icon(LucideIcon::RefreshCw)
@@ -4653,11 +4686,9 @@ impl FinanceView {
                 .items_center()
                 .flex_wrap()
                 .child(div().text_sm().child("Period:"))
-                .child(
-                    div()
-                        .w(px(120.))
-                        .child(Select::new(&self.chart_period_select)),
-                )
+                .child(div().w(px(120.)).child(
+                    Select::new(&self.chart_period_select).bg(crate::field_chrome::field_fill(cx)),
+                ))
                 .child(div().text_sm().child("From:"))
                 .child(div().w(px(148.)).child(self.date_field(
                     "fin-chart-from",
@@ -6370,7 +6401,7 @@ impl FinanceView {
             .size_full()
             .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
             .child(self.render_titlebar(window, cx))
-            .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+            .child(div().flex_1().min_h_0().child(page))
             .child(
                 div()
                     .w_full()
@@ -6434,7 +6465,10 @@ impl FinanceView {
                 })
             })
             .child(if editing {
-                Input::new(&self.cell_input).w_full().into_any_element()
+                Input::new(&self.cell_input)
+                    .bg(crate::field_chrome::field_fill(cx))
+                    .w_full()
+                    .into_any_element()
             } else {
                 div()
                     .overflow_hidden()

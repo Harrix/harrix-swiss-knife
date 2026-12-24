@@ -52,7 +52,6 @@ const CARD_RADIUS: f32 = 8.;
 struct Palette {
     window_bg: Hsla,
     titlebar_bg: Hsla,
-    content_bg: Hsla,
     tile_bg: Hsla,
     border: Hsla,
     text: Hsla,
@@ -68,7 +67,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0x20_20_20, 0.40),
                 titlebar_bg: hexa(0x1C_1C_1C, 0.0),
-                content_bg: hexa(0x14_14_14, 0.0),
                 tile_bg: hexa(0x2A_2A_2A, 0.72),
                 border: hexa(0xFF_FF_FF, 0.08),
                 text: hexa(0xFF_FF_FF, 0.92),
@@ -81,7 +79,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0xF3_F3_F3, 0.55),
                 titlebar_bg: hexa(0xF3_F3_F3, 0.0),
-                content_bg: hexa(0xFF_FF_FF, 0.72),
                 tile_bg: hexa(0xFF_FF_FF, 0.92),
                 border: hexa(0xE0_E0_E0, 1.0),
                 text: hexa(0x1A_1A_1A, 0.94),
@@ -2546,7 +2543,7 @@ impl BeatSaberView {
                     .when(self.page != Page::Charts, |el| {
                         el.child(self.render_header(window, cx))
                     })
-                    .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+                    .child(div().flex_1().min_h_0().child(page))
                     .child(self.render_status_bar(cx)),
             )
             .when(show_missing, |el| {

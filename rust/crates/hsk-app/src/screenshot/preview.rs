@@ -1318,13 +1318,13 @@ fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
             window_bg: hexa(0x20_20_20, 0.96),
-            titlebar_bg: hexa(0x1C_1C_1C, 1.),
+            titlebar_bg: hexa(0x1C_1C_1C, 0.),
             text: hexa(0xFF_FF_FF, 0.94),
         }
     } else {
         Palette {
             window_bg: hexa(0xF3_F3_F3, 1.),
-            titlebar_bg: hexa(0xEB_EB_EB, 1.),
+            titlebar_bg: hexa(0xEB_EB_EB, 0.),
             text: hexa(0, 0.90),
         }
     }

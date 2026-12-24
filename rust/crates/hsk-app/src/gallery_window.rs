@@ -298,7 +298,6 @@ struct Palette {
     window_bg: Hsla,
     titlebar_bg: Hsla,
     sidebar_bg: Hsla,
-    content_bg: Hsla,
     tile_bg: Hsla,
     border: Hsla,
     text: Hsla,
@@ -315,7 +314,6 @@ impl Palette {
                 window_bg: hexa(0x20_20_20, 0.40),
                 titlebar_bg: hexa(0x1C_1C_1C, 0.0),
                 sidebar_bg: hexa(0x00_00_00, 0.0),
-                content_bg: hexa(0x14_14_14, 0.0),
                 tile_bg: hexa(0xFF_FF_FF, 0.06),
                 border: hexa(0xFF_FF_FF, 0.08),
                 text: hexa(0xFF_FF_FF, 0.94),
@@ -329,7 +327,6 @@ impl Palette {
                 window_bg: hexa(0xF3_F3_F3, 0.30),
                 titlebar_bg: hexa(0xEB_EB_EB, 0.0),
                 sidebar_bg: hexa(0xFF_FF_FF, 0.0),
-                content_bg: hexa(0xFF_FF_FF, 0.50),
                 tile_bg: hexa(0xFF_FF_FF, 0.85),
                 border: hexa(0x00_00_00, 0.07),
                 text: hexa(0x00_00_00, 0.90),
@@ -1360,7 +1357,7 @@ impl GalleryView {
                     .child(OtpInput::new(&self.text_otp).groups(1))
                     .into_any_element(),
                 Self::section_title("Multi-line", p).into_any_element(),
-                self.render_text_multiline(),
+                self.render_text_multiline(cx),
                 Self::section_title("Transfer", p).into_any_element(),
                 self.render_text_transfer(window, p, cx),
             ])
@@ -1397,9 +1394,16 @@ impl GalleryView {
             .into_any_element(),
             Self::sized_control(
                 TEXT_FIELD_W,
-                Combobox::new(&self.text_suggest).placeholder("Search"),
+                Combobox::new(&self.text_suggest)
+                    .bg(crate::field_chrome::field_fill(cx))
+                    .placeholder("Search"),
             ),
-            Self::sized_control(TEXT_FIELD_W, Combobox::new(&self.text_auto).placeholder("")),
+            Self::sized_control(
+                TEXT_FIELD_W,
+                Combobox::new(&self.text_auto)
+                    .bg(crate::field_chrome::field_fill(cx))
+                    .placeholder(""),
+            ),
         ])
     }
 
@@ -1407,8 +1411,14 @@ impl GalleryView {
         let minus_enabled = self.text_number > 0.;
         let plus_enabled = self.text_number < 100.;
         Self::text_flow([
-            Self::sized_control(160., NumberInput::new(&self.text_spin)),
-            Self::sized_control(160., NumberInput::new(&self.text_dspin)),
+            Self::sized_control(
+                160.,
+                NumberInput::new(&self.text_spin).bg(crate::field_chrome::field_fill(cx)),
+            ),
+            Self::sized_control(
+                160.,
+                NumberInput::new(&self.text_dspin).bg(crate::field_chrome::field_fill(cx)),
+            ),
             h_flex()
                 .gap_1()
                 .items_center()
@@ -1461,11 +1471,19 @@ impl GalleryView {
             self.text_key.to_string()
         };
         Self::text_flow([
-            Self::sized_control(TEXT_FIELD_W, Select::new(&self.text_combo)),
-            Self::sized_control(TEXT_FIELD_W, Combobox::new(&self.text_edit_combo)),
             Self::sized_control(
                 TEXT_FIELD_W,
-                Combobox::new(&self.text_multi).placeholder("Select"),
+                Select::new(&self.text_combo).bg(crate::field_chrome::field_fill(cx)),
+            ),
+            Self::sized_control(
+                TEXT_FIELD_W,
+                Combobox::new(&self.text_edit_combo).bg(crate::field_chrome::field_fill(cx)),
+            ),
+            Self::sized_control(
+                TEXT_FIELD_W,
+                Combobox::new(&self.text_multi)
+                    .bg(crate::field_chrome::field_fill(cx))
+                    .placeholder("Select"),
             ),
             Popover::new("t-tree")
                 .open(self.text_tree_open)
@@ -1485,7 +1503,9 @@ impl GalleryView {
                         .child(crate::field_chrome::with_clear(
                             &filter,
                             cx,
-                            Input::new(&filter).prefix(crate::field_chrome::search_prefix(cx)),
+                            Input::new(&filter)
+                                .bg(crate::field_chrome::field_fill(cx))
+                                .prefix(crate::field_chrome::search_prefix(cx)),
                         ))
                         .child(div().h(px(220.)).child(tree_view(
                             &tree_state,
@@ -1556,17 +1576,19 @@ impl GalleryView {
         ])
     }
 
-    fn render_text_multiline(&self) -> AnyElement {
+    fn render_text_multiline(&self, cx: &App) -> AnyElement {
         h_flex()
             .w_full()
             .gap_3()
             .flex_wrap()
             .children([
                 Textarea::new(&self.text_plain)
+                    .bg(crate::field_chrome::field_fill(cx))
                     .w(px(360.))
                     .h(px(88.))
                     .into_any_element(),
                 Textarea::new(&self.text_rich)
+                    .bg(crate::field_chrome::field_fill(cx))
                     .w(px(360.))
                     .h(px(88.))
                     .into_any_element(),
@@ -4153,7 +4175,6 @@ impl GalleryView {
                     .flex_col()
                     .overflow_y_scroll()
                     .track_scroll(&self.page_scroll)
-                    .bg(p.content_bg)
                     .child(body),
             )
             .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
@@ -4313,7 +4334,11 @@ impl GalleryView {
                             .gap_2()
                             .items_center()
                             .child(div().text_xs().text_color(p.text_secondary).child("Level"))
-                            .child(Select::new(&self.log_level).w(px(140.))),
+                            .child(
+                                Select::new(&self.log_level)
+                                    .bg(crate::field_chrome::field_fill(cx))
+                                    .w(px(140.)),
+                            ),
                     )
                     .child(
                         div()
@@ -4481,7 +4506,7 @@ impl GalleryView {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(Select::new(&self.system_screen).w(px(240.)))
+                    .child(Select::new(&self.system_screen).bg(crate::field_chrome::field_fill(cx)).w(px(240.)))
                     .child(
                         Button::new("sys-capture")
                             .primary()

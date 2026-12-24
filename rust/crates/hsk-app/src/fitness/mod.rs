@@ -182,7 +182,6 @@ enum StatsMode {
 struct Palette {
     window_bg: Hsla,
     titlebar_bg: Hsla,
-    content_bg: Hsla,
     tile_bg: Hsla,
     border: Hsla,
     text: Hsla,
@@ -198,7 +197,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0x20_20_20, 0.40),
                 titlebar_bg: hexa(0x1C_1C_1C, 0.0),
-                content_bg: hexa(0x14_14_14, 0.0),
                 tile_bg: hexa(0x2A_2A_2A, 0.72),
                 border: hexa(0xFF_FF_FF, 0.08),
                 text: hexa(0xFF_FF_FF, 0.94),
@@ -211,7 +209,6 @@ impl Palette {
             Self {
                 window_bg: hexa(0xF3_F3_F3, 0.30),
                 titlebar_bg: hexa(0xEB_EB_EB, 0.0),
-                content_bg: hexa(0xFF_FF_FF, 0.50),
                 tile_bg: hexa(0xFF_FF_FF, 0.78),
                 border: hexa(0x00_00_00, 0.07),
                 text: hexa(0x1A_1A_1A, 0.94),
@@ -2682,7 +2679,10 @@ impl FitnessView {
                         })
                     })
                     .child(if editing_value {
-                        Input::new(&self.cell_input).w_full().into_any_element()
+                        Input::new(&self.cell_input)
+                            .bg(crate::field_chrome::field_fill(cx))
+                            .w_full()
+                            .into_any_element()
                     } else {
                         div()
                             .text_sm()
@@ -2704,7 +2704,10 @@ impl FitnessView {
                         })
                     })
                     .child(if editing_date {
-                        Input::new(&self.cell_input).w_full().into_any_element()
+                        Input::new(&self.cell_input)
+                            .bg(crate::field_chrome::field_fill(cx))
+                            .w_full()
+                            .into_any_element()
                     } else {
                         div()
                             .text_sm()
@@ -2937,9 +2940,10 @@ impl FitnessView {
                                         }),
                                         |el| {
                                             el.child(
-                                                div()
-                                                    .flex_1()
-                                                    .child(NumberInput::new(&self.count_input)),
+                                                div().flex_1().child(
+                                                    NumberInput::new(&self.count_input)
+                                                        .bg(crate::field_chrome::field_fill(cx)),
+                                                ),
                                             )
                                             .child(
                                                 div()
@@ -2957,9 +2961,10 @@ impl FitnessView {
                                         }),
                                         |el| {
                                             el.child(
-                                                div()
-                                                    .w(px(70.))
-                                                    .child(NumberInput::new(&self.count_minutes)),
+                                                div().w(px(70.)).child(
+                                                    NumberInput::new(&self.count_minutes)
+                                                        .bg(crate::field_chrome::field_fill(cx)),
+                                                ),
                                             )
                                             .child(
                                                 div()
@@ -2968,9 +2973,10 @@ impl FitnessView {
                                                     .child("min"),
                                             )
                                             .child(
-                                                div()
-                                                    .w(px(70.))
-                                                    .child(NumberInput::new(&self.count_seconds)),
+                                                div().w(px(70.)).child(
+                                                    NumberInput::new(&self.count_seconds)
+                                                        .bg(crate::field_chrome::field_fill(cx)),
+                                                ),
                                             )
                                             .child(
                                                 div()
@@ -2993,7 +2999,12 @@ impl FitnessView {
                                             .text_color(p.text_secondary)
                                             .child("Type:"),
                                     )
-                                    .child(div().flex_1().child(Select::new(&self.type_select))),
+                                    .child(
+                                        div().flex_1().child(
+                                            Select::new(&self.type_select)
+                                                .bg(crate::field_chrome::field_fill(cx)),
+                                        ),
+                                    ),
                             )
                             .child(
                                 h_flex()
@@ -3185,14 +3196,20 @@ impl FitnessView {
                                     .id("fit-filter-exercise")
                                     .w(px(180.))
                                     .tooltip(crate::tooltip::hover("Exercise"))
-                                    .child(Select::new(&self.filter_exercise)),
+                                    .child(
+                                        Select::new(&self.filter_exercise)
+                                            .bg(crate::field_chrome::field_fill(cx)),
+                                    ),
                             )
                             .child(
                                 div()
                                     .id("fit-filter-type")
                                     .w(px(140.))
                                     .tooltip(crate::tooltip::hover("Type"))
-                                    .child(Select::new(&self.filter_type)),
+                                    .child(
+                                        Select::new(&self.filter_type)
+                                            .bg(crate::field_chrome::field_fill(cx)),
+                                    ),
                             )
                             .child(
                                 Button::new("fit-process-filter")
@@ -3647,11 +3664,9 @@ impl FitnessView {
                         "Number of months"
                     },
                 ))
-                .child(
-                    div()
-                        .w(px(80.))
-                        .child(NumberInput::new(&self.compare_input)),
-                )
+                .child(div().w(px(80.)).child(
+                    NumberInput::new(&self.compare_input).bg(crate::field_chrome::field_fill(cx)),
+                ))
                 .child(div().flex_1())
                 .child(refresh)
                 .child(if let Some(name) = self.chart_exercise.clone() {
@@ -3680,9 +3695,10 @@ impl FitnessView {
                                 .child("Period:"),
                         )
                         .child(
-                            div()
-                                .w(px(110.))
-                                .child(Select::new(&self.chart_period_select)),
+                            div().w(px(110.)).child(
+                                Select::new(&self.chart_period_select)
+                                    .bg(crate::field_chrome::field_fill(cx)),
+                            ),
                         )
                         .child(
                             div()
@@ -4503,7 +4519,7 @@ impl FitnessView {
                                     .gap_2()
                                     .items_center()
                                     .child(div().w(px(70.)).text_sm().text_color(p.text_secondary).child("Weight:"))
-                                    .child(NumberInput::new(&self.weight_value)),
+                                    .child(NumberInput::new(&self.weight_value).bg(crate::field_chrome::field_fill(cx))),
                             )
                             .child(
                                 h_flex()
@@ -4656,7 +4672,7 @@ impl FitnessView {
                             .child(div().text_sm().text_color(p.text_secondary).child("Labels:"))
                             .child(div().text_sm().text_color(p.text).child("Auto"))
                             .child(div().text_sm().text_color(p.text_secondary).child("Number of months"))
-                            .child(div().w(px(80.)).child(NumberInput::new(&self.compare_input)))
+                            .child(div().w(px(80.)).child(NumberInput::new(&self.compare_input).bg(crate::field_chrome::field_fill(cx))))
                             .child(div().flex_1())
                             .child(
                                 Button::new("fit-w-update-compare")
@@ -4991,7 +5007,10 @@ impl FitnessView {
                         p,
                         v_flex()
                             .gap_2()
-                            .child(Select::new(&self.records_exercise))
+                            .child(
+                                Select::new(&self.records_exercise)
+                                    .bg(crate::field_chrome::field_fill(cx)),
+                            )
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -5002,7 +5021,10 @@ impl FitnessView {
                                             .text_color(p.text_secondary)
                                             .child("Record count:"),
                                     )
-                                    .child(NumberInput::new(&self.record_count)),
+                                    .child(
+                                        NumberInput::new(&self.record_count)
+                                            .bg(crate::field_chrome::field_fill(cx)),
+                                    ),
                             )
                             .child(
                                 Button::new("fit-records")
@@ -5795,7 +5817,11 @@ impl FitnessView {
                                 .text_color(p.text)
                                 .child(title),
                         )
-                        .child(Input::new(&filter).prefix(crate::field_chrome::search_prefix(cx)))
+                        .child(
+                            Input::new(&filter)
+                                .bg(crate::field_chrome::field_fill(cx))
+                                .prefix(crate::field_chrome::search_prefix(cx)),
+                        )
                         .child(
                             div()
                                 .flex_1()
@@ -7574,7 +7600,7 @@ impl FitnessView {
             .size_full()
             .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
             .child(self.render_titlebar(window, cx))
-            .child(div().flex_1().min_h_0().bg(p.content_bg).child(page))
+            .child(div().flex_1().min_h_0().child(page))
             .when_some(self.render_exercise_picker(window, &p, cx), |el, picker| {
                 el.child(picker)
             })
@@ -7611,7 +7637,7 @@ impl FitnessView {
                                 .gap_3()
                                 .p_4()
                                 .rounded_lg()
-                                .bg(p.content_bg)
+                                .bg(crate::caption_chrome::popup_fill(self.dark))
                                 .on_click(|_, _, cx| cx.stop_propagation())
                                 .child(
                                     v_flex()
@@ -7726,9 +7752,18 @@ impl FitnessView {
                                                         })),
                                                 ),
                                         )
-                                        .child(div().flex_1().child(Select::new(&self.type_select)))
+                                        .child(
+                                            div().flex_1().child(
+                                                Select::new(&self.type_select)
+                                                    .bg(crate::field_chrome::field_fill(cx)),
+                                            ),
+                                        )
                                         .when(!seconds_mode, |col| {
-                                            col.child(Input::new(&self.lightbox_value)).child(
+                                            col.child(
+                                                Input::new(&self.lightbox_value)
+                                                    .bg(crate::field_chrome::field_fill(cx)),
+                                            )
+                                            .child(
                                                 div()
                                                     .text_sm()
                                                     .text_color(p.text_secondary)
@@ -7739,14 +7774,22 @@ impl FitnessView {
                                             col.child(
                                                 h_flex()
                                                     .gap_1()
-                                                    .child(Input::new(&self.lightbox_minutes))
+                                                    .child(
+                                                        Input::new(&self.lightbox_minutes).bg(
+                                                            crate::field_chrome::field_fill(cx),
+                                                        ),
+                                                    )
                                                     .child(
                                                         div()
                                                             .text_sm()
                                                             .text_color(p.text_secondary)
                                                             .child("min"),
                                                     )
-                                                    .child(Input::new(&self.lightbox_seconds))
+                                                    .child(
+                                                        Input::new(&self.lightbox_seconds).bg(
+                                                            crate::field_chrome::field_fill(cx),
+                                                        ),
+                                                    )
                                                     .child(
                                                         div()
                                                             .text_sm()

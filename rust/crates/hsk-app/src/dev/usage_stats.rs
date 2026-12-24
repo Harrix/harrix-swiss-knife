@@ -638,16 +638,6 @@ impl UsageView {
         }
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let dark = self.dark;
-        let window_bg = if dark {
-            hexa(0x20_20_20, 1.0)
-        } else {
-            hexa(0xF3_F3_F3, 1.0)
-        };
-        let content_bg = if dark {
-            hexa(0x1A_1A_1A, 1.0)
-        } else {
-            hexa(0xFF_FF_FF, 1.0)
-        };
         let text = if dark {
             hexa(0xFF_FF_FF, 0.94)
         } else {
@@ -820,7 +810,7 @@ impl UsageView {
         }
         v_flex()
             .size_full()
-            .bg(crate::caption_chrome::window_fill(dark, window_bg))
+            .bg(crate::dialog_chrome::fill(cx))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
@@ -890,7 +880,6 @@ impl UsageView {
                     .flex_1()
                     .min_h_0()
                     .mx_3()
-                    .bg(content_bg)
                     .border_1()
                     .border_color(border)
                     .child(header)

@@ -74,12 +74,28 @@ pub fn window_fill(dark: bool, fallback: Hsla) -> Background {
     )
 }
 
+/// Opaque fill of a card that floats over the window content.
+///
+/// The window itself has a single translucent fill, so a card without its own color
+/// would show the page through.
+pub fn popup_fill(dark: bool) -> Hsla {
+    if dark {
+        rgb(0x2A_2A_2A)
+    } else {
+        rgb(0xF9_F9_F9)
+    }
+    .into()
+}
+
 /// Caption `TitleBar` with the app icon flush to the start edge.
 ///
 /// GPUI `TitleBar` adds 12px start padding on Windows. Python caption layout
 /// uses margin 0, so the 32×32 icon button sits on the window edge.
 pub fn caption_title_bar() -> TitleBar {
-    TitleBar::new().pl(px(0.))
+    TitleBar::new()
+        .pl(px(0.))
+        .bg(gpui_kit::transparent_black())
+        .border_color(gpui_kit::transparent_black())
 }
 
 /// Prefer `logo.svg` next to `app.ico` so the caption stays sharp (ICO at 16px looks jaggy).

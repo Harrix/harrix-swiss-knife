@@ -81,7 +81,6 @@ struct Palette {
     window_bg: Hsla,
     titlebar_bg: Hsla,
     sidebar_bg: Hsla,
-    content_bg: Hsla,
     tile_hover: Hsla,
     border: Hsla,
     text: Hsla,
@@ -98,7 +97,6 @@ impl Palette {
                 window_bg: hexa(0x20_20_20, 0.40),
                 titlebar_bg: hexa(0x1C_1C_1C, 0.0),
                 sidebar_bg: hexa(0x00_00_00, 0.0),
-                content_bg: hexa(0x14_14_14, 0.0),
                 tile_hover: hexa(0xFF_FF_FF, 0.10),
                 border: hexa(0xFF_FF_FF, 0.08),
                 text: hexa(0xFF_FF_FF, 0.94),
@@ -112,7 +110,6 @@ impl Palette {
                 window_bg: hexa(0xF3_F3_F3, 0.30),
                 titlebar_bg: hexa(0xEB_EB_EB, 0.0),
                 sidebar_bg: hexa(0xFF_FF_FF, 0.0),
-                content_bg: hexa(0xFF_FF_FF, 0.50),
                 tile_hover: hexa(0xF3_F7_FB, 1.0),
                 border: hexa(0x00_00_00, 0.07),
                 text: hexa(0x00_00_00, 0.90),
@@ -2502,7 +2499,6 @@ impl IconsView {
             .min_w_0()
             .h_full()
             .overflow_hidden()
-            .bg(p.content_bg)
             .when_some(filter_bar, |el, bar| el.child(bar))
             .child(
                 div()
@@ -3342,7 +3338,7 @@ impl IconsView {
                     .w(px(520.))
                     .gap_2()
                     .p_4()
-                    .bg(p.content_bg)
+                    .bg(crate::caption_chrome::popup_fill(self.dark))
                     .rounded(px(8.))
                     .border_1()
                     .border_color(p.border)
