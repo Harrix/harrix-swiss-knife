@@ -97,6 +97,7 @@ pub struct SourceClear {
     pub full_combo: bool,
     pub high_score: i32,
     pub is_new: bool,
+    pub has_screenshot: bool,
 }
 
 #[derive(Clone)]
@@ -158,7 +159,7 @@ impl BeatSaberDb {
         Connection::open(&self.path)
     }
 
-    pub fn summary_stats(&self, clear_goal: &str) -> SummaryStats {
+    pub fn summary_stats(&self, clear_goal: &str, require_screenshot: bool) -> SummaryStats {
         let conn = match self.conn() {
             Ok(conn) => conn,
             Err(_) => {
@@ -175,7 +176,15 @@ impl BeatSaberDb {
         };
         let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap_or(0) };
         let missing = self
-            .score_rows("missing", "best", None, false, "", clear_goal)
+            .score_rows(
+                "missing",
+                "best",
+                None,
+                false,
+                "",
+                clear_goal,
+                require_screenshot,
+            )
             .1
             .into_iter()
             .filter(|row| !row.is_pale)
@@ -337,6 +346,7 @@ impl BeatSaberDb {
                 .or_default()
                 .insert((characteristic, difficulty));
         }
+        let screenshots = screenshot_chart_keys(&conn, &self.path);
         let mut clears_by_level: HashMap<String, HashMap<(String, i32, String), SourceClear>> =
             HashMap::new();
         for (
@@ -351,6 +361,12 @@ impl BeatSaberDb {
         ) in clears
         {
             let is_new = is_new_for_source(&source, sync_run_id, &latest);
+            let has_screenshot = screenshots.contains(&(
+                level_id.clone(),
+                characteristic.clone(),
+                difficulty,
+                source.clone(),
+            ));
             clears_by_level.entry(level_id).or_default().insert(
                 (characteristic, difficulty, source),
                 SourceClear {
@@ -358,6 +374,7 @@ impl BeatSaberDb {
                     full_combo: full_combo != 0,
                     high_score,
                     is_new,
+                    has_screenshot,
                 },
             );
         }
@@ -456,12 +473,19 @@ impl BeatSaberDb {
                 chart_keys.insert(("Standard".into(), diff));
             }
         }
+        let screenshots = screenshot_chart_keys(&conn, &self.path);
         let mut level_clears: HashMap<(String, i32, String), SourceClear> = HashMap::new();
         for (characteristic, difficulty, source, rank_name, full_combo, high_score, sync_run_id) in
             clears
         {
             chart_keys.insert((characteristic.clone(), difficulty));
             let is_new = is_new_for_source(&source, sync_run_id, &latest);
+            let has_screenshot = screenshots.contains(&(
+                level_id.to_string(),
+                characteristic.clone(),
+                difficulty,
+                source.clone(),
+            ));
             level_clears.insert(
                 (characteristic, difficulty, source),
                 SourceClear {
@@ -469,6 +493,7 @@ impl BeatSaberDb {
                     full_combo: full_combo != 0,
                     high_score,
                     is_new,
+                    has_screenshot,
                 },
             );
         }
@@ -576,12 +601,20 @@ impl BeatSaberDb {
         require_fc: bool,
         search: &str,
         clear_goal: &str,
+        require_screenshot: bool,
     ) -> (Vec<String>, Vec<ScoreRow>) {
         match mode {
             "history" => self.score_history(search),
             "compare" => self.score_compare(difficulty, search),
             "places" => self.score_places(source, difficulty, search, "best_place"),
-            _ => self.score_missing(source, difficulty, require_fc, search, clear_goal),
+            _ => self.score_missing(
+                source,
+                difficulty,
+                require_fc,
+                search,
+                clear_goal,
+                require_screenshot,
+            ),
         }
     }
 
@@ -992,6 +1025,7 @@ impl BeatSaberDb {
         require_fc: bool,
         search: &str,
         clear_goal: &str,
+        require_screenshot: bool,
     ) -> (Vec<String>, Vec<ScoreRow>) {
         let headers = vec![
             "Song".into(),
@@ -1008,6 +1042,11 @@ impl BeatSaberDb {
             "ss_full_combo"
         } else {
             clear_goal
+        };
+        let screenshots = if require_screenshot {
+            screenshot_chart_keys(&conn, &self.path)
+        } else {
+            HashSet::new()
         };
         let clears: Vec<(String, i32, String, i32, String, Option<i64>)> = conn
             .prepare(
@@ -1058,7 +1097,15 @@ impl BeatSaberDb {
                     .get(&(level_id.clone(), *diff))
                     .cloned()
                     .unwrap_or_default();
-                let status = missing_status(&entries, source, *diff, goal);
+                let status = missing_status(
+                    &entries,
+                    source,
+                    *diff,
+                    goal,
+                    &level_id,
+                    require_screenshot,
+                    &screenshots,
+                );
                 let is_new = entries
                     .iter()
                     .any(|entry| is_new_for_source(&entry.0, entry.3, &latest));
@@ -1079,7 +1126,7 @@ impl BeatSaberDb {
         (headers, rows)
     }
 
-    pub fn clear_goal_report(&self, clear_goal: &str) -> ClearGoalReport {
+    pub fn clear_goal_report(&self, clear_goal: &str, require_screenshot: bool) -> ClearGoalReport {
         let empty = ClearGoalReport {
             songs: [SourceStat::default(); 3],
             standard_charts: [SourceStat::default(); 3],
@@ -1164,8 +1211,26 @@ impl BeatSaberDb {
                     .insert((level_id.clone(), *difficulty));
             }
         }
-        let songs_stats = song_stats(&level_ids, &clear_lookup, clear_goal);
-        let standard_stats = chart_stats(&standard_modes, "Standard", &clear_lookup, clear_goal);
+        let screenshots = if require_screenshot {
+            screenshot_chart_keys(&conn, &self.path)
+        } else {
+            HashSet::new()
+        };
+        let songs_stats = song_stats(
+            &level_ids,
+            &clear_lookup,
+            clear_goal,
+            require_screenshot,
+            &screenshots,
+        );
+        let standard_stats = chart_stats(
+            &standard_modes,
+            "Standard",
+            &clear_lookup,
+            clear_goal,
+            require_screenshot,
+            &screenshots,
+        );
         let fc_stats = flag_stats(&standard_modes, "Standard", &clear_lookup, |_, fc| fc);
         let ss_stats = flag_stats(&standard_modes, "Standard", &clear_lookup, |rank, fc| {
             is_ss_rank(rank) && fc
@@ -1176,7 +1241,14 @@ impl BeatSaberDb {
                 level_ids.iter().map(|id| (id.clone(), diff)).collect();
             by_difficulty.push((
                 difficulty_name(diff),
-                chart_stats(&charts, "Standard", &clear_lookup, clear_goal),
+                chart_stats(
+                    &charts,
+                    "Standard",
+                    &clear_lookup,
+                    clear_goal,
+                    require_screenshot,
+                    &screenshots,
+                ),
             ));
         }
         let mut by_characteristic = Vec::new();
@@ -1207,7 +1279,14 @@ impl BeatSaberDb {
             };
             by_characteristic.push((
                 label,
-                chart_stats(&charts, &char_name, &clear_lookup, clear_goal),
+                chart_stats(
+                    &charts,
+                    &char_name,
+                    &clear_lookup,
+                    clear_goal,
+                    require_screenshot,
+                    &screenshots,
+                ),
             ));
         }
         ClearGoalReport {
@@ -1404,6 +1483,37 @@ pub fn clear_goal_from_config(config: &Value) -> String {
     normalize_goal(raw)
 }
 
+pub fn clear_goal_require_screenshot_from_config(config: &Value) -> bool {
+    match config.get("beat_saber_clear_goal_require_screenshot") {
+        Some(Value::Bool(value)) => *value,
+        Some(Value::String(text)) => matches!(
+            text.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Some(Value::Number(number)) => number.as_i64().is_some_and(|value| value != 0),
+        _ => false,
+    }
+}
+
+pub fn ensure_clear_goal_require_screenshot_setting(project_root: &Path) {
+    let path = project_root.join("config").join("config.json");
+    let Ok(config) = harrix_rslib::dev::config_load(&path, false, false) else {
+        return;
+    };
+    if config
+        .get("beat_saber_clear_goal_require_screenshot")
+        .is_some()
+    {
+        return;
+    }
+    let _ = harrix_rslib::dev::config_update_value(
+        "beat_saber_clear_goal_require_screenshot",
+        serde_json::json!(false),
+        &path,
+        false,
+    );
+}
+
 pub fn new_clear_window(config: &Value) -> i64 {
     config
         .get("beat_saber_new_clear_sync_window")
@@ -1520,11 +1630,16 @@ pub fn clear_status_kind(
     full_combo: bool,
     difficulty: i32,
     goal: &str,
+    require_screenshot: bool,
+    has_screenshot: bool,
 ) -> &'static str {
     let Some(rank) = rank_name else {
         return "missing";
     };
     if !clear_meets_goal(difficulty, rank, full_combo, goal) {
+        return "short";
+    }
+    if require_screenshot && !has_screenshot {
         return "short";
     }
     if is_ss_rank(rank) && full_combo {
@@ -1678,6 +1793,9 @@ fn missing_status(
     source: &str,
     difficulty: i32,
     goal: &str,
+    level_id: &str,
+    require_screenshot: bool,
+    screenshots: &HashSet<(String, String, i32, String)>,
 ) -> String {
     let relevant: Vec<&(String, i32, String, Option<i64>)> = if source == "pc" || source == "quest"
     {
@@ -1688,11 +1806,27 @@ fn missing_status(
     if relevant.is_empty() {
         return "not played".into();
     }
-    if relevant
+    let met: Vec<&&(String, i32, String, Option<i64>)> = relevant
         .iter()
-        .any(|entry| clear_meets_goal(difficulty, &entry.2, entry.1 != 0, goal))
+        .filter(|entry| clear_meets_goal(difficulty, &entry.2, entry.1 != 0, goal))
+        .collect();
+    if !met.is_empty() && !require_screenshot {
+        return "cleared".into();
+    }
+    if !met.is_empty()
+        && met.iter().any(|entry| {
+            screenshots.contains(&(
+                level_id.to_string(),
+                "Standard".into(),
+                difficulty,
+                entry.0.clone(),
+            ))
+        })
     {
         return "cleared".into();
+    }
+    if !met.is_empty() {
+        return "goal not met (no screenshot)".into();
     }
     let mut ranks: Vec<String> = relevant
         .iter()
@@ -1701,6 +1835,74 @@ fn missing_status(
     ranks.sort();
     ranks.dedup();
     format!("goal not met ({})", ranks.join(", "))
+}
+
+fn screenshot_chart_keys(
+    conn: &Connection,
+    db_path: &Path,
+) -> HashSet<(String, String, i32, String)> {
+    let rows: Vec<(String, String, i32, String, String)> = conn
+        .prepare(
+            "SELECT level_id, characteristic, difficulty, source, screenshot_relpath
+             FROM leaderboard_places
+             WHERE TRIM(screenshot_relpath) != ''",
+        )
+        .ok()
+        .and_then(|mut stmt| {
+            stmt.query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            })
+            .ok()
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    let mut found = HashSet::new();
+    let mut exists_by_path: HashMap<String, bool> = HashMap::new();
+    for (level_id, characteristic, difficulty, source, relpath) in rows {
+        let exists = *exists_by_path
+            .entry(relpath.clone())
+            .or_insert_with(|| resolve_place_screenshot(db_path, &relpath).is_some());
+        if exists {
+            found.insert((level_id, characteristic, difficulty, source));
+        }
+    }
+    found
+}
+
+fn chart_meets_goal(
+    lookup: &HashMap<(String, String, i32, String), (String, bool)>,
+    level_id: &str,
+    characteristic: &str,
+    difficulty: i32,
+    source: &str,
+    goal: &str,
+    require_screenshot: bool,
+    screenshots: &HashSet<(String, String, i32, String)>,
+) -> bool {
+    let Some((rank, fc)) = lookup.get(&(
+        level_id.to_string(),
+        characteristic.to_string(),
+        difficulty,
+        source.to_string(),
+    )) else {
+        return false;
+    };
+    if !clear_meets_goal(difficulty, rank, *fc, goal) {
+        return false;
+    }
+    !require_screenshot
+        || screenshots.contains(&(
+            level_id.to_string(),
+            characteristic.to_string(),
+            difficulty,
+            source.to_string(),
+        ))
 }
 
 fn compare_verdict(pc: Option<(&str, i32, i32)>, quest: Option<(&str, i32, i32)>) -> String {
@@ -1743,6 +1945,8 @@ fn chart_stats(
     characteristic: &str,
     lookup: &HashMap<(String, String, i32, String), (String, bool)>,
     goal: &str,
+    require_screenshot: bool,
+    screenshots: &HashSet<(String, String, i32, String)>,
 ) -> [SourceStat; 3] {
     let total = charts.len() as i64;
     let mut out = [SourceStat { done: 0, total }; 3];
@@ -1750,14 +1954,16 @@ fn chart_stats(
         let done = charts
             .iter()
             .filter(|(level_id, difficulty)| {
-                lookup
-                    .get(&(
-                        level_id.clone(),
-                        characteristic.to_string(),
-                        *difficulty,
-                        (*source).into(),
-                    ))
-                    .is_some_and(|(rank, fc)| clear_meets_goal(*difficulty, rank, *fc, goal))
+                chart_meets_goal(
+                    lookup,
+                    level_id,
+                    characteristic,
+                    *difficulty,
+                    source,
+                    goal,
+                    require_screenshot,
+                    screenshots,
+                )
             })
             .count() as i64;
         out[index] = SourceStat { done, total };
@@ -1804,6 +2010,8 @@ fn song_stats(
     level_ids: &[String],
     lookup: &HashMap<(String, String, i32, String), (String, bool)>,
     goal: &str,
+    require_screenshot: bool,
+    screenshots: &HashSet<(String, String, i32, String)>,
 ) -> [SourceStat; 3] {
     let total = level_ids.len() as i64;
     let mut out = [SourceStat { done: 0, total }; 3];
@@ -1812,14 +2020,16 @@ fn song_stats(
             .iter()
             .filter(|level_id| {
                 STANDARD_DIFFICULTIES.iter().all(|difficulty| {
-                    lookup
-                        .get(&(
-                            (*level_id).clone(),
-                            "Standard".into(),
-                            *difficulty,
-                            (*source).into(),
-                        ))
-                        .is_some_and(|(rank, fc)| clear_meets_goal(*difficulty, rank, *fc, goal))
+                    chart_meets_goal(
+                        lookup,
+                        level_id,
+                        "Standard",
+                        *difficulty,
+                        source,
+                        goal,
+                        require_screenshot,
+                        screenshots,
+                    )
                 })
             })
             .count() as i64;
@@ -1830,4 +2040,25 @@ fn song_stats(
         total: out[0].total + out[1].total,
     };
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clear_status_kind;
+
+    #[test]
+    fn screenshot_requirement_keeps_a_clear_short() {
+        assert_eq!(
+            clear_status_kind(Some("SS"), true, 4, "any_clear", false, false),
+            "perfect"
+        );
+        assert_eq!(
+            clear_status_kind(Some("SS"), true, 4, "any_clear", true, false),
+            "short"
+        );
+        assert_eq!(
+            clear_status_kind(Some("SS"), true, 4, "any_clear", true, true),
+            "perfect"
+        );
+    }
 }

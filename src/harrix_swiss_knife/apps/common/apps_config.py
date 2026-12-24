@@ -23,6 +23,7 @@ DEFAULT_FITNESS_WORKOUT_DURATION_MIN = 45
 DEFAULT_HABITS_SPORT_LOOKBACK_DAYS = 31
 DEFAULT_BEAT_SABER_NEW_CLEAR_SYNC_WINDOW = 3
 BEAT_SABER_NEW_CLEAR_SYNC_WINDOW_KEY = "beat_saber_new_clear_sync_window"
+BEAT_SABER_CLEAR_GOAL_REQUIRE_SCREENSHOT_KEY = "beat_saber_clear_goal_require_screenshot"
 FITNESS_WORKOUT_DURATION_MIN_KEY = "fitness_workout_duration_min"
 FITNESS_WORKOUT_GENDER_KEY = "fitness_workout_gender"
 HABITS_SPORT_HABIT_NAME_KEY = "habits_sport_habit_name"
@@ -49,6 +50,20 @@ _LANGUAGE_DISPLAY_NAMES: dict[str, str] = {
     "ja": "Japanese",
     "ko": "Korean",
 }
+
+
+def ensure_beat_saber_clear_goal_require_screenshot_setting(*, config_path: str | None = None) -> None:
+    """Insert the clear-goal screenshot flag into `config.json` when missing."""
+    path = config_path or get_config_path_str()
+    data = h.dev.config_load(path, resolve_snippets=False)
+    if BEAT_SABER_CLEAR_GOAL_REQUIRE_SCREENSHOT_KEY in data:
+        return
+    disabled = False
+    h.dev.config_update_value(
+        BEAT_SABER_CLEAR_GOAL_REQUIRE_SCREENSHOT_KEY,
+        disabled,
+        path,
+    )
 
 
 def ensure_beat_saber_new_clear_sync_window_setting(*, config_path: str | None = None) -> None:

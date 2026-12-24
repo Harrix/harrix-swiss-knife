@@ -77,6 +77,7 @@ class AlbumDetailPanel(QWidget):
         self._db_manager: DatabaseManager | None = None
         self._pack = ""
         self._clear_goal = CLEAR_GOAL_DEFAULT
+        self._require_screenshot = False
         self.setMinimumWidth(360)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -173,9 +174,19 @@ class AlbumDetailPanel(QWidget):
         self._pack_cover.setToolTip(new_clear_tooltip() if new_count else "")
         self._clear_song_cards()
         for song in songs:
-            card = AlbumSongCard(song, db_manager.db_path, self._songs_host, clear_goal=self._clear_goal)
+            card = AlbumSongCard(
+                song,
+                db_manager.db_path,
+                self._songs_host,
+                clear_goal=self._clear_goal,
+                require_screenshot=self._require_screenshot,
+            )
             card.clicked.connect(lambda level_id=song.level_id: self.song_activated.emit(level_id))
             self._songs_layout.insertWidget(self._songs_layout.count() - 1, card)
+
+    def set_require_screenshot(self, *, require_screenshot: bool) -> None:
+        """Set whether a missing screenshot keeps a clear below the goal."""
+        self._require_screenshot = bool(require_screenshot)
 
     def _clear_song_cards(self) -> None:
         while self._songs_layout.count() > 1:
@@ -195,6 +206,7 @@ class AlbumSongCard(FluentInteractiveCard):
         parent: QWidget | None = None,
         *,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         """Create a song card for `song`."""
         self._level_id = song.level_id
@@ -235,7 +247,14 @@ class AlbumSongCard(FluentInteractiveCard):
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         title_row.addWidget(title, stretch=1)
         body.addLayout(title_row)
-        body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
+        body.addWidget(
+            _ChartProgressGrid(
+                song.charts,
+                self,
+                clear_goal=clear_goal,
+                require_screenshot=require_screenshot,
+            )
+        )
         root.addLayout(body, stretch=1)
 
         chevron = QLabel(self)
@@ -262,6 +281,7 @@ class _ChartProgressGrid(QWidget):
         parent: QWidget | None = None,
         *,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -302,12 +322,26 @@ class _ChartProgressGrid(QWidget):
             mode.setStyleSheet(f"color: {MUTED_TEXT};")
             grid.addWidget(mode, row_index, 0)
             grid.addWidget(
-                _source_cell(self, chart.pc, caption_font, difficulty=chart.difficulty, clear_goal=clear_goal),
+                _source_cell(
+                    self,
+                    chart.pc,
+                    caption_font,
+                    difficulty=chart.difficulty,
+                    clear_goal=clear_goal,
+                    require_screenshot=require_screenshot,
+                ),
                 row_index,
                 1,
             )
             grid.addWidget(
-                _source_cell(self, chart.quest, caption_font, difficulty=chart.difficulty, clear_goal=clear_goal),
+                _source_cell(
+                    self,
+                    chart.quest,
+                    caption_font,
+                    difficulty=chart.difficulty,
+                    clear_goal=clear_goal,
+                    require_screenshot=require_screenshot,
+                ),
                 row_index,
                 2,
             )
@@ -356,6 +390,7 @@ def _source_cell(
     *,
     difficulty: int,
     clear_goal: str,
+    require_screenshot: bool = False,
 ) -> QWidget:
     host = QWidget(parent)
     host.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -379,6 +414,8 @@ def _source_cell(
         rank_name=state.rank_name,
         full_combo=state.full_combo,
         goal=clear_goal,
+        require_screenshot=require_screenshot,
+        has_screenshot=state.has_screenshot,
     )
     if kind == "perfect":
         color = BUTTON_SUCCESS_BG

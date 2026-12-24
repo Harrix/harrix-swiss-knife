@@ -117,12 +117,14 @@ class AlbumSongsDialog(QDialog):
         db_manager: DatabaseManager,
         pack: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         """Build the album songs dialog for `pack`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
         self._clear_goal = clear_goal or CLEAR_GOAL_DEFAULT
+        self._require_screenshot = bool(require_screenshot)
         self.setWindowTitle(pack)
         self.resize(720, 560)
 
@@ -182,6 +184,7 @@ class AlbumSongsDialog(QDialog):
             db_manager=self._db_manager,
             level_id=level_id,
             clear_goal=self._clear_goal,
+            require_screenshot=self._require_screenshot,
         )
         dialog.exec()
 
@@ -643,12 +646,14 @@ class SongDetailDialog(QDialog):
         db_manager: DatabaseManager,
         level_id: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         """Build the song detail dialog for `level_id`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         detail = db_manager.song_detail(level_id)
         goal = clear_goal or CLEAR_GOAL_DEFAULT
+        needs_screenshot = bool(require_screenshot)
         if detail is None:
             self.setWindowTitle("Song")
             layout = QVBoxLayout(self)
@@ -731,7 +736,12 @@ class SongDetailDialog(QDialog):
         body.setChildrenCollapsible(False)
         body.setHandleWidth(8)
 
-        self._progress = _progress_table(body, detail.charts, clear_goal=goal)
+        self._progress = _progress_table(
+            body,
+            detail.charts,
+            clear_goal=goal,
+            require_screenshot=needs_screenshot,
+        )
         self._progress.setObjectName("progressTable")
         self._progress.setMinimumWidth(_PROGRESS_TABLE_MIN_WIDTH)
         body.addWidget(self._progress)
@@ -1137,6 +1147,7 @@ def _progress_table(
     charts: tuple[ChartProgressRow, ...],
     *,
     clear_goal: str = CLEAR_GOAL_DEFAULT,
+    require_screenshot: bool = False,
 ) -> QTableWidget:
     table = QTableWidget(parent)
     headers = ["Chart", "PC", "Quest"]
@@ -1166,9 +1177,21 @@ def _progress_table(
                 item.setData(_ROLE_CHART_KEY, (chart.characteristic, chart.difficulty))
             item.setToolTip(value)
             if column == _PROGRESS_PC_COLUMN:
-                _style_result_item(item, chart.pc, difficulty=chart.difficulty, clear_goal=clear_goal)
+                _style_result_item(
+                    item,
+                    chart.pc,
+                    difficulty=chart.difficulty,
+                    clear_goal=clear_goal,
+                    require_screenshot=require_screenshot,
+                )
             elif column == _PROGRESS_QUEST_COLUMN:
-                _style_result_item(item, chart.quest, difficulty=chart.difficulty, clear_goal=clear_goal)
+                _style_result_item(
+                    item,
+                    chart.quest,
+                    difficulty=chart.difficulty,
+                    clear_goal=clear_goal,
+                    require_screenshot=require_screenshot,
+                )
             table.setItem(row_index, column, item)
     _size_progress_columns(table)
     return table
@@ -1302,6 +1325,7 @@ def _style_result_item(
     *,
     difficulty: int,
     clear_goal: str,
+    require_screenshot: bool = False,
 ) -> None:
     if state is None:
         item.setForeground(QColor(MUTED_TEXT))
@@ -1314,6 +1338,8 @@ def _style_result_item(
         rank_name=state.rank_name,
         full_combo=state.full_combo,
         goal=clear_goal,
+        require_screenshot=require_screenshot,
+        has_screenshot=state.has_screenshot,
     )
     if kind == "perfect":
         item.setForeground(QColor(BUTTON_SUCCESS_BG))

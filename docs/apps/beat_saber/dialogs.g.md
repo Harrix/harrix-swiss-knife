@@ -54,12 +54,14 @@ class AlbumSongsDialog(QDialog):
         db_manager: DatabaseManager,
         pack: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         """Build the album songs dialog for `pack`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
         self._clear_goal = clear_goal or CLEAR_GOAL_DEFAULT
+        self._require_screenshot = bool(require_screenshot)
         self.setWindowTitle(pack)
         self.resize(720, 560)
 
@@ -119,6 +121,7 @@ class AlbumSongsDialog(QDialog):
             db_manager=self._db_manager,
             level_id=level_id,
             clear_goal=self._clear_goal,
+            require_screenshot=self._require_screenshot,
         )
         dialog.exec()
 ```
@@ -128,7 +131,7 @@ class AlbumSongsDialog(QDialog):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, pack: str, clear_goal: str = CLEAR_GOAL_DEFAULT) -> None
+def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, pack: str, clear_goal: str = CLEAR_GOAL_DEFAULT, require_screenshot: bool = False) -> None
 ```
 
 Build the album songs dialog for `pack`.
@@ -144,11 +147,13 @@ def __init__(
         db_manager: DatabaseManager,
         pack: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
         self._clear_goal = clear_goal or CLEAR_GOAL_DEFAULT
+        self._require_screenshot = bool(require_screenshot)
         self.setWindowTitle(pack)
         self.resize(720, 560)
 
@@ -1196,12 +1201,14 @@ class SongDetailDialog(QDialog):
         db_manager: DatabaseManager,
         level_id: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         """Build the song detail dialog for `level_id`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         detail = db_manager.song_detail(level_id)
         goal = clear_goal or CLEAR_GOAL_DEFAULT
+        needs_screenshot = bool(require_screenshot)
         if detail is None:
             self.setWindowTitle("Song")
             layout = QVBoxLayout(self)
@@ -1284,7 +1291,12 @@ class SongDetailDialog(QDialog):
         body.setChildrenCollapsible(False)
         body.setHandleWidth(8)
 
-        self._progress = _progress_table(body, detail.charts, clear_goal=goal)
+        self._progress = _progress_table(
+            body,
+            detail.charts,
+            clear_goal=goal,
+            require_screenshot=needs_screenshot,
+        )
         self._progress.setObjectName("progressTable")
         self._progress.setMinimumWidth(_PROGRESS_TABLE_MIN_WIDTH)
         body.addWidget(self._progress)
@@ -1466,7 +1478,7 @@ class SongDetailDialog(QDialog):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, level_id: str, clear_goal: str = CLEAR_GOAL_DEFAULT) -> None
+def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, level_id: str, clear_goal: str = CLEAR_GOAL_DEFAULT, require_screenshot: bool = False) -> None
 ```
 
 Build the song detail dialog for `level_id`.
@@ -1482,11 +1494,13 @@ def __init__(
         db_manager: DatabaseManager,
         level_id: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         detail = db_manager.song_detail(level_id)
         goal = clear_goal or CLEAR_GOAL_DEFAULT
+        needs_screenshot = bool(require_screenshot)
         if detail is None:
             self.setWindowTitle("Song")
             layout = QVBoxLayout(self)
@@ -1569,7 +1583,12 @@ def __init__(
         body.setChildrenCollapsible(False)
         body.setHandleWidth(8)
 
-        self._progress = _progress_table(body, detail.charts, clear_goal=goal)
+        self._progress = _progress_table(
+            body,
+            detail.charts,
+            clear_goal=goal,
+            require_screenshot=needs_screenshot,
+        )
         self._progress.setObjectName("progressTable")
         self._progress.setMinimumWidth(_PROGRESS_TABLE_MIN_WIDTH)
         body.addWidget(self._progress)

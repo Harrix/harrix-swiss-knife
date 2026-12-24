@@ -1196,6 +1196,10 @@ _SETTING_DESCRIPTIONS: dict[str, str] = {
         "When a chart counts as done for album cards, song detail colors, and Missing mode. "
         "Relaxed Expert is the default: Easy-Hard need SS Full Combo; Expert and Expert+ need any clear."
     ),
+    "beat_saber_clear_goal_require_screenshot": (
+        "When on, a chart counts as done for the clear goal only if that device also has a "
+        "leaderboard screenshot file. Percentages, Missing mode, and album colors use the same rule."
+    ),
     "beat_saber_new_clear_sync_window": (
         "How many recent Sync/Export saves per device (PC and Quest separately) still count as New. "
         "Default 3: clears from the last three PC syncs and the last three Quest syncs show the New badge."
@@ -1205,12 +1209,14 @@ _SETTING_DESCRIPTIONS: dict[str, str] = {
 }
 _SETTING_ICONS: dict[str, str] = {
     "beat_saber_clear_goal": "trophy",
+    "beat_saber_clear_goal_require_screenshot": "camera",
     "beat_saber_new_clear_sync_window": "history",
     "finance_ai_screenshot_fab_enabled": "camera",
     "path_notepad_pp_hunspell_usr": "notebook-pen",
 }
 _SETTING_TITLES: dict[str, str] = {
     "beat_saber_clear_goal": "Clear goal",
+    "beat_saber_clear_goal_require_screenshot": "Require screenshot",
     "beat_saber_new_clear_sync_window": "New badge sync window",
 }
 _SETTING_CHOICES: dict[str, tuple[tuple[str, str], ...]] = {

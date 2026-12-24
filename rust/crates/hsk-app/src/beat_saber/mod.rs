@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use crate::identity_menu::{div, h_flex, v_flex};
 use db::{
-    clear_goal_from_config, clear_status_kind, goal_label, list_songs_without_covers,
+    clear_goal_from_config, clear_goal_require_screenshot_from_config, clear_status_kind,
+    ensure_clear_goal_require_screenshot_setting, goal_label, list_songs_without_covers,
     new_clear_window, resolve_db_path, resolve_pack_cover, resolve_place_screenshot,
     resolve_song_cover, song_cover_stats, source_summary, BeatSaberDb, ChartProgress,
     ClearGoalReport, PackSong, PackSummary, ScoreRow, SourceStat, SummaryStats,
@@ -156,6 +157,7 @@ pub struct BeatSaberView {
     dark: bool,
     db: BeatSaberDb,
     clear_goal: String,
+    require_screenshot: bool,
     page: Page,
     score_mode: ScoreMode,
     chart_kind: ChartKind,
@@ -218,6 +220,7 @@ impl BeatSaberView {
             false
         });
         crate::fonts::apply_ui_font(cx);
+        ensure_clear_goal_require_screenshot_setting(&project_root);
         let config = crate::config::load_app_config(&project_root).unwrap_or(VALUE_NULL);
         let db_path = resolve_db_path(&config);
         let db = BeatSaberDb::open(db_path, new_clear_window(&config));
@@ -243,6 +246,7 @@ impl BeatSaberView {
             dark,
             db,
             clear_goal: clear_goal_from_config(&config),
+            require_screenshot: clear_goal_require_screenshot_from_config(&config),
             page: Page::Albums,
             score_mode: ScoreMode::History,
             chart_kind: ChartKind::ClearGoal,
@@ -415,11 +419,18 @@ impl BeatSaberView {
         }
     }
 
-    fn reload_all(&mut self) {
+    fn reload_goal_settings(&mut self) {
         if let Some(config) = crate::config::load_app_config(&self.project_root) {
             self.clear_goal = clear_goal_from_config(&config);
+            self.require_screenshot = clear_goal_require_screenshot_from_config(&config);
         }
-        self.summary = self.db.summary_stats(&self.clear_goal);
+    }
+
+    fn reload_all(&mut self) {
+        self.reload_goal_settings();
+        self.summary = self
+            .db
+            .summary_stats(&self.clear_goal, self.require_screenshot);
         let (cached, total) = song_cover_stats(&self.db);
         self.cover_cached = cached;
         self.cover_total = total;
@@ -451,6 +462,7 @@ impl BeatSaberView {
     }
 
     fn reload_scores_text(&mut self, search: &str) {
+        self.reload_goal_settings();
         let mode = match self.score_mode {
             ScoreMode::History => "history",
             ScoreMode::Missing => "missing",
@@ -468,6 +480,7 @@ impl BeatSaberView {
                 self.require_fc,
                 search,
                 &self.clear_goal,
+                self.require_screenshot,
             )
         };
         if rows.len() > 800 {
@@ -484,7 +497,11 @@ impl BeatSaberView {
     }
 
     fn reload_charts(&mut self) {
-        self.report = Some(self.db.clear_goal_report(&self.clear_goal));
+        self.reload_goal_settings();
+        self.report = Some(
+            self.db
+                .clear_goal_report(&self.clear_goal, self.require_screenshot),
+        );
         self.activity = if self.chart_kind == ChartKind::Calories {
             let config = crate::config::load_app_config(&self.project_root).unwrap_or(VALUE_NULL);
             let path = config
@@ -734,7 +751,10 @@ impl BeatSaberView {
                                 2 => Page::Charts,
                                 _ => Page::Albums,
                             };
-                            this.summary = this.db.summary_stats(&this.clear_goal);
+                            this.reload_goal_settings();
+                            this.summary = this
+                                .db
+                                .summary_stats(&this.clear_goal, this.require_screenshot);
                             match this.page {
                                 Page::Albums => this.reload_albums(),
                                 Page::Scores => this.reload_scores(cx),
@@ -1748,6 +1768,8 @@ impl BeatSaberView {
             state.is_some_and(|row| row.full_combo),
             difficulty,
             &self.clear_goal,
+            self.require_screenshot,
+            state.is_some_and(|row| row.has_screenshot),
         );
         let color = song_card_rank_color(kind, state.map(|row| row.rank_name.as_str()), &p);
         let mut cell = h_flex().w(px(110.)).gap_1().items_center().child(
@@ -2083,13 +2105,16 @@ impl BeatSaberView {
             .child(
                 h_flex()
                     .items_center()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_sm()
-                            .text_color(p.text_secondary)
-                            .child(format!("Clear goal: {}", goal_label(&self.clear_goal))),
-                    )
+                    .child(div().flex_1().text_sm().text_color(p.text_secondary).child(
+                        if self.require_screenshot {
+                            format!(
+                                "Clear goal: {} · screenshot required",
+                                goal_label(&self.clear_goal)
+                            )
+                        } else {
+                            format!("Clear goal: {}", goal_label(&self.clear_goal))
+                        },
+                    ))
                     .child(
                         Button::new("charts-refresh")
                             .icon(LucideIcon::RefreshCw)

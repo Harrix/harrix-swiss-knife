@@ -313,8 +313,15 @@ class BeatSaberChartsPanel(QWidget):
     def _render_clear_goal_report(self) -> None:
         if self._db is None:
             return
-        report = self._db.clear_goal_report(clear_goal=self._clear_goal)
-        self._goal_caption.setText(f"Clear goal: {self._goal_label()}")
+        require_screenshot = clear_goal_require_screenshot_from_config(self._app_config)
+        report = self._db.clear_goal_report(
+            clear_goal=self._clear_goal,
+            require_screenshot=require_screenshot,
+        )
+        caption = f"Clear goal: {self._goal_label()}"
+        if require_screenshot:
+            caption = f"{caption} · screenshot required"
+        self._goal_caption.setText(caption)
         self._goal_caption.setStyleSheet(muted_caption_qss())
         self._metrics.set_metrics([])
         self._populate_dashboard(report)
