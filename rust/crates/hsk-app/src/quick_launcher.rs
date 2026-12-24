@@ -26,10 +26,11 @@ const CONTENT_PAD_Y: f32 = 24.;
 pub const WINDOW_TITLE: &str = "Quick launcher";
 const TILE_W: f32 = 140.;
 const TILE_H: f32 = 124.;
+const TILE_MIN_SCALE: f32 = 0.82;
 const ICON_PX: f32 = 48.;
 const ICON_RASTER_PX: u32 = 96;
+const SCROLL_GUTTER: f32 = 12.;
 const DEFAULT_W: f32 = 1024.;
-const DEFAULT_H: f32 = 720.;
 const MIN_W: f32 = 900.;
 const MIN_H: f32 = 560.;
 
@@ -163,6 +164,7 @@ struct LauncherView {
     actions: Vec<CatalogItem>,
     markdown: Vec<MarkdownChoice>,
     svg_icons: HashMap<String, Arc<RenderImage>>,
+    emoji_icons: HashMap<String, Arc<RenderImage>>,
     split_markdown: bool,
     selected: usize,
     hint: String,
@@ -197,12 +199,14 @@ impl LauncherView {
             false
         });
         let svg_icons = raster_action_icons(&actions);
+        let emoji_icons = raster_emoji_icons(&actions, &markdown);
         Self {
             caption_icon,
             dark,
             actions,
             markdown,
             svg_icons,
+            emoji_icons,
             split_markdown,
             selected: 0,
             hint,
@@ -219,11 +223,21 @@ impl LauncherView {
                 .object_fit(ObjectFit::Contain)
                 .into_any_element();
         }
-        emoji_icon(if item.icon.is_empty() {
+        self.emoji_icon(if item.icon.is_empty() {
             "⚙️"
         } else {
             item.icon.as_str()
         })
+    }
+
+    fn emoji_icon(&self, icon: &str) -> AnyElement {
+        if let Some(raster) = self.emoji_icons.get(icon) {
+            return img(raster.clone())
+                .size(px(ICON_PX))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element();
+        }
+        emoji_fallback(icon)
     }
 
     fn palette(&self) -> Palette {
@@ -240,7 +254,7 @@ impl LauncherView {
     }
 
     fn columns(&self, window: &Window) -> usize {
-        grid_columns(px_f32(window.viewport_size().width))
+        grid_metrics(px_f32(window.viewport_size().width)).0
     }
 
     fn move_selection(&mut self, dx: i32, dy: i32, window: &Window, cx: &mut Context<Self>) {
@@ -354,10 +368,11 @@ impl LauncherView {
         title: String,
         selected: bool,
         p: &Palette,
+        tile_w: f32,
     ) -> Stateful<crate::identity_menu::IdentityDiv> {
         v_flex()
             .id(id)
-            .w(px(TILE_W))
+            .w(px(tile_w))
             .h(px(TILE_H))
             .flex_shrink_0()
             .items_center()
@@ -398,6 +413,7 @@ impl LauncherView {
     ) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
+        let tile_w = grid_metrics(px_f32(window.viewport_size().width)).1;
         let mut actions = h_flex().w_full().gap_2().flex_wrap();
         for (index, item) in self.actions.iter().enumerate() {
             let selected = self.selected == index;
@@ -413,6 +429,7 @@ impl LauncherView {
                     title,
                     selected,
                     &p,
+                    tile_w,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = index;
@@ -455,10 +472,11 @@ impl LauncherView {
                         .child(
                             self.tile(
                                 SharedString::from(format!("ql-md-{index}")),
-                                emoji_icon(&choice.icon),
+                                self.emoji_icon(&choice.icon),
                                 choice.title.clone(),
                                 selected,
                                 &p,
+                                tile_w,
                             )
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
@@ -619,7 +637,7 @@ impl LauncherView {
     }
 }
 
-fn emoji_icon(icon: &str) -> AnyElement {
+fn emoji_fallback(icon: &str) -> AnyElement {
     div()
         .size(px(ICON_PX))
         .flex()
@@ -628,6 +646,39 @@ fn emoji_icon(icon: &str) -> AnyElement {
         .text_size(px(36.))
         .child(icon.to_string())
         .into_any_element()
+}
+
+fn raster_emoji_icons(
+    actions: &[CatalogItem],
+    markdown: &[MarkdownChoice],
+) -> HashMap<String, Arc<RenderImage>> {
+    let mut icons = HashMap::new();
+    let mut remember = |emoji: &str| {
+        if emoji.is_empty() || icons.contains_key(emoji) {
+            return;
+        }
+        if let Some(image) = raster_emoji_icon(emoji) {
+            icons.insert(emoji.to_string(), image);
+        }
+    };
+    for item in actions {
+        if item.icon_svg.is_empty() {
+            remember(if item.icon.is_empty() {
+                "⚙️"
+            } else {
+                item.icon.as_str()
+            });
+        }
+    }
+    for choice in markdown {
+        remember(&choice.icon);
+    }
+    icons
+}
+
+fn raster_emoji_icon(emoji: &str) -> Option<Arc<RenderImage>> {
+    let bgra = hsk_win::emoji_to_bgra(emoji, ICON_RASTER_PX)?;
+    rgba_to_render_image(ICON_RASTER_PX, ICON_RASTER_PX, bgra)
 }
 
 fn raster_action_icons(actions: &[CatalogItem]) -> HashMap<String, Arc<RenderImage>> {
@@ -659,8 +710,18 @@ fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderI
     ]))))
 }
 
-fn grid_columns(width: f32) -> usize {
-    (((width - CONTENT_PAD_X) / (TILE_W + GRID_GAP)).floor() as usize).max(1)
+/// Column count and tile width that fill the pane, matching Python
+/// `resolve_uniform_item_width` (base 140, gap 8, min scale 0.82).
+fn grid_metrics(window_width: f32) -> (usize, f32) {
+    let available = (window_width - CONTENT_PAD_X - SCROLL_GUTTER).max(1.0);
+    let mut columns = (((available + GRID_GAP) / (TILE_W + GRID_GAP)).floor() as usize).max(1);
+    let extra = columns + 1;
+    let width_for_extra = (available - (extra as f32 - 1.0) * GRID_GAP) / extra as f32;
+    if width_for_extra / TILE_W >= TILE_MIN_SCALE {
+        columns = extra;
+    }
+    let tile_w = ((available - (columns as f32 - 1.0) * GRID_GAP) / columns as f32).max(1.0);
+    (columns, tile_w)
 }
 
 fn grid_rows(count: usize, cols: usize) -> usize {
@@ -708,7 +769,7 @@ pub fn open_quick_launcher(
     if let Some(hotkey) = quick_launcher_hotkey(&project_root) {
         hint.push_str(&format!(" · {hotkey} to toggle"));
     }
-    let cols = grid_columns(DEFAULT_W);
+    let cols = grid_metrics(DEFAULT_W).0;
     let action_rows = grid_rows(actions.len(), cols);
     let markdown_rows = if split {
         grid_rows(markdown.len(), cols)
@@ -716,7 +777,7 @@ pub fn open_quick_launcher(
         0
     };
     let fitted_h = fitted_window_height(action_rows, markdown_rows, split);
-    let want_h = fitted_h.max(DEFAULT_H);
+    let want_h = fitted_h;
     let restored = match cx.primary_display() {
         Some(display) => {
             let area = display.visible_bounds();
