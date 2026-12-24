@@ -60,26 +60,33 @@ pub fn tab_accent(dark: bool) -> Hsla {
     hexa(if dark { TAB_ACCENT_DARK } else { TAB_ACCENT }, 1.0)
 }
 
-/// How much of the light window fill covers Mica: the rest is the wallpaper tint.
+/// Fallback token passed into [`window_fill`]. Light windows paint the Python wallpaper.
 const LIGHT_FILL_ALPHA: f32 = 0.80;
 
-/// Light fill shared by the app windows and dialogs: gray with a faint wallpaper tint.
+/// Light fill token shared by the app windows and dialogs.
 pub fn light_window_bg() -> Hsla {
     hexa(0xF3_F3_F3, LIGHT_FILL_ALPHA)
 }
 
-/// Python Fluent dark wallpaper (`_wallpaper_stops`): `#2c2638` → `#171b22`.
+/// Python Fluent wallpaper (`_wallpaper_stops`), first and last colors.
 ///
-/// Light windows keep the translucent Mica fill already stored in `fallback`.
+/// GPUI linear gradients keep two stops. Dark is `#2c2638` → `#171b22`.
+/// Light is `#f7f2f5` → `#e8eef3`. `fallback` stays in the signature for callers.
 pub fn window_fill(dark: bool, fallback: Hsla) -> Background {
-    if !dark {
-        return fallback.into();
+    let _ = fallback;
+    if dark {
+        linear_gradient(
+            135.0,
+            linear_color_stop(rgb(0x2C_26_38), 0.0),
+            linear_color_stop(rgb(0x17_1B_22), 1.0),
+        )
+    } else {
+        linear_gradient(
+            135.0,
+            linear_color_stop(rgb(0xF7_F2_F5), 0.0),
+            linear_color_stop(rgb(0xE8_EE_F3), 1.0),
+        )
     }
-    linear_gradient(
-        135.0,
-        linear_color_stop(rgb(0x2C_26_38), 0.0),
-        linear_color_stop(rgb(0x17_1B_22), 1.0),
-    )
 }
 
 /// Opaque fill of a card that floats over the window content.

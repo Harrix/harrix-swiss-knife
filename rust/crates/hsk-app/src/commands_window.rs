@@ -118,6 +118,24 @@ fn hexa(hex: u32, a: f32) -> Hsla {
     c.into()
 }
 
+/// Python `FluentLayerPanel` fill: `#80ffffff` in light, `#4c3a3a3a` in dark.
+fn content_layer(dark: bool) -> Hsla {
+    if dark {
+        hexa(0x3A_3A_3A, 76.0 / 255.0)
+    } else {
+        hexa(0xFF_FF_FF, 128.0 / 255.0)
+    }
+}
+
+/// Python layer stroke: `#0f000000` in light, `#19000000` in dark.
+fn content_layer_stroke(dark: bool) -> Hsla {
+    if dark {
+        hexa(0x00_00_00, 25.0 / 255.0)
+    } else {
+        hexa(0x00_00_00, 15.0 / 255.0)
+    }
+}
+
 fn px_f32(value: Pixels) -> f32 {
     f32::from(value)
 }
@@ -1318,6 +1336,7 @@ impl CommandsView {
 
         // overflow_hidden on the flex item: without it the pane refuses to shrink
         // below content height and the inner scrollport never gets a bound.
+        // Python cards sit on FluentLayerPanel: translucent white over the wallpaper.
         div()
             .id("cards-pane")
             .relative()
@@ -1326,6 +1345,11 @@ impl CommandsView {
             .min_w_0()
             .h_full()
             .overflow_hidden()
+            .rounded_tl(px(8.))
+            .border_t_1()
+            .border_l_1()
+            .border_color(content_layer_stroke(self.dark))
+            .bg(content_layer(self.dark))
             .child(body)
             .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
                 Scrollbar::vertical(&self.cards_scroll),

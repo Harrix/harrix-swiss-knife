@@ -89,7 +89,7 @@ fn fit_pending_client_size(window: &Window, title: &str) {
     let _ = hsk_win::window_vis::fit_gpui_client_size(title, client_w, client_h);
 }
 
-/// Window fill of a dialog: the same gray Mica tint as the main apps.
+/// Window fill of a dialog: the same Python wallpaper as the main apps.
 pub fn fill(cx: &App) -> Background {
     crate::caption_chrome::window_fill(
         Theme::global(cx).is_dark(),
