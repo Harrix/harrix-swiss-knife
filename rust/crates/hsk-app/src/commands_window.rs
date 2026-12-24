@@ -39,6 +39,12 @@ const LIST_ICON_PX: f32 = 18.;
 const LIST_ICON_RASTER_PX: u32 = 36;
 const CAPTION_SEARCH_MIN_W: f32 = 160.;
 pub const WINDOW_TITLE: &str = "Commands - Harrix Swiss Knife";
+
+fn raise_commands_window(window: &mut Window) {
+    window.activate_window();
+    let _ = hsk_win::activate_gpui_window(WINDOW_TITLE);
+}
+
 const CAUTION_BG_LIGHT: u32 = 0xFFF4_CE;
 const CAUTION_BG_DARK: u32 = 0x4D3B_00;
 const NAME_PREVIEW_MAX: usize = 40;
@@ -222,6 +228,9 @@ impl CommandsView {
         cx: &mut Context<Self>,
     ) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
+        // Catalog rasterization below runs after the HWND is already visible.
+        // Take the foreground now so a tray click can type immediately.
+        raise_commands_window(window);
         window.on_window_should_close(cx, |_window, _cx| {
             // Win11 caption Close → hide this HWND only, keep tray + view state.
             hsk_win::hide_gpui_window(WINDOW_TITLE);
@@ -243,8 +252,9 @@ impl CommandsView {
             }
         });
         search.update(cx, |s, cx| s.focus(window, cx));
-        window.defer(cx, |_, _| {
+        window.defer(cx, |window, _| {
             hsk_win::install_caption_system_menu(WINDOW_TITLE);
+            raise_commands_window(window);
         });
         let dark = prefs.dark();
         apply_commands_theme(dark, cx);
@@ -252,6 +262,7 @@ impl CommandsView {
         let list_icons = raster_catalog_icons(&catalog.items, LIST_ICON_RASTER_PX, dark);
         let card_emojis = raster_catalog_emojis(&catalog.items, CARD_ICON_RASTER_PX, true);
         let list_emojis = raster_catalog_emojis(&catalog.items, LIST_ICON_RASTER_PX, false);
+        raise_commands_window(window);
         Self {
             catalog,
             search,

@@ -22,21 +22,23 @@ use windows::Win32::Graphics::Gdi::{
     SetWindowRgn, HMONITOR, MONITOR_DEFAULTTONEAREST, RDW_ALLCHILDREN, RDW_INVALIDATE,
     RDW_UPDATENOW, RGN_OR,
 };
-use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetActiveWindow, IsWindowEnabled, SetActiveWindow,
+    EnableWindow, GetActiveWindow, IsWindowEnabled, SetActiveWindow, SetFocus,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, EnumWindows, GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow,
-    GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowLongW, SetWindowPos,
-    ShowWindow, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE,
-    WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
-    WS_POPUP, WS_THICKFRAME,
+    AllowSetForegroundWindow, BringWindowToTop, DestroyWindow, EnumWindows, GetClassNameW,
+    GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, ShowWindow,
+    GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
+    SW_RESTORE, SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
 };
 
 static DISABLED_OWNERS: LazyLock<Mutex<HashMap<isize, u32>>> =
@@ -345,15 +347,56 @@ pub fn restore_gpui_windows(hwnds: &[isize]) {
     }
 }
 
-/// Bring a titled GPUI window to the foreground so it can receive Escape.
+/// Bring a titled GPUI window to the foreground so keyboard input reaches it.
+///
+/// A tray click opens Commands from a background process. Windows then ignores a
+/// plain `SetForegroundWindow`, so attach to the current foreground thread first.
 pub fn activate_gpui_window(title: &str) -> bool {
+    for attempt in 0..8 {
+        if activate_gpui_window_once(title) {
+            return true;
+        }
+        if attempt + 1 < 8 {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+    false
+}
+
+fn activate_gpui_window_once(title: &str) -> bool {
     let Some(hwnd) = gpui_hwnd_for_title(title) else {
         return false;
     };
     unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+        let _ = AllowSetForegroundWindow(GetCurrentProcessId());
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+        let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+        let foreground = GetForegroundWindow();
+        let current_thread = GetCurrentThreadId();
+        let mut pid = 0u32;
+        let other_thread = if foreground.is_invalid() {
+            0
+        } else {
+            GetWindowThreadProcessId(foreground, Some(&mut pid))
+        };
+        let attached = other_thread != 0
+            && other_thread != current_thread
+            && AttachThreadInput(current_thread, other_thread, true).as_bool();
+        let _ = BringWindowToTop(hwnd);
         let _ = SetForegroundWindow(hwnd);
+        let _ = SetActiveWindow(hwnd);
+        let _ = SetFocus(Some(hwnd));
+        if attached {
+            let _ = AttachThreadInput(current_thread, other_thread, false);
+        }
+        GetForegroundWindow() == hwnd
     }
-    true
 }
 
 /// Print an image file with the Windows shell print verb.

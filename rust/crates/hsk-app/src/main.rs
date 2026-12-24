@@ -166,6 +166,7 @@ pub(crate) fn show_or_open_window(cx: &mut App) {
             })
             .is_ok();
         if activated {
+            let _ = hsk_win::activate_gpui_window(commands_window::WINDOW_TITLE);
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -187,8 +188,13 @@ pub(crate) fn show_or_open_window(cx: &mut App) {
             let _ = cx.update(|cx| {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.window.lock() = Some(handle);
-                    *globals.commands_view.lock() = Some(view);
+                    *globals.commands_view.lock() = Some(view.clone());
                 }
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = view.update(cx, |this, cx| this.on_reshow(window, cx));
+                    window.activate_window();
+                });
+                let _ = hsk_win::activate_gpui_window(commands_window::WINDOW_TITLE);
             });
         }
         Err(err) => {

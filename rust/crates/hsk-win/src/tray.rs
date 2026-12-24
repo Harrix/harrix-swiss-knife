@@ -15,11 +15,11 @@ use windows::Win32::UI::Shell::{
     NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
-    LoadImageW, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-    TranslateMessage, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, MSG, SM_CXSMICON,
-    SM_CYSMICON, WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos,
+    GetMessageW, GetSystemMetrics, LoadImageW, PostMessageW, PostQuitMessage, RegisterClassW,
+    RegisterWindowMessageW, TranslateMessage, ASFW_ANY, HICON, IMAGE_ICON, LR_DEFAULTCOLOR,
+    LR_LOADFROMFILE, MSG, SM_CXSMICON, SM_CYSMICON, WM_APP, WM_CONTEXTMENU, WM_DESTROY,
+    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 /// Events posted from the tray thread to the app.
@@ -362,6 +362,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             match (lparam.0 as u32) & 0xFFFF {
                 x if x == WM_LBUTTONUP || x == NIN_SELECT || x == WM_LBUTTONDBLCLK => {
                     if STATE.with(|s| s.borrow().0.is_some()) && first_of_gesture() {
+                        // The click lands on the tray thread; grant the later Commands
+                        // activation the right to take the foreground.
+                        unsafe {
+                            let _ = AllowSetForegroundWindow(ASFW_ANY);
+                        }
                         emit(TrayEvent::Open);
                     }
                 }
