@@ -60,6 +60,14 @@ pub fn tab_accent(dark: bool) -> Hsla {
     hexa(if dark { TAB_ACCENT_DARK } else { TAB_ACCENT }, 1.0)
 }
 
+/// How much of the light window fill covers Mica: the rest is the wallpaper tint.
+const LIGHT_FILL_ALPHA: f32 = 0.80;
+
+/// Light fill shared by the app windows and dialogs: gray with a faint wallpaper tint.
+pub fn light_window_bg() -> Hsla {
+    hexa(0xF3_F3_F3, LIGHT_FILL_ALPHA)
+}
+
 /// Python Fluent dark wallpaper (`_wallpaper_stops`): `#2c2638` → `#171b22`.
 ///
 /// Light windows keep the translucent Mica fill already stored in `fallback`.

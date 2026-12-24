@@ -91,9 +91,10 @@ fn fit_pending_client_size(window: &Window, title: &str) {
 
 /// Window fill of a dialog: the same gray Mica tint as the main apps.
 pub fn fill(cx: &App) -> Background {
-    let mut tint = rgb(0xF3_F3_F3);
-    tint.a = 0.30;
-    crate::caption_chrome::window_fill(Theme::global(cx).is_dark(), tint.into())
+    crate::caption_chrome::window_fill(
+        Theme::global(cx).is_dark(),
+        crate::caption_chrome::light_window_bg(),
+    )
 }
 
 /// Make the window exactly as tall as `content`, up to `max_height`, on the dialog fill.

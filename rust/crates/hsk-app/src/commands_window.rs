@@ -69,7 +69,7 @@ struct Palette {
 impl Palette {
     fn light() -> Self {
         Self {
-            window_bg: hexa(0xF3_F3_F3, 0.30),
+            window_bg: crate::caption_chrome::light_window_bg(),
             titlebar_bg: hexa(0xEB_EB_EB, 0.0),
             sidebar_bg: hexa(0xFF_FF_FF, 0.0),
             tile_bg: hexa(0xFF_FF_FF, 0.70),
