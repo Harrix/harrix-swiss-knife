@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -402,18 +403,42 @@ impl LauncherView {
             let selected = self.selected == index;
             let id = item.id.clone();
             let icon = self.action_icon(item);
+            let title = item.plain_title().to_string();
+            let menu_title = title.clone();
+            let menu_id = id.clone();
             actions = actions.child(
                 self.tile(
                     SharedString::from(format!("ql-action-{id}")),
                     icon,
-                    item.plain_title().to_string(),
+                    title,
                     selected,
                     &p,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected = index;
                     this.run_action(&id, cx);
-                })),
+                }))
+                .context_menu(move |menu, _, menu_cx| {
+                    crate::app_menu::set_menu_dark(Theme::global(menu_cx).is_dark());
+                    let title = menu_title.clone();
+                    let action_id = menu_id.clone();
+                    menu.item(
+                        PopupMenuItem::new(format!("Copy title: {title}")).on_click({
+                            let title = title.clone();
+                            move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(title.clone()));
+                            }
+                        }),
+                    )
+                    .item(
+                        PopupMenuItem::new(format!("Copy action id: {action_id}")).on_click({
+                            let action_id = action_id.clone();
+                            move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(action_id.clone()));
+                            }
+                        }),
+                    )
+                }),
             );
         }
 
@@ -440,7 +465,21 @@ impl LauncherView {
                                     this.selected = this.actions.len() + index;
                                     this.run_markdown(&title, false, cx);
                                 },
-                            )),
+                            ))
+                            .context_menu({
+                                let title = choice.title.clone();
+                                move |menu, _, menu_cx| {
+                                    crate::app_menu::set_menu_dark(Theme::global(menu_cx).is_dark());
+                                    let title = title.clone();
+                                    menu.item(PopupMenuItem::new(format!("Copy title: {title}")).on_click(
+                                        move |_, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                title.clone(),
+                                            ));
+                                        },
+                                    ))
+                                }
+                            }),
                         )
                         .when(show_ai, |el| {
                             el.child(

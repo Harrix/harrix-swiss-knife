@@ -130,6 +130,8 @@ pub struct IconsView {
     snap: IconsSnapshot,
     folder_filter: Option<String>,
     category_filter: Option<String>,
+    meta_filter: Option<(String, String)>,
+    details_id: Option<String>,
     selected: Option<String>,
     lightbox: Option<String>,
     lightbox_paths: Vec<String>,
@@ -205,6 +207,8 @@ impl IconsView {
             snap: IconsSnapshot::default(),
             folder_filter: None,
             category_filter: None,
+            meta_filter: None,
+            details_id: None,
             selected: None,
             lightbox: None,
             lightbox_paths: Vec::new(),
@@ -513,22 +517,28 @@ impl IconsView {
             let Some(family) = self.snap.family(&tile.family_id) else {
                 continue;
             };
-            if let Some(folder) = &self.folder_filter {
-                if folder.is_empty() {
-                    // all
-                } else if !family.folder.replace('\\', "/").starts_with(folder)
-                    && family.folder.replace('\\', "/") != *folder
-                {
+            if let Some((kind, value)) = &self.meta_filter {
+                if !crate::icons_catalog::family_matches_meta(family, kind, value) {
                     continue;
                 }
-            }
-            if let Some(cat) = &self.category_filter {
-                if cat == "Favorites" {
-                    if !self.snap.is_favorite(&family.id) {
+            } else {
+                if let Some(folder) = &self.folder_filter {
+                    if folder.is_empty() {
+                        // all
+                    } else if !family.folder.replace('\\', "/").starts_with(folder)
+                        && family.folder.replace('\\', "/") != *folder
+                    {
                         continue;
                     }
-                } else if !family.categories.iter().any(|c| c == cat) {
-                    continue;
+                }
+                if let Some(cat) = &self.category_filter {
+                    if cat == "Favorites" {
+                        if !self.snap.is_favorite(&family.id) {
+                            continue;
+                        }
+                    } else if !family.categories.iter().any(|c| c == cat) {
+                        continue;
+                    }
                 }
             }
             if !q.is_empty() {
@@ -564,6 +574,135 @@ impl IconsView {
 
     fn selected_family(&self) -> Option<&IconFamily> {
         self.selected.as_deref().and_then(|id| self.snap.family(id))
+    }
+
+    fn apply_meta_filter(&mut self, kind: &str, value: &str, cx: &mut Context<Self>) {
+        self.meta_filter = Some((kind.to_string(), value.to_string()));
+        self.details_id = None;
+        cx.notify();
+    }
+
+    fn open_details(&mut self, family_id: &str, cx: &mut Context<Self>) {
+        self.details_id = Some(family_id.to_string());
+        cx.notify();
+    }
+
+    fn edit_selected_meta(&mut self, cx: &mut Context<Self>) {
+        let Some(family) = self.selected_family().cloned() else {
+            return;
+        };
+        let dark = self.dark;
+        let view = cx.entity();
+        crate::finance::catalog::prompt_fields(
+            cx,
+            dark,
+            &format!("Edit icon — {}", family.id),
+            vec![
+                ("Title", family.title.clone()),
+                ("Date", family.date.clone()),
+                (
+                    "Category",
+                    family.categories.first().cloned().unwrap_or_default(),
+                ),
+                ("Tags", family.tags.join(", ")),
+            ],
+            move |cx, values| {
+                let tags = values
+                    .get(3)
+                    .map(|text| {
+                        text.split(',')
+                            .map(str::trim)
+                            .filter(|item| !item.is_empty())
+                            .map(ToOwned::to_owned)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let _ = view.update(cx, |this, cx| {
+                    let Some(root) = this.project_root(cx) else {
+                        return;
+                    };
+                    match crate::icons_catalog::update_family_meta(
+                        &root,
+                        &family.id,
+                        values.first().map(String::as_str).unwrap_or(""),
+                        values.get(1).map(String::as_str).unwrap_or(""),
+                        values.get(2).map(String::as_str).unwrap_or(""),
+                        &tags,
+                    ) {
+                        Ok(snap) => {
+                            this.apply_snap(snap, cx);
+                            this.status = format!("Updated `{}`", family.id);
+                        }
+                        Err(err) => this.status = format!("Edit failed: {err:#}"),
+                    }
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn fill_keywords_with_ai(&mut self, family_id: String, path: String, cx: &mut Context<Self>) {
+        let dark = self.dark;
+        let view = cx.entity();
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            dark,
+            "Vector Icons",
+            "Fill keywords with AI for this icon? This sends one image request.",
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    this.status = "Filling keywords with AI…".into();
+                    cx.notify();
+                });
+                let view = view.clone();
+                let family_id = family_id.clone();
+                let path = path.clone();
+                let (category, tags) = view
+                    .read(cx)
+                    .snap
+                    .family(&family_id)
+                    .map(|family| {
+                        (
+                            family.categories.first().cloned().unwrap_or_default(),
+                            family.tags.join("\n"),
+                        )
+                    })
+                    .unwrap_or_default();
+                let job_family = family_id.clone();
+                cx.spawn(async move |cx| {
+                    let outcome = cx
+                        .background_executor()
+                        .spawn(async move {
+                            request_icon_keywords(&path, &job_family, &category, &tags)
+                        })
+                        .await;
+                    let _ = view.update(cx, |this, cx| {
+                        match outcome {
+                            Ok(tags) => {
+                                let Some(root) = this.project_root(cx) else {
+                                    return;
+                                };
+                                match crate::icons_catalog::update_family_tags(
+                                    &root, &family_id, &tags,
+                                ) {
+                                    Ok(snap) => {
+                                        this.apply_snap(snap, cx);
+                                        this.status = format!("Updated {} keywords", tags.len());
+                                    }
+                                    Err(err) => this.status = format!("Keywords failed: {err:#}"),
+                                }
+                            }
+                            Err(err) => this.status = format!("Keywords failed: {err:#}"),
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            },
+        );
     }
 
     fn paste_from_clipboard(&mut self, cx: &mut Context<Self>) {
@@ -1629,6 +1768,88 @@ impl IconsView {
                         }),
                 )
                 .item(
+                    PopupMenuItem::new("Icon details…")
+                        .icon(crate::app_menu::menu_icon(LucideIcon::Info))
+                        .on_click({
+                            let view = view.clone();
+                            let menu_id = menu_id.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.selected = Some(menu_id.clone());
+                                    this.open_details(&menu_id, cx);
+                                });
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Edit icon…")
+                        .icon(crate::app_menu::menu_icon(LucideIcon::Pencil))
+                        .on_click({
+                            let view = view.clone();
+                            let menu_id = menu_id.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.selected = Some(menu_id.clone());
+                                    this.edit_selected_meta(cx);
+                                });
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Fill keywords with AI…")
+                        .icon(crate::app_menu::menu_icon(LucideIcon::Sparkles))
+                        .on_click({
+                            let view = view.clone();
+                            let menu_id = menu_id.clone();
+                            let menu_path = menu_path.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.selected = Some(menu_id.clone());
+                                    this.fill_keywords_with_ai(
+                                        menu_id.clone(),
+                                        menu_path.clone(),
+                                        cx,
+                                    );
+                                });
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Copy contents")
+                        .icon(crate::app_menu::menu_icon(LucideIcon::ClipboardCopy))
+                        .on_click({
+                            let copy_path = menu_path.clone();
+                            let view = view.clone();
+                            move |_, _, cx| {
+                                let path = std::path::Path::new(&copy_path);
+                                let _ = view.update(cx, |this, cx| {
+                                    if path.extension().and_then(|ext| ext.to_str()) != Some("svg")
+                                    {
+                                        this.status =
+                                            "Copy contents is available only for SVG files.".into();
+                                    } else {
+                                        match std::fs::read_to_string(path) {
+                                            Ok(text) => {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    text,
+                                                ));
+                                                this.status = format!(
+                                                    "Copied contents of `{}`",
+                                                    path.display()
+                                                );
+                                            }
+                                            Err(err) => {
+                                                this.status =
+                                                    format!("Copy contents failed: {err}");
+                                            }
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                            }
+                        }),
+                )
+                .item(
                     PopupMenuItem::new("Copy path")
                         .icon(crate::app_menu::menu_icon(LucideIcon::Copy))
                         .on_click({
@@ -1915,7 +2136,37 @@ impl IconsView {
 
         // h_flex centers on the cross axis; without h_full the pane grows with
         // content and the inner overflow_y_scroll never gets a viewport bound.
-        div()
+        let filter_bar = self.meta_filter.clone().map(|(kind, value)| {
+            h_flex()
+                .w_full()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .border_b_1()
+                .border_color(p.border)
+                .child(
+                    div()
+                        .flex_1()
+                        .text_xs()
+                        .text_color(p.text)
+                        .child(format!("{kind}: {value}")),
+                )
+                .child(
+                    Button::new("icons-clear-meta")
+                        .ghost()
+                        .icon(LucideIcon::X)
+                        .label("Clear filter")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.meta_filter = None;
+                            cx.notify();
+                        })),
+                )
+        });
+        let view = cx.weak_entity();
+        let sort = self.snap.sort.clone();
+        let reverse = self.snap.sort_reverse;
+        let show_numbers = self.snap.show_numbers;
+        v_flex()
             .id("icons-grid-pane")
             .relative()
             .flex_1()
@@ -1923,10 +2174,96 @@ impl IconsView {
             .min_w_0()
             .h_full()
             .overflow_hidden()
-            .child(body)
-            .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
-                Scrollbar::vertical(&self.grid_scroll),
-            )))
+            .when_some(filter_bar, |el, bar| el.child(bar))
+            .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(hexa(0x3A_78_BC, 0.12)))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                let sources = paths.paths().to_vec();
+                this.import_sources(&sources, cx);
+            }))
+            .context_menu(move |menu, _, menu_cx| {
+                crate::app_menu::set_menu_dark(Theme::global(menu_cx).is_dark());
+                let view = view.clone();
+                let numbers_label = if show_numbers {
+                    "Hide numbers"
+                } else {
+                    "Show numbers"
+                };
+                menu.item(PopupMenuItem::new(numbers_label).on_click({
+                    let view = view.clone();
+                    move |_, _, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            this.set_pref("show_numbers", serde_json::json!(!show_numbers), cx);
+                        });
+                    }
+                }))
+                .item(
+                    PopupMenuItem::new(if sort == "default" {
+                        "✓ Current order"
+                    } else {
+                        "Current order"
+                    })
+                    .on_click({
+                        let view = view.clone();
+                        move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.set_pref("sort", serde_json::json!("default"), cx);
+                            });
+                        }
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new(if sort == "alpha" {
+                        "✓ Alphabetical"
+                    } else {
+                        "Alphabetical"
+                    })
+                    .on_click({
+                        let view = view.clone();
+                        move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.set_pref("sort", serde_json::json!("alpha"), cx);
+                            });
+                        }
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new(if sort == "date" {
+                        "✓ By date"
+                    } else {
+                        "By date"
+                    })
+                    .on_click({
+                        let view = view.clone();
+                        move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.set_pref("sort", serde_json::json!("date"), cx);
+                            });
+                        }
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new(if reverse {
+                        "✓ Reverse order"
+                    } else {
+                        "Reverse order"
+                    })
+                    .on_click({
+                        let view = view.clone();
+                        move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.set_pref("sort_reverse", serde_json::json!(!reverse), cx);
+                            });
+                        }
+                    }),
+                )
+            })
+            .child(
+                div().relative().flex_1().min_h_0().child(body).child(
+                    div().absolute().inset_0().child(crate::scroll_pane::styled(
+                        Scrollbar::vertical(&self.grid_scroll),
+                    )),
+                ),
+            )
     }
 
     fn render_variants(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1946,6 +2283,22 @@ impl IconsView {
                     .text_color(p.text)
                     .child(family.title.clone()),
             );
+            list = list.child(
+                div()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(family.id.clone()),
+            );
+            if !family.date.trim().is_empty() {
+                let date = family.date.clone();
+                list = list.child(meta_chip("date", &date, cx));
+            }
+            for category in &family.categories {
+                list = list.child(meta_chip("category", category, cx));
+            }
+            for tag in &family.tags {
+                list = list.child(meta_chip("tag", tag, cx));
+            }
             if !family.featured_path.is_empty() {
                 let path = family.featured_path.clone();
                 list = list.child(
@@ -2579,6 +2932,81 @@ impl IconsView {
                     ),
             )
             .child(self.render_lightbox(window, cx))
+            .when(self.details_id.is_some(), |el| el.child(self.render_details(cx)))
+    }
+
+    fn render_details(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let family = self
+            .details_id
+            .as_deref()
+            .and_then(|id| self.snap.family(id))
+            .cloned();
+        let Some(family) = family else {
+            return div().into_any_element();
+        };
+        let path = family.featured_path.clone();
+        div()
+            .id("icons-details-backdrop")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(hsla(0., 0., 0., 0.35))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.details_id = None;
+                cx.notify();
+            }))
+            .child(
+                v_flex()
+                    .id("icons-details")
+                    .w(px(520.))
+                    .gap_2()
+                    .p_4()
+                    .bg(p.content_bg)
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.border)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(family.title.clone()),
+                    )
+                    .child(detail_row("Id", &family.id, &p))
+                    .child(detail_row("Date", &family.date, &p))
+                    .child(detail_row("Folder", &family.folder, &p))
+                    .child(detail_row("Categories", &family.categories.join(", "), &p))
+                    .child(detail_row("Tags", &family.tags.join(", "), &p))
+                    .child(detail_row("Path", &path, &p))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .justify_end()
+                            .child(
+                                Button::new("icons-details-close")
+                                    .icon(LucideIcon::X)
+                                    .label("Close")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.details_id = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("icons-details-edit")
+                                    .primary()
+                                    .icon(LucideIcon::Pencil)
+                                    .label("Edit icon…")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.details_id = None;
+                                        this.edit_selected_meta(cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 }
 
@@ -2606,6 +3034,74 @@ pub fn open_icons_window(
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
         Ok(handle)
     })
+}
+
+fn meta_chip(kind: &'static str, value: &str, cx: &mut Context<IconsView>) -> impl IntoElement {
+    let label = value.to_string();
+    let shown = value.to_string();
+    div()
+        .id(SharedString::from(format!("meta-{kind}-{value}")))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .bg(hexa(0xEA_F1_F8, 1.0))
+        .text_xs()
+        .text_color(rgb(0x2A_56_87))
+        .cursor_pointer()
+        .child(shown)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.apply_meta_filter(kind, &label, cx);
+        }))
+}
+
+fn detail_row(label: &str, value: &str, p: &Palette) -> impl IntoElement {
+    v_flex()
+        .gap_0()
+        .child(
+            div()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(label.to_string()),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(p.text)
+                .child(if value.trim().is_empty() {
+                    "—".to_string()
+                } else {
+                    value.to_string()
+                }),
+        )
+}
+
+fn request_icon_keywords(
+    path: &str,
+    family_id: &str,
+    category: &str,
+    tags: &str,
+) -> anyhow::Result<Vec<String>> {
+    let root = crate::worker::find_project_root()?;
+    let (width, height, rgba) = hsk_win::svg_file_to_rgba(Path::new(path), 768)
+        .ok_or_else(|| anyhow::anyhow!("Could not rasterize {path}"))?;
+    let image = image::RgbaImage::from_raw(width, height, rgba)
+        .ok_or_else(|| anyhow::anyhow!("Could not build preview for {family_id}"))?;
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(image)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+    let prepared = crate::ai::prepare_image(&png, 768)?;
+    let conn = crate::ai::connection(&root, false)?;
+    let prompt = crate::ai::build_prompt(
+        &root,
+        "vector_icons_keywords",
+        &[("CATEGORY", category), ("TAGS", tags)],
+    )?;
+    let reply = crate::ai::chat(&conn, &prompt, &[prepared], None, None)?;
+    let parsed = crate::icons_catalog::parse_keywords_text(&reply);
+    if parsed.is_empty() {
+        anyhow::bail!("AI returned no keywords");
+    }
+    Ok(parsed)
 }
 
 fn clipboard_vector_sources(cx: &App) -> Vec<PathBuf> {

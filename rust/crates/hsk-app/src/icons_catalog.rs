@@ -1599,6 +1599,203 @@ fn temp_bool(project_root: &Path, key: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// True when a family matches a category, tag, or date filter.
+pub fn family_matches_meta(family: &IconFamily, kind: &str, value: &str) -> bool {
+    let needle = value.trim();
+    if needle.is_empty() {
+        return false;
+    }
+    match kind {
+        "category" => family
+            .categories
+            .iter()
+            .any(|item| item.eq_ignore_ascii_case(needle)),
+        "tag" => family
+            .tags
+            .iter()
+            .any(|item| item.eq_ignore_ascii_case(needle)),
+        "date" => family.date.trim().eq_ignore_ascii_case(needle),
+        _ => false,
+    }
+}
+
+/// Parse keyword lines the same way Python `parse_keywords_text` does.
+pub fn parse_keywords_text(text: &str) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for raw in text.lines() {
+        let mut line = raw.trim();
+        if line.is_empty() || line.starts_with("```") {
+            continue;
+        }
+        if let Some(rest) = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("* "))
+            .or_else(|| line.strip_prefix("+ "))
+        {
+            line = rest.trim();
+        } else if let Some((prefix, rest)) = line.split_once(' ') {
+            let digits = prefix.trim_end_matches(['.', ')']);
+            if !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()) {
+                line = rest.trim();
+            }
+        }
+        line = line.trim_matches(['"', '\'']);
+        if line.is_empty() {
+            continue;
+        }
+        let key = line.to_lowercase();
+        if seen.insert(key) {
+            out.push(line.to_string());
+        }
+    }
+    out
+}
+
+/// Rewrite note title, date, category, and tags, then rebuild the catalog.
+pub fn update_family_meta(
+    project_root: &Path,
+    family_id: &str,
+    title: &str,
+    date: &str,
+    category: &str,
+    tags: &[String],
+) -> Result<IconsSnapshot> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    if !is_note_repo(&root) {
+        anyhow::bail!("Editing icon notes works only with a note-folder icons repository");
+    }
+    let snap = snapshot(project_root, &root)?;
+    let family = snap
+        .family(family_id)
+        .cloned()
+        .with_context(|| format!("Icon `{family_id}` was not found"))?;
+    let note_dir = root.join(&family.folder);
+    let md_path = note_dir.join(format!("{family_id}.md"));
+    let text = std::fs::read_to_string(&md_path)
+        .with_context(|| format!("Failed to read {}", md_path.display()))?;
+    let category = category.trim();
+    let dest = if category.is_empty() {
+        note_dir.clone()
+    } else {
+        root.join("icons").join(category).join(family_id)
+    };
+    if dest != note_dir && dest.exists() {
+        anyhow::bail!("Destination already exists: {}", dest.display());
+    }
+    let rewritten = rewrite_note_fields(&text, title.trim(), date.trim(), category, tags);
+    std::fs::write(&md_path, rewritten)
+        .with_context(|| format!("Failed to write {}", md_path.display()))?;
+    if dest != note_dir {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::rename(&note_dir, &dest)
+            .with_context(|| format!("Failed to move {}", note_dir.display()))?;
+    }
+    rebuild_note_catalog(&root)?;
+    snapshot(project_root, &root)
+}
+
+/// Replace keyword tags on a note family and rebuild the catalog.
+pub fn update_family_tags(
+    project_root: &Path,
+    family_id: &str,
+    tags: &[String],
+) -> Result<IconsSnapshot> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    let snap = snapshot(project_root, &root)?;
+    let family = snap
+        .family(family_id)
+        .with_context(|| format!("Icon `{family_id}` was not found"))?;
+    update_family_meta(
+        project_root,
+        family_id,
+        &family.title,
+        &family.date,
+        family.categories.first().map(String::as_str).unwrap_or(""),
+        tags,
+    )
+}
+
+fn rewrite_note_fields(
+    text: &str,
+    title: &str,
+    date: &str,
+    category: &str,
+    tags: &[String],
+) -> String {
+    let mut lines: Vec<String> = text.lines().map(ToOwned::to_owned).collect();
+    if let Some(index) = lines.iter().position(|line| line.starts_with("# ")) {
+        if !title.is_empty() {
+            lines[index] = format!("# {title}");
+        }
+    }
+    let Some(start) = lines.iter().position(|line| line.trim() == "---") else {
+        return lines.join("\n") + "\n";
+    };
+    let Some(end) = lines
+        .iter()
+        .enumerate()
+        .skip(start + 1)
+        .find(|(_, line)| line.trim() == "---")
+        .map(|(index, _)| index)
+    else {
+        return lines.join("\n") + "\n";
+    };
+    let mut block = lines[start + 1..end].to_vec();
+    replace_scalar(&mut block, "date", date);
+    let categories = if category.is_empty() {
+        Vec::new()
+    } else {
+        vec![category.to_string()]
+    };
+    replace_list(&mut block, "categories", &categories);
+    replace_list(&mut block, "tags", tags);
+    lines.splice(start + 1..end, block);
+    let mut out = lines.join("\n");
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+fn replace_scalar(block: &mut Vec<String>, key: &str, value: &str) {
+    let prefix = format!("{key}:");
+    if let Some(index) = block
+        .iter()
+        .position(|line| line.trim_start().starts_with(&prefix))
+    {
+        block[index] = format!("{key}: {value}");
+    } else {
+        block.push(format!("{key}: {value}"));
+    }
+}
+
+fn replace_list(block: &mut Vec<String>, key: &str, values: &[String]) {
+    let header = format!("{key}:");
+    let start = block.iter().position(|line| line.trim() == header);
+    let mut kept = Vec::new();
+    if let Some(start) = start {
+        let mut index = start + 1;
+        while index < block.len() && block[index].trim_start().starts_with("- ") {
+            index += 1;
+        }
+        kept.extend(block.drain(start..index));
+        let _ = kept;
+        let mut inserted = vec![header];
+        for value in values {
+            inserted.push(format!("- {value}"));
+        }
+        block.splice(start..start, inserted);
+    } else {
+        block.push(header);
+        for value in values {
+            block.push(format!("- {value}"));
+        }
+    }
+}
+
 fn folder_key(path: &Path) -> String {
     path.canonicalize()
         .unwrap_or_else(|_| path.to_path_buf())
@@ -1617,4 +1814,32 @@ fn string_list(value: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{family_matches_meta, parse_keywords_text};
+    use crate::icons_model::IconFamily;
+
+    #[test]
+    fn keywords_drop_fences_and_duplicates() {
+        assert_eq!(
+            parse_keywords_text("- robot\nRobot\n```\n1. garage"),
+            vec!["robot".to_string(), "garage".to_string()]
+        );
+    }
+
+    #[test]
+    fn meta_filter_matches_tag_and_date() {
+        let family = IconFamily {
+            tags: vec!["Robot".into()],
+            date: "2024-01-02".into(),
+            categories: vec!["Objects".into()],
+            ..IconFamily::default()
+        };
+        assert!(family_matches_meta(&family, "tag", "robot"));
+        assert!(family_matches_meta(&family, "date", "2024-01-02"));
+        assert!(family_matches_meta(&family, "category", "objects"));
+        assert!(!family_matches_meta(&family, "tag", "car"));
+    }
 }
