@@ -5,6 +5,7 @@ pub(crate) mod dialogs;
 mod http;
 mod install;
 mod lucide;
+mod lucide_result;
 mod private;
 pub(crate) mod settings;
 mod shortcut;
@@ -64,10 +65,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             true
         }
         "OnUpdateLucideIcons" => {
-            show_bg(cx, dark, "Update Lucide icons", {
-                let root = root.clone();
-                move || lucide_job(&root)
-            });
+            show_lucide_bg(cx, dark, root.clone());
             true
         }
         "OnBuildInstallZips" => {
@@ -422,7 +420,14 @@ fn extract_named_exe(zip_path: &Path, dest: &Path, exe_name: &str) -> bool {
     false
 }
 
-fn lucide_job(root: &Path) -> String {
+struct LucideJobResult {
+    text: String,
+    dest: PathBuf,
+    sections: Vec<(String, Vec<String>)>,
+    caption: String,
+}
+
+fn lucide_job(root: &Path) -> LucideJobResult {
     let config = load_config(root);
     match lucide::sync_lucide_icons(root, &config) {
         Ok(result) => {
@@ -445,7 +450,10 @@ fn lucide_job(root: &Path) -> String {
             let mut lines = result.log;
             push_lucide_line(&mut lines, summary);
             push_lucide_line(&mut lines, format!("Folder: {}", result.dest.display()));
-            if lucide::lucide_git_changes(root, &result.dest) {
+            // List added/updated SVGs before the commit, while Git still reports them.
+            let changes = lucide::lucide_git_changes(root, &result.dest);
+            let (sections, caption) = lucide::thumbnail_sections(&changes);
+            if changes.has_changes() {
                 let (ok, detail) = lucide::commit_lucide_updates(root, &result.dest);
                 push_lucide_line(
                     &mut lines,
@@ -458,14 +466,73 @@ fn lucide_job(root: &Path) -> String {
             } else {
                 push_lucide_line(&mut lines, "No Git changes under the Lucide folder.");
             }
-            lines.join("\n")
+            LucideJobResult {
+                text: lines.join("\n"),
+                dest: result.dest,
+                sections,
+                caption,
+            }
         }
         Err(err) => {
             let text = format!("❌ {err}");
             crate::console::print_line(&text);
-            text
+            LucideJobResult {
+                text,
+                dest: lucide::lucide_dir(root),
+                sections: Vec::new(),
+                caption: String::new(),
+            }
         }
     }
+}
+
+fn show_lucide_bg(cx: &mut App, dark: bool, root: PathBuf) {
+    let title = "Update Lucide icons";
+    crate::bg_jobs::begin();
+    let cancel = crate::job_cancel::Token::new();
+    let toast = crate::toast::countdown(cx, title, cancel.clone());
+    cx.spawn(async move |cx| {
+        let job_cancel = cancel.clone();
+        let result = cx
+            .background_executor()
+            .spawn(async move {
+                crate::job_cancel::install(&job_cancel);
+                let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    lucide_job(&root)
+                })) {
+                    Ok(outcome) => outcome,
+                    Err(_) => LucideJobResult {
+                        text: "Action failed: background job panicked".into(),
+                        dest: PathBuf::new(),
+                        sections: Vec::new(),
+                        caption: String::new(),
+                    },
+                };
+                crate::job_cancel::clear();
+                outcome
+            })
+            .await;
+        let cancelled = cancel.is_cancelled() || result.text == "Command cancelled";
+        let _ = cx.update(|cx| {
+            crate::toast::close(cx, toast);
+            if cancelled {
+                crate::bg_jobs::mark_cancelled();
+                crate::toast::show(cx, "Cancelled", 1800, true);
+            } else {
+                lucide_result::show(
+                    cx,
+                    dark,
+                    title,
+                    &result.text,
+                    result.dest,
+                    result.sections,
+                    result.caption,
+                );
+            }
+        });
+        crate::bg_jobs::end();
+    })
+    .detach();
 }
 
 fn start_build_install(cx: &mut App, root: PathBuf, dark: bool) {

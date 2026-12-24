@@ -229,19 +229,171 @@ pub fn commit_lucide_updates(root: &Path, dest: &Path) -> (bool, String) {
     (true, format!("Committed `{COMMIT_MESSAGE}`"))
 }
 
-pub fn lucide_git_changes(root: &Path, dest: &Path) -> bool {
+const MAX_THUMBNAILS: usize = 800;
+
+/// Added and modified Lucide SVG names from `git status --porcelain`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LucideGitChanges {
+    pub added: Vec<String>,
+    pub modified: Vec<String>,
+    pub had_non_svg: bool,
+}
+
+impl LucideGitChanges {
+    pub fn has_changes(&self) -> bool {
+        !self.added.is_empty() || !self.modified.is_empty() || self.had_non_svg
+    }
+
+    pub fn svg_names(&self) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        let mut names = Vec::new();
+        for name in self.added.iter().chain(self.modified.iter()) {
+            if seen.insert(name.clone()) {
+                names.push(name.clone());
+            }
+        }
+        names
+    }
+}
+
+/// Thumbnail sections and caption for the result dialog, matching Python.
+pub fn thumbnail_sections(changes: &LucideGitChanges) -> (Vec<(String, Vec<String>)>, String) {
+    let names = changes.svg_names();
+    if names.is_empty() {
+        return (Vec::new(), String::new());
+    }
+    let truncated: Vec<String> = names.into_iter().take(MAX_THUMBNAILS).collect();
+    let truncated_set: std::collections::HashSet<&str> =
+        truncated.iter().map(String::as_str).collect();
+    let mut sections = Vec::new();
+    if !changes.added.is_empty() {
+        let added: Vec<String> = changes
+            .added
+            .iter()
+            .filter(|name| truncated_set.contains(name.as_str()))
+            .cloned()
+            .collect();
+        if !added.is_empty() {
+            sections.push((format!("Added ({})", changes.added.len()), added));
+        }
+    }
+    if !changes.modified.is_empty() {
+        let modified: Vec<String> = changes
+            .modified
+            .iter()
+            .filter(|name| truncated_set.contains(name.as_str()))
+            .cloned()
+            .collect();
+        if !modified.is_empty() {
+            sections.push((format!("Updated ({})", changes.modified.len()), modified));
+        }
+    }
+    if sections.is_empty() {
+        return (Vec::new(), String::new());
+    }
+    let mut caption = "SVG icons added or updated according to Git.".to_string();
+    let total = changes.svg_names().len();
+    if total > MAX_THUMBNAILS {
+        caption.push_str(&format!(" Showing first {MAX_THUMBNAILS} of {total}."));
+    }
+    (sections, caption)
+}
+
+pub fn lucide_git_changes(root: &Path, dest: &Path) -> LucideGitChanges {
     let Ok(rel) = dest.strip_prefix(root) else {
-        return false;
+        return LucideGitChanges::default();
     };
     let rel = rel.to_string_lossy().replace('\\', "/");
     let status = proc::run(
         "git",
-        &["status", "--porcelain", "-u", "--", &rel],
+        &[
+            "-c",
+            "core.quotepath=false",
+            "status",
+            "--porcelain",
+            "-u",
+            "--",
+            &rel,
+        ],
         Some(root),
         None,
         None,
     );
-    status.ok && !status.stdout.trim().is_empty()
+    if !status.ok || status.stdout.trim().is_empty() {
+        return LucideGitChanges::default();
+    }
+    parse_lucide_git_changes(&status.stdout)
+}
+
+fn parse_lucide_git_changes(porcelain: &str) -> LucideGitChanges {
+    let mut added = Vec::new();
+    let mut modified = Vec::new();
+    let mut had_non_svg = false;
+    for raw in porcelain.lines() {
+        if raw.len() < 4 {
+            continue;
+        }
+        let status = &raw[..2];
+        let rest = raw[3..].trim();
+        let path = rest
+            .rsplit_once(" -> ")
+            .map(|(_, renamed)| renamed.trim())
+            .unwrap_or(rest)
+            .replace('\\', "/");
+        let name = Path::new(&path)
+            .file_name()
+            .and_then(|item| item.to_str())
+            .unwrap_or("");
+        if !name.ends_with(".svg") {
+            had_non_svg = true;
+            continue;
+        }
+        let stem = name.trim_end_matches(".svg").to_string();
+        match change_kind(status) {
+            ChangeKind::Added => added.push(stem),
+            ChangeKind::Modified => modified.push(stem),
+            ChangeKind::Deleted => had_non_svg = true,
+            ChangeKind::Other => {}
+        }
+    }
+    added.sort();
+    added.dedup();
+    modified.sort();
+    modified.dedup();
+    LucideGitChanges {
+        added,
+        modified,
+        had_non_svg,
+    }
+}
+
+enum ChangeKind {
+    Added,
+    Modified,
+    Deleted,
+    Other,
+}
+
+fn change_kind(status: &str) -> ChangeKind {
+    if status == "??" || status.contains('A') {
+        return ChangeKind::Added;
+    }
+    if status.contains('D')
+        && !status.contains('A')
+        && !status.contains('M')
+        && !status.contains('R')
+    {
+        return ChangeKind::Deleted;
+    }
+    if status.contains('M')
+        || status.contains('R')
+        || status.contains('C')
+        || status.contains('T')
+        || status.contains('U')
+    {
+        return ChangeKind::Modified;
+    }
+    ChangeKind::Other
 }
 
 fn read_version(dest: &Path) -> String {
@@ -249,4 +401,25 @@ fn read_version(dest: &Path) -> String {
         .unwrap_or_default()
         .trim()
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_lucide_git_changes, thumbnail_sections};
+
+    #[test]
+    fn porcelain_splits_added_and_modified_svgs() {
+        let porcelain = "?? src/harrix_swiss_knife/assets/lucide/new-icon.svg\n M src/harrix_swiss_knife/assets/lucide/old-icon.svg\n M src/harrix_swiss_knife/assets/lucide/VERSION.txt\n";
+        let changes = parse_lucide_git_changes(porcelain);
+        assert_eq!(changes.added, vec!["new-icon"]);
+        assert_eq!(changes.modified, vec!["old-icon"]);
+        assert!(changes.had_non_svg);
+        assert!(changes.has_changes());
+        let (sections, caption) = thumbnail_sections(&changes);
+        assert_eq!(sections[0].0, "Added (1)");
+        assert_eq!(sections[0].1, vec!["new-icon"]);
+        assert_eq!(sections[1].0, "Updated (1)");
+        assert_eq!(sections[1].1, vec!["old-icon"]);
+        assert_eq!(caption, "SVG icons added or updated according to Git.");
+    }
 }
