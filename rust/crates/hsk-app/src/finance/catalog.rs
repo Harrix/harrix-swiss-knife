@@ -158,16 +158,36 @@ impl CatalogView {
                             .py_1()
                             .gap_2()
                             .cursor_pointer()
-                            .when(on, |el| el.bg(gpui_kit::rgb(0xEAF1F8)))
+                            .when(on, |el| {
+                                el.bg(if dark {
+                                    gpui_kit::rgb(0x2A3F55)
+                                } else {
+                                    gpui_kit::rgb(0xEAF1F8)
+                                })
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.selected = Some(id);
                                 cx.notify();
                             }))
-                            .child(div().flex_1().text_sm().child(row.title.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_sm()
+                                    .text_color(if dark {
+                                        gpui_kit::rgb(0xF3F3F3)
+                                    } else {
+                                        gpui_kit::rgb(0x1A1A1A)
+                                    })
+                                    .child(row.title.clone()),
+                            )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(gpui_kit::rgb(0x5C6370))
+                                    .text_color(if dark {
+                                        gpui_kit::rgb(0xA1A7B3)
+                                    } else {
+                                        gpui_kit::rgb(0x5C6370)
+                                    })
                                     .child(row.detail.clone()),
                             )
                     }))),

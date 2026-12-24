@@ -3551,13 +3551,23 @@ struct HabitDrag {
 }
 
 impl Render for HabitDrag {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark = Theme::global(cx).is_dark();
         div()
             .px_2()
             .py_1()
             .rounded_md()
-            .bg(rgb(0xEA_F1_F8))
+            .bg(if dark {
+                rgb(0x2A_3F_55)
+            } else {
+                rgb(0xEA_F1_F8)
+            })
             .text_sm()
+            .text_color(if dark {
+                rgb(0xF3_F3_F3)
+            } else {
+                rgb(0x1A_1A_1A)
+            })
             .child(self.name.clone())
     }
 }

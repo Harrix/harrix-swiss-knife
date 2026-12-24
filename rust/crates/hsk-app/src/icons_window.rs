@@ -2291,13 +2291,13 @@ impl IconsView {
             );
             if !family.date.trim().is_empty() {
                 let date = family.date.clone();
-                list = list.child(meta_chip("date", &date, cx));
+                list = list.child(meta_chip("date", &date, p, cx));
             }
             for category in &family.categories {
-                list = list.child(meta_chip("category", category, cx));
+                list = list.child(meta_chip("category", category, p, cx));
             }
             for tag in &family.tags {
-                list = list.child(meta_chip("tag", tag, cx));
+                list = list.child(meta_chip("tag", tag, p, cx));
             }
             if !family.featured_path.is_empty() {
                 let path = family.featured_path.clone();
@@ -3036,7 +3036,12 @@ pub fn open_icons_window(
     })
 }
 
-fn meta_chip(kind: &'static str, value: &str, cx: &mut Context<IconsView>) -> impl IntoElement {
+fn meta_chip(
+    kind: &'static str,
+    value: &str,
+    p: Palette,
+    cx: &mut Context<IconsView>,
+) -> impl IntoElement {
     let label = value.to_string();
     let shown = value.to_string();
     div()
@@ -3044,9 +3049,9 @@ fn meta_chip(kind: &'static str, value: &str, cx: &mut Context<IconsView>) -> im
         .px_2()
         .py_1()
         .rounded_md()
-        .bg(hexa(0xEA_F1_F8, 1.0))
+        .bg(p.selection)
         .text_xs()
-        .text_color(rgb(0x2A_56_87))
+        .text_color(p.accent)
         .cursor_pointer()
         .child(shown)
         .on_click(cx.listener(move |this, _, _, cx| {

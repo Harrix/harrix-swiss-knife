@@ -58,6 +58,7 @@ impl ListView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let dark = Theme::global(cx).is_dark();
         let mut list = v_flex()
             .id("android-choice-list")
             .flex_1()
@@ -73,12 +74,29 @@ impl ListView {
                     .px_2()
                     .py_1()
                     .rounded_md()
-                    .when(selected, |el| {
-                        el.bg(rgb(0xEA_F1_F8))
-                            .border_1()
-                            .border_color(rgb(0x3A_78_BC))
+                    .text_color(if dark {
+                        rgb(0xF3_F3_F3)
+                    } else {
+                        rgb(0x1A_1A_1A)
                     })
-                    .when(!selected, |el| el.hover(|style| style.bg(rgb(0xF3_F7_FB))))
+                    .when(selected, |el| {
+                        el.bg(if dark {
+                            rgb(0x2A_3F_55)
+                        } else {
+                            rgb(0xEA_F1_F8)
+                        })
+                        .border_1()
+                        .border_color(rgb(0x3A_78_BC))
+                    })
+                    .when(!selected, |el| {
+                        el.hover(|style| {
+                            style.bg(if dark {
+                                rgb(0x2A_2A_2A)
+                            } else {
+                                rgb(0xF3_F7_FB)
+                            })
+                        })
+                    })
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         this.selected = index;
@@ -94,7 +112,11 @@ impl ListView {
                         el.child(
                             div()
                                 .text_xs()
-                                .text_color(rgb(0x5C_63_70))
+                                .text_color(if dark {
+                                    rgb(0xA1_A7_B3)
+                                } else {
+                                    rgb(0x5C_63_70)
+                                })
                                 .child(item.description.clone()),
                         )
                     }),

@@ -226,7 +226,13 @@ impl EditorView {
                                     .px_2()
                                     .py_1()
                                     .cursor_pointer()
-                                    .when(active, |el| el.bg(rgb(0xEA_F1_F8)))
+                                    .when(active, |el| {
+                                        el.bg(if self.dark {
+                                            rgb(0x2A_3F_55)
+                                        } else {
+                                            rgb(0xEA_F1_F8)
+                                        })
+                                    })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.selected = Some(index);
                                         cx.notify();

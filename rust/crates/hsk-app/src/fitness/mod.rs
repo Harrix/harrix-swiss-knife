@@ -129,7 +129,7 @@ enum ChartKind {
 impl ChartKind {
     fn label(self) -> &'static str {
         match self {
-            Self::Standard => "Standart",
+            Self::Standard => "Standard",
             Self::Sets => "Show Sets Chart",
             Self::Kcal => "Kcal",
             Self::CompareLast => "Compare last months",
@@ -2208,7 +2208,11 @@ impl FitnessView {
                 .w(px(slot.0))
                 .h(px(slot.1))
                 .rounded_md()
-                .bg(hexa(0xF3_F7_FB, 1.0))
+                .bg(if self.dark {
+                    hexa(0x2A_2A_2A, 1.0)
+                } else {
+                    hexa(0xF3_F7_FB, 1.0)
+                })
                 .into_any_element()
         }
     }
@@ -2491,7 +2495,13 @@ impl FitnessView {
         let date = row.date.get(..10).unwrap_or(&row.date).to_string();
         let editing_value = self.cell_edit == Some((id, 0));
         let editing_date = self.cell_edit == Some((id, 1));
-        let band = if index % 2 == 0 {
+        let band = if self.dark {
+            if index % 2 == 0 {
+                hexa(0x2A_2A_2A, 0.55)
+            } else {
+                hexa(0x33_33_33, 0.55)
+            }
+        } else if index % 2 == 0 {
             hexa(0xFF_FF_FF, 0.92)
         } else {
             hexa(0xF3_F7_FB, 1.0)

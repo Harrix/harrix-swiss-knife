@@ -1805,6 +1805,7 @@ impl LogsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let dark = Theme::global(cx).is_dark();
         let mut list = v_flex()
             .id("logs-list")
             .w(px(360.))
@@ -1827,12 +1828,29 @@ impl LogsView {
                     .py_1()
                     .rounded_md()
                     .text_sm()
-                    .when(selected, |el| {
-                        el.bg(rgb(0xEA_F1_F8))
-                            .border_1()
-                            .border_color(rgb(0x3A_78_BC))
+                    .text_color(if dark {
+                        rgb(0xF3_F3_F3)
+                    } else {
+                        rgb(0x1A_1A_1A)
                     })
-                    .when(!selected, |el| el.hover(|style| style.bg(rgb(0xF3_F7_FB))))
+                    .when(selected, |el| {
+                        el.bg(if dark {
+                            rgb(0x2A_3F_55)
+                        } else {
+                            rgb(0xEA_F1_F8)
+                        })
+                        .border_1()
+                        .border_color(rgb(0x3A_78_BC))
+                    })
+                    .when(!selected, |el| {
+                        el.hover(|style| {
+                            style.bg(if dark {
+                                rgb(0x2A_2A_2A)
+                            } else {
+                                rgb(0xF3_F7_FB)
+                            })
+                        })
+                    })
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = index;

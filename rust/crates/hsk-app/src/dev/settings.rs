@@ -38,6 +38,11 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
+        let text: Hsla = if self.dark {
+            rgb(0xF3_F3_F3).into()
+        } else {
+            rgb(0x12_2A_3A).into()
+        };
         let mut nav = v_flex().gap_1().p_2();
         for (index, name) in self.categories.iter().enumerate() {
             let selected = index == self.selected;
@@ -48,12 +53,25 @@ impl SettingsView {
                     .py_1()
                     .rounded_md()
                     .text_sm()
+                    .text_color(text)
                     .when(selected, |el| {
-                        el.bg(rgb(0xEA_F1_F8))
-                            .border_1()
-                            .border_color(rgb(0x3A_78_BC))
+                        el.bg(if self.dark {
+                            rgb(0x2A_3F_55)
+                        } else {
+                            rgb(0xEA_F1_F8)
+                        })
+                        .border_1()
+                        .border_color(rgb(0x3A_78_BC))
                     })
-                    .when(!selected, |el| el.hover(|style| style.bg(rgb(0xF3_F7_FB))))
+                    .when(!selected, |el| {
+                        el.hover(|style| {
+                            style.bg(if self.dark {
+                                rgb(0x2A_2A_2A)
+                            } else {
+                                rgb(0xF3_F7_FB)
+                            })
+                        })
+                    })
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = index;
@@ -79,14 +97,19 @@ impl SettingsView {
                     .gap_1()
                     .p_2()
                     .rounded_md()
-                    .bg(rgb(0xF5_F5_F5))
+                    .bg(if self.dark {
+                        rgb(0x2A_2A_2A)
+                    } else {
+                        rgb(0xF5_F5_F5)
+                    })
                     .child(
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(text)
                             .child(key.clone()),
                     )
-                    .child(div().text_sm().child(shown))
+                    .child(div().text_sm().text_color(text).child(shown))
                     .child(
                         Button::new(SharedString::from(format!("settings-edit-{edit_key}")))
                             .icon(LucideIcon::Pencil)
@@ -99,7 +122,7 @@ impl SettingsView {
                                 let view = cx.entity();
                                 crate::text_result::prompt_text(
                                     cx,
-                                    false,
+                                    this.dark,
                                     &format!("Edit {field}"),
                                     &initial,
                                     move |cx, text| {
@@ -114,11 +137,6 @@ impl SettingsView {
                     ),
             );
         }
-        let text: Hsla = if self.dark {
-            rgb(0xF3_F3_F3).into()
-        } else {
-            rgb(0x12_2A_3A).into()
-        };
         let content_w = (f32::from(window.viewport_size().width)
             - crate::caption_chrome::TITLEBAR_CONTROLS_W)
             .max(200.);
@@ -185,7 +203,13 @@ impl SettingsView {
                         h_flex()
                             .gap_2()
                             .p_3()
-                            .child(div().text_sm().flex_1().child(self.status.clone()))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(text)
+                                    .flex_1()
+                                    .child(self.status.clone()),
+                            )
                             .child(
                                 Button::new("settings-cancel")
                                     .icon(LucideIcon::X)

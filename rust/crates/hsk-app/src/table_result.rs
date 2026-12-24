@@ -17,6 +17,7 @@ struct TableView {
     title: String,
     tables: Vec<ResultTable>,
     status: String,
+    dark: bool,
 }
 
 impl Render for TableView {
@@ -33,15 +34,25 @@ impl TableView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tsv = tables_tsv(&self.tables);
+        let dark = self.dark;
+        let ink = if dark {
+            rgb(0xF3_F3_F3)
+        } else {
+            rgb(0x1A_1A_1A)
+        };
         let mut body = v_flex().gap_3().p_3();
         for (table_index, table) in self.tables.iter().enumerate() {
             let (headers, rows) = split_header(table);
             let mut grid = v_flex()
                 .border_1()
-                .border_color(rgb(0xDB_DB_DB))
+                .border_color(if dark {
+                    rgb(0x3A_3A_3A)
+                } else {
+                    rgb(0xDB_DB_DB)
+                })
                 .rounded_md()
                 .overflow_hidden();
-            grid = grid.child(header_row(&headers));
+            grid = grid.child(header_row(&headers, dark));
             for (row_index, row) in rows.iter().enumerate() {
                 let mut cells: Vec<AnyElement> = Vec::new();
                 for cell in row {
@@ -51,6 +62,7 @@ impl TableView {
                             .px_2()
                             .py_1()
                             .text_sm()
+                            .text_color(ink)
                             .child(cell.clone())
                             .into_any_element(),
                     );
@@ -59,6 +71,17 @@ impl TableView {
                     h_flex()
                         .id(("table-row", table_index * 1000 + row_index))
                         .w_full()
+                        .bg(if row_index % 2 == 0 {
+                            if dark {
+                                rgb(0x24_24_24)
+                            } else {
+                                rgb(0xFF_FF_FF)
+                            }
+                        } else if dark {
+                            rgb(0x2A_2A_2A)
+                        } else {
+                            rgb(0xF3_F7_FB)
+                        })
                         .children(cells),
                 );
             }
@@ -146,7 +169,12 @@ impl TableView {
     }
 }
 
-fn header_row(headers: &[String]) -> impl IntoElement {
+fn header_row(headers: &[String], dark: bool) -> impl IntoElement {
+    let ink = if dark {
+        rgb(0xF3_F3_F3)
+    } else {
+        rgb(0x1A_1A_1A)
+    };
     let mut cells: Vec<AnyElement> = Vec::new();
     for cell in headers {
         cells.push(
@@ -156,11 +184,19 @@ fn header_row(headers: &[String]) -> impl IntoElement {
                 .py_1()
                 .text_sm()
                 .font_weight(FontWeight::SEMIBOLD)
+                .text_color(ink)
                 .child(cell.clone())
                 .into_any_element(),
         );
     }
-    h_flex().w_full().bg(rgb(0xF5_F5_F5)).children(cells)
+    h_flex()
+        .w_full()
+        .bg(if dark {
+            rgb(0x2A_2A_2A)
+        } else {
+            rgb(0xF5_F5_F5)
+        })
+        .children(cells)
 }
 
 fn split_header(table: &ResultTable) -> (Vec<String>, Vec<Vec<String>>) {
@@ -217,6 +253,7 @@ pub fn show_tables(cx: &mut App, dark: bool, title: &str, tables: Vec<ResultTabl
                 title,
                 tables,
                 status: "Copied to clipboard".into(),
+                dark,
             })
         },
     );

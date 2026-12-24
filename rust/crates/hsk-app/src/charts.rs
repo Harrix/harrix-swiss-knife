@@ -131,6 +131,11 @@ pub fn calendar_heatmap(
 pub fn pie_chart(slices: Vec<(String, f64)>, ink: Hsla, muted: Hsla) -> AnyElement {
     let total: f64 = slices.iter().map(|(_, value)| value.max(0.0)).sum();
     let paint = slices.clone();
+    let hole = if ink.l > 0.6 {
+        hexa(0x20_20_20, 1.0)
+    } else {
+        hexa(0xFF_FF_FF, 0.92)
+    };
     v_flex()
         .gap_2()
         .child(
@@ -165,7 +170,7 @@ pub fn pie_chart(slices: Vec<(String, f64)>, ink: Hsla, muted: Hsla) -> AnyEleme
                                 point(px(cx - radius * 0.55), px(cy - radius * 0.55)),
                                 point(px(cx + radius * 0.55), px(cy + radius * 0.55)),
                             ),
-                            hexa(0xFF_FF_FF, 0.92),
+                            hole,
                         ));
                     },
                 )

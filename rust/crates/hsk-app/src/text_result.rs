@@ -15,6 +15,7 @@ struct ResultView {
     extra: String,
     markdown: bool,
     folder: Option<std::path::PathBuf>,
+    dark: bool,
 }
 
 impl Render for ResultView {
@@ -33,7 +34,7 @@ impl ResultView {
         let copy = self.body.read(cx).value().to_string();
         let save_text = copy.clone();
         let folder = self.folder.clone();
-        let rendered = self.markdown.then(|| markdown_view(&copy));
+        let rendered = self.markdown.then(|| markdown_view(&copy, self.dark));
         v_flex()
             .size_full()
             .child(crate::dialog_chrome::title_bar(
@@ -127,8 +128,13 @@ fn looks_like_markdown(text: &str) -> bool {
     })
 }
 
-fn markdown_view(text: &str) -> AnyElement {
-    let mut col = v_flex().gap_1().w_full();
+fn markdown_view(text: &str, dark: bool) -> AnyElement {
+    let ink = if dark {
+        rgb(0xF3_F3_F3)
+    } else {
+        rgb(0x1A_1A_1A)
+    };
+    let mut col = v_flex().gap_1().w_full().text_color(ink);
     let mut in_code = false;
     let mut code = String::new();
     for line in text.lines() {
@@ -139,8 +145,17 @@ fn markdown_view(text: &str) -> AnyElement {
                         .w_full()
                         .p_2()
                         .rounded_md()
-                        .bg(rgb(0xF5_F5_F5))
+                        .bg(if dark {
+                            rgb(0x2A_2A_2A)
+                        } else {
+                            rgb(0xF5_F5_F5)
+                        })
                         .text_sm()
+                        .text_color(if dark {
+                            rgb(0xF3_F3_F3)
+                        } else {
+                            rgb(0x1A_1A_1A)
+                        })
                         .child(code.clone()),
                 );
                 code.clear();
@@ -618,6 +633,7 @@ pub fn show_result(
                 extra: "Copied to clipboard".into(),
                 markdown,
                 folder,
+                dark,
             })
         },
     );

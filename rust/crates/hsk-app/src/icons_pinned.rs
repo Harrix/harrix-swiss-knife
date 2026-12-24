@@ -126,9 +126,23 @@ impl PinnedView {
                             .border_1()
                             .border_color(selection_border)
                     })
-                    .when(!selected, |el| el.hover(|el| el.bg(rgb(0xF3_F7_FB))))
+                    .when(!selected, |el| {
+                        el.hover(|el| {
+                            el.bg(if self.dark {
+                                rgb(0x2A_2A_2A)
+                            } else {
+                                rgb(0xF3_F7_FB)
+                            })
+                        })
+                    })
                     .text_sm()
-                    .text_color(if missing { muted } else { rgb(0x12_2A_3A) })
+                    .text_color(if missing {
+                        muted
+                    } else if self.dark {
+                        rgb(0xF3_F3_F3)
+                    } else {
+                        rgb(0x12_2A_3A)
+                    })
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = index;

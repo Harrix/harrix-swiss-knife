@@ -40,7 +40,10 @@ const SONG_COVER: f32 = 72.;
 const PACK_COVER: f32 = 96.;
 const ALBUM_GRID_GAP: f32 = 8.;
 const NEW_CLEAR_BG: u32 = 0xDF_F6_DD;
+const NEW_CLEAR_BG_DARK: u32 = 0x39_3D_1B;
 const NEW_CLEAR_BADGE: u32 = 0x4C_AF_50;
+const NEW_SCORE_BG: u32 = 0xFF_F4_CE;
+const NEW_SCORE_BG_DARK: u32 = 0x3D_32_1A;
 const BRAND_INK: u32 = 0x2A_56_87;
 const RANK_DANGER: u32 = 0xCC_58_4C;
 const RANK_CAUTION: u32 = 0xC4_7D_1A;
@@ -88,6 +91,22 @@ impl Palette {
                 hover: hexa(0xF3_F7_FB, 1.0),
             }
         }
+    }
+}
+
+fn new_clear_bg(dark: bool) -> u32 {
+    if dark {
+        NEW_CLEAR_BG_DARK
+    } else {
+        NEW_CLEAR_BG
+    }
+}
+
+fn dialog_fill(dark: bool) -> Hsla {
+    if dark {
+        rgb(0x20_20_20).into()
+    } else {
+        rgb(0xFF_FF_FF).into()
     }
 }
 
@@ -1160,7 +1179,13 @@ impl BeatSaberView {
                     .gap_2()
                     .border_b_1()
                     .border_color(p.border)
-                    .child(div().flex_1().text_sm().child(title.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(p.text)
+                            .child(title.clone()),
+                    )
                     .child(
                         div()
                             .w(px(180.))
@@ -1189,7 +1214,7 @@ impl BeatSaberView {
                     .id("bs-miss-dialog")
                     .w(px(720.))
                     .h(px(480.))
-                    .bg(p.content_bg)
+                    .bg(dialog_fill(self.dark))
                     .rounded(px(8.))
                     .border_1()
                     .border_color(p.border)
@@ -1208,6 +1233,7 @@ impl BeatSaberView {
                                 div()
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
                                     .child("Songs without covers"),
                             )
                             .child(
@@ -1409,7 +1435,7 @@ impl BeatSaberView {
                     .bg(if selected {
                         p.selection
                     } else if pack.is_new {
-                        rgb(NEW_CLEAR_BG).into()
+                        rgb(new_clear_bg(self.dark)).into()
                     } else {
                         gpui_kit::transparent_black()
                     })
@@ -1589,7 +1615,7 @@ impl BeatSaberView {
         let level_id = song.level_id.clone();
         let cover = resolve_song_cover(&self.db.path, &song.level_id);
         let card_bg = if song.is_new {
-            rgb(if self.dark { 0x39_3D_1B } else { NEW_CLEAR_BG }).into()
+            rgb(new_clear_bg(self.dark)).into()
         } else if self.dark {
             hexa(0xFF_FF_FF, 0.05)
         } else {
@@ -1764,7 +1790,11 @@ impl BeatSaberView {
                 .bg(if selected {
                     p.selection
                 } else if row.is_new {
-                    hexa(0xFF_F4_CE, 0.8)
+                    if self.dark {
+                        rgb(NEW_SCORE_BG_DARK).into()
+                    } else {
+                        hexa(NEW_SCORE_BG, 0.8)
+                    }
                 } else {
                     p.tile_bg
                 })
@@ -2308,17 +2338,25 @@ impl BeatSaberView {
                     .py_1()
                     .border_b_1()
                     .border_color(p.border)
-                    .child(div().w(px(140.)).text_xs().child(chart.label.clone()))
+                    .child(
+                        div()
+                            .w(px(140.))
+                            .text_xs()
+                            .text_color(p.text)
+                            .child(chart.label.clone()),
+                    )
                     .child(
                         div()
                             .flex_1()
                             .text_xs()
+                            .text_color(p.text)
                             .child(source_summary(chart.pc.as_ref())),
                     )
                     .child(
                         div()
                             .flex_1()
                             .text_xs()
+                            .text_color(p.text)
                             .child(source_summary(chart.quest.as_ref())),
                     )
                     .into_any_element()
@@ -2334,7 +2372,13 @@ impl BeatSaberView {
             detail
                 .history
                 .iter()
-                .map(|line| div().text_xs().child(line.clone()).into_any_element())
+                .map(|line| {
+                    div()
+                        .text_xs()
+                        .text_color(p.text)
+                        .child(line.clone())
+                        .into_any_element()
+                })
                 .collect()
         };
         div()
@@ -2355,7 +2399,7 @@ impl BeatSaberView {
                     .id("bs-song-dialog")
                     .w(px(760.))
                     .h(px(520.))
-                    .bg(p.content_bg)
+                    .bg(dialog_fill(self.dark))
                     .rounded(px(8.))
                     .border_1()
                     .border_color(p.border)
@@ -2374,6 +2418,7 @@ impl BeatSaberView {
                                         div()
                                             .text_lg()
                                             .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(p.text)
                                             .child(detail.title.clone()),
                                     )
                                     .child(div().text_sm().text_color(p.text_secondary).child(
@@ -2423,6 +2468,7 @@ impl BeatSaberView {
                             .pt_2()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
                             .child("Score history"),
                     )
                     .child(
@@ -2439,6 +2485,7 @@ impl BeatSaberView {
                             .pt_2()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
                             .child("Place history"),
                     )
                     .child(
@@ -2459,7 +2506,11 @@ impl BeatSaberView {
                                     .places
                                     .iter()
                                     .map(|line| {
-                                        div().text_xs().child(line.clone()).into_any_element()
+                                        div()
+                                            .text_xs()
+                                            .text_color(p.text)
+                                            .child(line.clone())
+                                            .into_any_element()
                                     })
                                     .collect()
                             }),

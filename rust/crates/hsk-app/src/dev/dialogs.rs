@@ -75,6 +75,7 @@ impl ListView {
                 format!("dev-choice-{index}"),
                 &label,
                 selected,
+                Theme::global(cx).is_dark(),
                 cx.listener(move |this, _, _, cx| {
                     this.selected = index;
                     cx.notify();
@@ -342,6 +343,7 @@ fn select_row(
     id: String,
     label: &str,
     selected: bool,
+    dark: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     div()
@@ -350,12 +352,29 @@ fn select_row(
         .py_1()
         .rounded_md()
         .text_sm()
-        .when(selected, |el| {
-            el.bg(rgb(0xEA_F1_F8))
-                .border_1()
-                .border_color(rgb(0x3A_78_BC))
+        .text_color(if dark {
+            rgb(0xF3_F3_F3)
+        } else {
+            rgb(0x1A_1A_1A)
         })
-        .when(!selected, |el| el.hover(|style| style.bg(rgb(0xF3_F7_FB))))
+        .when(selected, |el| {
+            el.bg(if dark {
+                rgb(0x2A_3F_55)
+            } else {
+                rgb(0xEA_F1_F8)
+            })
+            .border_1()
+            .border_color(rgb(0x3A_78_BC))
+        })
+        .when(!selected, |el| {
+            el.hover(|style| {
+                style.bg(if dark {
+                    rgb(0x2A_2A_2A)
+                } else {
+                    rgb(0xF3_F7_FB)
+                })
+            })
+        })
         .cursor_pointer()
         .on_click(on_click)
         .child(label.to_string())
