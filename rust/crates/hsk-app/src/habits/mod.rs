@@ -73,6 +73,11 @@ use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{days_in_month, CivilDate, WEEKDAYS};
 
 pub const WINDOW_TITLE: &str = "Habit tracker";
+/// Day column in the dashboard week strip: 52px plus the 8px row gap gives the
+/// same 60px circle pitch as the Python Habits dashboard.
+const WEEK_DAY_COL_W: f32 = 52.;
+const WEEK_DAY_CIRCLE: f32 = 22.;
+const WEEK_RING: f32 = 34.;
 /// Python `POPULAR_EMOJI_PRESETS` — order matters for habit defaults.
 const HABIT_EMOJI_PRESETS: &[&str] = &[
     "✅", "🏃", "🚶", "🚴", "🏋️", "🧘", "💧", "🥗", "🍎", "☕", "📚", "✍️", "🧠", "💤", "🌅", "🌙",
@@ -1226,11 +1231,15 @@ impl HabitsView {
                                     done as f32 / habit_count as f32
                                 };
                                 let is_today = day.format() == today.format();
-                                v_flex()
+                                div()
                                     .id(SharedString::from(format!("hab-week-head-{}", day.format())))
-                                    .w(px(52.))
+                                    .flex()
+                                    .flex_col()
                                     .items_center()
                                     .gap_1()
+                                    .w(px(WEEK_DAY_COL_W))
+                                    .flex_none()
+                                    .flex_shrink_0()
                                     .tooltip(crate::tooltip::hover(format!(
                                         "{} {}: {done} of {habit_count} habits done",
                                         WEEKDAYS[weekday_mon0(*day) as usize],
@@ -1246,7 +1255,7 @@ impl HabitsView {
                                                 day.day
                                             )),
                                     )
-                                    .child(chrome::progress_ring(ratio, 34., p.accent, track))
+                                    .child(chrome::progress_ring(ratio, WEEK_RING, p.accent, track))
                             })),
                     )
                     .child(crate::scroll_pane::vertical(
@@ -1373,8 +1382,10 @@ impl HabitsView {
                         "hab-week-{id}-{}",
                         day.format()
                     )))
-                    .w(px(52.))
+                    .w(px(WEEK_DAY_COL_W))
                     .h(px(32.))
+                    .flex_none()
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1397,7 +1408,7 @@ impl HabitsView {
                         let view = cx.entity();
                         move |menu, _, cx| day_checkin_menu(menu, view.clone(), id, day, cx)
                     })
-                    .child(chrome::day_circle(value, 22., muted, self.dark))
+                    .child(chrome::day_circle(value, WEEK_DAY_CIRCLE, muted, self.dark))
             }))
     }
 
