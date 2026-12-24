@@ -63,3 +63,19 @@ opt-level = 3
 
 [profile.dev.package.crc32fast]
 opt-level = 3
+
+# Layout and painting of large tables stutter without optimization.
+[profile.dev.package.gpui]
+opt-level = 3
+
+[profile.dev.package.gpui-base]
+opt-level = 3
+
+[profile.dev.package.gpui-component]
+opt-level = 3
+
+[profile.dev.package.gpui_platform_windows]
+opt-level = 3
+
+[profile.dev.package.taffy]
+opt-level = 3

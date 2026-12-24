@@ -3,6 +3,7 @@
 use crate::identity_menu::div;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::*;
+use std::ops::Range;
 
 /// Scroll `body` inside a flex child that keeps a fixed viewport.
 ///
@@ -88,4 +89,40 @@ pub fn styled(scrollbar: Scrollbar) -> Scrollbar {
                 .thumb_hover(|thumb| thumb.radius(px(4.)).width(px(8.)))
                 .thumb_active(|thumb| thumb.radius(px(4.)).width(px(8.)))
         })
+}
+
+/// Indexes of equally sized items that are on screen, plus `overscan` on both sides.
+///
+/// `offset` is the scrolled distance (positive), and `viewport` may be larger than the
+/// real pane. An offset past the end still returns the last items: the pane clamps it
+/// later in the same frame.
+pub fn visible_range(
+    offset: f32,
+    viewport: f32,
+    item: f32,
+    count: usize,
+    overscan: usize,
+) -> Range<usize> {
+    let shown = (viewport.max(0.) / item).ceil() as usize + 1;
+    let first = ((offset.max(0.) / item) as usize).min(count.saturating_sub(shown));
+    let end = (first + shown + overscan).min(count);
+    first.saturating_sub(overscan)..end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::visible_range;
+
+    #[test]
+    fn visible_range_covers_the_viewport_with_overscan() {
+        assert_eq!(visible_range(0., 100., 10., 1000, 2), 0..13);
+        assert_eq!(visible_range(505., 100., 10., 1000, 2), 48..63);
+    }
+
+    #[test]
+    fn visible_range_stays_inside_the_items() {
+        assert_eq!(visible_range(0., 100., 10., 3, 2), 0..3);
+        assert_eq!(visible_range(0., 100., 10., 0, 2), 0..0);
+        assert_eq!(visible_range(99_999., 100., 10., 50, 2), 37..50);
+    }
 }

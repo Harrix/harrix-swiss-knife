@@ -10,6 +10,7 @@ mod tags;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 
 use db::{
@@ -292,6 +293,22 @@ enum TxItem {
         income: f64,
         expense: f64,
     },
+    Row(usize),
+}
+
+/// Height of a report line. It is fixed, so off-screen lines need no layout.
+const REPORT_ROW_H: f32 = 31.;
+const REPORT_GAP: f32 = 8.;
+/// Width of a flat report column together with the gap after it.
+const REPORT_COL_STEP: f32 = 108.;
+/// Width of the Month/Year Summary lines: three columns, gaps, and padding.
+const REPORT_GROUP_W: f32 = 280. + 140. + 120. + REPORT_GAP * 4.;
+
+/// One line of the report table.
+#[derive(Clone, Copy)]
+enum ReportLine {
+    Group(usize),
+    Item(usize, usize),
     Row(usize),
 }
 
@@ -3168,23 +3185,51 @@ impl FinanceView {
         }
     }
 
-    fn report_table_header(&self, p: &Palette) -> impl IntoElement {
+    /// Columns of the flat report that are on screen.
+    fn report_columns(&self, window: &Window) -> Range<usize> {
+        crate::scroll_pane::visible_range(
+            -f32::from(self.report_scroll.offset().x),
+            f32::from(window.viewport_size().width),
+            REPORT_COL_STEP,
+            self.report_headers.len(),
+            1,
+        )
+    }
+
+    /// Fixed-width line of a report: a spacer replaces the columns left of the screen.
+    fn report_line(first_column: usize) -> crate::identity_menu::IdentityDiv {
         h_flex()
+            .h(px(REPORT_ROW_H))
+            .flex_shrink_0()
             .px_2()
-            .py_1()
             .gap_2()
+            .when(first_column > 0, |el| {
+                el.child(
+                    div()
+                        .w(px(first_column as f32 * REPORT_COL_STEP - REPORT_GAP))
+                        .flex_shrink_0(),
+                )
+            })
+    }
+
+    fn report_cell(text: String) -> crate::identity_menu::IdentityDiv {
+        div()
+            .w(px(REPORT_COL_STEP - REPORT_GAP))
+            .flex_shrink_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .child(text)
+    }
+
+    fn report_table_header(&self, columns: Range<usize>, p: &Palette) -> impl IntoElement {
+        Self::report_line(columns.start)
             .border_b_1()
             .border_color(p.border)
-            .children(self.report_headers.iter().map(|label| {
-                div()
-                    .w(px(100.))
-                    .flex_shrink_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
+            .children(self.report_headers[columns].iter().map(|label| {
+                Self::report_cell(label.clone())
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text_secondary)
-                    .child(label.clone())
             }))
     }
 
@@ -4774,7 +4819,12 @@ impl FinanceView {
         }
     }
 
-    fn render_reports(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_reports(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let left = self.reports_w;
         let accent = p.accent;
         h_flex()
@@ -4931,27 +4981,7 @@ impl FinanceView {
                     .child(crate::scroll_pane::both(
                         "fin-report-scroll",
                         &self.report_scroll,
-                        v_flex()
-                            .min_w(px((self.report_headers.len().max(1) as f32) * 108.))
-                            .child(self.report_table_header(p))
-                            .children(self.report_group_rows(p, cx))
-                            .children(self.report_rows.iter().enumerate().map(|(i, row)| {
-                                h_flex()
-                                    .id(format!("fin-report-row-{i}"))
-                                    .px_2()
-                                    .py_1()
-                                    .gap_2()
-                                    .children(row.iter().map(|cell| {
-                                        div()
-                                            .w(px(100.))
-                                            .flex_shrink_0()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_sm()
-                                            .text_color(p.text)
-                                            .child(cell.clone())
-                                    }))
-                            })),
+                        self.render_report_table(window, p, cx),
                     )),
             )
     }
@@ -6395,7 +6425,7 @@ impl FinanceView {
             Page::Exchange => self.render_exchange(window, &p, cx).into_any_element(),
             Page::Rates => self.render_rates(window, &p, cx).into_any_element(),
             Page::Charts => self.render_charts(window, &p, cx).into_any_element(),
-            Page::Reports => self.render_reports(&p, cx).into_any_element(),
+            Page::Reports => self.render_reports(window, &p, cx).into_any_element(),
         };
         v_flex()
             .size_full()
@@ -6775,70 +6805,114 @@ impl FinanceView {
         cx.notify();
     }
 
-    fn report_group_rows(&self, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut rows = Vec::new();
+    /// Report table. Only the rows and columns on screen are built: a report can have
+    /// thousands of cells, and laying all of them out makes every scroll step slow.
+    fn render_report_table(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut lines = Vec::new();
         for (index, group) in self.report_groups.iter().enumerate() {
-            let open = self.report_open.contains(&group.name);
-            let name = group.name.clone();
-            let marker = if open { "▾" } else { "▸" };
-            rows.push(
-                h_flex()
-                    .id(format!("fin-report-group-{index}"))
-                    .px_2()
-                    .py_1()
-                    .gap_2()
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.report_open.insert(name.clone()) {
-                            this.report_open.remove(&name);
-                        }
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .w(px(280.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.text)
-                            .child(format!("{marker} {}", group.name)),
-                    )
-                    .child(
-                        div()
-                            .w(px(140.))
-                            .text_sm()
-                            .text_color(p.text)
-                            .child(group.total.clone()),
-                    )
-                    .child(div().w(px(120.)))
-                    .into_any_element(),
-            );
-            if open {
-                for (item_ix, (item, amount, date)) in group.items.iter().enumerate() {
-                    rows.push(
-                        h_flex()
-                            .id(format!("fin-report-item-{index}-{item_ix}"))
-                            .px_2()
-                            .py_1()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .w(px(280.))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_sm()
-                                    .text_color(p.text_secondary)
-                                    .child(format!("    {item}")),
-                            )
-                            .child(div().w(px(140.)).text_sm().child(amount.clone()))
-                            .child(div().w(px(120.)).text_sm().child(date.clone()))
-                            .into_any_element(),
-                    );
-                }
+            lines.push(ReportLine::Group(index));
+            if self.report_open.contains(&group.name) {
+                lines.extend((0..group.items.len()).map(|item| ReportLine::Item(index, item)));
             }
         }
-        rows
+        lines.extend((0..self.report_rows.len()).map(ReportLine::Row));
+
+        let columns = self.report_columns(window);
+        let rows = crate::scroll_pane::visible_range(
+            -f32::from(self.report_scroll.offset().y),
+            f32::from(window.viewport_size().height),
+            REPORT_ROW_H,
+            lines.len(),
+            3,
+        );
+        let above = rows.start as f32 * REPORT_ROW_H;
+        let below = (lines.len() - rows.end) as f32 * REPORT_ROW_H;
+        let mut width = self.report_headers.len().max(1) as f32 * REPORT_COL_STEP + REPORT_GAP;
+        if !self.report_groups.is_empty() {
+            width = width.max(REPORT_GROUP_W);
+        }
+        v_flex()
+            .w(px(width))
+            .flex_shrink_0()
+            .child(self.report_table_header(columns.clone(), p))
+            .child(div().h(px(above)).flex_shrink_0())
+            .children(lines[rows].iter().map(|line| match *line {
+                ReportLine::Group(index) => self.report_group_row(index, p, cx),
+                ReportLine::Item(index, item) => self.report_item_row(index, item, p),
+                ReportLine::Row(index) => {
+                    let row = &self.report_rows[index];
+                    let end = columns.end.min(row.len());
+                    let cells = &row[columns.start.min(end)..end];
+                    Self::report_line(columns.start)
+                        .id(format!("fin-report-row-{index}"))
+                        .children(cells.iter().map(|cell| {
+                            Self::report_cell(cell.clone()).text_sm().text_color(p.text)
+                        }))
+                        .into_any_element()
+                }
+            }))
+            .child(div().h(px(below)).flex_shrink_0())
+    }
+
+    fn report_group_row(&self, index: usize, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let group = &self.report_groups[index];
+        let name = group.name.clone();
+        let marker = if self.report_open.contains(&name) {
+            "▾"
+        } else {
+            "▸"
+        };
+        Self::report_line(0)
+            .id(format!("fin-report-group-{index}"))
+            .cursor_pointer()
+            .child(
+                div()
+                    .w(px(280.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(format!("{marker} {name}")),
+            )
+            .child(
+                div()
+                    .w(px(140.))
+                    .text_sm()
+                    .text_color(p.text)
+                    .child(group.total.clone()),
+            )
+            .child(div().w(px(120.)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.report_open.insert(name.clone()) {
+                    this.report_open.remove(&name);
+                }
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn report_item_row(&self, index: usize, item_ix: usize, p: &Palette) -> AnyElement {
+        let (item, amount, date) = &self.report_groups[index].items[item_ix];
+        Self::report_line(0)
+            .id(format!("fin-report-item-{index}-{item_ix}"))
+            .child(
+                div()
+                    .w(px(280.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_sm()
+                    .text_color(p.text_secondary)
+                    .child(format!("    {item}")),
+            )
+            .child(div().w(px(140.)).text_sm().child(amount.clone()))
+            .child(div().w(px(120.)).text_sm().child(date.clone()))
+            .into_any_element()
     }
 
     fn offer_balance_revisions(
