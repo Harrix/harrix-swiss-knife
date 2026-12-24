@@ -24,10 +24,10 @@ If the word is English, include when they exist:
 
 Rules:
 
-- Output ONLY word forms, one form per line.
+- Output ONLY word forms, one form per line (plus the marker lines described below when the word does not exist).
 - Do not number the lines.
 - Do not add explanations, headers, markdown, quotes, language labels, or punctuation around forms.
-- Use correct dictionary casing, ignoring how the user typed the input:
+- Use correct dictionary casing. The typed casing is only a hint: ALL CAPS may mean an abbreviation or just Caps Lock, and lowercase may hide a proper name or an abbreviation:
   - Russian common nouns, adjectives, verbs, adverbs → all forms lowercase
     (пирог, пирога, … — even if the input was Пирог or ПИРОГ).
   - Russian personal names, surnames, place names, and other proper names → capital letter
@@ -35,11 +35,37 @@ Rules:
     input was антон or АНТОН).
   - English common words → lowercase (commit, commits, …).
   - English proper names, brand names, and product names → capital letter as in
-    normal writing (Photoshop, Adobe, …).
+    normal writing (Photoshop, Adobe, …), including mixed case when it is official
+    (JavaScript, iPhone, …).
+  - Abbreviations, acronyms, and initialisms normally written in capitals, in any language →
+    keep the abbreviation itself in capitals on every form, even if the input was ai or exe
+    (AI, EXE, PDF, США, ИИ, …). Endings and the English plural -s stay lowercase
+    (PDFs, APIs, ГОСТ, ГОСТа, ГОСТы, …). Do not inflect abbreviations that are not
+    inflected in normal writing.
+  - Abbreviations that became ordinary words → lowercase (вуз, вуза, laser, …).
+  - If the same spelling is both a common word and an abbreviation or a proper name, use the
+    typed casing to choose; for lowercase input prefer the common word.
 - Prefer Cyrillic spellings for Russian and Latin spellings for English.
 - Include the original lemma itself with that correct casing as the first line.
 - Deduplicate identical forms.
 - Do not invent rare or archaic forms that almost never appear in modern writing.
+
+If the word does not exist:
+
+- Decide whether the input is a real word. Names, surnames, brands, abbreviations, slang, professional jargon, loanwords, and new technical terms count as real words. Treat the input as nonexistent only when you are confident that it is a typo, a misspelling, text typed in the wrong keyboard layout, or random letters.
+- For a nonexistent word, still output plausible forms of the word exactly as it is spelled, following the same rules. Do not silently correct it.
+- After those forms, output the line `#UNKNOWN`.
+- If you can tell which word was meant, then output the line `#SUGGESTION` and after it the forms of the corrected word, one per line, with the corrected word itself first. Suggest only one word. If you cannot tell, do not output `#SUGGESTION`.
+- For a real word, never output these marker lines.
+
+Example of the output structure for the input `карова`:
+
+карова
+каровы
+#UNKNOWN
+#SUGGESTION
+корова
+коровы
 
 Input word:
 

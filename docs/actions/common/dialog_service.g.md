@@ -1314,10 +1314,16 @@ class ActionDialogService:
         default_text: str | None = None,
         *,
         copy_button: bool = False,
+        warning: str = "",
+        replacement_label: str = "",
+        replacement_text: str = "",
     ) -> str | None:
         """Return multi-line text, or `None` on cancel/empty.
 
         When `copy_button` is set, a Copy control copies the current editor text.
+        A `warning` is shown below the editor. With `replacement_label`, a button
+        next to it puts `replacement_text` into the editor (Ctrl+Z brings the old
+        text back) and hides the warning.
 
         """
         text_edit: QPlainTextEdit | None = None
@@ -1338,6 +1344,25 @@ class ActionDialogService:
                 maximum=self._default_size.height() - 160,
             )
             layout.addWidget(te)
+
+            if warning:
+                warning_label = QLabel(warning)
+                warning_label.setWordWrap(True)
+                warning_row = QHBoxLayout()
+                warning_row.addWidget(warning_label, 1)
+                if replacement_label:
+                    replace_button = make_lucide_push_button(replacement_label, "spell-check")
+
+                    def click_replace_button() -> None:
+                        cursor = te.textCursor()
+                        cursor.select(QTextCursor.SelectionType.Document)
+                        cursor.insertText(replacement_text)
+                        warning_label.hide()
+                        replace_button.hide()
+
+                    replace_button.clicked.connect(click_replace_button)
+                    warning_row.addWidget(replace_button)
+                layout.addLayout(warning_row)
 
             button_row = QHBoxLayout()
             button_row.addStretch(1)
@@ -3909,12 +3934,15 @@ def get_text_input_with_auto(
 ### ⚙️ Method `get_text_textarea`
 
 ```python
-def get_text_textarea(self, title: str, label: str, default_text: str | None = None, *, copy_button: bool = False) -> str | None
+def get_text_textarea(self, title: str, label: str, default_text: str | None = None, *, copy_button: bool = False, warning: str = '', replacement_label: str = '', replacement_text: str = '') -> str | None
 ```
 
 Return multi-line text, or `None` on cancel/empty.
 
 When `copy_button` is set, a Copy control copies the current editor text.
+A `warning` is shown below the editor. With `replacement_label`, a button
+next to it puts `replacement_text` into the editor (Ctrl+Z brings the old
+text back) and hides the warning.
 
 <details>
 <summary>Code:</summary>
@@ -3927,6 +3955,9 @@ def get_text_textarea(
         default_text: str | None = None,
         *,
         copy_button: bool = False,
+        warning: str = "",
+        replacement_label: str = "",
+        replacement_text: str = "",
     ) -> str | None:
         text_edit: QPlainTextEdit | None = None
 
@@ -3946,6 +3977,25 @@ def get_text_textarea(
                 maximum=self._default_size.height() - 160,
             )
             layout.addWidget(te)
+
+            if warning:
+                warning_label = QLabel(warning)
+                warning_label.setWordWrap(True)
+                warning_row = QHBoxLayout()
+                warning_row.addWidget(warning_label, 1)
+                if replacement_label:
+                    replace_button = make_lucide_push_button(replacement_label, "spell-check")
+
+                    def click_replace_button() -> None:
+                        cursor = te.textCursor()
+                        cursor.select(QTextCursor.SelectionType.Document)
+                        cursor.insertText(replacement_text)
+                        warning_label.hide()
+                        replace_button.hide()
+
+                    replace_button.clicked.connect(click_replace_button)
+                    warning_row.addWidget(replace_button)
+                layout.addLayout(warning_row)
 
             button_row = QHBoxLayout()
             button_row.addStretch(1)

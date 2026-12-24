@@ -54,7 +54,6 @@ class OnAddRussianWordFormsWithAI(ActionBase):
         if not word:
             self.show_toast("❌ Word is empty.", duration=4000)
             return
-        word = normalize_russian_lemma_input(word)
 
         try:
             prompt_text = build_russian_word_forms_prompt(word, self.config)
@@ -63,7 +62,8 @@ class OnAddRussianWordFormsWithAI(ActionBase):
             return
 
         def on_success(response_text: str) -> None:
-            forms = parse_russian_word_forms(response_text, lemma=word)
+            reply = parse_russian_word_forms_reply(response_text, lemma=word)
+            forms = reply.forms
             if not forms:
                 message_box.critical(None, "AI Error", "No word forms in the AI response.")
                 return
@@ -76,10 +76,14 @@ class OnAddRussianWordFormsWithAI(ActionBase):
                 "cSpell dictionaries when those apps are installed.",
                 default_text=forms_text,
                 copy_button=True,
+                warning=self._unknown_word_warning(word, reply.suggestion) if reply.is_unknown else "",
+                replacement_label=f"Use “{reply.suggestion[0]}”" if reply.suggestion else "",
+                replacement_text="\n".join(reply.suggestion),
             )
             if edited is None:
                 return
-            final_forms = parse_russian_word_forms(edited, lemma=word)
+            # Only what is left in the editor: the typed word may be a rejected typo.
+            final_forms = parse_russian_word_forms(edited)
             if not final_forms:
                 self.show_toast("❌ No word forms to add.", duration=4000)
                 return
@@ -89,7 +93,7 @@ class OnAddRussianWordFormsWithAI(ActionBase):
             added = [form for form in final_forms if form not in before]
             already = len(final_forms) - len(added)
             self.add_line(
-                f"📖 `{word}`: added {len(added)} form(s) to the HSK dictionary ({already} already present).",
+                f"📖 `{final_forms[0]}`: added {len(added)} form(s) to the HSK dictionary ({already} already present).",
             )
             npp_status = self._sync_notepad_pp(final_forms)
             vscode_status = self._sync_vscode_cspell(final_forms)
@@ -176,6 +180,14 @@ class OnAddRussianWordFormsWithAI(ActionBase):
         if added == 0 and wired:
             return f"cSpell already in sync ({wired} editor(s))"
         return f"cSpell +{added} ({wired} editor(s))"
+
+    @staticmethod
+    def _unknown_word_warning(word: str, suggestion: list[str]) -> str:
+        """Return the note shown under the forms of a word the AI does not know."""
+        text = f"⚠️ According to the AI, there is no such word: “{word}”."
+        if suggestion:
+            return f"{text} Did you mean “{suggestion[0]}”?"
+        return f"{text} It could not suggest a correction."
 ```
 
 </details>

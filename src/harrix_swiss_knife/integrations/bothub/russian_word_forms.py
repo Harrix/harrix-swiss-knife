@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from typing import Any
 
 from harrix_swiss_knife.integrations.bothub.prompts import build_prompt, get_prompt_template
@@ -14,10 +15,30 @@ PROMPT_MISSING_MSG = "Prompt russian_word_forms is not configured in config.json
 _CYRILLIC = "\u0410-\u044f\u0401\u0451"
 _WORD_TOKEN = re.compile(rf"[A-Za-z{_CYRILLIC}][A-Za-z{_CYRILLIC}\-']*")
 _BULLET_PREFIX = re.compile(r"^[\s]*(?:[-*•]|\d+[.)])\s+")
+_MARKER_LINE = re.compile(r"^\s*`?#+\s*(UNKNOWN|SUGGESTION)\b`?\s*:?(.*)$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class RussianWordFormsReply:
+    """Parsed AI reply about one word.
+
+    Attributes:
+
+    - `forms` (`list[str]`): Forms of the word as the user typed it.
+    - `is_unknown` (`bool`): `True` when the AI thinks there is no such word.
+    - `suggestion` (`list[str]`): Forms of the corrected word, the word itself first.
+
+    """
+
+    forms: list[str]
+    is_unknown: bool = False
+    suggestion: list[str] = field(default_factory=list)
 
 
 def build_russian_word_forms_prompt(word: str, config: dict[str, Any]) -> str:
     """Build the Russian/English word-forms prompt for `word`.
+
+    The typed letter case is kept: ALL-CAPS input may be an abbreviation.
 
     Raises:
 
@@ -27,7 +48,7 @@ def build_russian_word_forms_prompt(word: str, config: dict[str, Any]) -> str:
     return build_prompt(
         config,
         PROMPT_KEY,
-        {"WORD": normalize_russian_lemma_input(word)},
+        {"WORD": word.strip()},
         prompt_display_name=PROMPT_KEY,
     )
 
@@ -38,9 +59,9 @@ def get_russian_word_forms_prompt_template(config: dict[str, Any]) -> str | None
 
 
 def normalize_russian_lemma_input(word: str) -> str:
-    """Normalize typed lemma case before prompting / parsing.
+    """Normalize typed lemma case for the case when the AI left the lemma out.
 
-    ALL-CAPS input becomes lowercase so the model can apply dictionary casing.
+    ALL-CAPS input becomes lowercase.
     Title case and lowercase are left unchanged.
 
     """
@@ -98,3 +119,32 @@ def parse_russian_word_forms(text: str, *, lemma: str = "") -> list[str]:
     if lemma_normalized:
         add(lemma_normalized)
     return forms
+
+
+def parse_russian_word_forms_reply(text: str, *, lemma: str) -> RussianWordFormsReply:
+    """Split an AI reply into typed-word forms, the unknown-word flag, and a correction.
+
+    A suggestion that only repeats the typed word is dropped together with the flag.
+
+    """
+    own_lines: list[str] = []
+    suggestion_lines: list[str] = []
+    target = own_lines
+    is_unknown = False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            continue
+        marker = _MARKER_LINE.match(line)
+        if marker is None:
+            target.append(line)
+            continue
+        is_unknown = True
+        if marker.group(1).upper() == "SUGGESTION":
+            target = suggestion_lines
+            target.append(marker.group(2))
+
+    forms = parse_russian_word_forms("\n".join(own_lines), lemma=lemma)
+    suggestion = parse_russian_word_forms("\n".join(suggestion_lines))
+    if suggestion and suggestion[0].casefold() == lemma.strip().casefold():
+        return RussianWordFormsReply(forms=suggestion)
+    return RussianWordFormsReply(forms=forms, is_unknown=is_unknown, suggestion=suggestion)

@@ -4,6 +4,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::{Icon, Sizable as _};
 
 use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -540,10 +541,18 @@ impl LinePromptView {
     }
 }
 
+/// Warning below the text of a review window.
+pub struct ReviewNotice {
+    pub text: String,
+    /// Button label and the text it puts into the editor.
+    pub replacement: Option<(String, String)>,
+}
+
 struct ReviewPromptView {
     title: String,
     label: String,
     body: Entity<TextareaState>,
+    notice: Option<ReviewNotice>,
     tx: std::sync::mpsc::Sender<String>,
 }
 
@@ -576,6 +585,39 @@ impl ReviewPromptView {
                     .gap_2()
                     .child(div().text_sm().child(self.label.clone()))
                     .child(Textarea::new(&self.body).h_full())
+                    .when_some(self.notice.as_ref(), |el, notice| {
+                        let button = notice.replacement.clone().map(|(label, text)| {
+                            Button::new("review-replace")
+                                .icon(LucideIcon::SpellCheck)
+                                .label(label)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.body.update(cx, |input, cx| {
+                                        input.set_value(text.clone(), window, cx);
+                                    });
+                                    this.notice = None;
+                                    cx.notify();
+                                }))
+                        });
+                        el.child(
+                            h_flex()
+                                .flex_shrink_0()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    Icon::new(LucideIcon::TriangleAlert)
+                                        .with_size(px(16.))
+                                        .text_color(rgb(0xE6_8A_00)),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_sm()
+                                        .child(notice.text.clone()),
+                                )
+                                .children(button),
+                        )
+                    })
                     .child(
                         h_flex()
                             .gap_2()
@@ -686,12 +728,15 @@ pub fn prompt_line(
 }
 
 /// Review generated forms, then run `then` with the edited value.
+///
+/// `notice` is a warning under the text, optionally with a ready replacement.
 pub fn prompt_review(
     cx: &mut App,
     dark: bool,
     title: &str,
     label: &str,
     initial: &str,
+    notice: Option<ReviewNotice>,
     then: impl FnOnce(&mut App, String) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -711,6 +756,7 @@ pub fn prompt_review(
                 title: title_owned,
                 label: label_owned,
                 body,
+                notice,
                 tx,
             })
         },

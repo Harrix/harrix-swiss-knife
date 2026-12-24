@@ -146,7 +146,8 @@ fn start_word_forms(cx: &mut App, root: PathBuf, dark: bool) {
         "Enter a word (lemma). Russian and English are supported:",
         "",
         move |cx, entered| {
-            let word = word_forms::normalize_russian_lemma_input(entered.trim());
+            // Keep the typed case: ALL CAPS may be an abbreviation.
+            let word = entered.trim().to_string();
             if word.is_empty() {
                 show_now(cx, dark, "Word forms", "❌ Word is empty.");
                 return;
@@ -179,7 +180,8 @@ fn start_word_forms(cx: &mut App, root: PathBuf, dark: bool) {
             }
             match result {
                 Ok(response) => {
-                    let forms = word_forms::parse_russian_word_forms(&response, &word);
+                    let reply = word_forms::parse_word_forms_reply(&response, &word);
+                    let forms = &reply.forms;
                     if forms.is_empty() {
                         show_now(
                             cx,
@@ -197,13 +199,15 @@ fn start_word_forms(cx: &mut App, root: PathBuf, dark: bool) {
                         "Word forms",
                         "Review the forms (one per line), then click OK to add them to the HSK spellcheck dictionary and sync Notepad++ / VS Code-family cSpell dictionaries when those apps are installed.",
                         &forms_text,
+                        unknown_word_notice(&word, &reply),
                         move |cx, edited| {
-                            let final_forms = word_forms::parse_russian_word_forms(&edited, &word);
+                            // Only what is left in the editor: the typed word may be a rejected typo.
+                            let final_forms = word_forms::parse_russian_word_forms(&edited, "");
                             if final_forms.is_empty() {
                                 show_now(cx, dark, "Word forms", "❌ No word forms to add.");
                                 return;
                             }
-                            let report = dicts::add_forms_and_sync(&root, &word, &final_forms);
+                            let report = dicts::add_forms_and_sync(&root, &final_forms[0], &final_forms);
                             show_now(cx, dark, "Add word forms with AI…", &report);
                         },
                     );
@@ -220,6 +224,27 @@ fn start_word_forms(cx: &mut App, root: PathBuf, dark: bool) {
         .detach();
         },
     );
+}
+
+/// Note under the forms of a word the AI does not know.
+fn unknown_word_notice(
+    word: &str,
+    reply: &word_forms::WordFormsReply,
+) -> Option<crate::text_result::ReviewNotice> {
+    if !reply.unknown {
+        return None;
+    }
+    let text = format!("According to the AI, there is no such word: “{word}”.");
+    Some(match reply.suggestion.first() {
+        Some(correct) => crate::text_result::ReviewNotice {
+            text: format!("{text} Did you mean “{correct}”?"),
+            replacement: Some((format!("Use “{correct}”"), reply.suggestion.join("\n"))),
+        },
+        None => crate::text_result::ReviewNotice {
+            text: format!("{text} It could not suggest a correction."),
+            replacement: None,
+        },
+    })
 }
 
 fn start_speech(cx: &mut App, root: PathBuf, dark: bool) {

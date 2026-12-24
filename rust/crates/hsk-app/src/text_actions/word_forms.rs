@@ -4,8 +4,65 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-/// ALL-CAPS input becomes lowercase; other casing is kept.
-pub fn normalize_russian_lemma_input(word: &str) -> String {
+/// Parsed AI reply about one word.
+#[derive(Debug, Default, PartialEq)]
+pub struct WordFormsReply {
+    /// Forms of the word as the user typed it.
+    pub forms: Vec<String>,
+    /// The AI thinks there is no such word.
+    pub unknown: bool,
+    /// Forms of the corrected word, the word itself first.
+    pub suggestion: Vec<String>,
+}
+
+/// Split an AI reply into typed-word forms, the unknown-word flag, and a correction.
+///
+/// A suggestion that only repeats the typed word is dropped together with the flag.
+pub fn parse_word_forms_reply(text: &str, lemma: &str) -> WordFormsReply {
+    let mut own = String::new();
+    let mut corrected = String::new();
+    let mut in_suggestion = false;
+    let mut unknown = false;
+    for line in text.lines() {
+        if line.trim().starts_with("```") {
+            continue;
+        }
+        let mut rest = line;
+        if let Some(marker) = marker_re().captures(line) {
+            unknown = true;
+            if !marker[1].eq_ignore_ascii_case("SUGGESTION") {
+                continue;
+            }
+            in_suggestion = true;
+            rest = marker.get(2).map_or("", |found| found.as_str());
+        }
+        let target = if in_suggestion {
+            &mut corrected
+        } else {
+            &mut own
+        };
+        target.push_str(rest);
+        target.push('\n');
+    }
+    let suggestion = parse_russian_word_forms(&corrected, "");
+    let repeats_input = suggestion
+        .first()
+        .is_some_and(|word| word.to_lowercase() == lemma.trim().to_lowercase());
+    if repeats_input {
+        return WordFormsReply {
+            forms: suggestion,
+            ..WordFormsReply::default()
+        };
+    }
+    WordFormsReply {
+        forms: parse_russian_word_forms(&own, lemma),
+        unknown,
+        suggestion,
+    }
+}
+
+/// Lemma used when the AI left it out: ALL-CAPS becomes lowercase, other casing is kept.
+fn normalize_russian_lemma_input(word: &str) -> String {
     let cleaned = word.trim().to_string();
     let letters: Vec<char> = cleaned.chars().filter(|ch| ch.is_alphabetic()).collect();
     if !letters.is_empty() && letters.iter().all(|ch| ch.is_uppercase()) {
@@ -77,6 +134,13 @@ fn bullet_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^[\s]*(?:[-*•]|\d+[.)])\s+").expect("bullet"))
 }
 
+fn marker_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)^\s*`?#+\s*(UNKNOWN|SUGGESTION)\b`?\s*:?(.*)$").expect("marker")
+    })
+}
+
 fn split_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"[,;/|]+").expect("split"))
@@ -143,6 +207,39 @@ mod tests {
     fn parse_keeps_english_forms() {
         let forms = parse_russian_word_forms("Photoshop\nPhotoshops\n", "photoshop");
         assert_eq!(forms, vec!["Photoshop", "Photoshops"]);
+    }
+
+    #[test]
+    fn parse_keeps_abbreviation_case_from_ai() {
+        assert_eq!(
+            parse_russian_word_forms("API\nAPIs\n", "api"),
+            vec!["API", "APIs"]
+        );
+    }
+
+    #[test]
+    fn reply_for_a_known_word_has_no_warning() {
+        let reply = parse_word_forms_reply("AI\n", "ai");
+        assert_eq!(reply.forms, vec!["AI"]);
+        assert!(!reply.unknown && reply.suggestion.is_empty());
+        let reply =
+            parse_word_forms_reply("photoshop\n#UNKNOWN\n#SUGGESTION\nPhotoshop", "photoshop");
+        assert_eq!(reply.forms, vec!["Photoshop"]);
+        assert!(!reply.unknown && reply.suggestion.is_empty());
+    }
+
+    #[test]
+    fn reply_reads_unknown_word_and_correction() {
+        let text = "```\ncomit\ncomits\n#UNKNOWN\n#SUGGESTION\ncommit\ncommits\n```";
+        let reply = parse_word_forms_reply(text, "comit");
+        assert_eq!(reply.forms, vec!["comit", "comits"]);
+        assert!(reply.unknown);
+        assert_eq!(reply.suggestion, vec!["commit", "commits"]);
+        let inline = parse_word_forms_reply("comit\n# Suggestion: commit\ncommits", "comit");
+        assert_eq!(inline.suggestion, vec!["commit", "commits"]);
+        let hopeless = parse_word_forms_reply("qzxv\n#UNKNOWN\n", "qzxv");
+        assert_eq!(hopeless.forms, vec!["qzxv"]);
+        assert!(hopeless.unknown && hopeless.suggestion.is_empty());
     }
 
     #[test]
