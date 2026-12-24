@@ -6,8 +6,9 @@ import inspect
 from unittest.mock import MagicMock, patch
 
 import pytest
-from PySide6.QtCore import QPoint, QRect
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from harrix_swiss_knife.apps.finance.ai_screenshot_fab import FinanceAiScreenshotFab
 from harrix_swiss_knife.apps.finance.ai_screenshot_fab_settings import (
@@ -50,6 +51,45 @@ def test_finance_ai_screenshot_fab_hides_when_disabled(qapp: QApplication) -> No
             fab.show_for_finance()
         assert not fab.isVisible()
     finally:
+        fab.close()
+        fab.deleteLater()
+
+
+def test_finance_ai_screenshot_fab_keeps_camera_icon_after_drag(qapp: QApplication) -> None:
+    """Dragging the floating button leaves the camera icon on the control."""
+    assert qapp is not None
+    fab = FinanceAiScreenshotFab(MagicMock())
+    try:
+        with (
+            patch(
+                "harrix_swiss_knife.apps.finance.ai_screenshot_fab_settings.load_fab_enabled",
+                return_value=True,
+            ),
+            patch(
+                "harrix_swiss_knife.apps.finance.ai_screenshot_fab_settings.save_fab_position",
+                side_effect=lambda left, top: (left, top),
+            ),
+        ):
+            fab.show_for_finance()
+            fab.move(180, 180)
+            button = fab.findChild(QPushButton, "finance_ai_screenshot_fab_button")
+            assert button is not None
+            QTest.mousePress(button, Qt.MouseButton.LeftButton, pos=button.rect().center())
+            for _step in range(8):
+                local = button.rect().center()
+                local.setX(local.x() + 12)
+                local.setY(local.y() + 6)
+                QTest.mouseMove(button, local)
+                qapp.processEvents()
+            QTest.mouseRelease(button, Qt.MouseButton.LeftButton, pos=button.rect().center())
+            qapp.processEvents()
+            assert button.property("_harrix_lucide_name") == "camera"
+            assert not button.icon().isNull()
+            pixmap = button.grab()
+            assert not pixmap.isNull()
+            assert fab.pos() != QPoint(180, 180)
+    finally:
+        fab.hide_for_finance()
         fab.close()
         fab.deleteLater()
 

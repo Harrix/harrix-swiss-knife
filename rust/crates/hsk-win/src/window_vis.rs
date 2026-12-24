@@ -18,8 +18,9 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
 };
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, MonitorFromPoint, SetWindowRgn,
-    HMONITOR, MONITOR_DEFAULTTONEAREST, RGN_OR,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, MonitorFromPoint, RedrawWindow,
+    SetWindowRgn, HMONITOR, MONITOR_DEFAULTTONEAREST, RDW_ALLCHILDREN, RDW_INVALIDATE,
+    RDW_UPDATENOW, RGN_OR,
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
@@ -422,6 +423,22 @@ pub fn place_gpui_window(title: &str, x: i32, y: i32, width: i32, height: i32) -
 /// Move and size a stay-on-top GPUI window (FAB / tray / screenshot overlay).
 pub fn place_gpui_topmost_window(title: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
     place_gpui_window_z(title, x, y, width, height, true)
+}
+
+/// Repaint a titled GPUI window immediately after a layered move.
+pub fn redraw_gpui_window(title: &str) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        RedrawWindow(
+            Some(hwnd),
+            None,
+            None,
+            RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN,
+        )
+        .as_bool()
+    }
 }
 
 fn place_gpui_window_z(

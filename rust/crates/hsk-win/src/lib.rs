@@ -47,8 +47,8 @@ pub use window_vis::{
     gpui_popup_scale, gpui_window_minimized, gpui_window_rect, gpui_window_visible,
     hide_gpui_window, hide_gpui_windows, hide_visible_gpui_windows, monitor_id_at,
     place_gpui_topmost_window, place_gpui_window, position_gpui_popup, prepare_gpui_fab_window,
-    prepare_gpui_popup, print_file, restore_gpui_windows, scale_factor_at, set_gpui_popup_regions,
-    set_gpui_window_hit_rects, show_gpui_window, show_gpui_windows,
+    prepare_gpui_popup, print_file, redraw_gpui_window, restore_gpui_windows, scale_factor_at,
+    set_gpui_popup_regions, set_gpui_window_hit_rects, show_gpui_window, show_gpui_windows,
 };
 
 /// Drop tray, hotkeys, subclasses, and leftover GPUI HWNDs before process exit.

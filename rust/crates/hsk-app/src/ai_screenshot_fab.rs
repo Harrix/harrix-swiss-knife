@@ -783,6 +783,8 @@ impl FabView {
             width,
             FAB_SIZE as i32,
         );
+        // A layered move can keep the previous desktop pixels until the next paint.
+        let _ = hsk_win::redraw_gpui_window(self.app.window_title());
         cx.notify();
     }
 
@@ -842,6 +844,7 @@ fn finish_drag(cx: &mut App, app: FabApp, labeled: bool) {
     let (left, top) = clamp_pos(x, y, width, FAB_SIZE as i32, ax, ay, aw, ah);
     let _ =
         hsk_win::place_gpui_topmost_window(app.window_title(), left, top, width, FAB_SIZE as i32);
+    let _ = hsk_win::redraw_gpui_window(app.window_title());
     clip_fab(app, labeled, false);
     if let Some(hub) = cx.try_global::<FabHub>() {
         save_pos(&hub.root, app, left, top);
