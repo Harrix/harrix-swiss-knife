@@ -21,10 +21,15 @@ pub fn run(
             | "New Jupyter notebook"
             | "New article"
             | "Edit from template"
-    ) || crate::config::load_app_config(&project_root)
+    );
+    let is_template = crate::config::load_app_config(&project_root)
         .and_then(|config| config.get("markdown_templates").cloned())
         .and_then(|templates| templates.get(&title).cloned())
         .is_some();
+    if is_template {
+        crate::template_form::open_choice(cx, project_root, dark, title, ai_screenshot);
+        return;
+    }
     if !needs_name {
         match execute(&project_root, &title, None, ai_screenshot) {
             Ok(path) => {

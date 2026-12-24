@@ -10,7 +10,12 @@ use super::proc;
 const TOOL_TIMEOUT: Duration = Duration::from_secs(300);
 const CLI_SUFFIX: &str = " ꟲᴸᴵ";
 
-pub fn format_and_sort(root: &Path, folder: &Path, include_docs: bool) -> String {
+pub fn format_and_sort(
+    root: &Path,
+    folder: &Path,
+    include_docs: bool,
+    only_changed: bool,
+) -> String {
     if !harrix_rslib::py::is_python_project(folder) {
         return format!(
             "❌ {} is not a Python project (no pyproject.toml)",
@@ -18,7 +23,30 @@ pub fn format_and_sort(root: &Path, folder: &Path, include_docs: bool) -> String
         );
     }
     let mut lines = Vec::new();
-    let ruff_targets = vec![".".to_string()];
+    let changed = if only_changed {
+        super::changed::changed_files(folder, "py")
+    } else {
+        None
+    };
+    if only_changed && changed.is_none() {
+        lines.push("⚪ `--only-changed`: not a Git repository; processing all Python files".into());
+    }
+    if let Some(files) = &changed {
+        if files.is_empty() {
+            return "✅ `--only-changed`: no changed Python files; nothing to do".into();
+        }
+        lines.push(format!(
+            "🔵 `--only-changed`: {} Python file(s)",
+            files.len()
+        ));
+    }
+    let ruff_targets = match &changed {
+        Some(files) => files
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect(),
+        None => vec![".".to_string()],
+    };
 
     lines.push("🔵 Format and sort imports".into());
     lines.push(run_venv_ruff(
@@ -29,18 +57,30 @@ pub fn format_and_sort(root: &Path, folder: &Path, include_docs: bool) -> String
     lines.push(run_venv_ruff(folder, &["format"], &ruff_targets));
 
     lines.push("🔵 Sort Python code elements".into());
-    lines.push(harrix_rslib::file::apply_func(
-        folder,
-        ".py",
-        |path| Ok(harrix_rslib::py::sort_py_code(path, false).into()),
-        None,
-        None,
-        false,
-    ));
+    if let Some(files) = &changed {
+        for path in files {
+            lines.push(harrix_rslib::py::sort_py_code(path, false).into());
+        }
+    } else {
+        lines.push(harrix_rslib::file::apply_func(
+            folder,
+            ".py",
+            |path| Ok(harrix_rslib::py::sort_py_code(path, false).into()),
+            None,
+            None,
+            false,
+        ));
+    }
 
     lines.push("🔵 Format Markdown in Python docstrings".into());
     let formatter = harrix_rslib::py::PyDocstringFormatter::default();
-    lines.push(formatter.format_folder(folder));
+    if let Some(files) = &changed {
+        for path in files {
+            lines.push(formatter.format_file(path));
+        }
+    } else {
+        lines.push(formatter.format_folder(folder));
+    }
 
     lines.push("🔵 Format with Ruff after docstring updates".into());
     lines.push(run_venv_ruff(folder, &["format"], &ruff_targets));
@@ -68,15 +108,29 @@ pub fn format_and_sort(root: &Path, folder: &Path, include_docs: bool) -> String
         let beginning_docs =
             apply_personal_data_to_beginning(beginning, config.get("personal_data"));
         lines.push("🔵 Generate Markdown documentation".into());
-        lines.push(harrix_rslib::py::generate_md_docs(
-            folder,
-            &beginning_docs,
-            &domain,
-            false,
-            None,
-            true,
-            true,
-        ));
+        if let Some(files) = &changed {
+            for path in files {
+                lines.push(harrix_rslib::py::generate_md_docs(
+                    folder,
+                    &beginning_docs,
+                    &domain,
+                    false,
+                    Some(path.as_path()),
+                    true,
+                    true,
+                ));
+            }
+        } else {
+            lines.push(harrix_rslib::py::generate_md_docs(
+                folder,
+                &beginning_docs,
+                &domain,
+                false,
+                None,
+                true,
+                true,
+            ));
+        }
         lines.push("🔵 Format markdown files".into());
         lines.push(crate::markdown::beautify::beautify_markdown_common(
             root, folder, false, false,

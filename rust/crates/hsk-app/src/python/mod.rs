@@ -1,5 +1,6 @@
 //! Native Python tray actions — Python `actions/python` parity.
 
+mod changed;
 mod check;
 mod format;
 pub(crate) mod proc;
@@ -27,8 +28,10 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
                 dark,
                 "paths_python_projects",
                 move |cx, folder| {
-                    show_bg(cx, dark, "Harrix PY check in …", move || {
-                        check::harrix_check_python(&folder).0
+                    ask_only_changed(cx, dark, "Harrix PY check", move |cx, only_changed| {
+                        show_bg(cx, dark, "Harrix PY check in …", move || {
+                            check::harrix_check_python_mode(&folder, only_changed).0
+                        });
                     });
                 },
             );
@@ -41,8 +44,10 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
                 dark,
                 "paths_python_projects",
                 move |cx, folder| {
-                    show_bg(cx, dark, "Full PY check in …", move || {
-                        check::check_python_project(&folder)
+                    ask_only_changed(cx, dark, "Full PY check", move |cx, only_changed| {
+                        show_bg(cx, dark, "Full PY check in …", move || {
+                            check::check_python_project_mode(&folder, only_changed)
+                        });
                     });
                 },
             );
@@ -62,12 +67,15 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
                 "paths_python_projects",
                 move |cx, folder| {
                     let root = root.clone();
-                    show_bg(
-                        cx,
-                        dark,
-                        "Ruff sort, ruff format, sort PY in …",
-                        move || format::format_and_sort(&root, &folder, false),
-                    );
+                    ask_only_changed(cx, dark, "Format Python", move |cx, only_changed| {
+                        let root = root.clone();
+                        show_bg(
+                            cx,
+                            dark,
+                            "Ruff sort, ruff format, sort PY in …",
+                            move || format::format_and_sort(&root, &folder, false, only_changed),
+                        );
+                    });
                 },
             );
             true
@@ -80,12 +88,15 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
                 "paths_python_projects",
                 move |cx, folder| {
                     let root = root.clone();
-                    show_bg(
-                        cx,
-                        dark,
-                        "Ruff sort, ruff format, sort, make docs PY in …",
-                        move || format::format_and_sort(&root, &folder, true),
-                    );
+                    ask_only_changed(cx, dark, "Format Python", move |cx, only_changed| {
+                        let root = root.clone();
+                        show_bg(
+                            cx,
+                            dark,
+                            "Ruff sort, ruff format, sort, make docs PY in …",
+                            move || format::format_and_sort(&root, &folder, true, only_changed),
+                        );
+                    });
                 },
             );
             true
@@ -234,6 +245,36 @@ fn prompt_validated_name(
         }
         then(cx, name);
     });
+}
+
+fn ask_only_changed(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    then: impl FnOnce(&mut App, bool) + 'static,
+) {
+    dialogs::open_choice(
+        cx,
+        dark,
+        title,
+        "Run on the whole project or only Git working-tree changes?",
+        vec![
+            ChoiceItem {
+                label: "Full project".into(),
+                description: String::new(),
+            },
+            ChoiceItem {
+                label: "Only changed files".into(),
+                description: "Python, Markdown, and related tests".into(),
+            },
+        ],
+        move |cx, result| {
+            let DialogResult::Choice(index) = result else {
+                return;
+            };
+            then(cx, index == 1);
+        },
+    );
 }
 
 fn pick_project_folder(
