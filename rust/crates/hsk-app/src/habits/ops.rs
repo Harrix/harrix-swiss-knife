@@ -75,6 +75,9 @@ fn dirs_home() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("."))
 }
 
+/// Copy sport days from the Fitness database and return how many days changed.
+///
+/// Can wait for a locked file, so call it off the UI thread.
 pub fn sync_sport_habit(db: &HabitsDb, project_root: &Path) -> usize {
     let Some(config) = load_config(project_root) else {
         return 0;
@@ -120,21 +123,24 @@ pub fn sync_sport_habit(db: &HabitsDb, project_root: &Path) -> usize {
     let existing = db
         .values_between(habit.id, &date_from, &date_to)
         .unwrap_or_default();
-    let mut changed = 0;
+    let mut changes: Vec<(String, i64)> = Vec::new();
     let mut cursor = start;
     while cursor.format() <= date_to {
         let day = cursor.format();
         let wanted = i64::from(sport_dates.contains(&day));
         if existing.get(&day).copied() != Some(wanted) {
-            let _ = db.set_checkin(habit.id, &day, Some(wanted));
-            changed += 1;
+            changes.push((day, wanted));
         }
         cursor = cursor.add_days(1);
-        if changed > 400 {
-            break;
+    }
+    // One transaction: a locked file costs a single wait, not one for every day.
+    match db.set_checkins(habit.id, &changes) {
+        Ok(()) => changes.len(),
+        Err(err) => {
+            eprintln!("Sport habit sync skipped: {err:#}");
+            0
         }
     }
-    changed
 }
 
 fn load_config(project_root: &Path) -> Option<Value> {
@@ -409,6 +415,15 @@ mod tests {
             ),
         )
         .unwrap();
+        habits.use_on_ui_thread();
+        let other = Connection::open(&habits_path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let started = std::time::Instant::now();
+        assert_eq!(sync_sport_habit(&habits, &root), 0);
+        assert!(started.elapsed() < std::time::Duration::from_secs(4));
+        let err = habits.set_checkin(habit_id, &today, Some(1)).unwrap_err();
+        assert!(crate::habits::db::is_busy(&err));
+        other.execute_batch("ROLLBACK").unwrap();
         let changed = sync_sport_habit(&habits, &root);
         assert!(changed >= 1);
         assert_eq!(habits.value_on(habit_id, &today).unwrap(), Some(1));

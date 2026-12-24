@@ -171,6 +171,8 @@ struct HabitsView {
     presentation_db: Option<PathBuf>,
     page: Page,
     db: Option<HabitsDb>,
+    /// Number of the latest database load; results of older loads are dropped.
+    load_id: u64,
     comments: HabitCommentsStore,
     habits: Vec<Habit>,
     archived: Vec<Habit>,
@@ -257,6 +259,7 @@ impl HabitsView {
             presentation_db: None,
             page: Page::Dashboard,
             db: None,
+            load_id: 0,
             comments: HabitCommentsStore::from_config(&config),
             habits: Vec::new(),
             archived: Vec::new(),
@@ -437,39 +440,87 @@ impl HabitsView {
             .find(|item| item.id == id)
     }
 
+    /// Open the database and sync sport days in the background, then refresh the view.
+    ///
+    /// Another program (Dropbox, the Python app) can hold the file for seconds, and
+    /// waiting for it on the UI thread leaves an empty window that does not respond.
     fn reload(&mut self, cx: &mut Context<Self>) {
         let path = self
             .presentation_db
             .clone()
             .unwrap_or_else(|| resolve_habits_db_path(&self.project_root));
-        match HabitsDb::open(&path) {
-            Ok(db) => {
-                let synced = if self.presentation_mode {
-                    0
-                } else {
-                    sync_sport_habit(&db, &self.project_root)
-                };
-                self.db = Some(db);
-                self.status = if synced > 0 {
-                    format!("Sport habit synced · {synced} day(s) · {}", path.display())
-                } else {
-                    path.display().to_string()
-                };
-            }
-            Err(err) => {
-                self.db = None;
-                self.status = format!("❌ {err}");
-            }
+        if self.db.as_ref().is_some_and(|db| db.path != path) {
+            // Edits must not reach the previous database after a mode switch.
+            self.db = None;
         }
-        self.refresh_data();
+        self.load_id += 1;
+        let load_id = self.load_id;
+        let sync_root = (!self.presentation_mode).then(|| self.project_root.clone());
+        self.status = "Loading habits…".into();
         cx.notify();
+        cx.spawn(async move |this, cx| loop {
+            let job_path = path.clone();
+            let job_root = sync_root.clone();
+            let loaded = cx
+                .background_executor()
+                .spawn(async move {
+                    let db = HabitsDb::open(&job_path)?;
+                    let synced = job_root.map_or(0, |root| sync_sport_habit(&db, &root));
+                    db.use_on_ui_thread();
+                    anyhow::Ok((db, synced))
+                })
+                .await;
+            let busy = loaded.as_ref().is_err_and(db::is_busy);
+            let current = this.update(cx, |this, cx| {
+                if this.load_id != load_id {
+                    return false;
+                }
+                match loaded {
+                    Ok((db, synced)) => {
+                        this.db = Some(db);
+                        this.status = if synced > 0 {
+                            format!("Sport habit synced · {synced} day(s) · {}", path.display())
+                        } else {
+                            path.display().to_string()
+                        };
+                        this.refresh_data();
+                    }
+                    Err(_) if busy => {
+                        this.status = format!(
+                            "Waiting: the database is used by another program · {}",
+                            path.display()
+                        );
+                    }
+                    Err(err) => {
+                        this.db = None;
+                        this.status = format!("❌ {err:#}");
+                    }
+                }
+                cx.notify();
+                true
+            });
+            if !busy || !current.unwrap_or(false) {
+                break;
+            }
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(1))
+                .await;
+        })
+        .detach();
     }
 
     fn refresh_data(&mut self) {
         let Some(db) = self.db.as_ref() else {
             return;
         };
-        self.habits = db.habits(false).unwrap_or_default();
+        self.habits = match db.habits(false) {
+            Ok(habits) => habits,
+            Err(err) => {
+                // Keep the data on screen instead of clearing it.
+                self.status = format!("❌ {err:#}");
+                return;
+            }
+        };
         self.archived = db
             .habits(true)
             .unwrap_or_default()
@@ -561,11 +612,27 @@ impl HabitsView {
             return;
         }
         let date_str = date.format();
-        if let Some(db) = self.db.as_ref() {
-            let _ = db.set_checkin(habit_id, &date_str, value);
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let saved = db.set_checkin(habit_id, &date_str, value);
+        self.finish_checkin(saved, habit_id, &date_str, cx);
+    }
+
+    /// Refresh after writing a day; a failed write is shown in the status bar.
+    fn finish_checkin(
+        &mut self,
+        saved: anyhow::Result<()>,
+        habit_id: i64,
+        date: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(err) = saved {
+            self.status = format!("❌ Not saved: {err:#}");
+        } else {
+            self.play_stored_checkin(habit_id, date);
+            self.refresh_data();
         }
-        self.play_stored_checkin(habit_id, &date_str);
-        self.refresh_data();
         cx.notify();
     }
 
@@ -578,10 +645,8 @@ impl HabitsView {
         };
         if self.habit_is_bool(habit_id) {
             let date_str = date.format();
-            let _ = db.toggle_checkin(habit_id, &date_str);
-            self.play_stored_checkin(habit_id, &date_str);
-            self.refresh_data();
-            cx.notify();
+            let saved = db.toggle_checkin(habit_id, &date_str);
+            self.finish_checkin(saved, habit_id, &date_str, cx);
             return;
         }
         let current = db.value_on(habit_id, &date.format()).ok().flatten();
@@ -600,11 +665,9 @@ impl HabitsView {
                     return;
                 };
                 if let Some(db) = this.db.as_ref() {
-                    let _ = db.set_checkin(habit_id, &date_str, value);
+                    let saved = db.set_checkin(habit_id, &date_str, value);
+                    this.finish_checkin(saved, habit_id, &date_str, cx);
                 }
-                this.play_stored_checkin(habit_id, &date_str);
-                this.refresh_data();
-                cx.notify();
             });
         });
     }
@@ -624,10 +687,14 @@ impl HabitsView {
             cx.notify();
             return;
         }
-        if let Some(db) = self.db.as_ref() {
-            for date in &dates {
-                let _ = db.set_checkin(habit_id, date, Some(0));
-            }
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let days: Vec<(String, i64)> = dates.iter().map(|date| (date.clone(), 0)).collect();
+        if let Err(err) = db.set_checkins(habit_id, &days) {
+            self.status = format!("❌ Not saved: {err:#}");
+            cx.notify();
+            return;
         }
         play_checkin_sound(&self.project_root, Some(0));
         self.status = format!("Marked {} empty days as not done", dates.len());

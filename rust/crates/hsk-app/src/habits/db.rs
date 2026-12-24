@@ -2,9 +2,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::soft_calendar::CivilDate;
 
@@ -44,6 +45,24 @@ pub struct ProcessRow {
     pub date: String,
 }
 
+/// How long a query on the UI thread waits for another program to release the file.
+const UI_BUSY_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// Whether `err` means that another program is holding the database file.
+pub fn is_busy(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        cause
+            .downcast_ref::<rusqlite::Error>()
+            .and_then(rusqlite::Error::sqlite_error_code)
+            .is_some_and(|code| {
+                matches!(
+                    code,
+                    rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                )
+            })
+    })
+}
+
 /// Open Habits database.
 pub struct HabitsDb {
     conn: Connection,
@@ -76,6 +95,11 @@ impl HabitsDb {
         };
         db.ensure_schema()?;
         Ok(db)
+    }
+
+    /// Keep waits short once the connection is used from the UI thread.
+    pub fn use_on_ui_thread(&self) {
+        let _ = self.conn.busy_timeout(UI_BUSY_TIMEOUT);
     }
 
     fn ensure_schema(&self) -> Result<()> {
@@ -317,6 +341,19 @@ impl HabitsDb {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Save several days at once: either all of them are written or none.
+    pub fn set_checkins(&self, habit_id: i64, days: &[(String, i64)]) -> Result<()> {
+        if days.is_empty() {
+            return Ok(());
+        }
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        for (day, value) in days {
+            self.set_checkin(habit_id, day, Some(*value))?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
