@@ -201,6 +201,10 @@ pub struct CommandsView {
     card_icons: HashMap<String, Arc<RenderImage>>,
     /// Compact list-row rasters for the same SVG paths.
     list_icons: HashMap<String, Arc<RenderImage>>,
+    /// Color emoji rasters keyed by the action emoji (card size).
+    card_emojis: HashMap<String, Arc<RenderImage>>,
+    /// Compact list-row color emoji rasters.
+    list_emojis: HashMap<String, Arc<RenderImage>>,
     cards_scroll: ScrollHandle,
     sidebar_scroll: ScrollHandle,
     /// Middle-click identity menu, or right-click CLI / usage menu.
@@ -246,6 +250,8 @@ impl CommandsView {
         apply_commands_theme(dark, cx);
         let card_icons = raster_catalog_icons(&catalog.items, CARD_ICON_RASTER_PX, dark);
         let list_icons = raster_catalog_icons(&catalog.items, LIST_ICON_RASTER_PX, dark);
+        let card_emojis = raster_catalog_emojis(&catalog.items, CARD_ICON_RASTER_PX, true);
+        let list_emojis = raster_catalog_emojis(&catalog.items, LIST_ICON_RASTER_PX, false);
         Self {
             catalog,
             search,
@@ -260,6 +266,8 @@ impl CommandsView {
             caption_icon,
             card_icons,
             list_icons,
+            card_emojis,
+            list_emojis,
             cards_scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
             identity_popup: None,
@@ -472,6 +480,8 @@ impl CommandsView {
     fn refresh_theme_chrome(&mut self, cx: &mut Context<Self>) {
         self.card_icons = raster_catalog_icons(&self.catalog.items, CARD_ICON_RASTER_PX, self.dark);
         self.list_icons = raster_catalog_icons(&self.catalog.items, LIST_ICON_RASTER_PX, self.dark);
+        self.card_emojis = raster_catalog_emojis(&self.catalog.items, CARD_ICON_RASTER_PX, true);
+        self.list_emojis = raster_catalog_emojis(&self.catalog.items, LIST_ICON_RASTER_PX, false);
         apply_commands_theme(self.dark, cx);
     }
 
@@ -794,26 +804,24 @@ impl CommandsView {
     }
 
     fn action_icon(&self, item: &CatalogItem, card: bool) -> AnyElement {
-        let (cache, size) = if card {
-            (&self.card_icons, CARD_ICON_PX)
+        let (svg_cache, emoji_cache, size) = if card {
+            (&self.card_icons, &self.card_emojis, CARD_ICON_PX)
         } else {
-            (&self.list_icons, LIST_ICON_PX)
+            (&self.list_icons, &self.list_emojis, LIST_ICON_PX)
         };
-        if let Some(raster) = cache.get(&item.icon_svg) {
+        if let Some(raster) = svg_cache.get(&item.icon_svg) {
             return img(raster.clone())
                 .size(px(size))
                 .object_fit(ObjectFit::Contain)
                 .into_any_element();
         }
-        let fallback = if item.icon.is_empty() {
-            if card {
-                "⚙️"
-            } else {
-                "•"
-            }
-        } else {
-            item.icon.as_str()
-        };
+        let fallback = catalog_emoji(item, card);
+        if let Some(raster) = emoji_cache.get(fallback) {
+            return img(raster.clone())
+                .size(px(size))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element();
+        }
         div()
             .size(px(size))
             .flex()
@@ -1425,6 +1433,45 @@ fn raster_catalog_icons(
         }
     }
     icons
+}
+
+/// Color emoji for cards and list rows. GPUI text paints Segoe UI Emoji monochrome.
+fn raster_catalog_emojis(
+    items: &[CatalogItem],
+    raster_px: u32,
+    card: bool,
+) -> HashMap<String, Arc<RenderImage>> {
+    let mut icons = HashMap::new();
+    for item in items {
+        if !item.icon_svg.is_empty() {
+            continue;
+        }
+        let emoji = catalog_emoji(item, card);
+        if icons.contains_key(emoji) {
+            continue;
+        }
+        if let Some(image) = raster_emoji_icon(emoji, raster_px) {
+            icons.insert(emoji.to_string(), image);
+        }
+    }
+    icons
+}
+
+fn catalog_emoji(item: &CatalogItem, card: bool) -> &str {
+    if item.icon.is_empty() {
+        if card {
+            "⚙️"
+        } else {
+            "•"
+        }
+    } else {
+        item.icon.as_str()
+    }
+}
+
+fn raster_emoji_icon(emoji: &str, raster_px: u32) -> Option<Arc<RenderImage>> {
+    let bgra = hsk_win::emoji_to_bgra(emoji, raster_px)?;
+    rgba_to_render_image(raster_px, raster_px, bgra)
 }
 
 fn raster_svg_icon(path: &str, raster_px: u32, dark: bool) -> Option<Arc<RenderImage>> {
