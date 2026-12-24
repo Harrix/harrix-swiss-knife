@@ -948,7 +948,7 @@ impl TrayMenuView {
     fn activate_leaf(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         window.remove_window();
         if id == "OnExit" {
-            cx.quit();
+            crate::run_action_id(cx, "OnExit");
             return;
         }
         cx.spawn(async move |_, cx| {
