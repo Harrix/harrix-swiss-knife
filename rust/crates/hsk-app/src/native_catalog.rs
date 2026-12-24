@@ -314,39 +314,73 @@ fn group_children(catalog: &Catalog, ids: &[&str]) -> Vec<hsk_win::MenuItem> {
 }
 
 /// Build the same catalog the Python worker used to send over IPC.
+///
+/// Order matches the Python Commands window: Main first, then sections by
+/// title, and commands sorted by title inside each separator-separated group.
 pub fn load(project_root: &Path) -> Catalog {
     let sources = index_action_sources(project_root);
     let added = load_added_at(project_root);
     let mut items = Vec::new();
-    for group in GROUPS {
+    push_sorted_ids(&mut items, project_root, ROOT, "", "", "", &sources, &added);
+    let mut groups: Vec<&MenuGroup> = GROUPS.iter().collect();
+    groups.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    for group in groups {
         let (group_icon, group_icon_path) = resolve_group_icon(project_root, group.icon);
-        for id in group.ids {
-            if *id == "-" {
-                continue;
-            }
+        push_sorted_ids(
+            &mut items,
+            project_root,
+            group.ids,
+            group.title,
+            &group_icon,
+            &group_icon_path,
+            &sources,
+            &added,
+        );
+    }
+    Catalog { items }
+}
+
+/// Python `add_items`: sort each separator-separated chunk by the action title.
+fn push_sorted_ids(
+    items: &mut Vec<CatalogItem>,
+    project_root: &Path,
+    ids: &[&str],
+    group: &str,
+    group_icon: &str,
+    group_icon_path: &str,
+    sources: &HashMap<String, ParsedAction>,
+    added: &HashMap<String, String>,
+) {
+    let mut chunk: Vec<&str> = Vec::new();
+    let flush = |chunk: &mut Vec<&str>, items: &mut Vec<CatalogItem>| {
+        chunk.sort_by(|a, b| title_sort_key(a, sources).cmp(&title_sort_key(b, sources)));
+        for id in chunk.drain(..) {
             items.push(build_item(
                 project_root,
                 id,
-                group.title,
-                &group_icon,
-                &group_icon_path,
-                sources.get(*id),
-                added.get(*id),
+                group,
+                group_icon,
+                group_icon_path,
+                sources.get(id),
+                added.get(id),
             ));
         }
+    };
+    for id in ids {
+        if *id == "-" {
+            flush(&mut chunk, items);
+            continue;
+        }
+        chunk.push(*id);
     }
-    for id in ROOT {
-        items.push(build_item(
-            project_root,
-            id,
-            "",
-            "",
-            "",
-            sources.get(*id),
-            added.get(*id),
-        ));
-    }
-    Catalog { items }
+    flush(&mut chunk, items);
+}
+
+fn title_sort_key(id: &str, sources: &HashMap<String, ParsedAction>) -> String {
+    sources
+        .get(id)
+        .map(|parsed| parsed.title.clone())
+        .unwrap_or_else(|| id.to_string())
 }
 
 fn build_item(
@@ -706,6 +740,48 @@ mod tests {
             .join("../../..")
             .canonicalize()
             .expect("project root")
+    }
+
+    #[test]
+    fn catalog_sorts_commands_like_python_commands_window() {
+        let catalog = load(&project_root());
+        let main: Vec<&str> = catalog
+            .items
+            .iter()
+            .filter(|item| item.is_main())
+            .map(|item| item.plain_title())
+            .collect();
+        let mut main_sorted = main.clone();
+        main_sorted.sort_by_key(|title| title.to_string());
+        assert_eq!(main, main_sorted);
+        assert_eq!(main.first().copied(), Some("Beat Saber tracker"));
+
+        let android: Vec<&str> = catalog
+            .items
+            .iter()
+            .filter(|item| item.display_group() == "Android")
+            .map(|item| item.plain_title())
+            .collect();
+        assert_eq!(android.first().copied(), Some("Backup Quest screenshots…"));
+        let mut android_sorted = android.clone();
+        android_sorted.sort_by_key(|title| title.to_string());
+        assert_eq!(android, android_sorted);
+
+        let images: Vec<&str> = catalog
+            .items
+            .iter()
+            .filter(|item| item.display_group() == "Images")
+            .map(|item| item.id.as_str())
+            .collect();
+        let recognize = images
+            .iter()
+            .position(|id| *id == "OnRecognizeTableWithAI")
+            .expect("recognize table");
+        let optimize = images
+            .iter()
+            .position(|id| *id == "OnOptimize")
+            .expect("optimize");
+        assert!(recognize < optimize);
     }
 
     #[test]
