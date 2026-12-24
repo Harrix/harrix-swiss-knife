@@ -73,9 +73,8 @@ use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{days_in_month, CivilDate, WEEKDAYS};
 
 pub const WINDOW_TITLE: &str = "Habit tracker";
-/// Day column in the dashboard week strip: 52px plus the 8px row gap gives the
-/// same 60px circle pitch as the Python Habits dashboard.
-const WEEK_DAY_COL_W: f32 = 52.;
+/// Python `CheckCircle` hit target: 24px plus the 8px checks gap = 32px pitch.
+const WEEK_DAY_HIT: f32 = 24.;
 const WEEK_DAY_CIRCLE: f32 = 22.;
 const WEEK_RING: f32 = 34.;
 /// Python `POPULAR_EMOJI_PRESETS` — order matters for habit defaults.
@@ -1204,14 +1203,11 @@ impl HabitsView {
                         h_flex()
                             .id("hab-week-row")
                             .w_full()
-                            // Same gap and right inset as the rows below: the row padding
-                            // plus the scrollbar strip of the list.
-                            .gap_2()
-                            .pr(px(20.))
+                            // Python stretches the seven day headers across the pane.
+                            .gap(px(4.))
                             .tooltip(crate::tooltip::hover(
                                 "Shared progress for the last seven days (ending today): completed habits ÷ all habits.",
                             ))
-                            .child(div().flex_1())
                             .children(week.iter().map(|day| {
                                 let done = self
                                     .habits
@@ -1237,9 +1233,8 @@ impl HabitsView {
                                     .flex_col()
                                     .items_center()
                                     .gap_1()
-                                    .w(px(WEEK_DAY_COL_W))
-                                    .flex_none()
-                                    .flex_shrink_0()
+                                    .flex_1()
+                                    .min_w(px(WEEK_RING))
                                     .tooltip(crate::tooltip::hover(format!(
                                         "{} {}: {done} of {habit_count} habits done",
                                         WEEKDAYS[weekday_mon0(*day) as usize],
@@ -1382,7 +1377,7 @@ impl HabitsView {
                         "hab-week-{id}-{}",
                         day.format()
                     )))
-                    .w(px(WEEK_DAY_COL_W))
+                    .w(px(WEEK_DAY_HIT))
                     .h(px(32.))
                     .flex_none()
                     .flex_shrink_0()
