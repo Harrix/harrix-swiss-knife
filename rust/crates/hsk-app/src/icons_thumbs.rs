@@ -14,6 +14,8 @@ type CacheKey = (String, u32);
 struct Inner {
     ready: HashMap<CacheKey, Arc<RenderImage>>,
     inflight: HashSet<CacheKey>,
+    /// Files that did not rasterize; asking again on every frame would never end.
+    failed: HashSet<CacheKey>,
 }
 
 /// Shared thumbnail store: memory hit or background resvg rasterize.
@@ -34,6 +36,7 @@ impl IconThumbCache {
             inner: Arc::new(Mutex::new(Inner {
                 ready: HashMap::new(),
                 inflight: HashSet::new(),
+                failed: HashSet::new(),
             })),
         }
     }
@@ -55,7 +58,7 @@ impl IconThumbCache {
             if let Some(img) = guard.ready.get(&key).cloned() {
                 return Some(img);
             }
-            if !guard.inflight.insert(key.clone()) {
+            if guard.failed.contains(&key) || !guard.inflight.insert(key.clone()) {
                 return None;
             }
         }
@@ -83,6 +86,8 @@ impl IconThumbCache {
         guard.inflight.remove(&key);
         if let Some(img) = image {
             guard.ready.insert(key, img);
+        } else {
+            guard.failed.insert(key);
         }
     }
 
@@ -90,11 +95,13 @@ impl IconThumbCache {
         let mut guard = self.inner.lock();
         guard.ready.clear();
         guard.inflight.clear();
+        guard.failed.clear();
     }
 }
 
 fn rasterize_svg_file(path: &Path, size: u32) -> Option<Arc<RenderImage>> {
-    let (w, h, rgba) = hsk_win::svg_file_to_rgba(path, size)?;
+    let data = std::fs::read(path).ok()?;
+    let (w, h, rgba) = hsk_win::svg_bytes_to_rgba_scaled(&data, size, 1.0)?;
     rgba_to_render_image(w, h, rgba)
 }
 

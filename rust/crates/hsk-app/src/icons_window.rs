@@ -1,13 +1,16 @@
 //! GPUI Vector Icons browser with a native catalog and rustyfiles-like chrome.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use crate::identity_menu::{div, h_flex, v_flex};
+use crate::identity_menu::{div, h_flex, v_flex, IdentityDiv};
 use gpui_kit::assets::IconName as LucideIcon;
-use gpui_kit::component::button::{Button, ButtonVariants as _, DropdownButton};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::TitleBar;
@@ -30,13 +33,34 @@ fn hexa(hex: u32, a: f32) -> Hsla {
     c.into()
 }
 
-use crate::icons_model::{GridTile, IconFamily, IconsSnapshot, ViewMode};
+use crate::icons_catalog::FAVORITES;
+use crate::icons_model::{GridTile, IconFamily, IconsSnapshot};
 use crate::icons_thumbs::IconThumbCache;
 
 pub const WINDOW_TITLE: &str = "Vector Icons - Harrix Swiss Knife";
 const TILE_GAP: f32 = 8.;
 /// Extra vertical space under each icon tile for dual-line labels (Python `LABEL_EXTRA_HEIGHT`).
 const TILE_ROW_EXTRA: f32 = 58.;
+/// Space around the picture inside a tile (Python `ICON_CELL_PADDING`).
+const TILE_PADDING: f32 = 24.;
+/// A tile may shrink to this share to fit one more column (Python `ICON_GRID_MIN_SCALE`).
+const TILE_MIN_SCALE: f32 = 0.82;
+/// Opacity of an icon that has no variant for the current View.
+const FALLBACK_OPACITY: f32 = 0.38;
+/// Label under a preview in the right panel (Python `VARIANT_LABEL_EXTRA_HEIGHT`).
+const VARIANT_LABEL_H: f32 = 28.;
+/// Details take at most this share of the right panel until the splitter is dragged.
+const VARIANT_HEADER_SHARE: f32 = 1. / 3.;
+const VARIANT_HEADER_MIN: f32 = 48.;
+const FOLDER_ICON_PX: f32 = 16.;
+/// Yellow of the system folder icons in the Python tree.
+const FOLDER_ICON_COLOR: u32 = 0xE0_A8_1E;
+const CATEGORY_ICON_PX: f32 = 28.;
+const VIEW_ICON_PX: f32 = 24.;
+const ICON_SIZE_MIN: u32 = 64;
+const ICON_SIZE_MAX: u32 = 256;
+/// Caption, toolbar, and status bar together.
+const CHROME_H: f32 = 40. + 44. + 30.;
 /// Python `QAbstractItemView::item` border-radius for IconMode cards.
 const TILE_RADIUS: f32 = 6.;
 const GRID_VIRTUAL_OVERSCAN: usize = 2;
@@ -58,7 +82,6 @@ struct Palette {
     titlebar_bg: Hsla,
     sidebar_bg: Hsla,
     content_bg: Hsla,
-    tile_bg: Hsla,
     tile_hover: Hsla,
     border: Hsla,
     text: Hsla,
@@ -76,7 +99,6 @@ impl Palette {
                 titlebar_bg: hexa(0x1C_1C_1C, 0.0),
                 sidebar_bg: hexa(0x00_00_00, 0.0),
                 content_bg: hexa(0x14_14_14, 0.0),
-                tile_bg: hexa(0xFF_FF_FF, 0.06),
                 tile_hover: hexa(0xFF_FF_FF, 0.10),
                 border: hexa(0xFF_FF_FF, 0.08),
                 text: hexa(0xFF_FF_FF, 0.94),
@@ -91,7 +113,6 @@ impl Palette {
                 titlebar_bg: hexa(0xEB_EB_EB, 0.0),
                 sidebar_bg: hexa(0xFF_FF_FF, 0.0),
                 content_bg: hexa(0xFF_FF_FF, 0.50),
-                tile_bg: hexa(0xFF_FF_FF, 0.85),
                 tile_hover: hexa(0xF3_F7_FB, 1.0),
                 border: hexa(0x00_00_00, 0.07),
                 text: hexa(0x00_00_00, 0.90),
@@ -129,6 +150,7 @@ pub struct IconsView {
     dark: bool,
     snap: IconsSnapshot,
     folder_filter: Option<String>,
+    collapsed_folders: HashSet<String>,
     category_filter: Option<String>,
     meta_filter: Option<(String, String)>,
     details_id: Option<String>,
@@ -147,12 +169,17 @@ pub struct IconsView {
     folder_scroll: ScrollHandle,
     category_scroll: ScrollHandle,
     variants_scroll: ScrollHandle,
+    details_scroll: ScrollHandle,
     thumbs: IconThumbCache,
+    size_slider: Entity<SliderState>,
+    _size_sub: Subscription,
     _search_sub: Subscription,
     _f1_help: Subscription,
     sidebar_w: f32,
     variants_w: f32,
     folders_h: f32,
+    /// Height of the details block after a drag; `None` fits the content.
+    details_h: Option<f32>,
     split_drag: Option<crate::splitter::Drag>,
 }
 
@@ -169,14 +196,31 @@ impl IconsView {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
             false
         });
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search icons…"));
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search icons (title, tags, id)…"));
         let search_sub = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.query = input.read(cx).value().to_string();
-                this.ensure_selection(cx);
-                cx.notify();
+                this.filters_changed(cx);
             }
         });
+        let size_slider = cx.new(|_| {
+            SliderState::new()
+                .min(ICON_SIZE_MIN as f32)
+                .max(ICON_SIZE_MAX as f32)
+                .step(1.)
+        });
+        let size_sub = cx.subscribe(
+            &size_slider,
+            |this, _, event: &SliderEvent, cx| match event {
+                // Resize the grid while dragging; write the config once at the end.
+                SliderEvent::Change(value) => {
+                    this.snap.icon_size = value.end().round() as u32;
+                    cx.notify();
+                }
+                SliderEvent::Release(value) => this.set_icon_size(value.end().round() as u32, cx),
+            },
+        );
         window.defer(cx, |_, _| {
             hsk_win::install_caption_system_menu(WINDOW_TITLE);
         });
@@ -206,6 +250,7 @@ impl IconsView {
             dark,
             snap: IconsSnapshot::default(),
             folder_filter: None,
+            collapsed_folders: HashSet::new(),
             category_filter: None,
             meta_filter: None,
             details_id: None,
@@ -224,12 +269,16 @@ impl IconsView {
             folder_scroll: ScrollHandle::new(),
             category_scroll: ScrollHandle::new(),
             variants_scroll: ScrollHandle::new(),
+            details_scroll: ScrollHandle::new(),
             thumbs: IconThumbCache::new(),
+            size_slider,
+            _size_sub: size_sub,
             _search_sub: search_sub,
             _f1_help,
             sidebar_w: 200.,
             variants_w: 320.,
             folders_h: 220.,
+            details_h: None,
             split_drag: None,
         };
         if let Some(root) = cx
@@ -286,6 +335,19 @@ impl IconsView {
                 let next = drag.start_size + (y - drag.start);
                 let height = px_f32(window.viewport_size().height);
                 self.folders_h = crate::splitter::clamp_size(next, 80., height - 200.);
+            }
+            3 => {
+                let Some(y) = crate::splitter::move_y(event) else {
+                    self.end_split(window, cx);
+                    return;
+                };
+                let next = drag.start_size + (y - drag.start);
+                let height = px_f32(window.viewport_size().height);
+                self.details_h = Some(crate::splitter::clamp_size(
+                    next,
+                    VARIANT_HEADER_MIN,
+                    height - 240.,
+                ));
             }
             _ => {}
         }
@@ -389,25 +451,18 @@ impl IconsView {
             return;
         };
         let snap = crate::icons_catalog::bootstrap(&root);
-        self.status = if snap.message.is_empty() {
-            format!("{} icons · {}", snap.families.len(), snap.root)
-        } else {
-            snap.message.clone()
-        };
+        self.status = snap.message.clone();
         self.snap = snap;
         self.ensure_selection(cx);
         cx.notify();
     }
 
     fn apply_snap(&mut self, snap: IconsSnapshot, cx: &mut Context<Self>) {
-        if snap.icon_size != self.snap.icon_size || snap.root != self.snap.root {
+        if snap.root != self.snap.root {
             self.thumbs.clear();
+            self.collapsed_folders.clear();
         }
-        self.status = if snap.message.is_empty() {
-            format!("{} icons · {}", snap.families.len(), snap.root)
-        } else {
-            snap.message.clone()
-        };
+        self.status = snap.message.clone();
         self.snap = snap;
         self.ensure_selection(cx);
         cx.notify();
@@ -442,13 +497,23 @@ impl IconsView {
         }
     }
 
-    /// Cached raster for an SVG path, or a placeholder while a background job runs.
-    fn icon_image(&self, path: &str, size_px: f32, cx: &mut Context<Self>) -> AnyElement {
-        let size = size_px.round().clamp(1.0, 512.0) as u32;
-        if let Some(raster) = self
-            .thumbs
+    /// Cached raster for an SVG path, if it is ready. Starts loading otherwise.
+    ///
+    /// Sizes are rounded up to a step, so dragging the size slider reuses rasters.
+    fn icon_raster(
+        &self,
+        path: &str,
+        size_px: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<RenderImage>> {
+        let size = ((size_px / 32.).ceil() * 32.).clamp(64., 512.) as u32;
+        self.thumbs
             .get_or_request(path, size, cx, |_, cx| cx.notify())
-        {
+    }
+
+    /// Picture for an SVG path, or a placeholder while a background job runs.
+    fn icon_image(&self, path: &str, size_px: f32, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(raster) = self.icon_raster(path, size_px, cx) {
             return img(raster)
                 .size(px(size_px))
                 .object_fit(ObjectFit::Contain)
@@ -473,6 +538,7 @@ impl IconsView {
             Ok(snap) => {
                 self.folder_filter = None;
                 self.category_filter = None;
+                self.meta_filter = None;
                 self.selected = None;
                 // `apply_snap` restores the remembered card or selects the first tile.
                 self.apply_snap(snap, cx);
@@ -489,7 +555,10 @@ impl IconsView {
             return;
         };
         match crate::icons_catalog::refresh(&root) {
-            Ok(snap) => self.apply_snap(snap, cx),
+            Ok(snap) => {
+                self.thumbs.clear();
+                self.apply_snap(snap, cx);
+            }
             Err(err) => {
                 self.status = format!("Refresh failed: {err}");
                 cx.notify();
@@ -523,16 +592,12 @@ impl IconsView {
                 }
             } else {
                 if let Some(folder) = &self.folder_filter {
-                    if folder.is_empty() {
-                        // all
-                    } else if !family.folder.replace('\\', "/").starts_with(folder)
-                        && family.folder.replace('\\', "/") != *folder
-                    {
+                    if !crate::icons_catalog::folder_matches(&family.folder, folder) {
                         continue;
                     }
                 }
                 if let Some(cat) = &self.category_filter {
-                    if cat == "Favorites" {
+                    if cat == FAVORITES {
                         if !self.snap.is_favorite(&family.id) {
                             continue;
                         }
@@ -542,12 +607,19 @@ impl IconsView {
                 }
             }
             if !q.is_empty() {
+                let variants: Vec<&str> = family
+                    .variants
+                    .iter()
+                    .map(|variant| variant.name.as_str())
+                    .collect();
                 let blob = format!(
-                    "{} {} {} {}",
+                    "{} {} {} {} {} {}",
                     family.id,
                     family.title,
+                    family.date,
+                    family.categories.join(" "),
                     family.tags.join(" "),
-                    family.categories.join(" ")
+                    variants.join(" ")
                 )
                 .to_lowercase();
                 if !blob.contains(&q) {
@@ -578,7 +650,86 @@ impl IconsView {
 
     fn apply_meta_filter(&mut self, kind: &str, value: &str, cx: &mut Context<Self>) {
         self.meta_filter = Some((kind.to_string(), value.to_string()));
+        self.folder_filter = None;
+        self.category_filter = None;
         self.details_id = None;
+        self.filters_changed(cx);
+    }
+
+    /// Show one repository folder, or everything. Replaces the other filters.
+    fn pick_folder_filter(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
+        self.folder_filter = folder;
+        self.category_filter = None;
+        self.meta_filter = None;
+        self.filters_changed(cx);
+    }
+
+    /// Show one category, or everything. Replaces the other filters.
+    fn pick_category_filter(&mut self, category: Option<String>, cx: &mut Context<Self>) {
+        self.category_filter = category;
+        self.folder_filter = None;
+        self.meta_filter = None;
+        self.filters_changed(cx);
+    }
+
+    fn filters_changed(&mut self, cx: &mut Context<Self>) {
+        self.status.clear();
+        self.ensure_selection(cx);
+        cx.notify();
+    }
+
+    fn set_icon_size(&mut self, size: u32, cx: &mut Context<Self>) {
+        let size = size.clamp(ICON_SIZE_MIN, ICON_SIZE_MAX);
+        self.set_pref("icon_size", serde_json::json!(size), cx);
+    }
+
+    /// Type an exact icon size after a double-click on the number.
+    fn prompt_icon_size(&mut self, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        let label = format!("Size ({ICON_SIZE_MIN}-{ICON_SIZE_MAX})");
+        crate::finance::catalog::prompt_fields(
+            cx,
+            self.dark,
+            "Icon size",
+            vec![(label.as_str(), self.snap.icon_size.to_string())],
+            move |cx, values| {
+                let size = values
+                    .first()
+                    .and_then(|value| value.trim().parse::<u32>().ok());
+                view.update(cx, |this, cx| match size {
+                    Some(size) => this.set_icon_size(size, cx),
+                    None => {
+                        this.status = "Icon size must be a whole number".into();
+                        cx.notify();
+                    }
+                });
+            },
+        );
+    }
+
+    /// Show this icon next to the current category, or next to its own one.
+    fn set_as_category_icon(&mut self, family_id: &str, cx: &mut Context<Self>) {
+        let (Some(root), Some(family)) = (self.project_root(cx), self.snap.family(family_id))
+        else {
+            return;
+        };
+        let category = self
+            .category_filter
+            .clone()
+            .filter(|name| name == FAVORITES || family.categories.contains(name))
+            .or_else(|| family.categories.first().cloned());
+        let Some(category) = category else {
+            self.status = "Icon has no category to assign.".into();
+            cx.notify();
+            return;
+        };
+        match crate::icons_catalog::set_category_icon(&root, &category, family_id) {
+            Ok(snap) => {
+                self.apply_snap(snap, cx);
+                self.status = format!("Category `{category}` icon set to `{family_id}`");
+            }
+            Err(err) => self.status = format!("Category icon failed: {err}"),
+        }
         cx.notify();
     }
 
@@ -1113,6 +1264,7 @@ impl IconsView {
         let root = self.project_root(cx).unwrap_or_default();
         let pinned = self.snap.pinned.clone();
         let recent = self.snap.recent.clone();
+        let root_pinned = self.snap.root_pinned;
         crate::app_menu::menu_bar_items(vec![
             crate::app_menu::menu_button("icons-menu-file", "File", {
                 let view = view.clone();
@@ -1138,10 +1290,20 @@ impl IconsView {
                             |this, _, cx| this.copy_current_path(cx),
                         ))
                         .item(crate::app_menu::view_item(
-                            "Pin current folder",
+                            if root_pinned {
+                                "Unpin current folder"
+                            } else {
+                                "Pin current folder"
+                            },
                             LucideIcon::Pin,
                             view.clone(),
-                            |this, _, cx| this.pin_current(cx),
+                            move |this, _, cx| {
+                                if root_pinned {
+                                    this.unpin_current(cx);
+                                } else {
+                                    this.pin_current(cx);
+                                }
+                            },
                         ))
                         .separator()
                         .item(crate::app_menu::view_item(
@@ -1317,6 +1479,14 @@ impl IconsView {
             .max(200.);
         let dark = self.dark;
         let icon = self.caption_icon.clone();
+        let title = if self.snap.root.is_empty() {
+            WINDOW_TITLE.to_string()
+        } else {
+            format!(
+                "Vector Icons — {} - Harrix Swiss Knife",
+                library_menu_label(&self.snap.root)
+            )
+        };
         crate::caption_chrome::caption_title_bar()
             .h(px(crate::caption_chrome::CAPTION_ROW_PX))
             .bg(p.titlebar_bg)
@@ -1337,31 +1507,8 @@ impl IconsView {
                         WINDOW_TITLE,
                         window,
                     ))
-                    .child(crate::caption_chrome::caption_title(WINDOW_TITLE, p.text))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(140.))
-                            .h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
-                            .min_h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
-                            .max_h(px(crate::caption_chrome::CAPTION_COMPACT_PX))
-                            .overflow_hidden()
-                            .occlude()
-                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                                cx.stop_propagation();
-                                window.prevent_default();
-                            })
-                            .child(crate::field_chrome::wrap_fill_tip(
-                                &self.search,
-                                window,
-                                cx,
-                                Input::new(&self.search)
-                                    .small()
-                                    .prefix(crate::field_chrome::search_prefix(cx)),
-                                None,
-                                "Clear search",
-                            )),
-                    )
+                    .child(crate::caption_chrome::caption_title(title, p.text))
+                    .child(div().flex_1())
                     .child(self.render_app_menus(cx))
                     .child(crate::caption_chrome::caption_theme_toggle(
                         "icons-theme",
@@ -1373,308 +1520,391 @@ impl IconsView {
             )
     }
 
-    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Folder, icon size, View, search, and refresh in one row, like Python.
+    fn render_toolbar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let size = self.snap.icon_size;
-        let modes = self.snap.view_modes.clone();
-        let current_mode = self.snap.view_mode.clone();
-        let root = self.snap.root.clone();
-        let root_pinned = self.snap.root_pinned;
-        let has_root = !root.is_empty();
-        let pinned = self.snap.pinned.clone();
-        let recent = self.snap.recent.clone();
-        let view = cx.weak_entity();
+        let label = |text: &'static str| {
+            div()
+                .flex_shrink_0()
+                .text_sm()
+                .text_color(p.text)
+                .child(text)
+        };
         h_flex()
             .id("icons-toolbar")
             .flex_shrink_0()
             .w_full()
-            .h(px(40.))
-            .px_3()
+            .h(px(44.))
+            .px_2()
             .gap_2()
             .items_center()
-            .border_b_1()
-            .border_color(p.border)
-            .bg(p.titlebar_bg)
-            .child(
-                DropdownButton::new("icons-open-dd")
-                    .ghost()
-                    .button(
-                        Button::new("icons-open")
-                            .ghost()
-                            .label("Open folder")
-                            .icon(IconName::FolderOpen)
-                            .tooltip(
-                                "Open icons library root. This is separate from the Folders filter in the left pane.",
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
-                    )
-                    .dropdown_menu({
-                        let pinned = pinned.clone();
-                        let recent = recent.clone();
-                        let root = root.clone();
-                        let view = view.clone();
-                        move |mut menu, _, cx| {
-                            crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
-                            if !pinned.is_empty() {
-                                menu = menu.label("Pinned");
-                                for path in &pinned {
-                                    let open = path.clone();
-                                    let view = view.clone();
-                                    let checked = !root.is_empty() && path == &root;
-                                    menu = menu.item(
-                                        PopupMenuItem::new(library_menu_label(path))
-                                            .icon(crate::app_menu::menu_icon(LucideIcon::Star))
-                                            .checked(checked)
-                                            .on_click(move |_, _, cx| {
-                                                let _ = view.update(cx, |this, cx| {
-                                                    this.open_path(&open, cx);
-                                                });
-                                            }),
-                                    );
-                                }
-                            }
-                            let pinned_set: std::collections::HashSet<&str> =
-                                pinned.iter().map(String::as_str).collect();
-                            let recent_only: Vec<String> = recent
-                                .iter()
-                                .filter(|p| !pinned_set.contains(p.as_str()))
-                                .cloned()
-                                .collect();
-                            if !recent_only.is_empty() {
-                                if !pinned.is_empty() {
-                                    menu = menu.separator();
-                                }
-                                menu = menu.label("Recent");
-                                for path in &recent_only {
-                                    let open = path.clone();
-                                    let view = view.clone();
-                                    let checked = !root.is_empty() && path == &root;
-                                    menu = menu.item(
-                                        PopupMenuItem::new(library_menu_label(path))
-                                            .icon(crate::app_menu::menu_icon(LucideIcon::Folder))
-                                            .checked(checked)
-                                            .on_click(move |_, _, cx| {
-                                                let _ = view.update(cx, |this, cx| {
-                                                    this.open_path(&open, cx);
-                                                });
-                                            }),
-                                    );
-                                }
-                            }
-                            if pinned.is_empty() && recent_only.is_empty() {
-                                menu = menu.item(
-                                    PopupMenuItem::new("No pinned or recent folders")
-                                        .disabled(true),
-                                );
-                            }
-                            menu.separator().item({
-                                let view = view.clone();
-                                PopupMenuItem::new("Manage pinned…")
-                                    .icon(crate::app_menu::menu_icon(LucideIcon::FolderCog))
-                                    .on_click(move |_, _, cx| {
-                                        let _ = view.update(cx, |this, cx| {
-                                            this.manage_pinned(cx);
-                                        });
-                                    })
-                            })
-                        }
-                    }),
-            )
-            .when(has_root, |row| {
-                row.child(if root_pinned {
-                    Button::new("icons-unpin")
-                        .ghost()
-                        .icon(IconName::StarFill)
-                        .tooltip("Unpin current folder")
-                        .on_click(cx.listener(|this, _, _, cx| this.unpin_current(cx)))
-                } else {
-                    Button::new("icons-pin")
-                        .ghost()
-                        .icon(IconName::Star)
-                        .tooltip("Pin current folder")
-                        .on_click(cx.listener(|this, _, _, cx| this.pin_current(cx)))
-                })
-            })
+            .child(label("Folder"))
             .child(
                 div()
+                    .flex()
+                    .flex_col()
                     .flex_1()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(p.text_secondary)
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(if root.is_empty() {
-                        "No folder open".into()
-                    } else {
-                        root
-                    }),
+                    .min_w(px(160.))
+                    .child(self.render_folder_combo(cx)),
             )
+            .child(label("Icon size"))
             .child(
-                Button::new("icons-size-down")
-                    .ghost()
-                    .icon(IconName::Minus)
-                    .tooltip("Decrease")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let next = size.saturating_sub(8).max(64);
-                        this.set_pref("icon_size", serde_json::json!(next), cx);
-                    })),
+                div()
+                    .w(px(120.))
+                    .flex_shrink_0()
+                    .child(Slider::new(&self.size_slider).bg(p.accent)),
             )
             .child(
                 div()
                     .id("icons-size-value")
-                    .text_xs()
+                    .w(px(28.))
+                    .flex_shrink_0()
+                    .text_sm()
                     .text_color(p.text)
+                    .cursor_pointer()
                     .tooltip(crate::tooltip::hover("Double-click to type an icon size"))
-                    .child(format!("{size}px")),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                            if event.click_count >= 2 {
+                                this.prompt_icon_size(cx);
+                            }
+                        }),
+                    )
+                    .child(self.snap.icon_size.to_string()),
             )
+            .when(self.snap.view_modes.len() > 1, |row| {
+                row.child(label("View")).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .w(px(250.))
+                        .flex_shrink_0()
+                        .child(self.render_view_combo(cx)),
+                )
+            })
             .child(
-                Button::new("icons-size-up")
-                    .ghost()
-                    .icon(IconName::Plus)
-                    .tooltip("Increase")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let next = (size + 8).min(256);
-                        this.set_pref("icon_size", serde_json::json!(next), cx);
-                    })),
+                div()
+                    .flex_grow(2.)
+                    .flex_basis(px(0.))
+                    .min_w(px(160.))
+                    .child(crate::field_chrome::wrap_fill_tip(
+                        &self.search,
+                        window,
+                        cx,
+                        Input::new(&self.search).prefix(crate::field_chrome::search_prefix(cx)),
+                        None,
+                        "Clear search",
+                    )),
             )
-            .children(modes.into_iter().take(5).map(|mode: ViewMode| {
-                let id = mode.id.clone();
-                let active = id == current_mode;
-                let short = if mode.label.len() > 14 {
-                    mode.id.clone()
-                } else {
-                    mode.label.clone()
-                };
-                let label = if active { format!("· {short}") } else { short };
-                let btn_id = SharedString::from(format!("view-{id}"));
-                let mode_icon = match id.as_str() {
-                    "featured" => gpui_kit::assets::IconName::Star,
-                    "color" => gpui_kit::assets::IconName::Palette,
-                    "white" | "black" | "gray" => gpui_kit::assets::IconName::Circle,
-                    "line-8" | "line-16" | "line-32" => gpui_kit::assets::IconName::Minus,
-                    _ => gpui_kit::assets::IconName::LayoutGrid,
-                };
-                Button::new(btn_id)
-                    .ghost()
-                    .icon(mode_icon)
-                    .label(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_pref("view_mode", serde_json::json!(id.clone()), cx);
-                    }))
-            }))
             .child(
                 Button::new("icons-refresh")
-                    .ghost()
-                    .icon(IconName::RotateCw)
+                    .outline()
+                    .icon(crate::app_menu::menu_icon(LucideIcon::RefreshCw))
                     .tooltip("Refresh catalog")
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             )
-            .child(
-                Button::new("icons-check")
-                    .ghost()
-                    .icon(IconName::Search)
-                    .label("Check")
-                    .tooltip("Check images")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.run_icons_job(false, cx);
-                    })),
-            )
-            .child(
-                Button::new("icons-beautify")
-                    .ghost()
-                    .icon(gpui_kit::assets::IconName::Gem)
-                    .label("Beautify")
-                    .tooltip("Beautify and optimize")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.run_icons_job(true, cx);
-                    })),
-            )
     }
 
-    fn render_sidebar_list(
-        &self,
-        id: &'static str,
-        title: &str,
-        rows: Vec<(String, bool)>,
-        scroll: &ScrollHandle,
-        on_pick: impl Fn(&mut Self, String, &mut Context<Self>) + 'static + Clone,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let mut list = v_flex()
-            .id(SharedString::from(format!("{id}-list")))
+    /// Open library: pinned folders first, then recent ones.
+    fn render_folder_combo(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = self.snap.root.clone();
+        let mut seen = HashSet::new();
+        let folders: Vec<String> = self
+            .snap
+            .pinned
+            .iter()
+            .chain(&self.snap.recent)
+            .chain(std::iter::once(&root))
+            .filter(|path| !path.is_empty() && seen.insert((*path).clone()))
+            .filter(|path| **path == root || Path::new(path).is_dir())
+            .cloned()
+            .collect();
+        let view = cx.weak_entity();
+        let tip =
+            "Open icons library root. This is separate from the Folders filter in the left pane.";
+        Button::new("icons-folder-combo")
+            .outline()
             .w_full()
-            .flex_none();
-        for (label, selected) in rows {
-            let pick = label.clone();
-            let handler = on_pick.clone();
-            list = list.child(
-                div()
-                    .id(SharedString::from(format!("{id}-{label}")))
-                    .w_full()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .flex_none()
-                    .cursor_pointer()
-                    .bg(if selected {
-                        p.selection
-                    } else {
-                        gpui_kit::transparent_black()
-                    })
-                    .hover(|el| el.bg(p.hover))
-                    .text_sm()
-                    .text_color(p.text)
-                    .tooltip(crate::tooltip::hover(label.clone()))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| handler(this, pick.clone(), cx))),
-            );
-        }
+            .label(if root.is_empty() {
+                "No folder open".to_string()
+            } else {
+                library_menu_label(&root)
+            })
+            .dropdown_caret(true)
+            .tooltip(if root.is_empty() {
+                tip.to_string()
+            } else {
+                format!("{root}\n{tip}")
+            })
+            .dropdown_menu(move |menu, _, cx| {
+                crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                let mut menu = menu.min_w(px(280.));
+                for path in &folders {
+                    let open = path.clone();
+                    let view = view.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(library_menu_label(path))
+                            // A row icon would take the place of the check mark.
+                            .when(*path != root, |item| {
+                                item.icon(crate::app_menu::menu_icon(LucideIcon::Folder))
+                            })
+                            .checked(*path == root)
+                            .on_click(move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| this.open_path(&open, cx));
+                            }),
+                    );
+                }
+                let add_view = view.clone();
+                let manage_view = view.clone();
+                menu.separator()
+                    .item(
+                        PopupMenuItem::new("Open folder…")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::FolderPlus))
+                            .on_click(move |_, _, cx| {
+                                let _ = add_view.update(cx, |this, cx| this.pick_folder(cx));
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Manage pinned folders…")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::FolderCog))
+                            .on_click(move |_, _, cx| {
+                                let _ = manage_view.update(cx, |this, cx| this.manage_pinned(cx));
+                            }),
+                    )
+            })
+    }
+
+    /// View modes of the open library, each with an example picture.
+    fn render_view_combo(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let modes: Vec<(String, String, Option<Arc<RenderImage>>)> = self
+            .snap
+            .view_modes
+            .iter()
+            .map(|mode| {
+                (
+                    mode.id.clone(),
+                    mode.label.clone(),
+                    self.icon_raster(&mode.example, VIEW_ICON_PX, cx),
+                )
+            })
+            .collect();
+        let current = self.snap.view_mode.clone();
+        let (label, raster) = modes
+            .iter()
+            .find(|(id, _, _)| *id == current)
+            .or_else(|| modes.first())
+            .map(|(_, label, raster)| (label.clone(), raster.clone()))
+            .unwrap_or_default();
+        let view = cx.weak_entity();
+        Button::new("icons-view-combo")
+            .outline()
+            .w_full()
+            .child(view_mode_row(label, raster))
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, cx| {
+                crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                let mut menu = menu.min_w(px(250.));
+                for (id, label, raster) in &modes {
+                    let view = view.clone();
+                    let mode = id.clone();
+                    let label = label.clone();
+                    let raster = raster.clone();
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            view_mode_row(label.clone(), raster.clone())
+                        })
+                        .checked(*id == current)
+                        .on_click(move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.set_pref("view_mode", serde_json::json!(mode), cx);
+                            });
+                        }),
+                    );
+                }
+                menu
+            })
+    }
+
+    /// Titled sidebar pane with its own scroll.
+    fn sidebar_pane(
+        id: &'static str,
+        title: &'static str,
+        tip: &'static str,
+        scroll: &ScrollHandle,
+        list: impl IntoElement,
+        p: &Palette,
+    ) -> impl IntoElement {
         v_flex()
-            .flex_1()
+            .size_full()
             .min_h_0()
-            .border_b_1()
-            .border_color(p.border)
             .child(
                 div()
                     .id(SharedString::from(format!("{id}-title")))
+                    .flex_shrink_0()
                     .px_2()
                     .py_1()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text_secondary)
-                    .tooltip(crate::tooltip::hover(if title == "Folders" {
-                        "Filter icons by repository folder. Separate from the library Folder combo above."
-                    } else {
-                        "Filter icons by category. Clears the folder filter when applied."
-                    }))
-                    .child(title.to_string()),
+                    .text_color(p.text)
+                    .tooltip(crate::tooltip::hover(tip))
+                    .child(title),
             )
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("{id}-scroll")))
-                            .size_full()
-                            .flex()
-                            .flex_col()
-                            .px_1()
-                            .overflow_y_scroll()
-                            .track_scroll(scroll)
-                            .child(list),
+            .child(crate::scroll_pane::vertical(id, scroll, list))
+    }
+
+    /// Shared look of a folder or category row.
+    fn sidebar_row(id: String, selected: bool, p: &Palette) -> Stateful<IdentityDiv> {
+        div()
+            .id(SharedString::from(id))
+            .flex()
+            .w_full()
+            .flex_none()
+            .items_center()
+            .rounded(px(4.))
+            .border_1()
+            .cursor_pointer()
+            .text_sm()
+            .text_color(p.text)
+            .border_color(if selected {
+                p.accent
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .when(selected, |row| row.bg(p.selection))
+            .when(!selected, |row| row.hover(|row| row.bg(p.hover)))
+    }
+
+    /// Repository folders as a tree with collapsible branches.
+    fn render_folder_tree(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let logo = self.caption_icon.display().to_string();
+        let mut list = v_flex().w_full().flex_none().px_1().child(
+            Self::sidebar_row("folder-all".into(), self.folder_filter.is_none(), &p)
+                .h(px(24.))
+                .gap_1()
+                .child(div().w(px(FOLDER_ICON_PX)).flex_shrink_0())
+                .child(self.icon_image(&logo, FOLDER_ICON_PX, cx))
+                .child("(All)")
+                .on_click(cx.listener(|this, _, _, cx| this.pick_folder_filter(None, cx))),
+        );
+        for (index, prefix) in self.snap.folders.iter().enumerate() {
+            let hidden = prefix
+                .match_indices('/')
+                .any(|(end, _)| self.collapsed_folders.contains(&prefix[..end]));
+            if hidden {
+                continue;
+            }
+            let depth = prefix.matches('/').count();
+            let name = prefix.rsplit('/').next().unwrap_or(prefix).to_string();
+            let has_children = self.snap.folders.get(index + 1).is_some_and(|next| {
+                next != prefix && crate::icons_catalog::folder_matches(next, prefix)
+            });
+            let collapsed = self.collapsed_folders.contains(prefix);
+            let toggle = prefix.clone();
+            let pick = prefix.clone();
+            let chevron = div()
+                .id(SharedString::from(format!("folder-toggle-{prefix}")))
+                .size(px(FOLDER_ICON_PX))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(has_children, |el| {
+                    el.child(
+                        Icon::new(if collapsed {
+                            LucideIcon::ChevronRight
+                        } else {
+                            LucideIcon::ChevronDown
+                        })
+                        .with_size(px(12.))
+                        .text_color(p.text_secondary),
                     )
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .child(crate::scroll_pane::styled(Scrollbar::vertical(scroll))),
-                    ),
-            )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if !this.collapsed_folders.remove(&toggle) {
+                            this.collapsed_folders.insert(toggle.clone());
+                        }
+                        cx.notify();
+                    }))
+                });
+            list = list.child(
+                Self::sidebar_row(
+                    format!("folder-{prefix}"),
+                    self.folder_filter.as_deref() == Some(prefix.as_str()),
+                    &p,
+                )
+                .h(px(24.))
+                .gap_1()
+                .pl(px(depth as f32 * 12.))
+                .tooltip(crate::tooltip::hover(prefix.clone()))
+                .child(chevron)
+                .child(
+                    Icon::new(LucideIcon::Folder)
+                        .with_size(px(FOLDER_ICON_PX))
+                        .text_color(rgb(FOLDER_ICON_COLOR)),
+                )
+                .child(div().min_w_0().truncate().child(name))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pick_folder_filter(Some(pick.clone()), cx);
+                })),
+            );
+        }
+        Self::sidebar_pane(
+            "folders",
+            "Folders",
+            "Filter icons by repository folder. Separate from the library Folder combo above.",
+            &self.folder_scroll,
+            list,
+            &p,
+        )
+    }
+
+    /// Categories with a picture of one icon from each.
+    fn render_categories(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let logo = self.caption_icon.display().to_string();
+        let mut list = v_flex().w_full().flex_none().px_1().child(
+            Self::sidebar_row("category-all".into(), self.category_filter.is_none(), &p)
+                .h(px(36.))
+                .px_1()
+                .gap_2()
+                .child(self.icon_image(&logo, CATEGORY_ICON_PX, cx))
+                .child("(All)")
+                .on_click(cx.listener(|this, _, _, cx| this.pick_category_filter(None, cx))),
+        );
+        let favorites = (!self.snap.favorites.is_empty()).then(|| FAVORITES.to_string());
+        for name in favorites.iter().chain(&self.snap.categories) {
+            let picture = match self.snap.category_icons.get(name) {
+                Some(path) if !path.is_empty() => self.icon_image(path, CATEGORY_ICON_PX, cx),
+                _ => div().size(px(CATEGORY_ICON_PX)).into_any_element(),
+            };
+            let pick = name.clone();
+            list = list.child(
+                Self::sidebar_row(
+                    format!("category-{name}"),
+                    self.category_filter.as_deref() == Some(name.as_str()),
+                    &p,
+                )
+                .h(px(36.))
+                .px_1()
+                .gap_2()
+                .tooltip(crate::tooltip::hover(name.clone()))
+                .child(picture)
+                .child(div().min_w_0().truncate().child(name.clone()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pick_category_filter(Some(pick.clone()), cx);
+                })),
+            );
+        }
+        Self::sidebar_pane(
+            "categories",
+            "Categories",
+            "Filter icons by category. Clears the folder filter when applied.",
+            &self.category_scroll,
+            list,
+            &p,
+        )
     }
 
     fn render_tile(
@@ -1693,27 +1923,38 @@ impl IconsView {
         let subtitle = display_filename(family, &tile.path);
         let show_num = self.snap.show_numbers;
         let fav = self.snap.is_favorite(&family.id);
-        let icon_size = (tile_w - 16.).clamp(48., 240.);
+        let icon_size = (tile_w - TILE_PADDING).max(32.);
         let menu_path = path.clone();
         let menu_id = id.clone();
         let view = cx.weak_entity();
+        let mut tip = format!("{}\n{}\n{}", family.title, family.id, tile.path);
+        if family.trademark {
+            tip.push_str("\n\nEditorial Use Only / Trademarked Character");
+        }
+        if tile.is_fallback {
+            tip.push_str("\nFallback: family has no selected variant kind for this View");
+        }
+        // Keep the variant number at the end of a long name readable.
+        let subtitle = elide_middle(&subtitle, ((tile_w - 12.) / 6.) as usize);
         let title_line = format!(
-            "{}{}{}",
+            "{}{}{}{}",
             if show_num {
                 format!("{}. ", index + 1)
             } else {
                 String::new()
             },
             if fav { "★ " } else { "" },
-            title
+            title,
+            if tile.is_fallback { " (no match)" } else { "" }
         );
         // Python IconMode: transparent idle chrome; soft-blue fill + accent border only when selected.
         v_flex()
-            .id(SharedString::from(format!("tile-{id}")))
+            .id(SharedString::from(format!("tile-{index}-{id}")))
             .w(px(tile_w))
+            .h(px(icon_size + TILE_ROW_EXTRA - TILE_GAP))
             .flex_none()
-            .gap_1()
-            .p_2()
+            .overflow_hidden()
+            .p_1()
             .rounded(px(TILE_RADIUS))
             .border_1()
             .border_color(if selected {
@@ -1728,10 +1969,7 @@ impl IconsView {
             })
             .hover(|el| if selected { el } else { el.bg(p.tile_hover) })
             .cursor_pointer()
-            .tooltip(crate::tooltip::hover(format!(
-                "{}\n{}\n{}",
-                family.title, family.id, tile.path
-            )))
+            .tooltip(crate::tooltip::hover(tip))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.selected = Some(id.clone());
                 this.grid_focus.focus(window, cx);
@@ -1955,6 +2193,19 @@ impl IconsView {
                         }),
                 )
                 .item(
+                    PopupMenuItem::new("Set as category icon")
+                        .icon(crate::app_menu::menu_icon(LucideIcon::Image))
+                        .on_click({
+                            let view = view.clone();
+                            let menu_id = menu_id.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.set_as_category_icon(&menu_id, cx);
+                                });
+                            }
+                        }),
+                )
+                .item(
                     PopupMenuItem::new("Delete")
                         .icon(crate::app_menu::menu_icon(LucideIcon::Trash))
                         .on_click({
@@ -2001,12 +2252,27 @@ impl IconsView {
             })
             .child(
                 div()
+                    .relative()
                     .w_full()
                     .h(px(icon_size))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(self.icon_image(&path, icon_size, cx)),
+                    .child(
+                        div()
+                            .when(tile.is_fallback, |el| el.opacity(FALLBACK_OPACITY))
+                            .child(self.icon_image(&path, icon_size, cx)),
+                    )
+                    .when(family.trademark, |el| {
+                        el.child(
+                            div().absolute().top_1().right_1().child(
+                                Icon::new(LucideIcon::TriangleAlert)
+                                    .with_size(px(16.))
+                                    .text_color(rgb(0xE6_8A_00)),
+                            ),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -2033,15 +2299,24 @@ impl IconsView {
             )
     }
 
-    fn render_grid(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_grid(
+        &self,
+        tiles: &[(GridTile, IconFamily)],
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = self.palette();
-        let tiles = self.visible_tiles();
-        let pane_w =
-            (px_f32(window.viewport_size().width) - self.sidebar_w - self.variants_w - 48.)
-                .max(200.);
-        let tile = self.snap.icon_size as f32 + 28.;
-        let cols = (((pane_w + TILE_GAP) / (tile + TILE_GAP)).floor() as usize).max(1);
-        let row_h = tile + TILE_ROW_EXTRA;
+        // Side panels, two splitters, the panel border, and the paddings below.
+        let pane_w = (px_f32(window.viewport_size().width)
+            - self.sidebar_w
+            - self.variants_w
+            - crate::splitter::HANDLE_PX * 2.
+            - 1.
+            - 8.
+            - 16.)
+            .max(120.);
+        let (cols, tile) = fit_tiles(pane_w, self.snap.icon_size as f32 + TILE_PADDING);
+        let row_h = (tile - TILE_PADDING).max(32.) + TILE_ROW_EXTRA;
 
         let mut body = div()
             .id("icons-grid-scroll")
@@ -2049,19 +2324,21 @@ impl IconsView {
             .size_full()
             .flex()
             .flex_col()
-            .p_3()
+            .pl(px(8.))
+            .pr(px(16.))
             .overflow_y_scroll()
             .track_scroll(&self.grid_scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 this.handle_grid_key(event, window, cx);
-            }))
-            .bg(p.content_bg);
+            }));
 
         if tiles.is_empty() {
             let has_folder = !self.snap.root.is_empty();
             let has_search = !self.query.trim().is_empty();
-            let has_meta = self.folder_filter.is_some() || self.category_filter.is_some();
+            let has_meta = self.folder_filter.is_some()
+                || self.category_filter.is_some()
+                || self.meta_filter.is_some();
             let (message, primary, secondary) = if !has_folder {
                 (
                     "No icons folder is open.\nUse File → Open folder… or configure path_vector_icons."
@@ -2126,9 +2403,7 @@ impl IconsView {
                                                     cx.notify();
                                                 }
                                                 "Clear filter" => {
-                                                    this.folder_filter = None;
-                                                    this.category_filter = None;
-                                                    cx.notify();
+                                                    this.pick_folder_filter(None, cx);
                                                 }
                                                 _ => {}
                                             },
@@ -2146,9 +2421,7 @@ impl IconsView {
                                             this.search.update(cx, |input, cx| {
                                                 input.set_value("", window, cx);
                                             });
-                                            this.folder_filter = None;
-                                            this.category_filter = None;
-                                            cx.notify();
+                                            this.pick_folder_filter(None, cx);
                                         })),
                                 )
                             }),
@@ -2205,7 +2478,7 @@ impl IconsView {
                         .flex_1()
                         .text_xs()
                         .text_color(p.text)
-                        .child(format!("{kind}: {value}")),
+                        .child(format!("Filter: {}: {value}", meta_kind_label(&kind))),
                 )
                 .child(
                     Button::new("icons-clear-meta")
@@ -2213,8 +2486,7 @@ impl IconsView {
                         .icon(LucideIcon::X)
                         .label("Clear filter")
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.meta_filter = None;
-                            cx.notify();
+                            this.pick_folder_filter(None, cx);
                         })),
                 )
         });
@@ -2230,7 +2502,21 @@ impl IconsView {
             .min_w_0()
             .h_full()
             .overflow_hidden()
+            .bg(p.content_bg)
             .when_some(filter_bar, |el, bar| el.child(bar))
+            .child(
+                div()
+                    .id("icons-count")
+                    .flex_shrink_0()
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .tooltip(crate::tooltip::hover(
+                        "Tiles are the visible grid entries for the current View. Families are logical icons. Catalog total is everything in the open library.",
+                    ))
+                    .child(count_text(tiles)),
+            )
             .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(hexa(0x3A_78_BC, 0.12)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 let sources = paths.paths().to_vec();
@@ -2322,126 +2608,185 @@ impl IconsView {
             )
     }
 
-    fn render_variants(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Details of the selected icon on top, its variants below.
+    fn render_variants(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let family = self.selected_family().cloned();
-        let mut list = v_flex()
-            .id("variants-list")
-            .w_full()
-            .flex_none()
-            .gap_2()
-            .p_2();
-        if let Some(family) = family {
-            list = list.child(
+        let panel = v_flex()
+            .id("icons-variants")
+            .w(px(self.variants_w))
+            .flex_shrink_0()
+            .h_full()
+            .min_h_0()
+            .border_l_1()
+            .border_color(p.border)
+            .bg(p.sidebar_bg);
+        let Some(family) = self.selected_family().cloned() else {
+            return panel.child(
                 div()
+                    .p_2()
                     .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .child(family.title.clone()),
-            );
-            list = list.child(
-                div()
-                    .text_xs()
-                    .text_color(p.text_secondary)
-                    .child(family.id.clone()),
-            );
-            if !family.date.trim().is_empty() {
-                let date = family.date.clone();
-                list = list.child(meta_chip("date", &date, p, cx));
-            }
-            for category in &family.categories {
-                list = list.child(meta_chip("category", category, p, cx));
-            }
-            for tag in &family.tags {
-                list = list.child(meta_chip("tag", tag, p, cx));
-            }
-            if !family.featured_path.is_empty() {
-                let path = family.featured_path.clone();
-                list = list.child(
-                    div()
-                        .id("variant-featured")
-                        .flex_none()
-                        .p_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(p.border)
-                        .bg(p.tile_bg)
-                        .cursor_pointer()
-                        .tooltip(crate::tooltip::hover(path.clone()))
-                        .child(self.icon_image(&path, 96., cx))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let paths = this
-                                .selected_family()
-                                .map(family_preview_paths)
-                                .unwrap_or_default();
-                            this.open_lightbox(path.clone(), paths, window, cx);
-                        })),
-                );
-            }
-            for variant in family.variants {
-                let path = variant.path.clone();
-                list = list.child(
-                    h_flex()
-                        .id(SharedString::from(format!("var-{}", variant.file)))
-                        .gap_2()
-                        .p_1()
-                        .rounded_md()
-                        .flex_none()
-                        .cursor_pointer()
-                        .hover(|el| el.bg(p.hover))
-                        .tooltip(crate::tooltip::hover(path.clone()))
-                        .child(self.icon_image(&path, 40., cx))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(p.text)
-                                .child(variant.name.clone()),
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let paths = this
-                                .selected_family()
-                                .map(family_preview_paths)
-                                .unwrap_or_default();
-                            this.open_lightbox(path.clone(), paths, window, cx);
-                        })),
-                );
-            }
-        } else {
-            list = list.child(
-                div()
-                    .text_xs()
                     .text_color(p.text_secondary)
                     .child("Select an icon to see variants"),
             );
-        }
-
-        v_flex()
-            .id("icons-variants")
-            .w(px(self.variants_w))
-            .h_full()
-            .border_l_1()
-            .border_color(p.border)
-            .bg(p.sidebar_bg)
+        };
+        let panel_h = px_f32(window.viewport_size().height) - CHROME_H;
+        let auto_h = (panel_h * VARIANT_HEADER_SHARE).max(VARIANT_HEADER_MIN);
+        let details = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w_full()
+            .overflow_hidden()
+            .map(|el| match self.details_h {
+                Some(height) => el.h(px(height)),
+                None => el.max_h(px(auto_h)),
+            })
             .child(
                 div()
-                    .relative()
-                    .flex_1()
+                    .id("icons-details-scroll")
+                    .w_full()
                     .min_h_0()
-                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.details_scroll)
+                    .child(self.render_family_meta(&family, cx)),
+            )
+            .child(crate::scroll_pane::bar(&self.details_scroll));
+
+        let thumb = (self.snap.icon_size as f32 * 0.75)
+            .max(ICON_SIZE_MIN as f32)
+            .min((self.variants_w - 48.).max(32.));
+        let mut files: Vec<(String, String)> = family
+            .variants
+            .iter()
+            .map(|variant| (variant.name.clone(), variant.path.clone()))
+            .collect();
+        if files.is_empty() && !family.featured_path.is_empty() {
+            files.push((family.title.clone(), family.featured_path.clone()));
+        }
+        let mut previews = h_flex()
+            .w_full()
+            .flex_none()
+            .flex_wrap()
+            .items_start()
+            .p_1();
+        for (index, (name, path)) in files.into_iter().enumerate() {
+            let tip = path.clone();
+            let picture = self.icon_image(&path, thumb, cx);
+            previews = previews.child(
+                v_flex()
+                    .id(("icons-variant", index))
+                    .w(px(thumb + TILE_PADDING))
+                    .h(px(thumb + VARIANT_LABEL_H))
+                    .flex_none()
+                    .items_center()
+                    .rounded(px(TILE_RADIUS))
+                    .cursor_pointer()
+                    .hover(|el| el.bg(p.tile_hover))
+                    .tooltip(crate::tooltip::hover(tip))
+                    .child(picture)
                     .child(
                         div()
-                            .id("variants-scroll")
-                            .size_full()
-                            .flex()
-                            .flex_col()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.variants_scroll)
-                            .child(list),
+                            .w_full()
+                            .px_1()
+                            .text_xs()
+                            .text_center()
+                            .text_color(p.text)
+                            .truncate()
+                            .child(name),
                     )
-                    .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
-                        Scrollbar::vertical(&self.variants_scroll),
-                    ))),
-            )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let paths = this
+                            .selected_family()
+                            .map(family_preview_paths)
+                            .unwrap_or_default();
+                        this.open_lightbox(path.clone(), paths, window, cx);
+                    })),
+            );
+        }
+        panel
+            .child(details)
+            .child(crate::splitter::vhandle(
+                "icons-right-h0",
+                p.accent,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    let height = px_f32(this.details_scroll.bounds().size.height);
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        3,
+                        0,
+                        this.details_h.unwrap_or(height),
+                        crate::splitter::down_y(event),
+                    );
+                    cx.notify();
+                }),
+            ))
+            .child(crate::scroll_pane::vertical(
+                "icons-variants-scroll",
+                &self.variants_scroll,
+                previews,
+            ))
+    }
+
+    /// Title, id, date, categories, and tags. Shared values filter the grid.
+    fn render_family_meta(&self, family: &IconFamily, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.palette();
+        let dates: Vec<String> = Some(family.date.trim().to_string())
+            .filter(|date| !date.is_empty())
+            .into_iter()
+            .collect();
+        let mut body = v_flex()
+            .w_full()
+            .flex_none()
+            .gap_2()
+            .pl_2()
+            .pr(px(14.))
+            .pt_1()
+            .child(
+                v_flex()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(family.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(family.id.clone()),
+                    ),
+            );
+        for (label, kind, values) in [
+            ("Date", "date", &dates),
+            ("Categories", "category", &family.categories),
+            ("Tags", "tag", &family.tags),
+        ] {
+            let mut row = h_flex().w_full().flex_wrap().gap_x_2().gap_y(px(2.));
+            if values.is_empty() {
+                row = row.child(div().text_sm().text_color(p.text).child("—"));
+            }
+            for (index, value) in values.iter().enumerate() {
+                let count = self.snap.meta_count(kind, value);
+                row = row.child(meta_value(kind, index, value, count, p, cx));
+            }
+            body = body.child(
+                v_flex()
+                    .w_full()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_secondary)
+                            .child(label),
+                    )
+                    .child(row),
+            );
+        }
+        body
     }
 
     fn open_lightbox(
@@ -2819,28 +3164,24 @@ impl IconsView {
     ) -> impl IntoElement {
         crate::caption_chrome::sync_cached_theme(&mut self.dark, cx);
         let p = self.palette();
-        let mut folder_rows = vec![("All folders".into(), self.folder_filter.is_none())];
-        for folder in &self.snap.folders {
-            folder_rows.push((
-                folder.clone(),
-                self.folder_filter.as_deref() == Some(folder.as_str()),
-            ));
+        // The slider keeps its own value: follow size changes made elsewhere.
+        let size = self.snap.icon_size as f32;
+        if self.size_slider.read(cx).value().end() != size {
+            self.size_slider
+                .update(cx, |slider, cx| slider.set_value(size, window, cx));
         }
-        let mut category_rows = vec![("All categories".into(), self.category_filter.is_none())];
-        if !self.snap.favorites.is_empty() {
-            category_rows.push((
-                "Favorites".into(),
-                self.category_filter.as_deref() == Some("Favorites"),
-            ));
-        }
-        for cat in &self.snap.categories {
-            category_rows.push((
-                cat.clone(),
-                self.category_filter.as_deref() == Some(cat.as_str()),
-            ));
-        }
-        let status = self.status.clone();
-        let count = self.visible_tiles().len();
+        let tiles = self.visible_tiles();
+        let showing = format!(
+            "Showing {} / {}",
+            count_text(&tiles),
+            self.snap.families.len()
+        );
+        let has_status = !self.status.is_empty();
+        let status = if has_status {
+            self.status.clone()
+        } else {
+            showing.clone()
+        };
 
         div()
             .id("icons-root")
@@ -2852,7 +3193,7 @@ impl IconsView {
                 v_flex()
                     .size_full()
                     .child(self.render_titlebar(window, cx))
-                    .child(self.render_toolbar(cx))
+                    .child(self.render_toolbar(window, cx))
                     .child(
                         h_flex()
                             .id("icons-body")
@@ -2878,28 +3219,24 @@ impl IconsView {
                                     .bg(p.sidebar_bg)
                                     .child(
                                         div()
+                                            .id("icons-filter-hint")
+                                            .flex_shrink_0()
+                                            .px_2()
+                                            .py_1()
+                                            .text_xs()
+                                            .text_color(p.text_secondary)
+                                            .tooltip(crate::tooltip::hover(
+                                                "Choosing a folder clears the category filter, and choosing a category clears the folder filter. (All) means no filter from that source.",
+                                            ))
+                                            .child("Folder and category filters are exclusive."),
+                                    )
+                                    .child(
+                                        div()
                                             .h(px(self.folders_h))
                                             .flex_shrink_0()
                                             .min_h_0()
                                             .overflow_hidden()
-                                            .child(self.render_sidebar_list(
-                                                "folders",
-                                                "Folders",
-                                                folder_rows,
-                                                &self.folder_scroll,
-                                                |this, label, cx| {
-                                                    this.folder_filter = if label == "All folders" {
-                                                        None
-                                                    } else {
-                                                        Some(label)
-                                                    };
-                                                    this.category_filter = None;
-                                                    this.ensure_selection(cx);
-                                                    cx.notify();
-                                                },
-                                                &p,
-                                                cx,
-                                            )),
+                                            .child(self.render_folder_tree(cx)),
                                     )
                                     .child(crate::splitter::vhandle(
                                         "icons-left-h0",
@@ -2915,24 +3252,13 @@ impl IconsView {
                                             cx.notify();
                                         }),
                                     ))
-                                    .child(self.render_sidebar_list(
-                                        "categories",
-                                        "Categories",
-                                        category_rows,
-                                        &self.category_scroll,
-                                        |this, label, cx| {
-                                            this.category_filter = if label == "All categories" {
-                                                None
-                                            } else {
-                                                Some(label)
-                                            };
-                                            this.folder_filter = None;
-                                            this.ensure_selection(cx);
-                                            cx.notify();
-                                        },
-                                        &p,
-                                        cx,
-                                    )),
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .overflow_hidden()
+                                            .child(self.render_categories(cx)),
+                                    ),
                             )
                             .child(crate::splitter::handle(
                                 "icons-h0",
@@ -2948,7 +3274,7 @@ impl IconsView {
                                     cx.notify();
                                 }),
                             ))
-                            .child(self.render_grid(window, cx))
+                            .child(self.render_grid(&tiles, window, cx))
                             .child(crate::splitter::handle(
                                 "icons-h1",
                                 p.accent,
@@ -2963,28 +3289,24 @@ impl IconsView {
                                     cx.notify();
                                 }),
                             ))
-                            .child(self.render_variants(cx)),
+                            .child(self.render_variants(window, cx)),
                     )
                     .child(
                         h_flex()
                             .flex_shrink_0()
-                            .px_4()
-                            .py_2()
+                            .h(px(30.))
+                            .px_3()
+                            .items_center()
                             .border_t_1()
                             .border_color(p.border)
                             .bg(p.titlebar_bg)
                             .justify_between()
-                            .child(div().text_xs().text_color(p.text_secondary).child(status))
-                            .child(
-                                div()
-                                    .id("icons-count")
-                                    .text_xs()
-                                    .text_color(p.text_secondary)
-                                    .tooltip(crate::tooltip::hover(
-                                        "Tiles are the visible grid entries for the current View. Families are logical icons. Catalog total is everything in the open library.",
-                                    ))
-                                    .child(format!("{count} shown")),
-                            ),
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(div().min_w_0().truncate().child(status))
+                            .when(has_status, |bar| {
+                                bar.child(div().flex_shrink_0().child(showing))
+                            }),
                     ),
             )
             .child(self.render_lightbox(window, cx))
@@ -3092,27 +3414,116 @@ pub fn open_icons_window(
     })
 }
 
-fn meta_chip(
+/// Date, category, or tag. A value shared with other icons is a link with their count.
+fn meta_value(
     kind: &'static str,
+    index: usize,
     value: &str,
+    count: usize,
     p: Palette,
     cx: &mut Context<IconsView>,
-) -> impl IntoElement {
-    let label = value.to_string();
+) -> AnyElement {
     let shown = value.to_string();
-    div()
-        .id(SharedString::from(format!("meta-{kind}-{value}")))
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .bg(p.selection)
-        .text_xs()
+    if count <= 1 {
+        return div()
+            .text_size(px(13.))
+            .text_color(p.text)
+            .child(shown)
+            .into_any_element();
+    }
+    let pick = value.to_string();
+    h_flex()
+        .id(SharedString::from(format!("meta-{kind}-{index}")))
+        .gap_1()
+        .text_size(px(13.))
         .text_color(p.accent)
         .cursor_pointer()
+        .hover(|el| el.underline())
+        .tooltip(crate::tooltip::hover("Filter by this value"))
         .child(shown)
+        .child(
+            div()
+                .text_color(p.text_secondary)
+                .child(format!("({count})")),
+        )
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.apply_meta_filter(kind, &label, cx);
+            this.apply_meta_filter(kind, &pick, cx);
         }))
+        .into_any_element()
+}
+
+fn meta_kind_label(kind: &str) -> &str {
+    match kind {
+        "category" => "Category",
+        "tag" => "Tag",
+        "date" => "Date",
+        other => other,
+    }
+}
+
+/// Example picture and name of one View mode.
+fn view_mode_row(label: String, raster: Option<Arc<RenderImage>>) -> impl IntoElement {
+    h_flex()
+        .min_w_0()
+        .gap_2()
+        .items_center()
+        .child(
+            div()
+                .size(px(VIEW_ICON_PX))
+                .flex_shrink_0()
+                .when_some(raster, |el, raster| {
+                    el.child(
+                        img(raster)
+                            .size(px(VIEW_ICON_PX))
+                            .object_fit(ObjectFit::Contain),
+                    )
+                }),
+        )
+        .child(div().min_w_0().truncate().text_sm().child(label))
+}
+
+/// Column count and tile width that fill the row (Python `resolve_uniform_item_width`).
+fn fit_tiles(available: f32, base: f32) -> (usize, f32) {
+    let width = |columns: f32| (available - (columns - 1.) * TILE_GAP) / columns;
+    let mut columns = ((available + TILE_GAP) / (base + TILE_GAP)).floor().max(1.);
+    if width(columns + 1.) / base >= TILE_MIN_SCALE {
+        columns += 1.;
+    }
+    (columns as usize, width(columns).floor().max(1.))
+}
+
+/// Shorten the middle of `text` to at most `max` characters.
+fn elide_middle(text: &str, max: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max || max < 5 {
+        return text.to_string();
+    }
+    let head = max / 2;
+    let tail = max - head - 1;
+    let start: String = chars[..head].iter().collect();
+    let end: String = chars[chars.len() - tail..].iter().collect();
+    format!("{start}…{end}")
+}
+
+/// Grid counter: icons, or tiles and families when the View shows variants.
+fn count_text(tiles: &[(GridTile, IconFamily)]) -> String {
+    let total = tiles.len();
+    let fallback = tiles.iter().filter(|(tile, _)| tile.is_fallback).count();
+    let families = tiles
+        .iter()
+        .map(|(tile, _)| tile.family_id.as_str())
+        .collect::<HashSet<_>>()
+        .len();
+    if fallback > 0 {
+        format!(
+            "{total} tiles ({} match, {fallback} fallback)",
+            total - fallback
+        )
+    } else if total == families {
+        format!("{total} icons")
+    } else {
+        format!("{total} tiles · {families} families")
+    }
 }
 
 fn detail_row(label: &str, value: &str, p: &Palette) -> impl IntoElement {
@@ -3287,5 +3698,29 @@ fn resolve_icon_path(root: &Path, path: &str) -> PathBuf {
         candidate
     } else {
         root.join(candidate)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{elide_middle, fit_tiles, TILE_GAP};
+
+    #[test]
+    fn tiles_fill_the_row() {
+        for available in [300., 777., 1384., 2500.] {
+            let (cols, width) = fit_tiles(available, 200.);
+            let used = cols as f32 * width + (cols as f32 - 1.) * TILE_GAP;
+            assert!(used <= available && available - used < cols as f32 + 1.);
+        }
+        // 1384 fits six full tiles; a seventh still keeps 82% of the size.
+        assert_eq!(fit_tiles(1384., 200.).0, 7);
+    }
+
+    #[test]
+    fn long_names_keep_both_ends() {
+        assert_eq!(elide_middle("short.svg", 20), "short.svg");
+        let name = elide_middle("building__house-with-window-in-attic_01.svg", 21);
+        assert_eq!(name.chars().count(), 21);
+        assert!(name.starts_with("building__") && name.ends_with("_01.svg"));
     }
 }

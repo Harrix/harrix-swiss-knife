@@ -1,14 +1,16 @@
 //! Native Vector Icons catalog — replaces the Python icons IPC session.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
-use crate::icons_model::{GridTile, IconFamily, IconVariant, IconsSnapshot, ViewMode};
+use crate::icons_model::{meta_key, GridTile, IconFamily, IconVariant, IconsSnapshot, ViewMode};
 
 const ICON_SIZE_DEFAULT: u32 = 160;
+/// Sidebar category that lists favorite icons.
+pub const FAVORITES: &str = "Favorites";
 const VIEW_MODES: &[(&str, &str)] = &[
     ("featured", "Featured (default)"),
     ("color", "Color (all ordinary versions)"),
@@ -33,6 +35,7 @@ pub fn bootstrap(project_root: &Path) -> IconsSnapshot {
 /// Open `path` as a note or flat icons library.
 pub fn open_folder(project_root: &Path, path: &Path) -> Result<IconsSnapshot> {
     let root = resolve_icons_root(path)?;
+    drop_verbatim_folder_keys(project_root);
     remember_folder(project_root, &root);
     snapshot(project_root, &root)
 }
@@ -483,7 +486,12 @@ pub fn open_illustrator(project_root: &Path, svg: &Path) -> Result<()> {
 
 fn snapshot(project_root: &Path, root: &Path) -> Result<IconsSnapshot> {
     let catalog = load_catalog(root)?;
-    let view_mode = temp_string(project_root, "vector_icons_variant_view_mode", "featured");
+    // The saved View is shared by all libraries; this one may lack such variants.
+    let kinds = available_modes(&catalog);
+    let mut view_mode = temp_string(project_root, "vector_icons_variant_view_mode", "featured");
+    if !kinds.contains(&view_mode) {
+        view_mode = "featured".into();
+    }
     let favorites = favorites_for(project_root, root);
     let pinned = pinned_paths(project_root);
     let root_key = folder_key(root);
@@ -493,21 +501,19 @@ fn snapshot(project_root: &Path, root: &Path) -> Result<IconsSnapshot> {
         .collect();
     let grid = build_grid(&catalog, root, &view_mode);
     let mut categories = BTreeSet::new();
-    let mut folders = BTreeSet::new();
     for family in &catalog {
         for category in &family.categories {
             categories.insert(category.clone());
         }
-        let parts: Vec<&str> = family
-            .folder
-            .split(['/', '\\'])
-            .filter(|part| !part.is_empty())
-            .collect();
-        for index in 1..=parts.len() {
-            folders.insert(parts[..index].join("/"));
-        }
     }
-    let kinds = available_modes(&catalog);
+    let mut categories: Vec<String> = categories.into_iter().collect();
+    categories.sort_by_key(|name| name.to_lowercase());
+    let folders = folder_prefixes(
+        catalog.iter().map(|family| family.folder.as_str()),
+        is_note_repo(root),
+    );
+    let category_icons = category_icons(project_root, &families, &categories, &favorites);
+    let meta_counts = meta_counts(&families);
     Ok(IconsSnapshot {
         root: root_key.clone(),
         message: String::new(),
@@ -516,8 +522,8 @@ fn snapshot(project_root: &Path, root: &Path) -> Result<IconsSnapshot> {
         sort: temp_string(project_root, "vector_icons_grid_sort", "default"),
         sort_reverse: temp_bool(project_root, "vector_icons_grid_sort_reverse"),
         show_numbers: temp_bool(project_root, "vector_icons_show_numbers"),
-        categories: categories.into_iter().collect(),
-        folders: folders.into_iter().collect(),
+        categories,
+        folders,
         favorites,
         pinned: pinned.iter().map(|path| folder_key(path)).collect(),
         recent: recent_folders(project_root),
@@ -528,11 +534,142 @@ fn snapshot(project_root: &Path, root: &Path) -> Result<IconsSnapshot> {
             .map(|(id, label)| ViewMode {
                 id: (*id).into(),
                 label: (*label).into(),
+                example: view_example(&families, id),
             })
             .collect(),
         families,
         grid,
+        category_icons,
+        meta_counts,
     })
+}
+
+/// Sidebar folder prefixes in tree order, parents before children.
+///
+/// Note repositories omit the folder of each icon, like Python `folder_prefixes`.
+fn folder_prefixes<'a>(folders: impl Iterator<Item = &'a str>, note_repo: bool) -> Vec<String> {
+    let mut prefixes = BTreeSet::new();
+    for folder in folders {
+        let mut parts: Vec<&str> = folder
+            .split(['/', '\\'])
+            .filter(|part| !part.is_empty())
+            .collect();
+        if note_repo {
+            parts.pop();
+        }
+        for index in 1..=parts.len() {
+            prefixes.insert(parts[..index].join("/"));
+        }
+    }
+    let mut prefixes: Vec<String> = prefixes.into_iter().collect();
+    prefixes.sort_by_key(|prefix| {
+        prefix
+            .split('/')
+            .map(str::to_lowercase)
+            .collect::<Vec<String>>()
+    });
+    prefixes
+}
+
+/// True when `folder` is `prefix` or lies below it.
+pub fn folder_matches(folder: &str, prefix: &str) -> bool {
+    let folder = folder.replace('\\', "/");
+    folder
+        .strip_prefix(prefix)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Icon file per sidebar category: the assigned icon, else the first one in it.
+fn category_icons(
+    project_root: &Path,
+    families: &[IconFamily],
+    categories: &[String],
+    favorites: &[String],
+) -> HashMap<String, String> {
+    let assigned = temp_object(project_root, "vector_icons_category_icons");
+    let by_id = |id: &str| families.iter().find(|family| family.id == id);
+    let mut icons = HashMap::new();
+    for category in categories {
+        let family = assigned
+            .get(category)
+            .and_then(Value::as_str)
+            .and_then(by_id)
+            .filter(|family| family.categories.contains(category))
+            .or_else(|| {
+                families
+                    .iter()
+                    .find(|family| family.categories.contains(category))
+            });
+        if let Some(family) = family {
+            icons.insert(category.clone(), family.featured_path.clone());
+        }
+    }
+    let favorite = assigned
+        .get(FAVORITES)
+        .and_then(Value::as_str)
+        .and_then(by_id)
+        .or_else(|| favorites.first().and_then(|id| by_id(id)));
+    if let Some(family) = favorite {
+        icons.insert(FAVORITES.into(), family.featured_path.clone());
+    }
+    icons
+}
+
+/// Use `family_id` as the sidebar icon of `category`.
+pub fn set_category_icon(
+    project_root: &Path,
+    category: &str,
+    family_id: &str,
+) -> Result<IconsSnapshot> {
+    let mut map = temp_object(project_root, "vector_icons_category_icons");
+    map.insert(category.into(), json!(family_id));
+    let _ = harrix_rslib::dev::config_update_value(
+        "vector_icons_category_icons",
+        Value::Object(map),
+        &config_path(project_root),
+        true,
+    );
+    refresh(project_root)
+}
+
+/// Count families per date, category, and tag for the details panel.
+fn meta_counts(families: &[IconFamily]) -> HashMap<String, usize> {
+    let mut counts = HashMap::new();
+    for family in families {
+        let keys: HashSet<String> = family
+            .categories
+            .iter()
+            .map(|value| meta_key("category", value))
+            .chain(family.tags.iter().map(|value| meta_key("tag", value)))
+            .chain(std::iter::once(meta_key("date", &family.date)))
+            .collect();
+        for key in keys {
+            *counts.entry(key).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+/// First existing file for a View mode, falling back to the first featured icon.
+fn view_example(families: &[IconFamily], mode: &str) -> String {
+    let featured = || {
+        families
+            .iter()
+            .map(|family| family.featured_path.clone())
+            .find(|path| !path.is_empty())
+            .unwrap_or_default()
+    };
+    if mode == "featured" {
+        return featured();
+    }
+    families
+        .iter()
+        .flat_map(|family| &family.variants)
+        .find(|variant| {
+            (mode == "all" || classify(&variant.name) == mode) && Path::new(&variant.path).is_file()
+        })
+        .map(|variant| variant.path.clone())
+        .unwrap_or_else(featured)
 }
 
 struct RawFamily {
@@ -543,6 +680,7 @@ struct RawFamily {
     folder: String,
     featured: String,
     date: String,
+    trademark: bool,
     variants: Vec<(String, String)>,
 }
 
@@ -604,6 +742,10 @@ fn family_from_json(item: &Value) -> RawFamily {
             .and_then(Value::as_str)
             .unwrap_or("")
             .into(),
+        trademark: item
+            .get("trademark")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         variants,
     }
 }
@@ -666,6 +808,7 @@ fn scan_flat(root: &Path) -> Result<Vec<RawFamily>> {
             folder: folder.clone(),
             featured: featured_name,
             date: String::new(),
+            trademark: false,
             variants: members
                 .iter()
                 .map(|path| {
@@ -747,6 +890,7 @@ fn import_note_vectors(root: &Path, sources: &[PathBuf]) -> Result<usize> {
                 featured: featured_name_for(source),
                 date: crate::soft_calendar::CivilDate::today().format(),
                 variants: Vec::new(),
+                trademark: false,
             });
         }
         copied += 1;
@@ -988,9 +1132,9 @@ fn rebuild_note_catalog(root: &Path) -> Result<()> {
             "id": family_id,
             "title": title,
             "date": meta.date,
-            "license": "",
-            "license-url": "",
-            "trademark": false,
+            "license": yaml_scalar(&text, "license"),
+            "license-url": yaml_scalar(&text, "license-url"),
+            "trademark": yaml_scalar(&text, "trademark").eq_ignore_ascii_case("true"),
             "categories": categories,
             "tags": meta.tags,
             "folder": folder,
@@ -1212,6 +1356,7 @@ fn family_payload(family: &RawFamily, root: &Path) -> IconFamily {
         tags: family.tags.clone(),
         folder: family.folder.clone(),
         date: family.date.clone(),
+        trademark: family.trademark,
         featured_path: if featured.is_file() {
             featured.display().to_string()
         } else {
@@ -1256,7 +1401,8 @@ fn build_grid(families: &[RawFamily], root: &Path, mode: &str) -> Vec<GridTile> 
     for family in families {
         let hits = variant_tiles(family, root, |name| classify(name) == mode);
         if hits.is_empty() {
-            if let Some(tile) = featured_tile(family, root) {
+            if let Some(mut tile) = featured_tile(family, root) {
+                tile.is_fallback = true;
                 fallback.push(tile);
             }
         } else {
@@ -1272,6 +1418,7 @@ fn featured_tile(family: &RawFamily, root: &Path) -> Option<GridTile> {
     path.is_file().then(|| GridTile {
         family_id: family.id.clone(),
         path: path.display().to_string(),
+        is_fallback: false,
     })
 }
 
@@ -1285,6 +1432,7 @@ fn variant_tiles(family: &RawFamily, root: &Path, keep: impl Fn(&str) -> bool) -
             path.is_file().then(|| GridTile {
                 family_id: family.id.clone(),
                 path: path.display().to_string(),
+                is_fallback: false,
             })
         })
         .collect()
@@ -1393,7 +1541,7 @@ fn join_repo(root: &Path, folder: &str, file: &str) -> PathBuf {
 }
 
 fn resolve_icons_root(path: &Path) -> Result<PathBuf> {
-    let root = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let root = plain_path(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()));
     if !root.is_dir() {
         anyhow::bail!("Not a folder: {}", root.display());
     }
@@ -1434,7 +1582,7 @@ fn resolve_startup(project_root: &Path) -> Option<PathBuf> {
 
 fn last_folder(project_root: &Path) -> Option<PathBuf> {
     let raw = temp_string(project_root, "vector_icons_last_folder", "");
-    let path = PathBuf::from(raw);
+    let path = plain_path(Path::new(&raw));
     path.is_dir().then_some(path)
 }
 
@@ -1460,6 +1608,7 @@ fn remember_folder(project_root: &Path, root: &Path) {
 }
 
 fn recent_folders(project_root: &Path) -> Vec<String> {
+    let mut seen = HashSet::new();
     temp_config(project_root)
         .and_then(|config| config.get("vector_icons_recent_folders").cloned())
         .and_then(|value| value.as_array().cloned())
@@ -1467,7 +1616,8 @@ fn recent_folders(project_root: &Path) -> Vec<String> {
             items
                 .iter()
                 .filter_map(Value::as_str)
-                .map(ToOwned::to_owned)
+                .map(|item| slash_path(Path::new(item)))
+                .filter(|item| seen.insert(item.clone()))
                 .collect()
         })
         .unwrap_or_default()
@@ -1560,6 +1710,7 @@ fn empty_snapshot(project_root: &Path, message: &str) -> IconsSnapshot {
             .map(|(id, label)| ViewMode {
                 id: (*id).into(),
                 label: (*label).into(),
+                example: String::new(),
             })
             .collect(),
         ..IconsSnapshot::default()
@@ -1874,10 +2025,64 @@ fn replace_list(block: &mut Vec<String>, key: &str, values: &[String]) {
 }
 
 fn folder_key(path: &Path) -> String {
-    path.canonicalize()
-        .unwrap_or_else(|_| path.to_path_buf())
-        .to_string_lossy()
-        .replace('\\', "/")
+    slash_path(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
+}
+
+/// Windows path without the `\\?\` prefix that `canonicalize` adds.
+///
+/// Python stores plain paths in the same config, so a prefixed path would look
+/// like another folder there.
+fn plain_path(path: &Path) -> PathBuf {
+    if !cfg!(windows) {
+        return path.to_path_buf();
+    }
+    let text = path.to_string_lossy().replace('/', "\\");
+    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{share}"));
+    }
+    PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+}
+
+/// Config form of a folder path: no verbatim prefix, forward slashes.
+fn slash_path(path: &Path) -> String {
+    plain_path(path).to_string_lossy().replace('\\', "/")
+}
+
+/// Move per-folder settings saved under `//?/D:/…` to the plain folder key.
+fn drop_verbatim_folder_keys(project_root: &Path) {
+    for name in [
+        "vector_icons_icon_sizes",
+        "vector_icons_last_icons",
+        "vector_icons_favorites",
+    ] {
+        let map = temp_object(project_root, name);
+        if let Some(cleaned) = without_verbatim_keys(map) {
+            let _ = harrix_rslib::dev::config_update_value(
+                name,
+                Value::Object(cleaned),
+                &config_path(project_root),
+                true,
+            );
+        }
+    }
+}
+
+/// Map with plain folder keys, or `None` when nothing has to change.
+///
+/// A prefixed entry wins: it was written by the last run of this app.
+fn without_verbatim_keys(
+    map: serde_json::Map<String, Value>,
+) -> Option<serde_json::Map<String, Value>> {
+    let (prefixed, mut plain): (serde_json::Map<_, _>, serde_json::Map<_, _>) = map
+        .into_iter()
+        .partition(|(key, _)| key.starts_with("//?/"));
+    if prefixed.is_empty() {
+        return None;
+    }
+    for (key, value) in prefixed {
+        plain.insert(slash_path(Path::new(&key)), value);
+    }
+    Some(plain)
 }
 
 fn string_list(value: Option<&Value>) -> Vec<String> {
@@ -1895,8 +2100,12 @@ fn string_list(value: Option<&Value>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{family_matches_meta, parse_keywords_text};
-    use crate::icons_model::IconFamily;
+    use super::{
+        family_matches_meta, folder_matches, folder_prefixes, meta_counts, parse_keywords_text,
+        without_verbatim_keys,
+    };
+    use crate::icons_model::{meta_key, IconFamily};
+    use serde_json::json;
 
     #[test]
     fn keywords_drop_fences_and_duplicates() {
@@ -1918,5 +2127,50 @@ mod tests {
         assert!(family_matches_meta(&family, "date", "2024-01-02"));
         assert!(family_matches_meta(&family, "category", "objects"));
         assert!(!family_matches_meta(&family, "tag", "car"));
+    }
+
+    #[test]
+    fn folder_filter_stops_at_the_folder_name() {
+        assert!(folder_matches(
+            "icons/fiction/fiction__ufo",
+            "icons/fiction"
+        ));
+        assert!(folder_matches("icons/fiction", "icons/fiction"));
+        assert!(!folder_matches(
+            "icons/fiction_robot/fiction_robot__marvin",
+            "icons/fiction"
+        ));
+    }
+
+    #[test]
+    fn folder_tree_omits_icon_folders_in_note_repositories() {
+        let folders = ["icons/flag/flag__russia", "icons/building/building__house"];
+        assert_eq!(
+            folder_prefixes(folders.into_iter(), true),
+            ["icons", "icons/building", "icons/flag"]
+        );
+        assert_eq!(
+            folder_prefixes(["b-x", "b/c", "b"].into_iter(), false),
+            ["b", "b/c", "b-x"]
+        );
+    }
+
+    #[test]
+    fn meta_counts_ignore_case_and_repeats_in_one_icon() {
+        let family = |tags: &[&str]| IconFamily {
+            tags: tags.iter().map(|tag| (*tag).to_string()).collect(),
+            ..IconFamily::default()
+        };
+        let counts = meta_counts(&[family(&["House", "house"]), family(&["house"])]);
+        assert_eq!(counts.get(&meta_key("tag", "HOUSE")), Some(&2));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn verbatim_folder_keys_move_to_plain_ones() {
+        let map = json!({"D:/icons": 160, "//?/D:/icons": 176, "D:/other": 64});
+        let cleaned = without_verbatim_keys(map.as_object().cloned().unwrap()).unwrap();
+        assert_eq!(json!(cleaned), json!({"D:/icons": 176, "D:/other": 64}));
+        assert!(without_verbatim_keys(cleaned).is_none());
     }
 }

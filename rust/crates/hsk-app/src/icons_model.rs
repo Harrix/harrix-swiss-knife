@@ -1,5 +1,7 @@
 //! Vector Icons catalog snapshot for the GPUI browser.
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -36,6 +38,12 @@ pub struct IconsSnapshot {
     pub families: Vec<IconFamily>,
     #[serde(default)]
     pub grid: Vec<GridTile>,
+    /// Sidebar category → icon file shown next to its name.
+    #[serde(default)]
+    pub category_icons: HashMap<String, String>,
+    /// Families per date, category, or tag, keyed by [`meta_key`].
+    #[serde(default)]
+    pub meta_counts: HashMap<String, usize>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -44,6 +52,9 @@ pub struct ViewMode {
     pub id: String,
     #[serde(default)]
     pub label: String,
+    /// Example icon file for the View list.
+    #[serde(default)]
+    pub example: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -60,6 +71,8 @@ pub struct IconFamily {
     pub folder: String,
     #[serde(default)]
     pub date: String,
+    #[serde(default)]
+    pub trademark: bool,
     #[serde(default)]
     pub featured_path: String,
     #[serde(default)]
@@ -82,6 +95,14 @@ pub struct GridTile {
     pub family_id: String,
     #[serde(default)]
     pub path: String,
+    /// The family has no variant for the current View.
+    #[serde(default)]
+    pub is_fallback: bool,
+}
+
+/// Lookup key for [`IconsSnapshot::meta_counts`].
+pub fn meta_key(kind: &str, value: &str) -> String {
+    format!("{kind}:{}", value.trim().to_lowercase())
 }
 
 fn default_icon_size() -> u32 {
@@ -97,6 +118,14 @@ fn default_sort() -> String {
 impl IconsSnapshot {
     pub fn family(&self, id: &str) -> Option<&IconFamily> {
         self.families.iter().find(|f| f.id == id)
+    }
+
+    /// How many families share a date, category, or tag.
+    pub fn meta_count(&self, kind: &str, value: &str) -> usize {
+        self.meta_counts
+            .get(&meta_key(kind, value))
+            .copied()
+            .unwrap_or(0)
     }
 
     pub fn is_favorite(&self, id: &str) -> bool {
