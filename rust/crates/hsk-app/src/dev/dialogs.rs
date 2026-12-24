@@ -193,6 +193,34 @@ impl ChecksView {
                     })),
             );
         }
+        let select_row = h_flex()
+            .gap_2()
+            .child(
+                Button::new("dev-select-all")
+                    .icon(LucideIcon::ListChecks)
+                    .label("Select All")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        for item in &mut this.items {
+                            if !item.disabled {
+                                item.checked = true;
+                            }
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("dev-deselect-all")
+                    .icon(LucideIcon::ListX)
+                    .label("Deselect All")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        for item in &mut this.items {
+                            if !item.disabled {
+                                item.checked = false;
+                            }
+                        }
+                        cx.notify();
+                    })),
+            );
         let mut preset_row = h_flex().gap_2();
         for (index, (label, labels)) in self.presets.iter().enumerate() {
             let labels = labels.clone();
@@ -217,6 +245,7 @@ impl ChecksView {
                 .p_3()
                 .gap_2()
                 .child(div().text_sm().child(self.prompt.clone()))
+                .child(select_row)
                 .when(!self.presets.is_empty(), |el| el.child(preset_row))
                 .child(body)
                 .child(footer(self.tx.clone(), DialogResult::Checks(flags))),

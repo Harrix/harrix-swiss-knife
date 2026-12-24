@@ -587,12 +587,37 @@ impl IconsView {
         cx.notify();
     }
 
+    fn optimize_selected_svg(&mut self, cx: &mut Context<Self>) {
+        let Some(family) = self.selected_family().cloned() else {
+            self.status = "Select an icon to optimize".into();
+            cx.notify();
+            return;
+        };
+        let root = Path::new(&self.snap.root);
+        let mut paths = Vec::new();
+        if !family.featured_path.is_empty() {
+            paths.push(resolve_icon_path(root, &family.featured_path));
+        }
+        for variant in &family.variants {
+            if !variant.path.is_empty() {
+                paths.push(resolve_icon_path(root, &variant.path));
+            }
+        }
+        let report = crate::icons_jobs::optimize_svg_files_in_place(&paths);
+        self.status = report.lines().last().unwrap_or("Optimized SVG").to_string();
+        cx.notify();
+    }
+
     fn edit_selected_meta(&mut self, cx: &mut Context<Self>) {
         let Some(family) = self.selected_family().cloned() else {
             return;
         };
         let dark = self.dark;
         let view = cx.entity();
+        let meta = self
+            .project_root(cx)
+            .and_then(|root| crate::icons_catalog::family_note_meta(&root, &family.id).ok())
+            .unwrap_or_default();
         crate::finance::catalog::prompt_fields(
             cx,
             dark,
@@ -605,6 +630,13 @@ impl IconsView {
                     family.categories.first().cloned().unwrap_or_default(),
                 ),
                 ("Tags", family.tags.join(", ")),
+                ("Author", meta.author.clone()),
+                ("Author email", meta.author_email.clone()),
+                ("License", meta.license.clone()),
+                ("License URL", meta.license_url.clone()),
+                ("Permalink", meta.permalink.clone()),
+                ("Permalink source", meta.permalink_source.clone()),
+                ("Lang", meta.lang.clone()),
             ],
             move |cx, values| {
                 let tags = values
@@ -617,17 +649,27 @@ impl IconsView {
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default();
+                let extra = crate::icons_catalog::FamilyNoteMeta {
+                    author: values.get(4).cloned().unwrap_or_default(),
+                    author_email: values.get(5).cloned().unwrap_or_default(),
+                    license: values.get(6).cloned().unwrap_or_default(),
+                    license_url: values.get(7).cloned().unwrap_or_default(),
+                    permalink: values.get(8).cloned().unwrap_or_default(),
+                    permalink_source: values.get(9).cloned().unwrap_or_default(),
+                    lang: values.get(10).cloned().unwrap_or_default(),
+                };
                 let _ = view.update(cx, |this, cx| {
                     let Some(root) = this.project_root(cx) else {
                         return;
                     };
-                    match crate::icons_catalog::update_family_meta(
+                    match crate::icons_catalog::update_family_note_meta(
                         &root,
                         &family.id,
                         values.first().map(String::as_str).unwrap_or(""),
                         values.get(1).map(String::as_str).unwrap_or(""),
                         values.get(2).map(String::as_str).unwrap_or(""),
                         &tags,
+                        Some(&extra),
                     ) {
                         Ok(snap) => {
                             this.apply_snap(snap, cx);
@@ -1777,6 +1819,20 @@ impl IconsView {
                                 let _ = view.update(cx, |this, cx| {
                                     this.selected = Some(menu_id.clone());
                                     this.open_details(&menu_id, cx);
+                                });
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Optimize SVG")
+                        .icon(crate::app_menu::menu_icon(LucideIcon::Sparkles))
+                        .on_click({
+                            let view = view.clone();
+                            let menu_id = menu_id.clone();
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.selected = Some(menu_id.clone());
+                                    this.optimize_selected_svg(cx);
                                 });
                             }
                         }),
@@ -3223,4 +3279,13 @@ fn thumbs_cache_stats() -> String {
         "Cache folder: {}\nPNG files: {png_files}\nTotal size: {total_bytes} bytes\nMeta entries: {meta_entries}\nThumb size: 160 px\nFormat version: 6",
         dir.display()
     )
+}
+
+fn resolve_icon_path(root: &Path, path: &str) -> PathBuf {
+    let candidate = PathBuf::from(path);
+    if candidate.is_absolute() {
+        candidate
+    } else {
+        root.join(candidate)
+    }
 }

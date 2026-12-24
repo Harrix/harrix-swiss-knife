@@ -101,7 +101,8 @@ impl ChartMetric {
     fn unit(self) -> &'static str {
         match self {
             Self::Calories | Self::Heatmap | Self::CompareLast | Self::CompareSame => "kcal",
-            Self::FoodWeight | Self::Drinks => "kg",
+            Self::FoodWeight => "kg",
+            Self::Drinks => "L",
             Self::Protein | Self::Fat | Self::Carb => "g",
         }
     }
@@ -2285,6 +2286,33 @@ impl FoodView {
                             move |this, window, cx| this.filter_selected_date(window, cx),
                         ))
                         .item(crate::app_menu::view_item(
+                            "Set this date in main field",
+                            LucideIcon::Calendar,
+                            view.clone(),
+                            {
+                                let day = day.clone();
+                                move |this, window, cx| this.set_form_date(&day, 0, window, cx)
+                            },
+                        ))
+                        .item(crate::app_menu::view_item(
+                            "Set this date − 1 day",
+                            LucideIcon::Calendar,
+                            view.clone(),
+                            {
+                                let day = day.clone();
+                                move |this, window, cx| this.set_form_date(&day, -1, window, cx)
+                            },
+                        ))
+                        .item(crate::app_menu::view_item(
+                            "Set this date + 1 day",
+                            LucideIcon::Calendar,
+                            view.clone(),
+                            {
+                                let day = day.clone();
+                                move |this, window, cx| this.set_form_date(&day, 1, window, cx)
+                            },
+                        ))
+                        .item(crate::app_menu::view_item(
                             "I ate half",
                             LucideIcon::Utensils,
                             view.clone(),
@@ -2478,22 +2506,45 @@ impl FoodView {
                 .child(div().w(px(72.)).child("Calories"))
                 .child(div().w(px(48.)).child("P"))
                 .child(div().w(px(48.)).child("F"))
-                .child(div().w(px(48.)).child("C")),
+                .child(div().w(px(48.)).child("C"))
+                .child(div().w(px(48.)).child("Fi"))
+                .child(div().w(px(64.)).child("kcal"))
+                .child(div().flex_1().child("Notes")),
         );
         for day in &self.stats {
             let analysis = self.macros.get(&day.date);
-            let (p_text, f_text, c_text, p_fill, f_fill, c_fill) = if let Some(row) = analysis {
-                (
-                    format!("{:.1}", row.protein_g),
-                    format!("{:.1}", row.fat_g),
-                    format!("{:.1}", row.carb_g),
-                    macro_fill(row.protein_g, row.norm_protein_g),
-                    macro_fill(row.fat_g, row.norm_fat_g),
-                    macro_fill(row.carb_g, row.norm_carb_g),
-                )
-            } else {
-                ("—".into(), "—".into(), "—".into(), None, None, None)
-            };
+            let (p_text, f_text, c_text, fi_text, kcal_text, notes_text, p_fill, f_fill, c_fill) =
+                if let Some(row) = analysis {
+                    (
+                        format!("{:.1}", row.protein_g),
+                        format!("{:.1}", row.fat_g),
+                        format!("{:.1}", row.carb_g),
+                        row.fiber_g
+                            .map(|value| format!("{value:.1}"))
+                            .unwrap_or_else(|| "—".into()),
+                        format!("{:.0}", row.kcal),
+                        if row.notes.trim().is_empty() {
+                            "—".into()
+                        } else {
+                            row.notes.clone()
+                        },
+                        macro_fill(row.protein_g, row.norm_protein_g),
+                        macro_fill(row.fat_g, row.norm_fat_g),
+                        macro_fill(row.carb_g, row.norm_carb_g),
+                    )
+                } else {
+                    (
+                        "—".into(),
+                        "—".into(),
+                        "—".into(),
+                        "—".into(),
+                        "—".into(),
+                        "—".into(),
+                        None,
+                        None,
+                        None,
+                    )
+                };
             let stats_day = day.date.clone();
             let stats_label = day_macros_menu_label(self.macros_status(&day.date));
             let stats_days: Vec<String> = self.stats.iter().map(|row| row.date.clone()).collect();
@@ -2616,7 +2667,16 @@ impl FoodView {
                             cell = cell.rounded_sm().bg(fill);
                         }
                         cell
-                    }),
+                    })
+                    .child(div().w(px(48.)).child(fi_text))
+                    .child(div().w(px(64.)).child(kcal_text))
+                    .child(
+                        div()
+                            .flex_1()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(notes_text),
+                    ),
             );
         }
 
@@ -5167,6 +5227,23 @@ impl FoodView {
             input.set_value(name, window, cx);
         });
         self.reload_log(cx);
+        cx.notify();
+    }
+
+    fn set_form_date(
+        &mut self,
+        day: &str,
+        delta: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(date) = CivilDate::parse(day).map(|value| value.add_days(delta)) else {
+            return;
+        };
+        self.entry_date = date;
+        self.date_input.update(cx, |input, cx| {
+            input.set_value(date.format(), window, cx);
+        });
         cx.notify();
     }
 

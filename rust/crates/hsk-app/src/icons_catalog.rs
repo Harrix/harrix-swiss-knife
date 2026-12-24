@@ -1652,6 +1652,39 @@ pub fn parse_keywords_text(text: &str) -> Vec<String> {
     out
 }
 
+/// Extra YAML fields shown on the icon edit form.
+#[derive(Clone, Debug, Default)]
+pub struct FamilyNoteMeta {
+    pub author: String,
+    pub author_email: String,
+    pub license: String,
+    pub license_url: String,
+    pub permalink: String,
+    pub permalink_source: String,
+    pub lang: String,
+}
+
+/// Read YAML metadata for one note-family icon.
+pub fn family_note_meta(project_root: &Path, family_id: &str) -> Result<FamilyNoteMeta> {
+    let root = last_folder(project_root).context("No icons folder open")?;
+    let snap = snapshot(project_root, &root)?;
+    let family = snap
+        .family(family_id)
+        .with_context(|| format!("Icon `{family_id}` was not found"))?;
+    let md_path = root.join(&family.folder).join(format!("{family_id}.md"));
+    let text = std::fs::read_to_string(&md_path)
+        .with_context(|| format!("Failed to read {}", md_path.display()))?;
+    Ok(FamilyNoteMeta {
+        author: yaml_scalar(&text, "author"),
+        author_email: yaml_scalar(&text, "author-email"),
+        license: yaml_scalar(&text, "license"),
+        license_url: yaml_scalar(&text, "license-url"),
+        permalink: yaml_scalar(&text, "permalink"),
+        permalink_source: yaml_scalar(&text, "permalink-source"),
+        lang: yaml_scalar(&text, "lang"),
+    })
+}
+
 /// Rewrite note title, date, category, and tags, then rebuild the catalog.
 pub fn update_family_meta(
     project_root: &Path,
@@ -1660,6 +1693,19 @@ pub fn update_family_meta(
     date: &str,
     category: &str,
     tags: &[String],
+) -> Result<IconsSnapshot> {
+    update_family_note_meta(project_root, family_id, title, date, category, tags, None)
+}
+
+/// Rewrite note metadata, including author, license, and permalinks.
+pub fn update_family_note_meta(
+    project_root: &Path,
+    family_id: &str,
+    title: &str,
+    date: &str,
+    category: &str,
+    tags: &[String],
+    extra: Option<&FamilyNoteMeta>,
 ) -> Result<IconsSnapshot> {
     let root = last_folder(project_root).context("No icons folder open")?;
     if !is_note_repo(&root) {
@@ -1683,7 +1729,7 @@ pub fn update_family_meta(
     if dest != note_dir && dest.exists() {
         anyhow::bail!("Destination already exists: {}", dest.display());
     }
-    let rewritten = rewrite_note_fields(&text, title.trim(), date.trim(), category, tags);
+    let rewritten = rewrite_note_fields(&text, title.trim(), date.trim(), category, tags, extra);
     std::fs::write(&md_path, rewritten)
         .with_context(|| format!("Failed to write {}", md_path.display()))?;
     if dest != note_dir {
@@ -1718,12 +1764,30 @@ pub fn update_family_tags(
     )
 }
 
+fn yaml_scalar(text: &str, key: &str) -> String {
+    let prefix = format!("{key}:");
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == "---" {
+            continue;
+        }
+        if trimmed.starts_with('#') {
+            break;
+        }
+        if let Some(value) = trimmed.strip_prefix(&prefix) {
+            return value.trim().trim_matches('"').to_string();
+        }
+    }
+    String::new()
+}
+
 fn rewrite_note_fields(
     text: &str,
     title: &str,
     date: &str,
     category: &str,
     tags: &[String],
+    extra: Option<&FamilyNoteMeta>,
 ) -> String {
     let mut lines: Vec<String> = text.lines().map(ToOwned::to_owned).collect();
     if let Some(index) = lines.iter().position(|line| line.starts_with("# ")) {
@@ -1752,6 +1816,19 @@ fn rewrite_note_fields(
     };
     replace_list(&mut block, "categories", &categories);
     replace_list(&mut block, "tags", tags);
+    if let Some(extra) = extra {
+        replace_scalar(&mut block, "author", extra.author.trim());
+        replace_scalar(&mut block, "author-email", extra.author_email.trim());
+        replace_scalar(&mut block, "license", extra.license.trim());
+        replace_scalar(&mut block, "license-url", extra.license_url.trim());
+        replace_scalar(&mut block, "permalink", extra.permalink.trim());
+        replace_scalar(
+            &mut block,
+            "permalink-source",
+            extra.permalink_source.trim(),
+        );
+        replace_scalar(&mut block, "lang", extra.lang.trim());
+    }
     lines.splice(start + 1..end, block);
     let mut out = lines.join("\n");
     if !out.ends_with('\n') {

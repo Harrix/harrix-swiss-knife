@@ -2595,6 +2595,33 @@ impl FitnessView {
                     ))
                     .separator()
                     .item(crate::app_menu::view_item(
+                        "Set this date in main field",
+                        LucideIcon::Calendar,
+                        view.clone(),
+                        {
+                            let date = date.clone();
+                            move |this, window, cx| this.set_form_date(&date, 0, window, cx)
+                        },
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Set this date − 1 day",
+                        LucideIcon::Calendar,
+                        view.clone(),
+                        {
+                            let date = date.clone();
+                            move |this, window, cx| this.set_form_date(&date, -1, window, cx)
+                        },
+                    ))
+                    .item(crate::app_menu::view_item(
+                        "Set this date + 1 day",
+                        LucideIcon::Calendar,
+                        view.clone(),
+                        {
+                            let date = date.clone();
+                            move |this, window, cx| this.set_form_date(&date, 1, window, cx)
+                        },
+                    ))
+                    .item(crate::app_menu::view_item(
                         "Change date",
                         LucideIcon::CalendarDays,
                         view.clone(),
@@ -4180,6 +4207,20 @@ impl FitnessView {
                                     let _ = view.update(cx, |this, cx| {
                                         this.selected_exercise = Some(edit_name.clone());
                                         this.edit_selected_exercise(cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Add dumbbell weights")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Dumbbell))
+                            .on_click({
+                                let view = view.clone();
+                                let edit_name = edit_name.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.selected_exercise = Some(edit_name.clone());
+                                        this.add_dumbbell_weights_to_selected(cx);
                                     });
                                 }
                             }),
@@ -6077,6 +6118,64 @@ impl FitnessView {
         self.reload_all(window, cx);
     }
 
+    fn countdown_seconds(&self) -> i32 {
+        crate::config::load_app_config(&self.project_root)
+            .and_then(|config| {
+                config
+                    .get("apps")
+                    .and_then(|apps| apps.get("fitness_lightbox_countdown_seconds"))
+                    .and_then(|value| value.as_i64())
+            })
+            .unwrap_or(5)
+            .clamp(0, 30) as i32
+    }
+
+    fn set_form_date(
+        &mut self,
+        day: &str,
+        delta: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(date) =
+            CivilDate::parse(day.get(..10).unwrap_or(day)).map(|value| value.add_days(delta))
+        else {
+            return;
+        };
+        self.entry_date = date;
+        self.date_input.update(cx, |input, cx| {
+            input.set_value(date.format(), window, cx);
+        });
+        cx.notify();
+    }
+
+    fn add_dumbbell_weights_to_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(name) = self.selected_exercise.clone() else {
+            self.status = "Select an exercise".into();
+            cx.notify();
+            return;
+        };
+        let Some(exercise) = self
+            .exercises
+            .iter()
+            .find(|item| item.name == name)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        match db.add_dumbbell_types_for(exercise.id) {
+            Ok(0) => self.status = format!("No dumbbell weights added for {}", exercise.name),
+            Ok(count) => {
+                self.status = format!("Added {count} dumbbell weights to {}", exercise.name)
+            }
+            Err(err) => self.status = format!("Dumbbell weights failed: {err}"),
+        }
+        cx.notify();
+    }
+
     fn sync_dumbbells(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(db) = self.db.as_ref() else {
             crate::app_menu::show_text_dialog(
@@ -6553,8 +6652,9 @@ impl FitnessView {
             });
             self.timer_target = None;
         }
+        self.apply_exercise(&name, window, cx);
         self.timer_phase = TimerPhase::Idle;
-        self.timer_seconds = 3;
+        self.timer_seconds = self.countdown_seconds();
         self.lightbox = Some(name);
         self.ensure_timer_loop(cx);
         cx.notify();
@@ -6615,8 +6715,14 @@ impl FitnessView {
     fn toggle_lightbox_timer(&mut self, cx: &mut Context<Self>) {
         match self.timer_phase {
             TimerPhase::Idle | TimerPhase::Finished => {
-                self.timer_phase = TimerPhase::Countdown;
-                self.timer_seconds = 3;
+                let seconds = self.countdown_seconds();
+                if seconds <= 0 {
+                    self.timer_phase = TimerPhase::Running;
+                    self.timer_seconds = 0;
+                } else {
+                    self.timer_phase = TimerPhase::Countdown;
+                    self.timer_seconds = seconds;
+                }
             }
             TimerPhase::Countdown | TimerPhase::Running => {
                 self.timer_phase = TimerPhase::Paused;
@@ -7491,9 +7597,16 @@ impl FitnessView {
                                                         .icon(LucideIcon::Play)
                                                         .label("Start")
                                                         .on_click(cx.listener(|this, _, _, cx| {
-                                                            this.timer_phase =
-                                                                TimerPhase::Countdown;
-                                                            this.timer_seconds = 3;
+                                                            let seconds = this.countdown_seconds();
+                                                            if seconds <= 0 {
+                                                                this.timer_phase =
+                                                                    TimerPhase::Running;
+                                                                this.timer_seconds = 0;
+                                                            } else {
+                                                                this.timer_phase =
+                                                                    TimerPhase::Countdown;
+                                                                this.timer_seconds = seconds;
+                                                            }
                                                             this.ensure_timer_loop(cx);
                                                             cx.notify();
                                                         })),
@@ -7533,11 +7646,13 @@ impl FitnessView {
                                                         .label("Restart")
                                                         .on_click(cx.listener(|this, _, _, cx| {
                                                             this.timer_phase = TimerPhase::Idle;
-                                                            this.timer_seconds = 3;
+                                                            this.timer_seconds =
+                                                                this.countdown_seconds();
                                                             cx.notify();
                                                         })),
                                                 ),
                                         )
+                                        .child(div().flex_1().child(Select::new(&self.type_select)))
                                         .when(!seconds_mode, |col| {
                                             col.child(Input::new(&self.lightbox_value)).child(
                                                 div()

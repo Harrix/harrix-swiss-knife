@@ -96,6 +96,7 @@ fn finish_create(
         beginning.as_deref(),
     ) {
         Ok(path) => {
+            remember_note_folder(&project_root, &path);
             open_editor(&project_root, &path);
             crate::text_result::show_text(cx, dark, &title, &format!("Created {}", path.display()));
         }
@@ -164,6 +165,9 @@ fn create_note(
     if title == "New Marp presentation" {
         text = inject_key(&text, "type", "marp");
         text = inject_key(&text, "marp", "true");
+        text = inject_key(&text, "theme", "default");
+        text = inject_key(&text, "paginate", "true");
+        text = inject_key(&text, "size", "16:9");
         text.push_str(&format!("\n# {stem}\n\n\n---\n\n"));
     } else if title == "New Jupyter notebook" {
         text = inject_key(&text, "type", "jupyter");
@@ -179,7 +183,7 @@ fn create_note(
         let files = path.parent().unwrap_or(parent).join("files");
         let _ = std::fs::create_dir_all(&files);
         let notebook = format!(
-            "{{\n  \"nbformat\": 4,\n  \"nbformat_minor\": 5,\n  \"metadata\": {{}},\n  \"cells\": [{{\"cell_type\": \"markdown\", \"metadata\": {{}}, \"source\": [\"# {stem}\\n\"]}}]\n}}\n"
+            "{{\n  \"nbformat\": 4,\n  \"nbformat_minor\": 5,\n  \"metadata\": {{\n    \"kernelspec\": {{\n      \"display_name\": \"Python 3\",\n      \"language\": \"python\",\n      \"name\": \"python3\"\n    }},\n    \"language_info\": {{\"name\": \"python\"}}\n  }},\n  \"cells\": [{{\"cell_type\": \"markdown\", \"metadata\": {{}}, \"source\": [\"# {stem}\\n\"]}}]\n}}\n"
         );
         let _ = std::fs::write(files.join(format!("{filename}.ipynb")), notebook);
     }
@@ -271,6 +275,31 @@ fn create_from_template(
     Ok(harrix_rslib::md::add_note(parent, &stem, &text, with_images).1)
 }
 
+fn last_note_folder(project_root: &Path) -> Option<PathBuf> {
+    let path = project_root.join("config").join("config.json");
+    harrix_rslib::dev::config_load(&path, true, false)
+        .ok()
+        .and_then(|config| {
+            config
+                .get("path_last_note_folder")
+                .and_then(Value::as_str)
+                .map(PathBuf::from)
+        })
+}
+
+fn remember_note_folder(project_root: &Path, note_path: &Path) {
+    let Some(parent) = note_path.parent() else {
+        return;
+    };
+    let config_path = project_root.join("config").join("config.json");
+    let _ = harrix_rslib::dev::config_update_value(
+        "path_last_note_folder",
+        serde_json::json!(parent.to_string_lossy().replace('\\', "/")),
+        &config_path,
+        true,
+    );
+}
+
 fn default_folder(project_root: &Path, title: &str) -> PathBuf {
     if let Some(config) = crate::config::load_app_config(project_root) {
         if let Some(target) = config
@@ -286,10 +315,14 @@ fn default_folder(project_root: &Path, title: &str) -> PathBuf {
                 return PathBuf::from(path);
             }
         }
-        if let Some(path) = config.get("path_last_note_folder").and_then(Value::as_str) {
-            let folder = PathBuf::from(path);
-            if folder.is_dir() {
-                return folder;
+        if let Some(path) = last_note_folder(project_root).or_else(|| {
+            config
+                .get("path_last_note_folder")
+                .and_then(Value::as_str)
+                .map(PathBuf::from)
+        }) {
+            if path.is_dir() {
+                return path;
             }
         }
         if let Some(path) = config.get("path_notes").and_then(Value::as_str) {

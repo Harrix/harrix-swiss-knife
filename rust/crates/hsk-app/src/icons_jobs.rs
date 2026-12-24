@@ -321,7 +321,7 @@ fn delete_g_md_into(dir: &Path) {
     }
 }
 
-fn optimize_svg_files_in_place(paths: &[PathBuf]) -> String {
+pub(crate) fn optimize_svg_files_in_place(paths: &[PathBuf]) -> String {
     let mut unique = Vec::new();
     let mut seen = HashSet::new();
     for path in paths {

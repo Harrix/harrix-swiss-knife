@@ -87,11 +87,16 @@ fn wait_browsers_then_apply(cx: &mut App, dark: bool, plan: SyncPlan) {
 
 fn apply_and_show(cx: &mut App, dark: bool, mut plan: SyncPlan) {
     match apply_plan(&mut plan) {
-        Ok(_) => show_now(
+        Ok(_) => crate::text_result::show_result(
             cx,
             dark,
             "Sync Chrome and Yandex bookmarks",
-            format_report(&plan, true),
+            &format_report(&plan, true),
+            plan.backup_path.as_ref().and_then(|path| {
+                path.parent()
+                    .map(Path::to_path_buf)
+                    .or_else(|| Some(path.clone()))
+            }),
         ),
         Err(err) => show_now(
             cx,

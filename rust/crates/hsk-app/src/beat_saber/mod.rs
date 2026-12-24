@@ -414,6 +414,9 @@ impl BeatSaberView {
     }
 
     fn reload_all(&mut self) {
+        if let Some(config) = crate::config::load_app_config(&self.project_root) {
+            self.clear_goal = clear_goal_from_config(&config);
+        }
         self.summary = self.db.summary_stats(&self.clear_goal);
         let (cached, total) = song_cover_stats(&self.db);
         self.cover_cached = cached;

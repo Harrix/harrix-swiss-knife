@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::markdown_template::{self, TemplateField};
+use crate::soft_calendar::{CivilDate, SoftCalendarModel, WEEKDAYS};
 
 enum FieldEditor {
     Line(Entity<InputState>),
@@ -26,8 +27,12 @@ struct FormView {
     dark: bool,
     fields: Vec<TemplateField>,
     editors: Vec<FieldEditor>,
+    links: Vec<(String, String)>,
     status: String,
     pending: Option<HashMap<String, String>>,
+    pending_text: Vec<(usize, String)>,
+    open_date: Option<usize>,
+    calendar: SoftCalendarModel,
     tx: mpsc::Sender<Option<HashMap<String, String>>>,
 }
 
@@ -35,6 +40,13 @@ impl Render for FormView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(values) = self.pending.take() {
             self.apply_values(&values, window, cx);
+        }
+        for (index, value) in self.pending_text.drain(..) {
+            if let Some(FieldEditor::Line(input)) = self.editors.get(index) {
+                input.update(cx, |state, cx| {
+                    state.set_value(value, window, cx);
+                });
+            }
         }
         let content = self.render_body(window, cx);
         crate::identity_menu::attach(window, cx, content)
@@ -44,6 +56,19 @@ impl Render for FormView {
 impl FormView {
     fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut rows = v_flex().gap_2().p_3();
+        if !self.links.is_empty() {
+            let mut links = h_flex().gap_1().flex_wrap();
+            for (link_index, (label, url)) in self.links.iter().enumerate() {
+                let url = url.clone();
+                links = links.child(
+                    Button::new(("tpl-link", link_index))
+                        .icon(LucideIcon::ExternalLink)
+                        .label(label.clone())
+                        .on_click(move |_, _, _| open_url(&url)),
+                );
+            }
+            rows = rows.child(links);
+        }
         for (index, field) in self.fields.iter().enumerate() {
             let label = if field.options.is_empty() {
                 field.name.clone()
@@ -52,7 +77,104 @@ impl FormView {
             };
             rows = rows.child(div().text_sm().child(label));
             rows = match &self.editors[index] {
-                FieldEditor::Line(input) => rows.child(Input::new(input)),
+                FieldEditor::Line(input) => {
+                    let mut row = h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(div().flex_1().child(Input::new(input)));
+                    if matches!(
+                        field.field_type.as_str(),
+                        "image" | "images" | "file" | "files"
+                    ) {
+                        let images_only = matches!(field.field_type.as_str(), "image" | "images");
+                        row = row.child(
+                            Button::new(("tpl-pick", index))
+                                .icon(LucideIcon::FolderOpen)
+                                .label("Choose")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.pick_paths(index, images_only, cx);
+                                })),
+                        );
+                    }
+                    if field.field_type == "date" {
+                        row = row
+                            .child(
+                                Button::new(("tpl-yesterday", index))
+                                    .label("Yesterday")
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.set_date(
+                                            index,
+                                            CivilDate::today().add_days(-1),
+                                            window,
+                                            cx,
+                                        );
+                                    })),
+                            )
+                            .child(Button::new(("tpl-today", index)).label("Today").on_click(
+                                cx.listener(move |this, _, window, cx| {
+                                    this.set_date(index, CivilDate::today(), window, cx);
+                                }),
+                            ))
+                            .child(
+                                Button::new(("tpl-cal", index))
+                                    .icon(LucideIcon::Calendar)
+                                    .label("Calendar")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toggle_calendar(index, cx);
+                                    })),
+                            );
+                    }
+                    if field.field_type == "url" {
+                        row = row.child(
+                            Button::new(("tpl-open-url", index))
+                                .icon(LucideIcon::ExternalLink)
+                                .label("Open")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.open_field_url(index, cx);
+                                })),
+                        );
+                    }
+                    if field.field_type == "coordinates" {
+                        row = row
+                            .child(
+                                Button::new(("tpl-check-g", index))
+                                    .icon(LucideIcon::MapPin)
+                                    .label("Google")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.check_coordinates(index, "google", cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new(("tpl-check-y", index))
+                                    .label("Yandex")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.check_coordinates(index, "yandex", cx);
+                                    })),
+                            )
+                            .child(Button::new(("tpl-check-o", index)).label("OSM").on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.check_coordinates(index, "osm", cx);
+                                }),
+                            ))
+                            .child(
+                                Button::new(("tpl-extract", index))
+                                    .label("Extract")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.extract_coordinates(index, cx);
+                                    })),
+                            );
+                    }
+                    if field.append_to_note_name {
+                        row = row.child(
+                            Button::new(("tpl-to-title", index))
+                                .label("To title")
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.append_address_to_title(index, window, cx);
+                                })),
+                        );
+                    }
+                    rows.child(row)
+                }
                 FieldEditor::Area(input) => rows.child(Textarea::new(input).h(px(88.))),
                 FieldEditor::Flag(checked) => {
                     let checked = *checked;
@@ -68,6 +190,9 @@ impl FormView {
                     )
                 }
             };
+            if self.open_date == Some(index) {
+                rows = rows.child(self.render_calendar(index, cx));
+            }
             if field.field_type == "combobox" && !field.options.is_empty() {
                 let options = field.options.clone();
                 rows = rows.child(
@@ -161,6 +286,274 @@ impl FormView {
             values.insert(field.name.clone(), value);
         }
         values
+    }
+
+    fn pick_paths(&mut self, index: usize, images_only: bool, cx: &mut Context<Self>) {
+        let view = cx.entity();
+        crate::dev::dialogs::pick_files(cx, "Choose files", move |cx, paths| {
+            let paths: Vec<PathBuf> = paths
+                .into_iter()
+                .filter(|path| {
+                    if !images_only {
+                        return true;
+                    }
+                    path.extension()
+                        .and_then(|ext| ext.to_str())
+                        .map(|ext| {
+                            matches!(
+                                ext.to_ascii_lowercase().as_str(),
+                                "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "avif"
+                            )
+                        })
+                        .unwrap_or(false)
+                })
+                .collect();
+            if paths.is_empty() {
+                return;
+            }
+            let text = paths
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let date_paths: Vec<String> = paths
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect();
+            let _ = view.update(cx, |this, cx| {
+                this.pending_text.push((index, text));
+                this.apply_image_dates(&date_paths, cx);
+                cx.notify();
+            });
+        });
+    }
+
+    fn apply_image_dates(&mut self, paths: &[String], cx: &mut Context<Self>) {
+        let dates = markdown_template::dates_from_paths(paths);
+        let Some(date) = dates.first().cloned() else {
+            return;
+        };
+        for (index, field) in self.fields.iter().enumerate() {
+            if !field.date_from_images {
+                continue;
+            }
+            let current = match self.editors.get(index) {
+                Some(FieldEditor::Line(input)) => input.read(cx).value().to_string(),
+                _ => String::new(),
+            };
+            let today = CivilDate::today().format();
+            if field.date_from_images_overwrite
+                || current.trim().is_empty()
+                || current.trim() == today
+            {
+                self.pending_text.push((index, date.clone()));
+            }
+        }
+    }
+
+    fn set_date(
+        &mut self,
+        index: usize,
+        date: CivilDate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(FieldEditor::Line(input)) = self.editors.get(index) {
+            input.update(cx, |state, cx| {
+                state.set_value(date.format(), window, cx);
+            });
+        }
+        self.calendar.select(date);
+        self.open_date = None;
+        cx.notify();
+    }
+
+    fn field_text(&self, index: usize, cx: &App) -> String {
+        match self.editors.get(index) {
+            Some(FieldEditor::Line(input)) => input.read(cx).value().to_string(),
+            Some(FieldEditor::Area(input)) => input.read(cx).value().to_string(),
+            Some(FieldEditor::Flag(flag)) => {
+                if *flag {
+                    "True".into()
+                } else {
+                    "False".into()
+                }
+            }
+            None => String::new(),
+        }
+    }
+
+    fn set_field_text(
+        &mut self,
+        index: usize,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(FieldEditor::Line(input)) = self.editors.get(index) {
+            input.update(cx, |state, cx| {
+                state.set_value(value, window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    fn open_field_url(&mut self, index: usize, cx: &mut Context<Self>) {
+        let mut url = self.field_text(index, cx).trim().to_string();
+        if url.is_empty() {
+            self.status = "Enter a URL first.".into();
+            cx.notify();
+            return;
+        }
+        if !url.contains("://") {
+            url = format!("https://{url}");
+        }
+        open_url(&url);
+    }
+
+    fn check_coordinates(&mut self, index: usize, service: &str, cx: &mut Context<Self>) {
+        let text = self.field_text(index, cx);
+        let Some((lat, lon)) = markdown_template::parse_coordinates_text(&text)
+            .or_else(|| markdown_template::parse_coordinates_from_map_url(&text))
+        else {
+            self.status = "Enter coordinates first.".into();
+            cx.notify();
+            return;
+        };
+        let url = match service {
+            "yandex" => markdown_template::yandex_maps_url(lat, lon),
+            "osm" => markdown_template::openstreetmap_url(lat, lon),
+            _ => markdown_template::google_maps_url(lat, lon),
+        };
+        open_url(&url);
+    }
+
+    fn extract_coordinates(&mut self, index: usize, cx: &mut Context<Self>) {
+        let current = self.field_text(index, cx);
+        if let Some((lat, lon)) = markdown_template::parse_coordinates_from_map_url(&current) {
+            self.pending_text
+                .push((index, markdown_template::format_coordinates(lat, lon)));
+            self.status.clear();
+            cx.notify();
+            return;
+        }
+        let dark = self.dark;
+        let entity = cx.entity();
+        crate::text_result::prompt_text(cx, dark, "Extract coordinates", "", move |cx, text| {
+            let Some((lat, lon)) = markdown_template::parse_coordinates_from_map_url(&text) else {
+                let _ = entity.update(cx, |this, cx| {
+                    this.status = "Could not extract coordinates.".into();
+                    cx.notify();
+                });
+                return;
+            };
+            let _ = entity.update(cx, |this, cx| {
+                this.pending_text
+                    .push((index, markdown_template::format_coordinates(lat, lon)));
+                this.status.clear();
+                cx.notify();
+            });
+        });
+    }
+
+    fn append_address_to_title(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let address = self.field_text(index, cx);
+        let Some(title_index) = self
+            .fields
+            .iter()
+            .position(|field| field.field_link.as_deref() == Some("note_name"))
+        else {
+            self.status = "No note name field is configured in this template.".into();
+            cx.notify();
+            return;
+        };
+        let title = self.field_text(title_index, cx);
+        if title.trim().is_empty() {
+            self.status = "Enter a title before adding the address.".into();
+            cx.notify();
+            return;
+        }
+        let city = self
+            .fields
+            .iter()
+            .position(|field| field.field_link.as_deref() == Some("subfolders"))
+            .map(|city_index| self.field_text(city_index, cx))
+            .unwrap_or_default();
+        let short = markdown_template::shorten_address_for_title(&address, &city);
+        if short.is_empty() {
+            self.status = "Could not build a short address for the title.".into();
+            cx.notify();
+            return;
+        }
+        let next = markdown_template::append_address_suffix_to_title(&title, &short);
+        self.set_field_text(title_index, next, window, cx);
+        self.status.clear();
+    }
+
+    fn toggle_calendar(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.open_date == Some(index) {
+            self.open_date = None;
+        } else {
+            let current = match self.editors.get(index) {
+                Some(FieldEditor::Line(input)) => input.read(cx).value().to_string(),
+                _ => String::new(),
+            };
+            let date = CivilDate::parse(&current).unwrap_or_else(CivilDate::today);
+            self.calendar = SoftCalendarModel::from_date(date);
+            self.open_date = Some(index);
+        }
+        cx.notify();
+    }
+
+    fn render_calendar(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let model = self.calendar;
+        let mut grid = v_flex().gap_1().p_2().border_1().rounded_md();
+        grid = grid.child(
+            h_flex()
+                .gap_2()
+                .child(Button::new("tpl-cal-prev").label("<").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.calendar.shift_months(-1);
+                        cx.notify();
+                    },
+                )))
+                .child(div().child(format!("{} {}", model.month_label(), model.view_year)))
+                .child(Button::new("tpl-cal-next").label(">").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.calendar.shift_months(1);
+                        cx.notify();
+                    },
+                ))),
+        );
+        let mut weekdays = h_flex().gap_1();
+        for day in WEEKDAYS {
+            weekdays = weekdays.child(div().w(px(36.)).text_sm().child(day.to_string()));
+        }
+        grid = grid.child(weekdays);
+        for (week_index, week) in model.weeks().into_iter().enumerate() {
+            let mut row = h_flex().gap_1();
+            for (day_index, day) in week.into_iter().enumerate() {
+                let in_month = day.month == model.view_month;
+                row = row.child(
+                    Button::new(("tpl-day", week_index * 7 + day_index))
+                        .label(if in_month {
+                            day.day.to_string()
+                        } else {
+                            format!("·{}", day.day)
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.set_date(index, day, window, cx);
+                        })),
+                );
+            }
+            grid = grid.child(row);
+        }
+        grid
     }
 
     fn fill_with_ai(&mut self, cx: &mut Context<Self>) {
@@ -327,7 +720,8 @@ pub fn open_choice(
     title: String,
     ai_screenshot: bool,
 ) {
-    let Some((template_config, template, fields)) = load_template(cx, &project_root, &title, dark)
+    let Some((template_config, template, fields, links)) =
+        load_template(cx, &project_root, &title, dark)
     else {
         return;
     };
@@ -337,16 +731,16 @@ pub fn open_choice(
         title.clone(),
         fields.clone(),
         HashMap::new(),
+        links,
         ai_screenshot,
         move |cx, values| {
-            let filled = markdown_template::fill_template(&template, &values);
             let saved = markdown_template::save_filled_template(
                 &project_root,
                 &title,
                 &template_config,
                 &fields,
                 &values,
-                &filled,
+                &template,
             );
             match saved {
                 Ok(path) => {
@@ -423,7 +817,8 @@ pub fn open_edit(cx: &mut App, project_root: PathBuf, dark: bool) {
 }
 
 fn open_edit_template(cx: &mut App, project_root: PathBuf, dark: bool, title: String) {
-    let Some((template_config, template, fields)) = load_template(cx, &project_root, &title, dark)
+    let Some((template_config, template, fields, _)) =
+        load_template(cx, &project_root, &title, dark)
     else {
         return;
     };
@@ -470,15 +865,39 @@ fn open_edit_template(cx: &mut App, project_root: PathBuf, dark: bool, title: St
                 return;
             };
             let title_for_save = title.clone();
+            let links = dialog_links(&template_config);
             prompt_form(
                 cx,
                 dark,
                 format!("Edit {title}"),
                 fields.clone(),
                 values,
+                links,
                 false,
                 move |cx, values| {
-                    let filled = markdown_template::fill_template(&template, &values);
+                    let dest = entry
+                        .path
+                        .parent()
+                        .map(Path::to_path_buf)
+                        .unwrap_or_else(|| PathBuf::from("."));
+                    let prepared = match markdown_template::materialize_images(
+                        &fields,
+                        &values,
+                        &dest,
+                        &template_config,
+                    ) {
+                        Ok(prepared) => prepared,
+                        Err(err) => {
+                            crate::text_result::show_text(
+                                cx,
+                                dark,
+                                &title_for_save,
+                                &format!("{err:#}"),
+                            );
+                            return;
+                        }
+                    };
+                    let filled = markdown_template::fill_template(&template, &prepared);
                     match save_edited_entry(&entry, &filled) {
                         Ok(path) => {
                             open_editor(&project_root, &path);
@@ -517,7 +936,12 @@ fn load_template(
     project_root: &Path,
     title: &str,
     dark: bool,
-) -> Option<(Value, String, Vec<markdown_template::TemplateField>)> {
+) -> Option<(
+    Value,
+    String,
+    Vec<markdown_template::TemplateField>,
+    Vec<(String, String)>,
+)> {
     let Some(config) = crate::config::load_app_config(project_root) else {
         crate::text_result::show_text(cx, dark, title, "config.json is missing");
         return None;
@@ -545,7 +969,48 @@ fn load_template(
     if let Some(target) = template_config.get("path_target").and_then(Value::as_str) {
         markdown_template::apply_subfolder_options(&mut fields, Path::new(target));
     }
-    Some((template_config, template, fields))
+    let links = dialog_links(&template_config);
+    Some((template_config, template, fields, links))
+}
+
+fn dialog_links(template_config: &Value) -> Vec<(String, String)> {
+    let Some(items) = template_config
+        .get("dialog_links")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            if let Some(url) = item.as_str() {
+                let cleaned = url.trim();
+                if cleaned.is_empty() {
+                    None
+                } else {
+                    Some((cleaned.to_string(), cleaned.to_string()))
+                }
+            } else {
+                let label = item
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                let url = item.get("url").and_then(Value::as_str).unwrap_or("").trim();
+                if url.is_empty() {
+                    None
+                } else if label.is_empty() {
+                    Some((url.to_string(), url.to_string()))
+                } else {
+                    Some((label.to_string(), url.to_string()))
+                }
+            }
+        })
+        .collect()
+}
+
+fn open_url(url: &str) {
+    let _ = std::process::Command::new("explorer").arg(url).spawn();
 }
 
 fn prompt_form(
@@ -554,6 +1019,7 @@ fn prompt_form(
     title: String,
     fields: Vec<markdown_template::TemplateField>,
     initial: HashMap<String, String>,
+    links: Vec<(String, String)>,
     ai_screenshot: bool,
     then: impl FnOnce(&mut App, HashMap<String, String>) + 'static,
 ) {
@@ -561,6 +1027,7 @@ fn prompt_form(
     let bounds = Bounds::centered(None, size(px(640.), px(720.)), cx);
     let window_title = title.clone();
     let fields_for_window = fields.clone();
+    let links_for_window = links;
     let _ = gpui_kit::open_window(
         crate::dialog_chrome::window_options(bounds, window_title.clone()),
         cx,
@@ -601,12 +1068,16 @@ fn prompt_form(
                 dark,
                 fields: fields_for_window,
                 editors,
+                links: links_for_window,
                 status: if ai_screenshot {
                     "Fill with AI is available on this form.".into()
                 } else {
                     String::new()
                 },
                 pending: None,
+                pending_text: Vec::new(),
+                open_date: None,
+                calendar: SoftCalendarModel::today(),
                 tx,
             })
         },

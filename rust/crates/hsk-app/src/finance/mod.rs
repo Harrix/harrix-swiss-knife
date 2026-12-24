@@ -3359,10 +3359,33 @@ impl FinanceView {
                                 let form_date = form_date.clone();
                                 move |_, window, cx| {
                                     let _ = view.update(cx, |this, cx| {
-                                        this.date_input.update(cx, |state, cx| {
-                                            state.set_value(form_date.clone(), window, cx);
-                                        });
-                                        cx.notify();
+                                        this.set_form_date(&form_date, 0, window, cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Set date − 1 day")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Calendar))
+                            .on_click({
+                                let view = view.clone();
+                                let form_date = form_date.clone();
+                                move |_, window, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.set_form_date(&form_date, -1, window, cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Set date + 1 day")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Calendar))
+                            .on_click({
+                                let view = view.clone();
+                                let form_date = form_date.clone();
+                                move |_, window, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.set_form_date(&form_date, 1, window, cx);
                                     });
                                 }
                             }),
@@ -5473,6 +5496,24 @@ impl FinanceView {
             Some(name) => format!("Category: {name}"),
             None => "Category: not selected".into(),
         };
+        cx.notify();
+    }
+
+    fn set_form_date(
+        &mut self,
+        day: &str,
+        delta: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(date) =
+            CivilDate::parse(day.get(..10).unwrap_or(day)).map(|value| value.add_days(delta))
+        else {
+            return;
+        };
+        self.date_input.update(cx, |state, cx| {
+            state.set_value(date.format(), window, cx);
+        });
         cx.notify();
     }
 

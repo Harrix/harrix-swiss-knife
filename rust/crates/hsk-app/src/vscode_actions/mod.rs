@@ -287,7 +287,13 @@ fn wait_editors_closed(
         ) {
             Ok(_) => {
                 let report = save_commands::format_sync_report(&plan, true);
-                show_now(cx, dark, "Sync Saved Commands between editors…", &report);
+                crate::text_result::show_result(
+                    cx,
+                    dark,
+                    "Sync Saved Commands between editors…",
+                    &report,
+                    plan.backup_path.clone(),
+                );
             }
             Err(err) => show_now(
                 cx,
@@ -393,11 +399,12 @@ fn start_backup(cx: &mut App, dark: bool) {
 }
 
 fn run_backup(cx: &mut App, dark: bool, parts: Vec<backup::BackupPart>) {
-    show_bg(cx, dark, "Backing up Cursor…", move || {
+    crate::bg_jobs::show_result_bg(cx, dark, "Backing up Cursor…", move || {
         let output = backup::default_output_zip();
+        let folder = output.parent().map(PathBuf::from);
         match backup::pack_cursor_backup(&output, &parts, &backup::PackRoots::live()) {
-            Ok(result) => backup::format_backup_report(&result),
-            Err(err) => format!("❌ {err}"),
+            Ok(result) => (backup::format_backup_report(&result), folder),
+            Err(err) => (format!("❌ {err}"), folder),
         }
     });
 }

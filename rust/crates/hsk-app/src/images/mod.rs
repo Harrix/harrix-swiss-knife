@@ -94,9 +94,15 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
                     return;
                 };
                 let root = root.clone();
-                show_bg(cx, dark, "Optimize images in … and replace", move || {
-                    optimize::optimize_and_replace(&folder, &root)
-                });
+                crate::bg_jobs::show_result_bg(
+                    cx,
+                    dark,
+                    "Optimize images in … and replace",
+                    move || {
+                        let text = optimize::optimize_and_replace(&folder, &root);
+                        (text, Some(folder))
+                    },
+                );
             });
             true
         }
@@ -106,8 +112,10 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
                     return;
                 };
                 let root = root.clone();
-                show_bg(cx, dark, "Optimize one image in …", move || {
-                    optimize::optimize_single_image(&file, &root)
+                crate::bg_jobs::show_result_bg(cx, dark, "Optimize one image in …", move || {
+                    let folder = file.parent().map(Path::to_path_buf);
+                    let text = optimize::optimize_single_image(&file, &root);
+                    (text, folder)
                 });
             });
             true
@@ -244,13 +252,15 @@ fn start_temp_optimize(
     title: &str,
     options: OptimizeOptions,
 ) {
-    show_bg(cx, dark, title, move || {
-        optimize::optimize_images_in_folder(
+    crate::bg_jobs::show_result_bg(cx, dark, title, move || {
+        let folder = root.join("temp").join("optimized_images");
+        let text = optimize::optimize_images_in_folder(
             &root.join("temp").join("images"),
-            &root.join("temp").join("optimized_images"),
+            &folder,
             &root,
             options,
-        )
+        );
+        (text, Some(folder))
     });
 }
 

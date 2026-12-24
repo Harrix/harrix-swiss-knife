@@ -10,6 +10,7 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
@@ -143,6 +144,7 @@ pub struct GitCommitView {
     busy: bool,
     panes: [f32; 3],
     confirm_discard: Option<Vec<String>>,
+    confirm_discard_repo: bool,
     chart_scope: String,
     chart_period: Period,
     chart_years: Vec<i32>,
@@ -208,6 +210,7 @@ impl GitCommitView {
             busy: true,
             panes,
             confirm_discard: None,
+            confirm_discard_repo: false,
             chart_scope: "all".into(),
             chart_period: Period::Last365,
             chart_years: Vec::new(),
@@ -415,6 +418,7 @@ impl GitCommitView {
     fn select_repo(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.selected = Some(path.clone());
         self.confirm_discard = None;
+        self.confirm_discard_repo = false;
         let files = self
             .current()
             .map(|row| row.files.clone())
@@ -860,6 +864,32 @@ impl GitCommitView {
         .detach();
     }
 
+    fn discard_selected_repo(&mut self, cx: &mut Context<Self>) {
+        let Some(status) = self.current().cloned() else {
+            return;
+        };
+        let paths: Vec<String> = status.files.iter().map(|file| file.path.clone()).collect();
+        if paths.is_empty() {
+            self.status = "No uncommitted changes in the selected repository".into();
+            cx.notify();
+            return;
+        }
+        if !self.confirm_discard_repo {
+            self.confirm_discard_repo = true;
+            self.status =
+                format!(
+                "Discard all uncommitted changes in {}? Click Discard repository again to confirm.",
+                status.path.file_name().and_then(|name| name.to_str()).unwrap_or("repository")
+            );
+            cx.notify();
+            return;
+        }
+        self.checked = paths.iter().cloned().collect();
+        self.confirm_discard = Some(paths);
+        self.confirm_discard_repo = false;
+        self.discard_checked(cx);
+    }
+
     fn load_charts(&mut self, force: bool, cx: &mut Context<Self>) {
         if self.chart_ready && !force {
             self.present_charts();
@@ -1244,10 +1274,30 @@ impl GitCommitView {
                 let tip = tip.clone();
                 move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
             })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.select_repo(path.clone(), cx);
-                cx.notify();
+            .on_click(cx.listener({
+                let path = path.clone();
+                move |this, _, _, cx| {
+                    this.select_repo(path.clone(), cx);
+                    cx.notify();
+                }
             }))
+            .context_menu({
+                let view = cx.entity();
+                let path = path.clone();
+                move |menu, _, cx| {
+                    crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                    let _ = view.update(cx, |this, cx| {
+                        this.select_repo(path.clone(), cx);
+                        cx.notify();
+                    });
+                    menu.item(crate::app_menu::view_item(
+                        "Discard changes",
+                        LucideIcon::Undo2,
+                        view.clone(),
+                        |this, _, cx| this.discard_selected_repo(cx),
+                    ))
+                }
+            })
             .child(Icon::new(icon).text_color(if row.access_kind == "private" {
                 p.caution
             } else if row.access_kind == "local" {
@@ -1505,6 +1555,17 @@ impl GitCommitView {
                         })
                         .disabled(self.busy)
                         .on_click(cx.listener(|this, _, _, cx| this.discard_checked(cx))),
+                )
+                .child(
+                    Button::new("git-discard-repo")
+                        .icon(LucideIcon::Undo2)
+                        .label(if self.confirm_discard_repo {
+                            "Confirm discard repository"
+                        } else {
+                            "Discard repository"
+                        })
+                        .disabled(self.busy)
+                        .on_click(cx.listener(|this, _, _, cx| this.discard_selected_repo(cx))),
                 )
             })
             .child(

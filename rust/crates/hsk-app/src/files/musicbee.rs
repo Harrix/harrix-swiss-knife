@@ -68,11 +68,15 @@ fn after_check(cx: &mut App, dark: bool, result: Result<CheckPlan, String>) {
             }
             match apply_plan(&plan) {
                 Ok(written) => {
-                    show_now(
+                    crate::text_result::show_result(
                         cx,
                         dark,
                         "Check MusicBee playlists",
-                        format_report(&plan, true, Some(&written)),
+                        &format_report(&plan, true, Some(&written)),
+                        plan.backup_path
+                            .parent()
+                            .map(Path::to_path_buf)
+                            .or_else(|| Some(plan.backup_path.clone())),
                     );
                 }
                 Err(err) => show_now(cx, dark, "Check MusicBee playlists", format!("❌ {err}")),

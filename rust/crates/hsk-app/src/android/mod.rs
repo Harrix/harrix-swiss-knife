@@ -354,7 +354,7 @@ fn run_build_projects(
         return;
     };
     let variant = if release { "release" } else { "debug" };
-    show_bg(cx, dark, BUILD_TITLE, move || {
+    crate::bg_jobs::show_result_bg(cx, dark, BUILD_TITLE, move || {
         let config = crate::config::load_app_config(&root).unwrap_or(Value::Null);
         let mut lines = vec![format!(
             "🔵 Build variant: {variant} ({}) — tray dialog",
@@ -368,14 +368,14 @@ fn run_build_projects(
             &config, &projects, variant, &java_home, &target_id, &mut lines,
         );
         if outcome.open_folder {
-            if let Some(folder) = outcome.folder {
+            if let Some(folder) = outcome.folder.clone() {
                 match harrix_rslib::file::open_file_or_folder(&folder) {
                     Ok(()) => lines.push(format!("📂 Opened APK folder: {}", folder.display())),
                     Err(err) => lines.push(format!("⚠️ Could not open APK folder: {err}")),
                 }
             }
         }
-        lines.join("\n")
+        (lines.join("\n"), outcome.folder)
     });
 }
 
@@ -1071,7 +1071,8 @@ fn run_saves_job(
     adb: Option<PathBuf>,
     serial: Option<String>,
 ) {
-    show_bg(cx, dark, SAVES_TITLE, move || {
+    crate::bg_jobs::show_result_bg(cx, dark, SAVES_TITLE, move || {
+        let folder = zip.parent().map(Path::to_path_buf);
         let result = if source == "pc" {
             if mode == "export" {
                 saves::export_pc_saves(&zip)
@@ -1080,7 +1081,7 @@ fn run_saves_job(
             }
         } else {
             let (Some(adb), Some(serial)) = (adb, serial) else {
-                return "❌ No adb device selected.".into();
+                return ("❌ No adb device selected.".into(), None);
             };
             if mode == "export" {
                 saves::export_quest_saves(&adb, &serial, &zip)
@@ -1094,7 +1095,7 @@ fn run_saves_job(
         } else {
             lines.push(format!("❌ {}", result.message));
         }
-        lines.join("\n")
+        (lines.join("\n"), folder)
     });
 }
 
@@ -1108,14 +1109,14 @@ fn start_quest(cx: &mut App, root: PathBuf, dark: bool) {
 fn run_quest_backup(cx: &mut App, root: PathBuf, dark: bool, adb: PathBuf, serial: String) {
     let dest = backup::oculus_screenshots_backup_root(&root);
     let label = device_label(&adb, &serial);
-    show_bg(cx, dark, QUEST_TITLE, move || {
+    crate::bg_jobs::show_result_bg(cx, dark, QUEST_TITLE, move || {
         let mut lines = vec![
             format!("Device: `{label}`"),
             format!("Destination: `{}`", dest.display()),
         ];
         let result = quest::backup_quest_screenshots(&adb, &serial, &dest);
         lines.extend(result.lines);
-        lines.join("\n")
+        (lines.join("\n"), Some(dest))
     });
 }
 

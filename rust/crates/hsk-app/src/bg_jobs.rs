@@ -31,22 +31,32 @@ pub fn show_text_bg(
     title: &str,
     job: impl FnOnce() -> String + Send + 'static,
 ) {
+    show_result_bg(cx, dark, title, move || (job(), None));
+}
+
+/// Run `job` off the UI thread, then show the text result and Open folder.
+pub fn show_result_bg(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    job: impl FnOnce() -> (String, Option<std::path::PathBuf>) + Send + 'static,
+) {
     begin();
     let title = title.to_string();
     let cancel = crate::job_cancel::Token::new();
     let toast = crate::toast::countdown(cx, &title, cancel.clone());
     cx.spawn(async move |cx| {
         let job_cancel = cancel.clone();
-        let text = cx
+        let (text, folder) = cx
             .background_executor()
             .spawn(async move {
                 crate::job_cancel::install(&job_cancel);
-                let text = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)) {
-                    Ok(text) => text,
-                    Err(_) => "Action failed: background job panicked".into(),
+                let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)) {
+                    Ok(outcome) => outcome,
+                    Err(_) => ("Action failed: background job panicked".into(), None),
                 };
                 crate::job_cancel::clear();
-                text
+                outcome
             })
             .await;
         let cancelled = cancel.is_cancelled() || text == "Command cancelled";
@@ -56,7 +66,7 @@ pub fn show_text_bg(
                 crate::bg_jobs::mark_cancelled();
                 crate::toast::show(cx, "Cancelled", 1800, true);
             } else {
-                crate::text_result::show_text(cx, dark, &title, &text);
+                crate::text_result::show_result(cx, dark, &title, &text, folder);
             }
         });
         end();
