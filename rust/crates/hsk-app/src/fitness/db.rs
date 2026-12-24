@@ -737,6 +737,7 @@ impl FitnessDb {
         Ok(())
     }
 
+    /// Delete a workout and its items.
     pub fn delete_workout(&self, id: i64) -> Result<()> {
         self.conn.execute(
             "DELETE FROM workout_items WHERE workout_id = ?1",
@@ -811,16 +812,6 @@ impl FitnessDb {
             .collect();
         rows.sort_by(|a, b| a.days_ago.cmp(&b.days_ago).then(a.name.cmp(&b.name)));
         Ok(rows)
-    }
-
-    pub fn add_exercise(
-        &self,
-        name: &str,
-        unit: &str,
-        type_required: bool,
-        kcal: f64,
-    ) -> Result<()> {
-        self.add_exercise_full(name, "", unit, type_required, kcal, false)
     }
 
     pub fn add_exercise_full(

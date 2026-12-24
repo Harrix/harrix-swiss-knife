@@ -3342,6 +3342,26 @@ impl FitnessView {
                         this.reload_workout_items();
                         cx.notify();
                     }))
+                    .context_menu({
+                        let view = cx.entity();
+                        move |menu, _, cx| {
+                            crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                            menu.item(
+                                PopupMenuItem::new("Delete")
+                                    .icon(crate::app_menu::menu_icon(LucideIcon::Trash))
+                                    .on_click({
+                                        let view = view.clone();
+                                        move |_, _, cx| {
+                                            let _ = view.update(cx, |this, cx| {
+                                                this.selected_workout = Some(id);
+                                                this.selected_workout_item = None;
+                                                this.confirm_delete_workout(cx);
+                                            });
+                                        }
+                                    }),
+                            )
+                        }
+                    })
                     .child(div().text_sm().text_color(p.text).child(caption)),
             );
         }
@@ -3489,6 +3509,15 @@ impl FitnessView {
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.create_empty_workout(cx)),
                                     ),
+                            )
+                            .child(
+                                Button::new("fit-workout-delete")
+                                    .icon(LucideIcon::Trash)
+                                    .label("Delete")
+                                    .tooltip("Delete the selected workout")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.confirm_delete_workout(cx);
+                                    })),
                             ),
                     )
                     .child(crate::scroll_pane::vertical(
@@ -6064,6 +6093,51 @@ impl FitnessView {
             }
         }
         cx.notify();
+    }
+
+    /// Delete the selected workout and its rows, after a question.
+    fn confirm_delete_workout(&mut self, cx: &mut Context<Self>) {
+        if self.session_active {
+            self.status = "Finish the workout session first".into();
+            cx.notify();
+            return;
+        }
+        let Some(workout) = self
+            .selected_workout
+            .and_then(|id| self.workouts.iter().find(|row| row.id == id))
+            .cloned()
+        else {
+            self.status = "Select a workout to delete".into();
+            cx.notify();
+            return;
+        };
+        let view = cx.entity();
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            self.dark,
+            "Delete workout?",
+            &format!("Delete '{}'?", workout.name),
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        if let Err(err) = db.delete_workout(workout.id) {
+                            this.status = format!("Workout: {err:#}");
+                            cx.notify();
+                            return;
+                        }
+                        this.workouts = db.workouts().unwrap_or_default();
+                    }
+                    this.selected_workout = this.workouts.first().map(|row| row.id);
+                    this.selected_workout_item = None;
+                    this.reload_workout_items();
+                    this.status = format!("Deleted {}", workout.name);
+                    cx.notify();
+                });
+            },
+        );
     }
 
     /// Delete on the Workouts tab removes the selected workout row, after a question.
