@@ -39,6 +39,13 @@ const SEARCH_ICON_PX: f32 = 16.;
 /// Python light `palette.text_secondary`.
 const SEARCH_ICON: u32 = 0x5C_63_70;
 
+/// Outline of white buttons and fields on the gray window.
+///
+/// The shared `INPUT_BORDER` (`#dbdbdb`) is meant for a white plate. On `#f3f3f3` it
+/// nearly disappears, and a white button looks lower than a solid blue one next to it.
+/// This tone has the same contrast on gray as `#dbdbdb` has on white.
+const CONTROL_BORDER: u32 = 0xCF_CF_CF;
+
 fn hexa(hex: u32, a: f32) -> Hsla {
     let mut c = rgb(hex);
     c.a = a;
@@ -83,6 +90,9 @@ pub fn apply_to_theme(cx: &mut App) {
                 hexa(ACCENT_BUTTON_ACTIVE, 1.0),
             )
         };
+        if !theme.is_dark() {
+            theme.input = hexa(CONTROL_BORDER, 1.0);
+        }
         theme.primary = fill;
         theme.primary_hover = hover;
         theme.primary_active = hover;
