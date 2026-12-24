@@ -242,6 +242,7 @@ pub(crate) fn show_or_open_about_window(cx: &mut App) {
         .and_then(|g| g.about_window.lock().clone());
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(about_window::WINDOW_TITLE);
+        hsk_win::window_vis::bind_modal_dialog(about_window::WINDOW_TITLE);
         let activated = handle
             .update(cx, |_, window, _| {
                 window.activate_window();

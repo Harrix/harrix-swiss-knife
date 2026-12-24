@@ -860,6 +860,10 @@ fn release_disabled_owner(owner_bits: isize) {
 ///
 /// GPUI reads `GetActiveWindow()` while the window is created. A toast can become
 /// that window first, so re-bind after the dialog HWND exists.
+///
+/// About and other tray windows hide their HWND instead of destroying it. The owner
+/// is released when the dialog is destroyed or hidden, otherwise Commands stays
+/// disabled as if the modal dialog were still open.
 pub fn bind_modal_dialog(dialog_title: &str) {
     let dialog = gpui_hwnd_for_title(dialog_title).or_else(latest_modal_dialog);
     let Some(dialog) = dialog else {
@@ -882,7 +886,17 @@ pub fn bind_modal_dialog(dialog_title: &str) {
         .name("hsk-modal-owner".into())
         .spawn(move || {
             let dialog = HWND(dialog_bits as *mut _);
-            while unsafe { IsWindow(Some(dialog)) }.as_bool() {
+            for _ in 0..40 {
+                if !unsafe { IsWindow(Some(dialog)) }.as_bool()
+                    || unsafe { IsWindowVisible(dialog) }.as_bool()
+                {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            while unsafe { IsWindow(Some(dialog)) }.as_bool()
+                && unsafe { IsWindowVisible(dialog) }.as_bool()
+            {
                 thread::sleep(Duration::from_millis(50));
             }
             release_disabled_owner(owner_bits);

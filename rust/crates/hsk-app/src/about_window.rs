@@ -129,10 +129,7 @@ impl AboutView {
         cx: &mut Context<Self>,
     ) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
-        window.on_window_should_close(cx, |_window, _cx| {
-            hsk_win::hide_gpui_window(WINDOW_TITLE);
-            false
-        });
+        window.on_window_should_close(cx, |_window, _cx| true);
         apply_theme(dark, cx);
         Self {
             caption_icon,
@@ -297,8 +294,8 @@ impl AboutView {
                                             .primary()
                                             .label("OK")
                                             .icon(IconName::CircleCheck)
-                                            .on_click(|_, _, _| {
-                                                hsk_win::hide_gpui_window(WINDOW_TITLE);
+                                            .on_click(|_, window, _| {
+                                                window.remove_window();
                                             }),
                                     ),
                             ),
