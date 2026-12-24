@@ -217,7 +217,8 @@ struct HabitsView {
     comments_scroll: ScrollHandle,
     all_comments_scroll: ScrollHandle,
     chart_habits_scroll: ScrollHandle,
-    dashboard_w: f32,
+    /// Part of the window width taken by the habit list on the dashboard.
+    dashboard_share: f32,
     habits_w: f32,
     charts_w: f32,
     ticktick_w: f32,
@@ -304,11 +305,15 @@ impl HabitsView {
             comments_scroll: ScrollHandle::new(),
             all_comments_scroll: ScrollHandle::new(),
             chart_habits_scroll: ScrollHandle::new(),
-            dashboard_w: crate::splitter::load_sizes(
-                &project_root,
-                "habits_dashboard_splitter_sizes_v1",
-                &[720., 480.],
-            )[0],
+            dashboard_share: {
+                // Python keeps the panes at 3:2 when the window is resized.
+                let sizes = crate::splitter::load_sizes(
+                    &project_root,
+                    "habits_dashboard_splitter_sizes_v1",
+                    &[720., 480.],
+                );
+                sizes[0] / (sizes[0] + sizes[1])
+            },
             habits_w: crate::splitter::load_sizes(
                 &project_root,
                 "habits_process_splitter_sizes_v1",
@@ -386,7 +391,10 @@ impl HabitsView {
         let viewport = px_f32(window.viewport_size().width);
         let next = drag.start_size + (x - drag.start);
         match drag.key {
-            0 => self.dashboard_w = crate::splitter::clamp_size(next, 280., viewport - 280.),
+            0 => {
+                self.dashboard_share =
+                    crate::splitter::clamp_size(next, 280., viewport - 280.) / viewport.max(1.);
+            }
             1 => self.habits_w = crate::splitter::clamp_size(next, 500., viewport - 280.),
             2 => self.charts_w = crate::splitter::clamp_size(next, 200., viewport - 280.),
             3 => self.ticktick_w = crate::splitter::clamp_size(next, 200., viewport - 280.),
@@ -405,8 +413,8 @@ impl HabitsView {
                 &self.project_root,
                 "habits_dashboard_splitter_sizes_v1",
                 &[
-                    self.dashboard_w,
-                    (viewport - self.dashboard_w - 16.).max(240.),
+                    viewport * self.dashboard_share,
+                    viewport * (1. - self.dashboard_share),
                 ],
             ),
             1 => crate::splitter::save_sizes(
@@ -1123,11 +1131,17 @@ impl HabitsView {
             )
     }
 
-    fn render_dashboard(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_dashboard(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let today = CivilDate::today();
         let week = last_seven_days(today);
         let habit_count = self.habits.len();
-        let dashboard_w = self.dashboard_w;
+        let viewport = px_f32(window.viewport_size().width);
+        let dashboard_w = viewport * self.dashboard_share;
         let accent = p.accent;
         let track = if self.dark {
             hexa(0xFF_FF_FF, 0.12)
@@ -1185,6 +1199,10 @@ impl HabitsView {
                         h_flex()
                             .id("hab-week-row")
                             .w_full()
+                            // Same gap and right inset as the rows below: the row padding
+                            // plus the scrollbar strip of the list.
+                            .gap_2()
+                            .pr(px(20.))
                             .tooltip(crate::tooltip::hover(
                                 "Shared progress for the last seven days (ending today): completed habits ÷ all habits.",
                             ))
@@ -1266,7 +1284,7 @@ impl HabitsView {
                         &mut this.split_drag,
                         0,
                         0,
-                        this.dashboard_w,
+                        dashboard_w,
                         crate::splitter::down_x(event),
                     );
                     cx.notify();
@@ -1275,6 +1293,7 @@ impl HabitsView {
             .child(
                 v_flex()
                     .flex_1()
+                    .min_w_0()
                     .h_full()
                     .p_3()
                     .gap_2()
@@ -1418,8 +1437,8 @@ impl HabitsView {
         let hover = p.hover;
         let month_short = chrome::MONTHS_SHORT[(self.view_month as usize).saturating_sub(1)];
         v_flex()
+            .w_full()
             .gap_3()
-            .max_w(px(520.))
             .child(
                 h_flex()
                     .gap_2()
@@ -1775,12 +1794,13 @@ impl HabitsView {
         let today = CivilDate::today();
         v_flex()
             .gap_1()
-            .w(px(392.))
+            .w_full()
             .child(chrome::weekday_letters(p.text_secondary))
             .children(cells.chunks(7).enumerate().map(|(row, chunk)| {
-                h_flex().w(px(392.)).children(chunk.iter().enumerate().map(
-                    |(col, day)| match day {
-                        None => div().w(px(56.)).h(px(52.)).into_any_element(),
+                h_flex()
+                    .w_full()
+                    .children(chunk.iter().enumerate().map(|(col, day)| match day {
+                        None => div().flex_1().h(px(52.)).into_any_element(),
                         Some(day) => {
                             let date = CivilDate::new(self.view_year, self.view_month, *day);
                             let value = self.month_values.get(&date.format()).copied();
@@ -1790,7 +1810,9 @@ impl HabitsView {
                                 .month_comments
                                 .iter()
                                 .any(|item| item.date == date.format());
-                            v_flex()
+                            // Only the area around the circle reacts to clicks: the
+                            // column is wide, and a stray click would change the day.
+                            let cell = v_flex()
                                 .id(SharedString::from(format!("hab-cal-{row}-{col}")))
                                 .w(px(56.))
                                 .h(px(52.))
@@ -1833,11 +1855,15 @@ impl HabitsView {
                                         } else {
                                             day.to_string()
                                         }),
-                                )
+                                );
+                            div()
+                                .flex_1()
+                                .flex()
+                                .justify_center()
+                                .child(cell)
                                 .into_any_element()
                         }
-                    },
-                ))
+                    }))
             }))
     }
 
@@ -3544,7 +3570,7 @@ impl HabitsView {
         }
         let p = self.palette();
         let page = match self.page {
-            Page::Dashboard => self.render_dashboard(&p, cx).into_any_element(),
+            Page::Dashboard => self.render_dashboard(window, &p, cx).into_any_element(),
             Page::Habits => self.render_habits_page(window, &p, cx).into_any_element(),
             Page::Charts => self.render_charts(window, &p, cx).into_any_element(),
             Page::TickTick => self.render_ticktick(window, &p, cx).into_any_element(),

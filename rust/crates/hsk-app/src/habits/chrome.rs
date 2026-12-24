@@ -346,10 +346,10 @@ pub fn stat_card(
 /// Calendar weekday letters `M T W T F S S`.
 pub fn weekday_letters(muted: Hsla) -> impl IntoElement {
     h_flex()
-        .w(px(392.))
+        .w_full()
         .children(WEEKDAY_LETTERS.iter().map(|name| {
             div()
-                .w(px(56.))
+                .flex_1()
                 .text_xs()
                 .text_color(muted)
                 .flex()
