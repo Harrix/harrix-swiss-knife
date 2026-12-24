@@ -161,6 +161,80 @@ fn show_bg(cx: &mut App, dark: bool, title: &str, job: impl FnOnce() -> String +
     crate::bg_jobs::show_text_bg(cx, dark, title, job);
 }
 
+fn show_update_bg(
+    cx: &mut App,
+    dark: bool,
+    root: PathBuf,
+    config: Value,
+    steps: Vec<update::UpdateStep>,
+) {
+    let title = "Update Harrix Swiss Knife from GitHub…";
+    crate::bg_jobs::begin();
+    let cancel = crate::job_cancel::Token::new();
+    let toast = crate::toast::countdown(cx, title, cancel.clone());
+    cx.spawn(async move |cx| {
+        let job_cancel = cancel.clone();
+        let (text, offer) = cx
+            .background_executor()
+            .spawn(async move {
+                crate::job_cancel::install(&job_cancel);
+                let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    update::run_updates(&root, &config, &steps)
+                })) {
+                    Ok(pair) => pair,
+                    Err(_) => ("Action failed: background job panicked".into(), false),
+                };
+                crate::job_cancel::clear();
+                result
+            })
+            .await;
+        let cancelled = cancel.is_cancelled() || text == "Command cancelled";
+        let _ = cx.update(|cx| {
+            crate::toast::close(cx, toast);
+            if cancelled {
+                crate::bg_jobs::mark_cancelled();
+                crate::toast::show(cx, "Cancelled", 1800, true);
+            } else {
+                crate::text_result::show_text(cx, dark, title, &text);
+                if offer {
+                    dialogs::open_yes_no(
+                        cx,
+                        dark,
+                        title,
+                        "Restart now so the new code is loaded?",
+                        move |cx, result| {
+                            if !matches!(result, DialogResult::Yes) {
+                                return;
+                            }
+                            match relaunch_tray() {
+                                Ok(()) => cx.quit(),
+                                Err(err) => show_now(
+                                    cx,
+                                    dark,
+                                    title,
+                                    format!("Could not start a new process. Restart the app manually.\n{err}"),
+                                ),
+                            }
+                        },
+                    );
+                }
+            }
+        });
+        crate::bg_jobs::end();
+    })
+    .detach();
+}
+
+fn relaunch_tray() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    let mut command = std::process::Command::new(&exe);
+    if let Ok(cwd) = std::env::current_dir() {
+        command.current_dir(cwd);
+    }
+    command.spawn().map_err(|err| err.to_string())?;
+    Ok(())
+}
+
 fn load_config(root: &Path) -> Value {
     crate::config::load_app_config(root).unwrap_or(Value::Null)
 }
@@ -1321,10 +1395,7 @@ fn collect_update_steps(
             );
             return;
         }
-        show_bg(cx, dark, "Update Harrix Swiss Knife from GitHub…", {
-            let root = root.clone();
-            move || update::run_updates(&root, &config, &steps).0
-        });
+        show_update_bg(cx, dark, root.clone(), config, steps);
         return;
     }
     let path = paths[index].clone();

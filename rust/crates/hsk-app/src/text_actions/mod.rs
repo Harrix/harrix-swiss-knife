@@ -630,7 +630,7 @@ fn is_ai_unreachable(message: &str) -> bool {
     .any(|marker| lower.contains(marker))
 }
 
-fn text_needs_translation(text: &str, local_language_code: &str) -> bool {
+pub(crate) fn text_needs_translation(text: &str, local_language_code: &str) -> bool {
     let stripped = text.trim();
     if stripped.is_empty() || stripped == "_No text recognized._" {
         return false;

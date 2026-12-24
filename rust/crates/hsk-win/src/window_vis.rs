@@ -28,13 +28,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, EnumWindows, GetClassNameW, GetClientRect, GetCursorPos, GetWindowLongW,
-    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, ShowWindow,
-    GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
-    SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
+    DestroyWindow, EnumWindows, GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow,
+    GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SetWindowLongW, SetWindowPos,
+    ShowWindow, GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE,
+    WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE,
+    WS_POPUP, WS_THICKFRAME,
 };
 
 static DISABLED_OWNERS: LazyLock<Mutex<HashMap<isize, u32>>> =
@@ -659,12 +660,21 @@ fn hwnd_is_our_gpui(hwnd: HWND) -> bool {
 }
 
 fn is_transient_owner_title(title: &str) -> bool {
-    title.starts_with("HSK Toast ") || title.starts_with("Tray menu")
+    title.starts_with("HSK Toast ")
+        || title.starts_with("Tray menu")
+        || title.ends_with(" AI screenshot")
+}
+
+fn hwnd_ex_style(hwnd: HWND) -> u32 {
+    unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 }
 }
 
 fn hwnd_is_modal_dialog(hwnd: HWND) -> bool {
-    let ex = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
-    ex & WS_EX_DLGMODALFRAME.0 != 0
+    hwnd_ex_style(hwnd) & WS_EX_DLGMODALFRAME.0 != 0
+}
+
+fn hwnd_is_tool_popup(hwnd: HWND) -> bool {
+    hwnd_ex_style(hwnd) & WS_EX_TOOLWINDOW.0 != 0
 }
 
 fn visible_app_owner(hwnd: HWND) -> bool {
@@ -672,7 +682,21 @@ fn visible_app_owner(hwnd: HWND) -> bool {
         && unsafe { IsWindowVisible(hwnd) }.as_bool()
         && !unsafe { IsIconic(hwnd) }.as_bool()
         && !hwnd_is_modal_dialog(hwnd)
+        && !hwnd_is_tool_popup(hwnd)
         && !is_transient_owner_title(&hwnd_title(hwnd))
+}
+
+fn preferred_dialog_owner(exclude: Option<HWND>) -> Option<HWND> {
+    let skip = |hwnd: HWND| exclude.is_some_and(|other| other == hwnd);
+    let foreground = unsafe { GetForegroundWindow() };
+    if !skip(foreground) && visible_enabled_owner(foreground) {
+        return Some(foreground);
+    }
+    let active = unsafe { GetActiveWindow() };
+    if !skip(active) && visible_enabled_owner(active) {
+        return Some(active);
+    }
+    first_visible_owner().filter(|hwnd| !skip(*hwnd))
 }
 
 fn visible_enabled_owner(hwnd: HWND) -> bool {
@@ -701,13 +725,14 @@ fn first_visible_owner() -> Option<HWND> {
 ///
 /// GPUI Windows uses `GetActiveWindow()` as the dialog owner. After a toast or a
 /// tray action that window may be missing, so fall back to Maintenance, Commands,
-/// or another visible app window.
+/// or another visible app window. Screenshot FABs stay always-on-top tool windows
+/// and must not own dialogs.
 pub fn ensure_dialog_owner() {
     let active = unsafe { GetActiveWindow() };
     if visible_enabled_owner(active) {
         return;
     }
-    if let Some(hwnd) = first_visible_owner() {
+    if let Some(hwnd) = preferred_dialog_owner(None) {
         unsafe {
             let _ = SetActiveWindow(hwnd);
             let _ = SetForegroundWindow(hwnd);
@@ -718,12 +743,7 @@ pub fn ensure_dialog_owner() {
 /// HWND of the current modal owner after [`ensure_dialog_owner`].
 pub fn dialog_owner_hwnd() -> Option<isize> {
     ensure_dialog_owner();
-    let active = unsafe { GetActiveWindow() };
-    if visible_enabled_owner(active) {
-        Some(active.0 as isize)
-    } else {
-        first_visible_owner().map(|hwnd| hwnd.0 as isize)
-    }
+    preferred_dialog_owner(None).map(|hwnd| hwnd.0 as isize)
 }
 
 /// Enable or disable a top-level window by HWND bits.
@@ -746,21 +766,15 @@ fn latest_modal_dialog() -> Option<HWND> {
 }
 
 fn resolve_modal_owner(dialog: HWND) -> Option<HWND> {
-    let active = unsafe { GetActiveWindow() };
-    if active != dialog && visible_app_owner(active) {
-        return Some(active);
-    }
-    first_visible_owner()
-        .filter(|hwnd| *hwnd != dialog)
-        .or_else(|| {
-            let mut found = None;
-            each_gpui_hwnd(|hwnd| {
-                if found.is_none() && hwnd != dialog && visible_app_owner(hwnd) {
-                    found = Some(hwnd);
-                }
-            });
-            found
-        })
+    preferred_dialog_owner(Some(dialog)).or_else(|| {
+        let mut found = None;
+        each_gpui_hwnd(|hwnd| {
+            if found.is_none() && hwnd != dialog && visible_app_owner(hwnd) {
+                found = Some(hwnd);
+            }
+        });
+        found
+    })
 }
 
 fn retain_disabled_owner(owner_bits: isize) {

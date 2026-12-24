@@ -165,7 +165,7 @@ fn choose_files(
         "Select files to combine",
         &format!("Choose files from '{source_label}' to combine:"),
         items,
-        Vec::new(),
+        extension_presets(&files),
         move |cx, result| {
             let DialogResult::Checks(flags) = result else {
                 return;
@@ -184,6 +184,26 @@ fn choose_files(
             });
         },
     );
+}
+
+fn extension_presets(files: &[String]) -> Vec<(String, Vec<String>)> {
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for file in files {
+        let ext = Path::new(file)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| format!(".{ext}"))
+            .unwrap_or_else(|| "no extension".into());
+        if let Some((_, labels)) = groups.iter_mut().find(|(label, _)| label == &ext) {
+            labels.push(file.clone());
+        } else {
+            groups.push((ext, vec![file.clone()]));
+        }
+    }
+    groups.sort_by(|left, right| left.0.cmp(&right.0));
+    let mut presets = vec![("All".into(), files.to_vec())];
+    presets.extend(groups);
+    presets
 }
 
 fn collect_markdown(files: &[String], base_folder: &str) -> String {

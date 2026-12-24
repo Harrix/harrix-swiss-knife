@@ -20,7 +20,6 @@ pub fn run(
             | "New Marp presentation"
             | "New Jupyter notebook"
             | "New article"
-            | "Edit from template"
     );
     let is_template = crate::config::load_app_config(&project_root)
         .and_then(|config| config.get("markdown_templates").cloned())
@@ -30,19 +29,16 @@ pub fn run(
         crate::template_form::open_choice(cx, project_root, dark, title, ai_screenshot);
         return;
     }
+    if title == "New quotes" {
+        open_quotes_form(cx, project_root, dark);
+        return;
+    }
+    if title == "Edit from template" {
+        crate::template_form::open_edit(cx, project_root, dark);
+        return;
+    }
     if !needs_name {
-        match execute(&project_root, &title, None, ai_screenshot) {
-            Ok(path) => {
-                open_editor(&project_root, &path);
-                crate::text_result::show_text(
-                    cx,
-                    dark,
-                    &title,
-                    &format!("Created {}", path.display()),
-                );
-            }
-            Err(err) => crate::text_result::show_text(cx, dark, &title, &format!("{err:#}")),
-        }
+        finish_create(cx, project_root, dark, title, None, ai_screenshot, None);
         return;
     }
     let start = default_folder(&project_root, &title);
@@ -51,26 +47,60 @@ pub fn run(
         let Ok(Ok(Some(path))) = rx.await else {
             return;
         };
-        let root = project_root.clone();
-        let choice = title.clone();
-        let outcome = cx
-            .background_executor()
-            .spawn(async move { execute(&root, &choice, Some(path), ai_screenshot) })
-            .await;
-        let _ = cx.update(|cx| match outcome {
-            Ok(created) => {
-                open_editor(&project_root, &created);
-                crate::text_result::show_text(
+        let _ = cx.update(|cx| {
+            if title == "New article" {
+                finish_create(
                     cx,
+                    project_root,
                     dark,
-                    &title,
-                    &format!("Created {}", created.display()),
+                    title,
+                    Some(path),
+                    ai_screenshot,
+                    None,
                 );
+                return;
             }
-            Err(err) => crate::text_result::show_text(cx, dark, &title, &format!("{err:#}")),
+            pick_beginning_template(cx, project_root.clone(), dark, {
+                let title = title.clone();
+                move |cx, beginning| {
+                    finish_create(
+                        cx,
+                        project_root,
+                        dark,
+                        title,
+                        Some(path),
+                        ai_screenshot,
+                        Some(beginning),
+                    );
+                }
+            });
         });
     })
     .detach();
+}
+
+fn finish_create(
+    cx: &mut gpui_kit::App,
+    project_root: PathBuf,
+    dark: bool,
+    title: String,
+    chosen: Option<PathBuf>,
+    ai_screenshot: bool,
+    beginning: Option<String>,
+) {
+    match execute(
+        &project_root,
+        &title,
+        chosen,
+        ai_screenshot,
+        beginning.as_deref(),
+    ) {
+        Ok(path) => {
+            open_editor(&project_root, &path);
+            crate::text_result::show_text(cx, dark, &title, &format!("Created {}", path.display()));
+        }
+        Err(err) => crate::text_result::show_text(cx, dark, &title, &format!("{err:#}")),
+    }
 }
 
 fn execute(
@@ -78,8 +108,11 @@ fn execute(
     title: &str,
     chosen: Option<PathBuf>,
     ai_screenshot: bool,
+    beginning: Option<&str>,
 ) -> Result<PathBuf> {
-    let beginning = beginning_of_md(project_root);
+    let beginning = beginning
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| beginning_of_md(project_root));
     let path = match title {
         "New diary note" => {
             let base = config_path(project_root, "path_diary")?;
@@ -107,11 +140,7 @@ fn execute(
         }
         "New quotes" => create_quotes(project_root, &beginning)?,
         "Edit from template" => {
-            let chosen = chosen.context("Choose a template note")?;
-            if !chosen.is_file() {
-                anyhow::bail!("Template file not found: {}", chosen.display());
-            }
-            chosen
+            anyhow::bail!("Edit from template opens the template picker");
         }
         other => create_from_template(project_root, other, chosen, &beginning, ai_screenshot)?,
     };
@@ -270,11 +299,440 @@ fn default_folder(project_root: &Path, title: &str) -> PathBuf {
     project_root.to_path_buf()
 }
 
-fn beginning_of_md(project_root: &Path) -> String {
+pub(crate) fn beginning_of_md(project_root: &Path) -> String {
     let Some(config) = crate::config::load_app_config(project_root) else {
         return "---\nlang: ru\n---\n".into();
     };
-    snippet_text(project_root, config.get("beginning_of_md"))
+    apply_personal_data(
+        &snippet_text(project_root, config.get("beginning_of_md")),
+        config.get("personal_data"),
+    )
+}
+
+struct BeginningTemplate {
+    display: String,
+    preview: String,
+    content: String,
+}
+
+fn beginning_templates(project_root: &Path) -> Vec<BeginningTemplate> {
+    let path = project_root.join("config").join("config.json");
+    let Ok(config) = harrix_rslib::dev::config_load(&path, false, false) else {
+        return Vec::new();
+    };
+    let Some(items) = config
+        .get("note_beginning_templates")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(|item| {
+            let (display, file) = if let Some(rest) = item.strip_prefix("snippet:") {
+                let file = project_root.join(rest);
+                let display = Path::new(rest)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(rest)
+                    .to_string();
+                (display, file)
+            } else if item.contains('\n') || item.trim_start().starts_with("---") {
+                return Some(BeginningTemplate {
+                    display: "beginning".into(),
+                    preview: preview_lines(item),
+                    content: item.to_string(),
+                });
+            } else {
+                let file = project_root.join("config").join(item);
+                (item.to_string(), file)
+            };
+            let content = std::fs::read_to_string(&file).ok()?;
+            Some(BeginningTemplate {
+                display,
+                preview: preview_lines(&content),
+                content,
+            })
+        })
+        .collect()
+}
+
+fn preview_lines(content: &str) -> String {
+    let lines: Vec<&str> = content.lines().collect();
+    if lines.len() > 10 {
+        format!("{}\n...", lines[..10].join("\n"))
+    } else {
+        content.to_string()
+    }
+}
+
+fn pick_beginning_template(
+    cx: &mut gpui_kit::App,
+    project_root: PathBuf,
+    dark: bool,
+    then: impl FnOnce(&mut gpui_kit::App, String) + 'static,
+) {
+    let templates = beginning_templates(&project_root);
+    let personal = crate::config::load_app_config(&project_root)
+        .and_then(|config| config.get("personal_data").cloned());
+    if templates.len() <= 1 {
+        let content = templates
+            .first()
+            .map(|item| item.content.clone())
+            .unwrap_or_else(|| beginning_of_md(&project_root));
+        then(cx, apply_personal_data(&content, personal.as_ref()));
+        return;
+    }
+    let items = templates
+        .iter()
+        .map(|item| crate::dev::dialogs::ChoiceItem {
+            label: item.display.clone(),
+            description: item.preview.clone(),
+        })
+        .collect();
+    crate::dev::dialogs::open_choice(
+        cx,
+        dark,
+        "Select Beginning Template",
+        "Choose a beginning template:",
+        items,
+        move |cx, result| {
+            let crate::dev::dialogs::DialogResult::Choice(index) = result else {
+                return;
+            };
+            let Some(item) = templates.get(index) else {
+                return;
+            };
+            then(cx, apply_personal_data(&item.content, personal.as_ref()));
+        },
+    );
+}
+
+fn apply_personal_data(beginning: &str, personal: Option<&Value>) -> String {
+    let enabled = personal
+        .and_then(|value| value.get("enabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let author = personal
+        .and_then(|value| value.get("author"))
+        .and_then(Value::as_str)
+        .unwrap_or("noname");
+    let email = personal
+        .and_then(|value| value.get("author_email"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let text = beginning.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
+        return beginning.to_string();
+    }
+    if !text.starts_with("---") {
+        if !enabled {
+            return beginning.to_string();
+        }
+        let mut lines = vec!["---".to_string(), format!("author: {author}")];
+        if !email.is_empty() {
+            lines.push(format!("author-email: {email}"));
+        }
+        lines.push("---".into());
+        return format!("{}\n{}", lines.join("\n"), text.trim_start_matches('\n'));
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(end) = lines
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, line)| line.trim() == "---")
+        .map(|(index, _)| index)
+    else {
+        return beginning.to_string();
+    };
+    let mut body: Vec<String> = lines[1..end]
+        .iter()
+        .filter(|line| {
+            let key = line
+                .split_once(':')
+                .map(|(key, _)| key.trim().to_ascii_lowercase());
+            !matches!(key.as_deref(), Some("author" | "author-email"))
+        })
+        .map(|line| (*line).to_string())
+        .collect();
+    if enabled {
+        let insert_at = body
+            .iter()
+            .position(|line| {
+                line.split_once(':')
+                    .map(|(key, _)| key.trim().eq_ignore_ascii_case("lang"))
+                    .unwrap_or(false)
+            })
+            .unwrap_or(body.len());
+        let mut personal_lines = vec![format!("author: {author}")];
+        if !email.is_empty() {
+            personal_lines.push(format!("author-email: {email}"));
+        }
+        body.splice(insert_at..insert_at, personal_lines);
+    }
+    let mut rebuilt = String::from("---\n");
+    for line in body {
+        rebuilt.push_str(&line);
+        rebuilt.push('\n');
+    }
+    rebuilt.push_str("---\n");
+    for line in lines.iter().skip(end + 1) {
+        rebuilt.push_str(line);
+        rebuilt.push('\n');
+    }
+    rebuilt
+}
+
+fn open_quotes_form(cx: &mut gpui_kit::App, project_root: PathBuf, dark: bool) {
+    let fields = vec![("Author", String::new()), ("Book Title", String::new())];
+    crate::finance::catalog::prompt_fields(cx, dark, "Enter Book, Author and Quotes", fields, {
+        let project_root = project_root.clone();
+        move |cx, values| {
+            let author = values.first().cloned().unwrap_or_default();
+            let book = values.get(1).cloned().unwrap_or_default();
+            if author.trim().is_empty() || book.trim().is_empty() {
+                crate::text_result::show_text(
+                    cx,
+                    dark,
+                    "New quotes",
+                    "Book title and author are required.",
+                );
+                return;
+            }
+            let project_root = project_root.clone();
+            crate::text_result::prompt_text(cx, dark, "Quotes", "", move |cx, quotes| {
+                finish_quotes(cx, project_root, dark, author, book, quotes);
+            });
+        }
+    });
+}
+
+fn finish_quotes(
+    cx: &mut gpui_kit::App,
+    project_root: PathBuf,
+    dark: bool,
+    author: String,
+    book: String,
+    quotes: String,
+) {
+    if quotes.trim().is_empty() {
+        crate::text_result::show_text(cx, dark, "New quotes", "Quotes are required.");
+        return;
+    }
+    {
+        let folders = quote_folders(&project_root);
+        if folders.is_empty() {
+            crate::text_result::show_text(
+                cx,
+                dark,
+                "New quotes",
+                "Quotes folder is not configured",
+            );
+            return;
+        }
+        let save = {
+            let project_root = project_root.clone();
+            let author = author.clone();
+            let book = book.clone();
+            let quotes = quotes.clone();
+            move |cx: &mut gpui_kit::App, folder: PathBuf| match save_quotes(
+                &project_root,
+                &folder,
+                &author,
+                &book,
+                &quotes,
+            ) {
+                Ok(path) => {
+                    open_editor(&project_root, &path);
+                    crate::text_result::show_result(
+                        cx,
+                        dark,
+                        "New quotes",
+                        &format!("Saved {}", path.display()),
+                        path.parent().map(Path::to_path_buf),
+                    );
+                }
+                Err(err) => {
+                    crate::text_result::show_text(cx, dark, "New quotes", &format!("{err:#}"))
+                }
+            }
+        };
+        if folders.len() == 1 {
+            save(cx, folders[0].clone());
+            return;
+        }
+        let items = folders
+            .iter()
+            .map(|path| crate::dev::dialogs::ChoiceItem {
+                label: path.display().to_string(),
+                description: String::new(),
+            })
+            .collect();
+        crate::dev::dialogs::open_choice(
+            cx,
+            dark,
+            "Quotes folder",
+            "Choose a quotes folder",
+            items,
+            move |cx, result| {
+                if let crate::dev::dialogs::DialogResult::Choice(index) = result {
+                    if let Some(folder) = folders.get(index) {
+                        save(cx, folder.clone());
+                    }
+                }
+            },
+        );
+    }
+}
+
+fn quote_folders(project_root: &Path) -> Vec<PathBuf> {
+    let Some(config) = crate::config::load_app_config(project_root) else {
+        return Vec::new();
+    };
+    let mut folders = config
+        .get("paths_quotes")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(PathBuf::from)
+                .filter(|path| path.is_dir())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    if folders.is_empty() {
+        if let Some(path) = config.get("path_quotes").and_then(Value::as_str) {
+            let folder = PathBuf::from(path);
+            if folder.is_dir() {
+                folders.push(folder);
+            }
+        }
+    }
+    folders
+}
+
+#[allow(dead_code)]
+fn quote_authors(project_root: &Path) -> Vec<String> {
+    let mut authors = Vec::new();
+    for folder in quote_folders(project_root) {
+        let aggregated = folder.join(format!(
+            "_{}.g.md",
+            folder
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("")
+        ));
+        let files = if aggregated.is_file() {
+            vec![aggregated]
+        } else {
+            walk_md(&folder)
+        };
+        for file in files {
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            for line in text.lines() {
+                let Some(author) = author_from_quote_line(line) else {
+                    continue;
+                };
+                if !authors.iter().any(|item| item == &author) {
+                    authors.push(author);
+                }
+            }
+        }
+    }
+    authors.sort();
+    authors
+}
+
+fn author_from_quote_line(line: &str) -> Option<String> {
+    let rest = line.trim().strip_prefix('>')?.trim_start();
+    let rest = rest.strip_prefix("--")?.trim_start();
+    let inner = rest.strip_prefix('_')?.strip_suffix('_')?;
+    let (author, _) = inner.split_once(',')?;
+    let author = author.trim();
+    if author.is_empty() || author.starts_with('[') {
+        return None;
+    }
+    Some(author.to_string())
+}
+
+fn walk_md(folder: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk_md(&path));
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("md") {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn format_quotes(author: &str, book: &str, quotes: &str) -> String {
+    let blocks: Vec<String> = quotes
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|block| !block.is_empty())
+        .map(|block| {
+            let body = block.replace('\n', "\n>\n> ");
+            format!("> {body}\n>\n> -- _{author}, {book}_")
+        })
+        .collect();
+    blocks.join("\n\n---\n\n")
+}
+
+fn save_quotes(
+    project_root: &Path,
+    folder: &Path,
+    author: &str,
+    book: &str,
+    quotes: &str,
+) -> Result<PathBuf> {
+    let author_folder = folder.join(author.split_whitespace().collect::<Vec<_>>().join("-"));
+    std::fs::create_dir_all(&author_folder)?;
+    let clean_title = book
+        .replace(['«', '»', '"', '\''], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
+    let file_path = harrix_rslib::md::named_note_md_path(&author_folder, &clean_title);
+    if let Some(parent) = file_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let body = format_quotes(author.trim(), book.trim(), quotes);
+    let header = format!("# {}", book.trim());
+    let content = if file_path.exists() {
+        let existing = std::fs::read_to_string(&file_path)?;
+        if existing.lines().any(|line| line.trim() == header) {
+            let mut lines: Vec<String> = existing.lines().map(ToOwned::to_owned).collect();
+            if let Some(index) = lines.iter().position(|line| line.trim() == header) {
+                lines.insert(index + 1, String::new());
+                lines.insert(index + 2, body.clone());
+                lines.insert(index + 3, String::new());
+                lines.insert(index + 4, "---".into());
+            }
+            lines.join("\n")
+        } else if existing.trim_end().ends_with("---") {
+            format!("{}\n\n{body}", existing.trim_end())
+        } else {
+            format!("{}\n\n---\n\n{body}", existing.trim_end())
+        }
+    } else {
+        format!(
+            "{}\n{header}\n\n{body}",
+            beginning_of_md(project_root).trim_end()
+        )
+    };
+    std::fs::write(&file_path, format!("{}\n", content.trim_end()))?;
+    Ok(file_path)
 }
 
 fn snippet_text(project_root: &Path, value: Option<&Value>) -> String {
@@ -368,4 +826,60 @@ fn strip_placeholders(text: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn personal_data_inserts_author_before_lang() {
+        let personal = json!({
+            "enabled": true,
+            "author": "Anton",
+            "author_email": "a@example.com"
+        });
+        let text = super::apply_personal_data("---\nlang: ru\n---\n", Some(&personal));
+        assert!(text.contains("author: Anton"));
+        assert!(text.contains("author-email: a@example.com"));
+        let lang = text.find("lang: ru").unwrap();
+        let author = text.find("author: Anton").unwrap();
+        assert!(author < lang);
+    }
+
+    #[test]
+    fn format_quotes_writes_attribution() {
+        let text = super::format_quotes("Salinger", "Catcher", "Hello\nthere\n\nSecond");
+        assert!(text.contains("> Hello\n>\n> there"));
+        assert!(text.contains("> -- _Salinger, Catcher_"));
+        assert!(text.contains("---"));
+    }
+
+    #[test]
+    fn quote_authors_skip_bracket_placeholders() {
+        assert_eq!(
+            super::author_from_quote_line("> -- _Salinger, Catcher_").as_deref(),
+            Some("Salinger")
+        );
+        assert_eq!(
+            super::author_from_quote_line("> -- _[When Christians get cornered, Book_"),
+            None
+        );
+    }
+
+    #[test]
+    fn beginning_templates_keep_configured_file_names() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("..");
+        let templates = super::beginning_templates(&root);
+        let names: Vec<_> = templates.iter().map(|item| item.display.as_str()).collect();
+        assert!(names.contains(&"beginning-of-md.md"));
+        assert!(names.contains(&"beginning-of-article.md"));
+        assert!(names.contains(&"beginning-of-md-en.md"));
+        assert!(templates
+            .iter()
+            .any(|item| item.content.contains("lang: en")));
+    }
 }

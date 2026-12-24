@@ -18,6 +18,8 @@ struct TableView {
     tables: Vec<ResultTable>,
     status: String,
     dark: bool,
+    folder: Option<std::path::PathBuf>,
+    save_name: String,
 }
 
 impl Render for TableView {
@@ -132,11 +134,16 @@ impl TableView {
                                     .first()
                                     .map(split_header)
                                     .unwrap_or_else(|| (Vec::new(), Vec::new()));
-                                let start = std::env::temp_dir();
+                                let start = this.folder.clone().unwrap_or_else(std::env::temp_dir);
+                                let suggested = if this.save_name.trim().is_empty() {
+                                    crate::table_export::suggested_name("table", true)
+                                } else {
+                                    this.save_name.clone()
+                                };
                                 crate::table_export::save_with_dialog(
                                     cx,
                                     start,
-                                    crate::table_export::suggested_name("table", true),
+                                    suggested,
                                     headers,
                                     rows,
                                     "Table".into(),
@@ -157,6 +164,18 @@ impl TableView {
                                 let _ = this;
                             })),
                     )
+                    .when_some(self.folder.clone(), |row, folder| {
+                        row.child(
+                            Button::new("table-folder")
+                                .icon(LucideIcon::FolderOpen)
+                                .label("Open folder")
+                                .tooltip("Open folder")
+                                .on_click(move |_, _, _| {
+                                    let _ =
+                                        std::process::Command::new("explorer").arg(&folder).spawn();
+                                }),
+                        )
+                    })
                     .child(
                         Button::new("table-ok")
                             .primary()
@@ -225,7 +244,14 @@ pub fn tables_tsv(tables: &[ResultTable]) -> String {
 }
 
 /// Show recognized tables in a grid window and copy them for Excel.
-pub fn show_tables(cx: &mut App, dark: bool, title: &str, tables: Vec<ResultTable>) {
+pub fn show_tables(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    tables: Vec<ResultTable>,
+    folder: Option<std::path::PathBuf>,
+    save_name: String,
+) {
     let tsv = tables_tsv(&tables);
     crate::console::print_result(&tsv);
     crate::action_log::finish_with(&tsv);
@@ -254,6 +280,8 @@ pub fn show_tables(cx: &mut App, dark: bool, title: &str, tables: Vec<ResultTabl
                 tables,
                 status: "Copied to clipboard".into(),
                 dark,
+                folder,
+                save_name,
             })
         },
     );

@@ -77,11 +77,49 @@ pub fn run_paths(
             }
             match outcome {
                 Ok((title, text)) if action == "OnRecognizeTableWithAI" => {
+                    let (folder, save_name) = markdown_save_target(&image_paths);
+                    let save_name = save_name.trim_end_matches(".md").to_string() + ".xlsx";
                     if let Some(tables) = crate::table_result::parse_tables(&text) {
-                        crate::table_result::show_tables(cx, dark, &title, tables);
+                        crate::table_result::show_tables(
+                            cx, dark, &title, tables, folder, save_name,
+                        );
                     } else {
-                        text_result::show_text(cx, dark, &title, &table_as_tsv(&text));
+                        text_result::show_result(cx, dark, &title, &table_as_tsv(&text), folder);
                     }
+                }
+                Ok((title, text)) if action == "OnScreenshotRegionTranslate" => {
+                    let parts = parse_ocr_translate(&text, &ai::local_language_code(&project_root));
+                    let (folder, save_name) = markdown_save_target(&image_paths);
+                    text_result::show_ai_result(
+                        cx,
+                        project_root,
+                        dark,
+                        &title,
+                        &parts.original,
+                        parts.translation,
+                        folder,
+                        Some(save_name),
+                    );
+                }
+                Ok((title, text))
+                    if matches!(
+                        action.as_str(),
+                        "OnAskScreenshotWithAI"
+                            | "OnRecognizeTextWithAI"
+                            | "OnRecognizeTextWithOcr"
+                    ) =>
+                {
+                    let (folder, save_name) = markdown_save_target(&image_paths);
+                    text_result::show_ai_result(
+                        cx,
+                        project_root,
+                        dark,
+                        &title,
+                        &text,
+                        None,
+                        folder,
+                        Some(save_name),
+                    );
                 }
                 Ok((title, text)) => text_result::show_text(cx, dark, &title, &text),
                 Err(err) => text_result::show_text(cx, dark, "AI error", &format!("{err:#}")),
@@ -185,10 +223,35 @@ fn execute(
                 &[("LOCAL_LANGUAGE", name), ("LOCAL_LANGUAGE_CODE", &code)],
             )?;
             let answer = ai::ask(project_root, &prompt, &[image], None)?;
-            Ok(("OCR + translate".into(), format_translate(&answer, &code)))
+            let parts = parse_ocr_translate(&answer, &code);
+            let text = match &parts.translation {
+                Some(translation) => format!("{}\n\n---\n\n{translation}", parts.original),
+                None => parts.original,
+            };
+            Ok(("OCR + translate".into(), text))
         }
         other => anyhow::bail!("Unknown image action {other}"),
     }
+}
+
+fn markdown_save_target(paths: &[PathBuf]) -> (Option<PathBuf>, String) {
+    let folder = paths.first().and_then(|path| path.parent()).map(|parent| {
+        if parent.file_name().and_then(|name| name.to_str()) == Some("img") {
+            parent.parent().unwrap_or(parent).to_path_buf()
+        } else {
+            parent.to_path_buf()
+        }
+    });
+    let name = if paths.len() == 1 {
+        let stem = paths[0]
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("ocr");
+        format!("{stem}.md")
+    } else {
+        "ocr-scans.md".into()
+    };
+    (folder, name)
 }
 
 pub(crate) fn ocr_text_to_markdown(text: &str) -> String {
@@ -286,21 +349,37 @@ fn table_as_tsv(answer: &str) -> String {
     out
 }
 
-fn format_translate(answer: &str, local_code: &str) -> String {
+pub(crate) struct OcrTranslateParts {
+    pub original: String,
+    pub translation: Option<String>,
+}
+
+pub(crate) fn parse_ocr_translate(answer: &str, local_code: &str) -> OcrTranslateParts {
+    if let Some((original, translation)) = split_joined_translate(answer) {
+        return OcrTranslateParts {
+            original,
+            translation: Some(translation),
+        };
+    }
     let json_text = extract_json(answer).unwrap_or_else(|| answer.to_string());
     let Ok(value) = serde_json::from_str::<Value>(&json_text) else {
-        return answer.to_string();
+        return OcrTranslateParts {
+            original: answer.to_string(),
+            translation: None,
+        };
     };
     let original = value
         .get("original")
         .and_then(Value::as_str)
         .unwrap_or("")
-        .trim();
+        .trim()
+        .to_string();
     let translation = value
         .get("translation")
         .and_then(Value::as_str)
         .unwrap_or("")
-        .trim();
+        .trim()
+        .to_string();
     let language = value
         .get("language")
         .and_then(Value::as_str)
@@ -310,12 +389,32 @@ fn format_translate(answer: &str, local_code: &str) -> String {
         .and_then(Value::as_bool)
         .unwrap_or(translation.is_empty() || language == local_code || translation == original);
     if original.is_empty() && translation.is_empty() {
-        return "_No text recognized._".into();
+        return OcrTranslateParts {
+            original: "_No text recognized._".into(),
+            translation: None,
+        };
     }
     if is_local || translation.is_empty() || translation == original {
-        original.to_string()
+        OcrTranslateParts {
+            original,
+            translation: None,
+        }
     } else {
-        format!("{original}\n\n---\n\n{translation}")
+        OcrTranslateParts {
+            original,
+            translation: Some(translation),
+        }
+    }
+}
+
+fn split_joined_translate(answer: &str) -> Option<(String, String)> {
+    let (original, translation) = answer.split_once("\n\n---\n\n")?;
+    let original = original.trim();
+    let translation = translation.trim();
+    if original.is_empty() || translation.is_empty() {
+        None
+    } else {
+        Some((original.to_string(), translation.to_string()))
     }
 }
 
@@ -323,4 +422,34 @@ fn extract_json(text: &str) -> Option<String> {
     let start = text.find('{')?;
     let end = text.rfind('}')?;
     (end > start).then(|| text[start..=end].to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn parse_ocr_translate_keeps_local_text_only() {
+        let parts = super::parse_ocr_translate(
+            r#"{"original":"Привет","translation":"","language":"ru","is_local":true}"#,
+            "ru",
+        );
+        assert_eq!(parts.original, "Привет");
+        assert!(parts.translation.is_none());
+    }
+
+    #[test]
+    fn parse_ocr_translate_keeps_foreign_translation() {
+        let parts = super::parse_ocr_translate(
+            r#"{"original":"Hello","translation":"Привет","language":"en","is_local":false}"#,
+            "ru",
+        );
+        assert_eq!(parts.original, "Hello");
+        assert_eq!(parts.translation.as_deref(), Some("Привет"));
+    }
+
+    #[test]
+    fn parse_ocr_translate_reads_joined_preview() {
+        let parts = super::parse_ocr_translate("Hello\n\n---\n\nПривет", "ru");
+        assert_eq!(parts.original, "Hello");
+        assert_eq!(parts.translation.as_deref(), Some("Привет"));
+    }
 }

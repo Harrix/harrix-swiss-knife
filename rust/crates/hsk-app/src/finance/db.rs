@@ -293,6 +293,23 @@ impl FinanceDb {
         Ok(("RUB".into(), 1, "₽".into()))
     }
 
+    pub fn set_default_currency(&self, currency_code: &str) -> Result<bool> {
+        let Some(currency) = self.currency_by_code(currency_code)? else {
+            return Ok(false);
+        };
+        let updated = self.conn.execute(
+            "UPDATE settings SET value = ?1 WHERE key = 'default_currency'",
+            params![currency.id.to_string()],
+        )?;
+        if updated == 0 {
+            self.conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('default_currency', ?1)",
+                params![currency.id.to_string()],
+            )?;
+        }
+        Ok(true)
+    }
+
     pub fn currency_by_id(&self, id: i64) -> Result<Option<Currency>> {
         Ok(self
             .conn
@@ -1235,10 +1252,27 @@ impl FinanceDb {
     }
 
     pub fn add_category(&self, name: &str, category_type: i64) -> Result<i64> {
+        self.add_category_details(name, category_type, "", "", "")
+    }
+
+    pub fn add_category_details(
+        &self,
+        name: &str,
+        category_type: i64,
+        icon: &str,
+        name_local: &str,
+        icon_lucide: &str,
+    ) -> Result<i64> {
         self.conn.execute(
             "INSERT INTO categories (name, type, icon, name_local, icon_lucide)
-             VALUES (?1, ?2, '', '', '')",
-            params![name, category_type],
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                name.trim(),
+                category_type,
+                icon.trim(),
+                name_local.trim(),
+                icon_lucide.trim()
+            ],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -1394,10 +1428,21 @@ impl FinanceDb {
         name: &str,
         category_type: i64,
         name_local: &str,
+        icon: &str,
+        icon_lucide: &str,
     ) -> Result<()> {
         self.conn.execute(
-            "UPDATE categories SET name = ?1, type = ?2, name_local = ?3 WHERE _id = ?4",
-            params![name.trim(), category_type, name_local.trim(), id],
+            "UPDATE categories
+             SET name = ?1, type = ?2, name_local = ?3, icon = ?4, icon_lucide = ?5
+             WHERE _id = ?6",
+            params![
+                name.trim(),
+                category_type,
+                name_local.trim(),
+                icon.trim(),
+                icon_lucide.trim(),
+                id
+            ],
         )?;
         Ok(())
     }
@@ -1524,18 +1569,47 @@ impl FinanceDb {
     }
 
     pub fn add_standard_item(&self, name: &str, category_id: i64) -> Result<()> {
+        self.add_standard_item_details(name, "", category_id)
+    }
+
+    pub fn add_standard_item_details(
+        &self,
+        name: &str,
+        name_en: &str,
+        category_id: i64,
+    ) -> Result<()> {
         self.conn.execute(
             "INSERT OR IGNORE INTO standard_items (name, name_en, _id_categories)
-             VALUES (?1, '', ?2)",
-            params![name.trim(), category_id],
+             VALUES (?1, ?2, ?3)",
+            params![name.trim(), name_en.trim(), category_id],
         )?;
         Ok(())
     }
 
-    pub fn update_standard_item(&self, id: i64, name: &str, category_id: i64) -> Result<()> {
+    pub fn standard_item_by_id(&self, id: i64) -> Result<Option<(String, String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.name, IFNULL(s.name_en, ''), IFNULL(c.name, '')
+             FROM standard_items s
+             LEFT JOIN categories c ON c._id = s._id_categories
+             WHERE s._id = ?1",
+        )?;
+        let mut rows = stmt.query(params![id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        Ok(Some((row.get(0)?, row.get(1)?, row.get(2)?)))
+    }
+
+    pub fn update_standard_item(
+        &self,
+        id: i64,
+        name: &str,
+        name_en: &str,
+        category_id: i64,
+    ) -> Result<()> {
         self.conn.execute(
-            "UPDATE standard_items SET name = ?1, _id_categories = ?2 WHERE _id = ?3",
-            params![name.trim(), category_id, id],
+            "UPDATE standard_items SET name = ?1, name_en = ?2, _id_categories = ?3 WHERE _id = ?4",
+            params![name.trim(), name_en.trim(), category_id, id],
         )?;
         Ok(())
     }
@@ -1584,6 +1658,63 @@ impl FinanceDb {
         )?;
         let rows = stmt.query_map(params![currency_id, date], |row| row.get(0))?;
         Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    /// Tag names, most recently used first.
+    pub fn tag_names(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT tg.name
+             FROM tags tg
+             LEFT JOIN transaction_tags tt ON tt._id_tags = tg._id
+             LEFT JOIN transactions t ON t._id = tt._id_transactions
+             GROUP BY tg._id
+             ORDER BY MAX(t.date) DESC, tg.name COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    /// Transactions that carry `tag`.
+    pub fn transactions_by_tag(&self, tag: &str) -> Result<Vec<TransactionRow>> {
+        let sql = format!(
+            "{TX_SELECT}
+             WHERE t._id IN (
+               SELECT tt._id_transactions
+               FROM transaction_tags tt
+               JOIN tags tg ON tg._id = tt._id_tags
+               WHERE tg.name = ?1
+             )
+             ORDER BY t.date DESC, t._id DESC"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![tag], map_tx)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Drop one tag from a transaction and refresh the fallback tag text.
+    pub fn remove_transaction_tag(&self, transaction_id: i64, tag: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM transaction_tags
+             WHERE _id_transactions = ?1
+               AND _id_tags = (SELECT _id FROM tags WHERE name = ?2)",
+            params![transaction_id, tag],
+        )?;
+        let remaining: String = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(GROUP_CONCAT(tg.name, ', '), '')
+                 FROM transaction_tags tt
+                 JOIN tags tg ON tg._id = tt._id_tags
+                 WHERE tt._id_transactions = ?1",
+                params![transaction_id],
+                |row| row.get(0),
+            )
+            .unwrap_or_default();
+        self.conn.execute(
+            "UPDATE transactions SET tag = ?1 WHERE _id = ?2",
+            params![remaining, transaction_id],
+        )?;
+        Ok(())
     }
 
     pub fn all_transactions_raw(&self) -> Result<Vec<(i64, i64, i64, String, i64)>> {

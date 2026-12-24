@@ -875,6 +875,40 @@ impl FitnessDb {
         Ok(())
     }
 
+    pub fn update_type(
+        &self,
+        id: i64,
+        name: &str,
+        calories_modifier: f64,
+        name_local: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE types SET type = ?1, calories_modifier = ?2, name_local = ?3 WHERE _id = ?4",
+            params![name, calories_modifier, name_local, id],
+        )?;
+        Ok(())
+    }
+
+    /// Delete an exercise together with its sets and types.
+    pub fn delete_exercise(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM process WHERE _id_exercises = ?1", params![id])?;
+        self.conn
+            .execute("DELETE FROM types WHERE _id_exercises = ?1", params![id])?;
+        self.conn
+            .execute("DELETE FROM exercises WHERE _id = ?1", params![id])?;
+        Ok(())
+    }
+
+    /// Delete one exercise type and the sets that used it.
+    pub fn delete_type(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM process WHERE _id_types = ?1", params![id])?;
+        self.conn
+            .execute("DELETE FROM types WHERE _id = ?1", params![id])?;
+        Ok(())
+    }
+
     pub fn add_type(&self, exercise_id: i64, name: &str) -> Result<()> {
         self.add_type_spec(exercise_id, name, 1.0, "")
     }
@@ -901,6 +935,58 @@ impl FitnessDb {
             ],
         )?;
         Ok(())
+    }
+
+    pub fn exercise_id_by_name(&self, name: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT _id FROM exercises WHERE name = ?1",
+                params![name],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_exercise_type_required(&self, id: i64, required: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE exercises SET is_type_required = ?1 WHERE _id = ?2",
+            params![i64::from(required), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_dumbbell_types_for(&self, exercise_id: i64) -> Result<usize> {
+        let Some(template_id) = self.template_exercise_id()? else {
+            return Ok(0);
+        };
+        if template_id == exercise_id {
+            return Ok(0);
+        }
+        self.set_exercise_type_required(exercise_id, true)?;
+        let template = self.types_for(template_id)?;
+        let existing = self.types_for(exercise_id)?;
+        let existing_names: Vec<String> = existing
+            .iter()
+            .map(|item| item.name.trim().to_lowercase())
+            .collect();
+        let mut added = 0usize;
+        for spec in &template {
+            if existing_names
+                .iter()
+                .any(|name| name == &spec.name.trim().to_lowercase())
+            {
+                continue;
+            }
+            self.add_type_spec(
+                exercise_id,
+                &spec.name,
+                spec.calories_modifier,
+                &spec.name_local,
+            )?;
+            added += 1;
+        }
+        Ok(added)
     }
 
     pub fn template_exercise_id(&self) -> Result<Option<i64>> {

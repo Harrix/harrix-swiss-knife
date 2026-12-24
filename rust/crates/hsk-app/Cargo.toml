@@ -26,6 +26,7 @@ smallvec.workspace = true
 thiserror.workspace = true
 ureq = { version = "3", features = ["json"] }
 regex = "1"
+sha2 = "0.10"
 idna = "1"
 percent-encoding = "2"
 rustls = "0.23"

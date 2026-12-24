@@ -6,6 +6,7 @@ mod format;
 mod fx;
 mod icons;
 mod suggest;
+mod tags;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -2834,14 +2835,28 @@ impl FinanceView {
                             )
                             .child(Self::labeled(
                                 "Tags:",
-                                crate::field_chrome::wrap_tip(
-                                    &self.tag_input,
-                                    window,
-                                    cx,
-                                    Input::new(&self.tag_input).w_full(),
-                                    Some("Choose tags"),
-                                    "Clear",
-                                ),
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().flex_1().min_w_0().child(
+                                        crate::field_chrome::wrap_tip(
+                                            &self.tag_input,
+                                            window,
+                                            cx,
+                                            Input::new(&self.tag_input).w_full(),
+                                            Some("Choose tags"),
+                                            "Clear",
+                                        ),
+                                    ))
+                                    .child(
+                                        Button::new("fin-choose-tags")
+                                            .icon(LucideIcon::Tags)
+                                            .label("Choose")
+                                            .tooltip("Choose tags")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.open_tag_picker(window, cx);
+                                            })),
+                                    ),
                                 p,
                             ))
                             .child(
@@ -3305,6 +3320,7 @@ impl FinanceView {
                 let category_name = row.category_name.clone();
                 let date = row.date.clone();
                 let description = row.description.clone();
+                let tag = row.tag.clone();
                 move |menu, _, cx| {
                     crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
                     let filter_name = category_name.clone();
@@ -3378,6 +3394,38 @@ impl FinanceView {
                                 }
                             }),
                     )
+                    .item(
+                        PopupMenuItem::new("Transactions by tag")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Tags))
+                            .on_click({
+                                let view = view.clone();
+                                let tag = tag.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.open_transactions_by_tag(
+                                            tag.split(',')
+                                                .map(str::trim)
+                                                .find(|item| !item.is_empty())
+                                                .map(ToOwned::to_owned),
+                                            cx,
+                                        );
+                                    });
+                                }
+                            }),
+                    )
+                    .when(!tag.trim().is_empty(), |menu| {
+                        let view = view.clone();
+                        let tag = tag.clone();
+                        menu.item(
+                            PopupMenuItem::new("Remove this tag")
+                                .icon(crate::app_menu::menu_icon(LucideIcon::Tag))
+                                .on_click(move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.remove_selected_tx_tag(id, &tag, cx);
+                                    });
+                                }),
+                        )
+                    })
                     .item(
                         PopupMenuItem::new("Filter by category")
                             .icon(crate::app_menu::menu_icon(LucideIcon::ListFilter))
@@ -5875,6 +5923,64 @@ impl FinanceView {
             Err(err) => self.status = format!("Add with AI failed: {err:#}"),
         }
         cx.notify();
+    }
+
+    fn open_tag_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let tags = db.tag_names().unwrap_or_default();
+        if tags.is_empty() {
+            self.status = "No tags yet".into();
+            cx.notify();
+            return;
+        }
+        let selected = self
+            .tag_input
+            .read(cx)
+            .value()
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+        let view = cx.entity();
+        let window_handle = window.window_handle();
+        tags::pick_tags(cx, self.dark, tags, selected, move |cx, text| {
+            let _ = window_handle.update(cx, |_, window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    this.tag_input.update(cx, |state, cx| {
+                        state.set_value(text, window, cx);
+                    });
+                    cx.notify();
+                });
+            });
+        });
+    }
+
+    fn remove_selected_tx_tag(&mut self, id: i64, tag: &str, cx: &mut Context<Self>) {
+        let Some(first) = tag.split(',').map(str::trim).find(|item| !item.is_empty()) else {
+            return;
+        };
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        match db.remove_transaction_tag(id, first) {
+            Ok(()) => {
+                self.status = format!("Removed tag {first}");
+                self.reload_transactions(cx);
+            }
+            Err(err) => self.status = format!("Could not remove tag: {err:#}"),
+        }
+        cx.notify();
+    }
+
+    fn open_transactions_by_tag(&mut self, tag: Option<String>, cx: &mut Context<Self>) {
+        let Some(path) = self.caption_db_path() else {
+            return;
+        };
+        tags::show_transactions_by_tag(cx, self.dark, path, self.project_root.clone(), tag);
     }
 }
 

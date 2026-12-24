@@ -261,16 +261,243 @@ fn sanitize(text: &str) -> String {
 }
 
 fn beginning_of_md(project_root: &Path) -> String {
-    let Some(config) = crate::config::load_app_config(project_root) else {
-        return "---\nlang: ru\n---\n".into();
+    crate::markdown_choice::beginning_of_md(project_root)
+}
+
+/// One filled template block inside a Markdown file.
+#[derive(Clone, Debug)]
+pub struct TemplateEntry {
+    pub display_title: String,
+    pub block_text: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// Split Markdown content into template-shaped entry blocks.
+pub fn split_entries(content: &str, template_content: &str) -> Vec<TemplateEntry> {
+    let first_line = template_content.split('\n').next().unwrap_or("");
+    let level = if first_line.starts_with("### ") {
+        3
+    } else if first_line.starts_with("## ") {
+        2
+    } else {
+        return Vec::new();
     };
-    let Some(text) = config.get("beginning_of_md").and_then(Value::as_str) else {
-        return String::new();
-    };
-    if let Some(rest) = text.strip_prefix("snippet:") {
-        return std::fs::read_to_string(project_root.join(rest)).unwrap_or_default();
+    let heading_re = Regex::new(r"(?m)^(#{2,3})\s+").expect("entry heading");
+    let matches: Vec<_> = heading_re.find_iter(content).collect();
+    let mut entries = Vec::new();
+    for (index, found) in matches.iter().enumerate() {
+        let heading_level = found.as_str().trim_end().len();
+        if heading_level != level {
+            continue;
+        }
+        let start = found.start();
+        let mut end = content.len();
+        for next in matches.iter().skip(index + 1) {
+            if next.as_str().trim_end().len() <= level {
+                end = next.start();
+                break;
+            }
+        }
+        let block_text = content[start..end].trim_end().to_string();
+        let heading_line = content[start..]
+            .split('\n')
+            .next()
+            .unwrap_or("")
+            .trim_start_matches('#')
+            .trim()
+            .to_string();
+        entries.push(TemplateEntry {
+            display_title: heading_line,
+            block_text,
+            start,
+            end,
+        });
     }
-    text.to_string()
+    entries
+}
+
+/// Parse a filled Markdown block back into field values.
+pub fn parse_block(
+    template_content: &str,
+    block_text: &str,
+    fields: &[TemplateField],
+) -> Option<HashMap<String, String>> {
+    let pattern = build_block_regex(template_content, fields)?;
+    let caps = pattern.captures(block_text.trim())?;
+    let mut result = HashMap::new();
+    for field in fields {
+        let raw = caps
+            .name(&sanitize_group_name(&field.name))
+            .map(|m| m.as_str())
+            .unwrap_or("");
+        let value = if field.field_type == "images" {
+            Regex::new(r"!\[[^\]]*\]\(([^)]+)\)")
+                .ok()
+                .map(|re| {
+                    re.captures_iter(raw)
+                        .filter_map(|item| item.get(1).map(|m| m.as_str().trim().to_string()))
+                        .filter(|path| !path.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .unwrap_or_default()
+        } else if field.field_type == "multiline" {
+            parse_multiline_value(raw)
+        } else if field.field_type == "files" {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .collect::<Vec<_>>()
+                .join(",")
+        } else {
+            raw.trim().to_string()
+        };
+        result.insert(field.name.clone(), value);
+    }
+    Some(result)
+}
+
+fn template_lines(template_content: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = template_content.split('\n').collect();
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    lines
+}
+
+fn sanitize_group_name(name: &str) -> String {
+    let mut group: String = name
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if group.is_empty()
+        || !group
+            .chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic())
+    {
+        group = format!("f_{group}");
+    }
+    group
+}
+
+fn next_template_literal<'a>(lines: &[&'a str], line_index: usize, remainder: &'a str) -> String {
+    if !remainder.trim().is_empty() {
+        return remainder.to_string();
+    }
+    let mut following = &lines[line_index + 1..];
+    while following.first().is_some_and(|line| line.trim().is_empty()) {
+        following = &following[1..];
+    }
+    following
+        .first()
+        .map(|line| format!("\n{line}"))
+        .unwrap_or_default()
+}
+
+fn capture_pattern(field_type: &str, group_name: &str, next_literal: &str) -> String {
+    match field_type {
+        "images" => format!(r"(?P<{group_name}>(?:!\[[^\]]*\]\([^)]+\)\s*\n?)*)"),
+        "image" => format!(r"(?P<{group_name}>[^)]+)"),
+        "float" | "int" => format!(r"(?P<{group_name}>[\d.,]+)"),
+        "date" => format!(r"(?P<{group_name}>\d{{4}}-\d{{2}}-\d{{2}})"),
+        "bool" => format!(r"(?P<{group_name}>(?:true|false|True|False))"),
+        "multiline" if next_literal.trim().is_empty() => {
+            format!(r"(?P<{group_name}>[\s\S]*)")
+        }
+        "multiline" => format!(
+            r"(?P<{group_name}>[\s\S]*?)(?={})",
+            regex::escape(next_literal)
+        ),
+        "coordinates" => {
+            format!(r"(?P<{group_name}>[+-]?\d+(?:\.\d+)?,\s*[+-]?\d+(?:\.\d+)?)")
+        }
+        "line" | "url" if next_literal.trim_start().starts_with('>') => {
+            format!(r"(?P<{group_name}>[^>\n]+)")
+        }
+        _ => format!(r"(?P<{group_name}>[^\n]+)"),
+    }
+}
+
+fn build_block_regex(template_content: &str, fields: &[TemplateField]) -> Option<Regex> {
+    let placeholder = Regex::new(r"\{\{([^:{}]+):([^:{}@]+)(?:@([^:{}]+))?(?::([^{}]+))?\}\}")
+        .expect("template placeholder");
+    let field_types: HashMap<_, _> = fields
+        .iter()
+        .map(|field| (field.name.as_str(), field.field_type.as_str()))
+        .collect();
+    let lines = template_lines(template_content);
+    let mut line_parts = Vec::new();
+    let mut name_to_group = HashMap::new();
+    for (line_index, line) in lines.iter().enumerate() {
+        let matches: Vec<_> = placeholder.captures_iter(line).collect();
+        let segment = if matches.is_empty() {
+            regex::escape(line)
+        } else {
+            let mut parts = Vec::new();
+            let mut last_end = 0;
+            for caps in &matches {
+                let found = caps.get(0)?;
+                parts.push(regex::escape(&line[last_end..found.start()]));
+                let name = caps.get(1).map(|m| m.as_str().trim()).unwrap_or("");
+                let field_type = field_types
+                    .get(name)
+                    .copied()
+                    .unwrap_or_else(|| caps.get(2).map(|m| m.as_str().trim()).unwrap_or("line"));
+                if let Some(group) = name_to_group.get(name) {
+                    parts.push(format!("(?P={group})"));
+                } else {
+                    let group = sanitize_group_name(name);
+                    name_to_group.insert(name.to_string(), group.clone());
+                    let next = next_template_literal(&lines, line_index, &line[found.end()..]);
+                    parts.push(capture_pattern(field_type, &group, &next));
+                }
+                last_end = found.end();
+            }
+            parts.push(regex::escape(&line[last_end..]));
+            let line_pattern = parts.concat();
+            format!("(?:{line_pattern})?")
+        };
+        if line_index == 0 {
+            line_parts.push(segment);
+        } else if !matches.is_empty() {
+            line_parts.push(format!("(?:\n{segment})?"));
+        } else {
+            line_parts.push(format!("\n{segment}"));
+        }
+    }
+    if name_to_group.is_empty() {
+        return None;
+    }
+    Regex::new(&format!("(?s)^{}\\s*$", line_parts.concat())).ok()
+}
+
+fn parse_multiline_value(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<&str> = raw.split("\n\n").collect();
+    let mut lines = vec![parts[0].trim().to_string()];
+    for part in parts.iter().skip(1) {
+        for line in part.split('\n') {
+            let mut stripped = line.trim().to_string();
+            if stripped.starts_with("  ") {
+                stripped = stripped[2..].trim().to_string();
+            }
+            if !stripped.is_empty() {
+                lines.push(stripped);
+            }
+        }
+    }
+    lines.join("\n")
 }
 
 /// Parse a BotHub JSON object of field values and ignore `Review`.
@@ -306,7 +533,7 @@ fn strip_fences(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{fill_template, parse_ai_fields, parse_template};
+    use super::{fill_template, parse_ai_fields, parse_block, parse_template, split_entries};
     use std::collections::HashMap;
 
     #[test]
@@ -332,5 +559,22 @@ mod tests {
             parse_ai_fields("```json\n{\"Title\":\"Cafe\",\"Review\":\"no\"}\n```").unwrap();
         assert_eq!(parsed.get("Title").map(String::as_str), Some("Cafe"));
         assert!(!parsed.contains_key("Review"));
+    }
+
+    #[test]
+    fn filled_block_round_trips_through_parse() {
+        let template = "## {{Title:line}}\n\n- **City:** {{City:line}}\n- **Web:** <{{Web:url}}>\n";
+        let fields = parse_template(template);
+        let mut values = HashMap::new();
+        values.insert("Title".into(), "Surf".into());
+        values.insert("City".into(), "Moscow".into());
+        let filled = fill_template(template, &values);
+        let parsed = parse_block(template, &filled, &fields).expect("parsed block");
+        assert_eq!(parsed.get("Title").map(String::as_str), Some("Surf"));
+        assert_eq!(parsed.get("City").map(String::as_str), Some("Moscow"));
+        let content = format!("# 2026\n\n{filled}\n\n## Other\n");
+        let entries = split_entries(&content, template);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].display_title, "Surf");
     }
 }

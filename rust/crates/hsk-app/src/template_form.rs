@@ -1,9 +1,10 @@
 //! New Markdown template form: fields, dates, lists, AI fill, and commit offer.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
+use anyhow::Context as _;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
@@ -326,17 +327,208 @@ pub fn open_choice(
     title: String,
     ai_screenshot: bool,
 ) {
-    let Some(config) = crate::config::load_app_config(&project_root) else {
-        crate::text_result::show_text(cx, dark, &title, "config.json is missing");
+    let Some((template_config, template, fields)) = load_template(cx, &project_root, &title, dark)
+    else {
         return;
+    };
+    prompt_form(
+        cx,
+        dark,
+        title.clone(),
+        fields.clone(),
+        HashMap::new(),
+        ai_screenshot,
+        move |cx, values| {
+            let filled = markdown_template::fill_template(&template, &values);
+            let saved = markdown_template::save_filled_template(
+                &project_root,
+                &title,
+                &template_config,
+                &fields,
+                &values,
+                &filled,
+            );
+            match saved {
+                Ok(path) => {
+                    open_editor(&project_root, &path);
+                    let message = template_config
+                        .get("commit_message_template")
+                        .and_then(Value::as_str)
+                        .map(|pattern| markdown_template::commit_message(pattern, &values))
+                        .filter(|text| !text.trim().is_empty());
+                    crate::text_result::show_text(
+                        cx,
+                        dark,
+                        &title,
+                        &format!("Created {}", path.display()),
+                    );
+                    if let Some(message) = message {
+                        offer_commit(cx, dark, path, message);
+                    }
+                }
+                Err(err) => crate::text_result::show_text(cx, dark, &title, &format!("{err:#}")),
+            }
+        },
+    );
+}
+
+/// Choose a template and edit one existing entry.
+pub fn open_edit(cx: &mut App, project_root: PathBuf, dark: bool) {
+    let Some(config) = crate::config::load_app_config(&project_root) else {
+        crate::text_result::show_text(cx, dark, "Edit from template", "config.json is missing");
+        return;
+    };
+    let Some(templates) = config.get("markdown_templates").and_then(Value::as_object) else {
+        crate::text_result::show_text(
+            cx,
+            dark,
+            "Edit from template",
+            "No markdown templates configured in config.json",
+        );
+        return;
+    };
+    let names: Vec<String> = templates.keys().cloned().collect();
+    if names.is_empty() {
+        crate::text_result::show_text(
+            cx,
+            dark,
+            "Edit from template",
+            "No markdown templates configured in config.json",
+        );
+        return;
+    }
+    let items = names
+        .iter()
+        .map(|name| crate::dev::dialogs::ChoiceItem {
+            label: name.clone(),
+            description: String::new(),
+        })
+        .collect();
+    crate::dev::dialogs::open_choice(
+        cx,
+        dark,
+        "Select Template",
+        "Choose a template to edit:",
+        items,
+        move |cx, result| {
+            let crate::dev::dialogs::DialogResult::Choice(index) = result else {
+                return;
+            };
+            let Some(title) = names.get(index).cloned() else {
+                return;
+            };
+            open_edit_template(cx, project_root, dark, title);
+        },
+    );
+}
+
+fn open_edit_template(cx: &mut App, project_root: PathBuf, dark: bool, title: String) {
+    let Some((template_config, template, fields)) = load_template(cx, &project_root, &title, dark)
+    else {
+        return;
+    };
+    let entries = match collect_edit_entries(&template_config, &template, &fields) {
+        Ok(entries) if !entries.is_empty() => entries,
+        Ok(_) => {
+            crate::text_result::show_text(cx, dark, &title, "No entries matching this template");
+            return;
+        }
+        Err(err) => {
+            crate::text_result::show_text(cx, dark, &title, &format!("{err:#}"));
+            return;
+        }
+    };
+    let items = entries
+        .iter()
+        .map(|entry| crate::dev::dialogs::ChoiceItem {
+            label: entry.label.clone(),
+            description: String::new(),
+        })
+        .collect();
+    crate::dev::dialogs::open_choice(
+        cx,
+        dark,
+        "Select Entry",
+        "Choose an entry to edit:",
+        items,
+        move |cx, result| {
+            let crate::dev::dialogs::DialogResult::Choice(index) = result else {
+                return;
+            };
+            let Some(entry) = entries.get(index).cloned() else {
+                return;
+            };
+            let Some(values) =
+                markdown_template::parse_block(&template, &entry.block_text, &fields)
+            else {
+                crate::text_result::show_text(
+                    cx,
+                    dark,
+                    &title,
+                    "Selected entry does not match the template structure.",
+                );
+                return;
+            };
+            let title_for_save = title.clone();
+            prompt_form(
+                cx,
+                dark,
+                format!("Edit {title}"),
+                fields.clone(),
+                values,
+                false,
+                move |cx, values| {
+                    let filled = markdown_template::fill_template(&template, &values);
+                    match save_edited_entry(&entry, &filled) {
+                        Ok(path) => {
+                            open_editor(&project_root, &path);
+                            crate::text_result::show_text(
+                                cx,
+                                dark,
+                                &title_for_save,
+                                &format!("Updated {}", path.display()),
+                            );
+                        }
+                        Err(err) => crate::text_result::show_text(
+                            cx,
+                            dark,
+                            &title_for_save,
+                            &format!("{err:#}"),
+                        ),
+                    }
+                },
+            );
+        },
+    );
+}
+
+#[derive(Clone)]
+struct EditEntry {
+    label: String,
+    path: PathBuf,
+    block_text: String,
+    start: Option<usize>,
+    end: Option<usize>,
+    prefix: String,
+}
+
+fn load_template(
+    cx: &mut App,
+    project_root: &Path,
+    title: &str,
+    dark: bool,
+) -> Option<(Value, String, Vec<markdown_template::TemplateField>)> {
+    let Some(config) = crate::config::load_app_config(project_root) else {
+        crate::text_result::show_text(cx, dark, title, "config.json is missing");
+        return None;
     };
     let Some(template_config) = config
         .get("markdown_templates")
-        .and_then(|templates| templates.get(&title))
+        .and_then(|templates| templates.get(title))
         .cloned()
     else {
-        crate::text_result::show_text(cx, dark, &title, "Template is not configured");
-        return;
+        crate::text_result::show_text(cx, dark, title, "Template is not configured");
+        return None;
     };
     let template_file = template_config
         .get("template_file")
@@ -345,19 +537,26 @@ pub fn open_choice(
     let template = match std::fs::read_to_string(project_root.join(template_file)) {
         Ok(text) => text,
         Err(err) => {
-            crate::text_result::show_text(
-                cx,
-                dark,
-                &title,
-                &format!("Cannot read template: {err}"),
-            );
-            return;
+            crate::text_result::show_text(cx, dark, title, &format!("Cannot read template: {err}"));
+            return None;
         }
     };
     let mut fields = markdown_template::parse_template(&template);
     if let Some(target) = template_config.get("path_target").and_then(Value::as_str) {
-        markdown_template::apply_subfolder_options(&mut fields, std::path::Path::new(target));
+        markdown_template::apply_subfolder_options(&mut fields, Path::new(target));
     }
+    Some((template_config, template, fields))
+}
+
+fn prompt_form(
+    cx: &mut App,
+    dark: bool,
+    title: String,
+    fields: Vec<markdown_template::TemplateField>,
+    initial: HashMap<String, String>,
+    ai_screenshot: bool,
+    then: impl FnOnce(&mut App, HashMap<String, String>) + 'static,
+) {
     let (tx, rx) = mpsc::channel();
     let bounds = Bounds::centered(None, size(px(640.), px(720.)), cx);
     let window_title = title.clone();
@@ -380,7 +579,10 @@ pub fn open_choice(
             let editors = fields_for_window
                 .iter()
                 .map(|field| {
-                    let value = markdown_template::default_field_value(field);
+                    let value = initial
+                        .get(&field.name)
+                        .cloned()
+                        .unwrap_or_else(|| markdown_template::default_field_value(field));
                     if field.field_type == "multiline" {
                         FieldEditor::Area(
                             cx.new(|cx| TextareaState::new(window, cx).default_value(value)),
@@ -417,37 +619,177 @@ pub fn open_choice(
         let Some(values) = answer else {
             return;
         };
-        let filled = markdown_template::fill_template(&template, &values);
-        let saved = markdown_template::save_filled_template(
-            &project_root,
-            &title,
-            &template_config,
-            &fields,
-            &values,
-            &filled,
-        );
-        let _ = cx.update(|cx| match saved {
-            Ok(path) => {
-                open_editor(&project_root, &path);
-                let message = template_config
-                    .get("commit_message_template")
-                    .and_then(Value::as_str)
-                    .map(|pattern| markdown_template::commit_message(pattern, &values))
-                    .filter(|text| !text.trim().is_empty());
-                crate::text_result::show_text(
-                    cx,
-                    dark,
-                    &title,
-                    &format!("Created {}", path.display()),
-                );
-                if let Some(message) = message {
-                    offer_commit(cx, dark, path, message);
-                }
-            }
-            Err(err) => crate::text_result::show_text(cx, dark, &title, &format!("{err:#}")),
-        });
+        let _ = cx.update(|cx| then(cx, values));
     })
     .detach();
+}
+
+fn collect_edit_entries(
+    template_config: &Value,
+    template: &str,
+    fields: &[markdown_template::TemplateField],
+) -> anyhow::Result<Vec<EditEntry>> {
+    let path_target = template_config
+        .get("path_target")
+        .and_then(Value::as_str)
+        .map(|text| PathBuf::from(text.trim_end_matches(['/', '\\'])))
+        .context("Template has no path_target")?;
+    let layout = template_config
+        .get("path_layout")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if layout == "city_note" {
+        return Ok(list_city_notes(&path_target));
+    }
+    let files = if path_target.extension().and_then(|ext| ext.to_str()) == Some("md") {
+        vec![harrix_rslib::md::resolve_md_path(&path_target)]
+    } else {
+        list_year_md_files(&path_target)
+    };
+    let mut entries = Vec::new();
+    for path in files {
+        if !path.is_file() {
+            continue;
+        }
+        let content = std::fs::read_to_string(&path)?;
+        for entry in markdown_template::split_entries(&content, template) {
+            if markdown_template::parse_block(template, &entry.block_text, fields).is_none() {
+                continue;
+            }
+            let label = if files_need_prefix(&path_target) {
+                format!(
+                    "{} / {}",
+                    path.file_stem()
+                        .and_then(|stem| stem.to_str())
+                        .unwrap_or(""),
+                    entry.display_title
+                )
+            } else {
+                entry.display_title
+            };
+            entries.push(EditEntry {
+                label,
+                path: path.clone(),
+                block_text: entry.block_text,
+                start: Some(entry.start),
+                end: Some(entry.end),
+                prefix: String::new(),
+            });
+        }
+    }
+    Ok(entries)
+}
+
+fn files_need_prefix(path_target: &Path) -> bool {
+    path_target.extension().and_then(|ext| ext.to_str()) != Some("md")
+}
+
+fn list_year_md_files(path_target: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let Ok(entries) = std::fs::read_dir(path_target) else {
+        return files;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if path.is_dir() {
+            files.extend(list_year_md_files(&path));
+            continue;
+        }
+        if path.extension().and_then(|ext| ext.to_str()) == Some("md")
+            && !name.starts_with('_')
+            && !name.ends_with(".g.md")
+        {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
+
+fn list_city_notes(path_target: &Path) -> Vec<EditEntry> {
+    let mut entries = Vec::new();
+    let Ok(cities) = std::fs::read_dir(path_target) else {
+        return entries;
+    };
+    let mut city_dirs: Vec<_> = cities.flatten().map(|entry| entry.path()).collect();
+    city_dirs.sort();
+    for city_dir in city_dirs {
+        if !city_dir.is_dir()
+            || city_dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with('.'))
+        {
+            continue;
+        }
+        for note_md in harrix_rslib::md::iter_note_md_in_folder(&city_dir, None) {
+            let Ok(content) = std::fs::read_to_string(&note_md) else {
+                continue;
+            };
+            let (prefix, body) = split_frontmatter(&content);
+            let city = city_dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            let stem = note_md
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            entries.push(EditEntry {
+                label: format!("{city} / {stem}"),
+                path: note_md,
+                block_text: body,
+                start: None,
+                end: None,
+                prefix,
+            });
+        }
+    }
+    entries
+}
+
+fn split_frontmatter(content: &str) -> (String, String) {
+    let text = content.trim_start_matches('\u{feff}');
+    if !text.starts_with("---") {
+        return (String::new(), content.to_string());
+    }
+    let mut lines = text.split_inclusive('\n');
+    let Some(first) = lines.next() else {
+        return (String::new(), content.to_string());
+    };
+    let mut prefix = first.to_string();
+    for line in lines {
+        prefix.push_str(line);
+        if line.trim() == "---" {
+            let body = text[prefix.len()..].to_string();
+            return (prefix, body);
+        }
+    }
+    (String::new(), content.to_string())
+}
+
+fn save_edited_entry(entry: &EditEntry, filled: &str) -> anyhow::Result<PathBuf> {
+    if let (Some(start), Some(end)) = (entry.start, entry.end) {
+        let content = std::fs::read_to_string(&entry.path)?;
+        let mut new_block = filled.trim().to_string();
+        if end < content.len() && content.get(end..end + 1) == Some("\n") {
+            new_block.push('\n');
+        }
+        let updated = format!("{}{}{}", &content[..start], new_block, &content[end..]);
+        std::fs::write(&entry.path, updated)?;
+        return Ok(entry.path.clone());
+    }
+    let body = filled.trim();
+    let updated = if entry.prefix.is_empty() {
+        format!("{body}\n")
+    } else {
+        format!("{}{body}\n", entry.prefix)
+    };
+    std::fs::write(&entry.path, updated)?;
+    Ok(entry.path.clone())
 }
 
 fn offer_commit(cx: &mut App, dark: bool, path: PathBuf, message: String) {

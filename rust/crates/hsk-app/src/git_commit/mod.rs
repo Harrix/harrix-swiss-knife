@@ -1334,6 +1334,7 @@ impl GitCommitView {
             let focused = self.focused_file == Some(index);
             let path = file.path.clone();
             let copy_path = file.path.clone();
+            let copy_name = file.path.clone();
             let (glyph, caption) = file_glyph(&file.status);
             let glyph_icon = match glyph {
                 "plus" => LucideIcon::SquarePlus,
@@ -1401,6 +1402,19 @@ impl GitCommitView {
                             .tooltip("Copy relative path")
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
+                            })),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("file-copy-name-{index}")))
+                            .ghost()
+                            .icon(LucideIcon::File)
+                            .tooltip("Copy file name")
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                let name = std::path::Path::new(&copy_name)
+                                    .file_name()
+                                    .and_then(|value| value.to_str())
+                                    .unwrap_or(&copy_name);
+                                cx.write_to_clipboard(ClipboardItem::new_string(name.to_string()));
                             })),
                     ),
             );

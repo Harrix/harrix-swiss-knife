@@ -678,6 +678,61 @@ impl HabitsView {
         cx.notify();
     }
 
+    fn suggest_emoji_with_ai(&mut self, cx: &mut Context<Self>) {
+        let name = self.name_input.read(cx).value().to_string();
+        if name.trim().is_empty() {
+            self.status = "Enter a habit name first.".into();
+            cx.notify();
+            return;
+        }
+        let root = self.project_root.clone();
+        self.status = "Suggesting emoji…".into();
+        cx.notify();
+        let (cancel, toast) = crate::toast::begin_http(cx, "Suggesting emoji…");
+        cx.spawn(async move |this, cx| {
+            let job_cancel = cancel.clone();
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = {
+                        let prompt = crate::ai::build_prompt(
+                            &root,
+                            "habits_emoji_suggest",
+                            &[("HABIT_NAME", name.trim())],
+                        )?;
+                        crate::ai::ask(&root, &prompt, &[], None)
+                    };
+                    crate::job_cancel::clear();
+                    outcome
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if crate::toast::finish_http(cx, toast, &cancel) {
+                    this.status = "Cancelled".into();
+                    cx.notify();
+                    return;
+                }
+                match outcome {
+                    Ok(text) => {
+                        let emoji = parse_habit_emoji_response(&text);
+                        if emoji.is_empty() {
+                            this.status = "AI returned no emoji".into();
+                        } else {
+                            this.emoji_input.update(cx, |input, cx| {
+                                input.set_value(emoji.clone(), window, cx);
+                            });
+                            this.status = format!("Suggested emoji {emoji}");
+                        }
+                    }
+                    Err(err) => this.status = format!("Emoji AI failed: {err:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn add_habit(&mut self, cx: &mut Context<Self>) {
         let name = self.name_input.read(cx).value().to_string();
         if name.trim().is_empty() {
@@ -1910,7 +1965,16 @@ impl HabitsView {
                                             .content(move |_, _, _| {
                                                 habit_emoji_grid(view.clone(), hover)
                                             })
-                                    }),
+                                    })
+                                    .child(
+                                        Button::new("hab-suggest-emoji")
+                                            .icon(LucideIcon::Sparkles)
+                                            .label("AI")
+                                            .tooltip("Suggest emoji with AI")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.suggest_emoji_with_ai(cx);
+                                            })),
+                                    ),
                             )
                             .child(
                                 Checkbox::new("hab-add-bool")
@@ -3572,6 +3636,56 @@ impl Render for HabitDrag {
     }
 }
 
+fn parse_habit_emoji_response(response_text: &str) -> String {
+    for raw_line in response_text.trim().lines() {
+        let line = raw_line
+            .trim()
+            .trim_matches('`')
+            .trim_matches('"')
+            .trim_matches('\'');
+        if line.is_empty() || line.starts_with("```") {
+            continue;
+        }
+        if let Some(emoji) = first_emoji(line) {
+            return emoji;
+        }
+        let token = line.split_whitespace().next().unwrap_or("");
+        if !token.is_empty() && !token.chars().any(|ch| ch.is_ascii_alphabetic()) {
+            return token.to_string();
+        }
+    }
+    String::new()
+}
+
+fn first_emoji(line: &str) -> Option<String> {
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if is_emoji_char(ch) {
+            let mut emoji = ch.to_string();
+            while let Some(next) = chars.peek().copied() {
+                if next == '\u{FE0F}' || next == '\u{200D}' || is_emoji_char(next) {
+                    emoji.push(next);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            return Some(emoji);
+        }
+    }
+    None
+}
+
+fn is_emoji_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{1F1E6}'..='\u{1F1FF}'
+            | '\u{1F300}'..='\u{1FAFF}'
+            | '\u{2700}'..='\u{27BF}'
+            | '\u{2600}'..='\u{26FF}'
+    )
+}
+
 fn absent_dates_in_month(
     year: i32,
     month: u32,
@@ -4186,7 +4300,7 @@ pub fn open_habits_window(
 mod tests {
     use std::collections::HashMap;
 
-    use super::absent_dates_in_month;
+    use super::{absent_dates_in_month, parse_habit_emoji_response};
     use crate::soft_calendar::CivilDate;
 
     #[test]
@@ -4198,5 +4312,10 @@ mod tests {
             dates,
             vec!["2026-12-02".to_string(), "2026-12-03".to_string()]
         );
+    }
+
+    #[test]
+    fn habit_emoji_parser_takes_first_emoji() {
+        assert_eq!(parse_habit_emoji_response("Try 🏃 today"), "🏃");
     }
 }

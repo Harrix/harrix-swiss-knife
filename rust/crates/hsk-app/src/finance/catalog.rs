@@ -130,7 +130,25 @@ impl CatalogView {
                             .icon(LucideIcon::Trash)
                             .label("Delete")
                             .on_click(cx.listener(|this, _, _, cx| this.delete_row(cx))),
-                    ),
+                    )
+                    .when(self.kind == CatalogKind::Categories, |row| {
+                        row.child(
+                            Button::new("fin-cat-copy")
+                                .icon(LucideIcon::ClipboardCopy)
+                                .label("Copy as Text")
+                                .on_click(cx.listener(|this, _, _, cx| this.copy_as_text(cx))),
+                        )
+                    })
+                    .when(self.kind == CatalogKind::Currencies, |row| {
+                        row.child(
+                            Button::new("fin-cat-default")
+                                .icon(LucideIcon::Star)
+                                .label("Set Default")
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.set_default_currency(cx)),
+                                ),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -195,17 +213,76 @@ impl CatalogView {
             .into_any_element()
     }
 
+    fn copy_as_text(&mut self, cx: &mut Context<Self>) {
+        if self.kind != CatalogKind::Categories {
+            return;
+        }
+        let names: Vec<String> = self.rows.iter().map(|row| row.title.clone()).collect();
+        if names.is_empty() {
+            self.status = "No categories found in the database.".into();
+            cx.notify();
+            return;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(names.join("\n")));
+        self.status = format!("Copied {} categories", names.len());
+        cx.notify();
+    }
+
+    fn set_default_currency(&mut self, cx: &mut Context<Self>) {
+        if self.kind != CatalogKind::Currencies {
+            return;
+        }
+        let Some(id) = self.selected else {
+            self.status = "Select a currency".into();
+            cx.notify();
+            return;
+        };
+        let Ok(db) = FinanceDb::open(self.db_path.clone(), &self.project_root) else {
+            self.status = "Database is not available".into();
+            cx.notify();
+            return;
+        };
+        let Some(currency) = db.currency_by_id(id).ok().flatten() else {
+            self.status = "Select a currency".into();
+            cx.notify();
+            return;
+        };
+        self.status = match db.set_default_currency(&currency.code) {
+            Ok(true) => {
+                (self.refresh)(cx);
+                format!("Default currency set to {}", currency.code)
+            }
+            _ => "Failed to set default currency".into(),
+        };
+        cx.notify();
+    }
+
     fn add_row(&mut self, cx: &mut Context<Self>) {
         let kind = self.kind;
         let view = cx.entity();
-        let initial = match kind {
-            CatalogKind::Categories => "expense:Name",
-            CatalogKind::Currencies => "USD;US Dollar;$;100",
-            CatalogKind::StandardItems => "Name;Category",
+        let fields = match kind {
+            CatalogKind::Categories => vec![
+                ("Name", String::new()),
+                ("Local", String::new()),
+                ("Type", "expense".into()),
+                ("Emoji", String::new()),
+                ("Lucide", String::new()),
+            ],
+            CatalogKind::Currencies => vec![
+                ("Code", String::new()),
+                ("Name", String::new()),
+                ("Symbol", String::new()),
+                ("Subdivision", "100".into()),
+            ],
+            CatalogKind::StandardItems => vec![
+                ("Name", String::new()),
+                ("English", String::new()),
+                ("Category", String::new()),
+            ],
         };
-        crate::text_result::prompt_text(cx, self.dark, "Add", initial, move |cx, text| {
+        prompt_fields(cx, self.dark, "Add", fields, move |cx, values| {
             let _ = view.update(cx, |this, cx| {
-                this.apply_add(&text);
+                this.apply_add(&values);
                 this.reload();
                 (this.refresh)(cx);
                 cx.notify();
@@ -222,28 +299,75 @@ impl CatalogView {
         let Some(row) = self.rows.iter().find(|row| row.id == id) else {
             return;
         };
-        let initial = match self.kind {
-            CatalogKind::Categories => row.title.clone(),
+        let fields = match self.kind {
+            CatalogKind::Categories => FinanceDb::open(self.db_path.clone(), &self.project_root)
+                .ok()
+                .and_then(|db| db.categories().ok()?.into_iter().find(|item| item.id == id))
+                .map(|category| {
+                    vec![
+                        ("Name", category.name),
+                        ("Local", category.name_local),
+                        (
+                            "Type",
+                            if category.category_type == 1 {
+                                "income".into()
+                            } else {
+                                "expense".into()
+                            },
+                        ),
+                        ("Emoji", category.icon),
+                        ("Lucide", category.icon_lucide),
+                    ]
+                })
+                .unwrap_or_else(|| {
+                    vec![
+                        ("Name", row.title.clone()),
+                        ("Local", String::new()),
+                        ("Type", "expense".into()),
+                        ("Emoji", String::new()),
+                        ("Lucide", String::new()),
+                    ]
+                }),
             CatalogKind::Currencies => FinanceDb::open(self.db_path.clone(), &self.project_root)
                 .ok()
                 .and_then(|db| db.currency_by_id(id).ok().flatten())
                 .map(|currency| {
-                    format!(
-                        "{};{};{};{}",
-                        currency.code, currency.name, currency.symbol, currency.subdivision
-                    )
+                    vec![
+                        ("Code", currency.code),
+                        ("Name", currency.name),
+                        ("Symbol", currency.symbol),
+                        ("Subdivision", currency.subdivision.to_string()),
+                    ]
                 })
-                .unwrap_or_else(|| row.title.clone()),
-            CatalogKind::StandardItems => format!(
-                "{};{}",
-                row.title,
-                row.detail.split(" · ").last().unwrap_or("")
-            ),
+                .unwrap_or_else(|| {
+                    vec![
+                        ("Code", row.title.clone()),
+                        ("Name", String::new()),
+                        ("Symbol", String::new()),
+                        ("Subdivision", "100".into()),
+                    ]
+                }),
+            CatalogKind::StandardItems => FinanceDb::open(self.db_path.clone(), &self.project_root)
+                .ok()
+                .and_then(|db| db.standard_item_by_id(id).ok().flatten())
+                .map(|(name, name_en, category)| {
+                    vec![("Name", name), ("English", name_en), ("Category", category)]
+                })
+                .unwrap_or_else(|| {
+                    vec![
+                        ("Name", row.title.clone()),
+                        ("English", String::new()),
+                        (
+                            "Category",
+                            row.detail.split(" · ").last().unwrap_or("").to_string(),
+                        ),
+                    ]
+                }),
         };
         let view = cx.entity();
-        crate::text_result::prompt_text(cx, self.dark, "Edit", &initial, move |cx, text| {
+        prompt_fields(cx, self.dark, "Edit", fields, move |cx, values| {
             let _ = view.update(cx, |this, cx| {
-                this.apply_edit(id, &text);
+                this.apply_edit(id, &values);
                 this.reload();
                 (this.refresh)(cx);
                 cx.notify();
@@ -279,73 +403,84 @@ impl CatalogView {
         );
     }
 
-    fn apply_add(&mut self, text: &str) {
+    fn apply_add(&mut self, values: &[String]) {
         let Ok(db) = FinanceDb::open(self.db_path.clone(), &self.project_root) else {
             return;
         };
-        let text = text.trim();
         self.status = match self.kind {
             CatalogKind::Categories => {
-                let (kind, name) = split_category(text);
+                let name = capitalize_first(field(values, 0));
                 if name.is_empty() {
                     "Name is required".into()
-                } else if db.add_category(name, kind).is_ok() {
+                } else if db
+                    .add_category_details(
+                        &name,
+                        category_type(field(values, 2)),
+                        field(values, 3),
+                        &capitalize_first(field(values, 1)),
+                        field(values, 4),
+                    )
+                    .is_ok()
+                {
                     format!("Added {name}")
                 } else {
                     "Could not add category".into()
                 }
             }
             CatalogKind::Currencies => {
-                let parts: Vec<&str> = text.split(';').map(str::trim).collect();
-                if parts.len() < 3 || parts[0].is_empty() {
-                    "Use CODE;Name;Symbol;Subdivision".into()
+                let code = field(values, 0).to_uppercase();
+                let name = capitalize_first(field(values, 1));
+                let symbol = field(values, 2);
+                if code.is_empty() || name.is_empty() || symbol.is_empty() {
+                    "Code, name, and symbol are required".into()
                 } else {
-                    let subdivision = parts.get(3).and_then(|v| v.parse().ok()).unwrap_or(100);
-                    if db
-                        .add_currency(parts[0], parts[1], parts[2], subdivision)
-                        .is_ok()
-                    {
-                        format!("Added {}", parts[0])
+                    let subdivision = field(values, 3).parse().unwrap_or(100);
+                    if db.add_currency(&code, &name, symbol, subdivision).is_ok() {
+                        format!("Added {code}")
                     } else {
                         "Could not add currency".into()
                     }
                 }
             }
             CatalogKind::StandardItems => {
-                let (name, category) = split_once_semi(text);
+                let name = capitalize_first(field(values, 0));
+                let name_en = capitalize_first(field(values, 1));
+                let category = field(values, 2);
                 match db.category_id_by_name(category).ok().flatten() {
                     Some(category_id) if !name.is_empty() => {
-                        if db.add_standard_item(name, category_id).is_ok() {
+                        if db
+                            .add_standard_item_details(&name, &name_en, category_id)
+                            .is_ok()
+                        {
                             format!("Added {name}")
                         } else {
                             "Could not add standard item".into()
                         }
                     }
-                    _ => "Use Name;Category".into(),
+                    _ => "Name and an existing category are required".into(),
                 }
             }
         };
     }
 
-    fn apply_edit(&mut self, id: i64, text: &str) {
+    fn apply_edit(&mut self, id: i64, values: &[String]) {
         let Ok(db) = FinanceDb::open(self.db_path.clone(), &self.project_root) else {
             return;
         };
-        let text = text.trim();
         self.status = match self.kind {
             CatalogKind::Categories => {
-                let current = db
-                    .categories()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .find(|row| row.id == id);
-                let Some(current) = current else {
-                    return;
-                };
-                let (name, local) = split_once_semi(text);
-                let name = if name.is_empty() { text } else { name };
-                if db
-                    .update_category(id, name, current.category_type, local)
+                let name = capitalize_first(field(values, 0));
+                if name.is_empty() {
+                    "Name is required".into()
+                } else if db
+                    .update_category(
+                        id,
+                        &name,
+                        category_type(field(values, 2)),
+                        &capitalize_first(field(values, 1)),
+                        field(values, 3),
+                        field(values, 4),
+                    )
                     .is_ok()
                 {
                     format!("Updated {name}")
@@ -354,30 +489,31 @@ impl CatalogView {
                 }
             }
             CatalogKind::Currencies => {
-                let parts: Vec<&str> = text.split(';').map(str::trim).collect();
                 let current = db.currency_by_id(id).ok().flatten();
                 let Some(current) = current else {
                     return;
                 };
-                if parts.len() < 3 {
-                    "Use CODE;Name;Symbol;Subdivision".into()
+                let code = field(values, 0).to_uppercase();
+                let name = capitalize_first(field(values, 1));
+                let symbol = field(values, 2);
+                if code.is_empty() || name.is_empty() || symbol.is_empty() {
+                    "Code, name, and symbol are required".into()
                 } else {
-                    let subdivision = parts
-                        .get(3)
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(current.subdivision);
+                    let subdivision = field(values, 3).parse().unwrap_or(current.subdivision);
                     if db
-                        .update_currency(id, parts[0], parts[1], parts[2], subdivision)
+                        .update_currency(id, &code, &name, symbol, subdivision)
                         .is_ok()
                     {
-                        format!("Updated {}", parts[0])
+                        format!("Updated {code}")
                     } else {
                         "Could not update currency".into()
                     }
                 }
             }
             CatalogKind::StandardItems => {
-                let (name, category) = split_once_semi(text);
+                let name = capitalize_first(field(values, 0));
+                let name_en = capitalize_first(field(values, 1));
+                let category = field(values, 2);
                 let category_id = db.category_id_by_name(category).ok().flatten().or_else(|| {
                     db.standard_items().ok().and_then(|rows| {
                         rows.into_iter()
@@ -387,13 +523,16 @@ impl CatalogView {
                 });
                 match category_id {
                     Some(category_id) if !name.is_empty() => {
-                        if db.update_standard_item(id, name, category_id).is_ok() {
+                        if db
+                            .update_standard_item(id, &name, &name_en, category_id)
+                            .is_ok()
+                        {
                             format!("Updated {name}")
                         } else {
                             "Could not update standard item".into()
                         }
                     }
-                    _ => "Use Name;Category".into(),
+                    _ => "Name and an existing category are required".into(),
                 }
             }
         };
@@ -475,10 +614,14 @@ pub fn open_catalog(
                 selected: None,
                 status: match kind {
                     CatalogKind::Categories => {
-                        "Add uses expense:Name or income:Name. Edit uses Name;Local.".into()
+                        "Add and edit name, local name, type, emoji, and Lucide icon.".into()
                     }
-                    CatalogKind::Currencies => "Add uses CODE;Name;Symbol;Subdivision.".into(),
-                    CatalogKind::StandardItems => "Add and edit use Name;Category.".into(),
+                    CatalogKind::Currencies => {
+                        "Add and edit code, name, symbol, and subdivision.".into()
+                    }
+                    CatalogKind::StandardItems => {
+                        "Add and edit name, English name, and category.".into()
+                    }
                 },
                 refresh: refresh.clone(),
             };
@@ -521,6 +664,10 @@ impl FieldsView {
             ))
             .child(
                 v_flex()
+                    .id("prompt-fields-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
                     .gap_2()
                     .p_3()
                     .children(
@@ -579,7 +726,8 @@ pub fn prompt_fields(
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
     let title_owned = title.to_string();
-    let bounds = Bounds::centered(None, size(px(460.), px(420.)), cx);
+    let height = (168.0 + fields.len() as f32 * 58.0).clamp(280.0, 720.0);
+    let bounds = Bounds::centered(None, size(px(460.), px(height)), cx);
     let window_title = title_owned.clone();
     let labels: Vec<String> = fields
         .iter()
@@ -625,19 +773,24 @@ pub fn prompt_fields(
     .detach();
 }
 
-fn split_category(text: &str) -> (i64, &str) {
-    if let Some(rest) = text.strip_prefix("income:") {
-        (1, rest.trim())
-    } else if let Some(rest) = text.strip_prefix("expense:") {
-        (0, rest.trim())
+fn field(values: &[String], index: usize) -> &str {
+    values.get(index).map(String::as_str).unwrap_or("").trim()
+}
+
+fn category_type(text: &str) -> i64 {
+    let value = text.trim().to_ascii_lowercase();
+    if matches!(value.as_str(), "income" | "1" | "in") {
+        1
     } else {
-        (0, text)
+        0
     }
 }
 
-fn split_once_semi(text: &str) -> (&str, &str) {
-    match text.split_once(';') {
-        Some((left, right)) => (left.trim(), right.trim()),
-        None => (text.trim(), ""),
+fn capitalize_first(text: &str) -> String {
+    let trimmed = text.trim();
+    let mut chars = trimmed.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
     }
 }

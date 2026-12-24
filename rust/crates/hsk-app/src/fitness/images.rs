@@ -69,6 +69,68 @@ pub fn exercise_avif_path(img_dir: &Path, name: &str, high: bool) -> Option<Path
     path.is_file().then_some(path)
 }
 
+const MEDIA_EXTENSIONS: [&str; 8] = [
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".avif", ".bmp",
+];
+
+/// Copy or convert exercise media into `{img_dir}/{name}.avif`.
+pub fn save_exercise_media(
+    source: &Path,
+    exercise_name: &str,
+    img_dir: &Path,
+    project_root: &Path,
+) -> Result<(), String> {
+    let name = exercise_name.trim();
+    if name.is_empty() {
+        return Err("Exercise name is required to save media".into());
+    }
+    if !source.is_file() {
+        return Err(format!("Media file not found: {}", source.display()));
+    }
+    let ext = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|value| format!(".{}", value.to_ascii_lowercase()))
+        .unwrap_or_default();
+    if !MEDIA_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(format!("Unsupported media type: {ext}"));
+    }
+    std::fs::create_dir_all(img_dir).map_err(|err| err.to_string())?;
+    let dest = img_dir.join(format!("{name}.avif"));
+    if ext == ".avif" {
+        if source != dest {
+            std::fs::copy(source, &dest).map_err(|err| err.to_string())?;
+        }
+        return Ok(());
+    }
+    let ffmpeg = project_root.join("ffmpeg.exe");
+    if !ffmpeg.is_file() {
+        return Err("ffmpeg.exe was not found next to the project".into());
+    }
+    let status = Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-i",
+            &source.to_string_lossy(),
+            "-c:v",
+            "libaom-av1",
+            "-crf",
+            "28",
+            "-cpu-used",
+            "4",
+            "-pix_fmt",
+            "yuv420p",
+            &dest.to_string_lossy(),
+        ])
+        .status()
+        .map_err(|err| err.to_string())?;
+    if status.success() && dest.is_file() {
+        Ok(())
+    } else {
+        Err(format!("Could not convert {} to AVIF", source.display()))
+    }
+}
+
 /// `avifdec.exe` next to the project, matching the Python media tools.
 pub fn avifdec_path(project_root: &Path) -> PathBuf {
     let local = project_root.join("avifdec.exe");

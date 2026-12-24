@@ -12,10 +12,14 @@ use gpui_kit::*;
 struct ResultView {
     title: String,
     body: Entity<TextareaState>,
+    translation: Option<Entity<TextareaState>>,
     extra: String,
     markdown: bool,
     folder: Option<std::path::PathBuf>,
+    save_name: String,
     dark: bool,
+    root: Option<std::path::PathBuf>,
+    offer_translate: bool,
 }
 
 impl Render for ResultView {
@@ -32,9 +36,61 @@ impl ResultView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let copy = self.body.read(cx).value().to_string();
-        let save_text = copy.clone();
+        let translation = self
+            .translation
+            .as_ref()
+            .map(|entity| entity.read(cx).value().to_string());
+        let save_text = match &translation {
+            Some(translated) => format!("{copy}\n\n---\n\n{translated}"),
+            None => copy.clone(),
+        };
         let folder = self.folder.clone();
-        let rendered = self.markdown.then(|| markdown_view(&copy, self.dark));
+        let show_markdown = self.markdown && translation.is_none();
+        let rendered = show_markdown.then(|| markdown_view(&copy, self.dark));
+        let multiline = copy.trim().lines().count() > 1
+            || translation
+                .as_ref()
+                .is_some_and(|text| text.trim().lines().count() > 1);
+        let panes = if let Some(translated) = &self.translation {
+            h_flex()
+                .flex_1()
+                .min_h_0()
+                .gap_2()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .gap_1()
+                        .child(div().text_sm().child("Original"))
+                        .child(Textarea::new(&self.body).h_full()),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .gap_1()
+                        .child(div().text_sm().child("Translation"))
+                        .child(Textarea::new(translated).h_full()),
+                )
+                .into_any_element()
+        } else {
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .gap_2()
+                .when_some(rendered, |el, view| {
+                    el.child(
+                        div()
+                            .id("result-markdown")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .child(view),
+                    )
+                })
+                .child(Textarea::new(&self.body).h_full())
+                .into_any_element()
+        };
         v_flex()
             .size_full()
             .child(crate::dialog_chrome::title_bar(
@@ -48,17 +104,7 @@ impl ResultView {
                     .min_h_0()
                     .p_3()
                     .gap_2()
-                    .when_some(rendered, |el, view| {
-                        el.child(
-                            div()
-                                .id("result-markdown")
-                                .flex_1()
-                                .min_h_0()
-                                .overflow_y_scroll()
-                                .child(view),
-                        )
-                    })
-                    .child(Textarea::new(&self.body).h_full())
+                    .child(panes)
                     .when(!self.extra.is_empty(), |el| {
                         el.child(div().text_sm().child(self.extra.clone()))
                     })
@@ -66,6 +112,50 @@ impl ResultView {
                         h_flex()
                             .gap_2()
                             .justify_end()
+                            .when(multiline, |row| {
+                                row.child(
+                                    Button::new("result-single")
+                                        .icon(LucideIcon::RemoveFormatting)
+                                        .label("To single line")
+                                        .tooltip("To single line")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            let collapsed = collapse_to_single_line(
+                                                &this.body.read(cx).value(),
+                                            );
+                                            this.body.update(cx, |input, cx| {
+                                                input.set_value(collapsed, window, cx);
+                                            });
+                                            if let Some(translated) = &this.translation {
+                                                let collapsed = collapse_to_single_line(
+                                                    &translated.read(cx).value(),
+                                                );
+                                                translated.update(cx, |input, cx| {
+                                                    input.set_value(collapsed, window, cx);
+                                                });
+                                            }
+                                            this.markdown = false;
+                                            this.extra = "Converted to single line".into();
+                                            cx.notify();
+                                        })),
+                                )
+                            })
+                            .when(self.offer_translate && self.translation.is_none(), |row| {
+                                row.child(
+                                    Button::new("result-translate")
+                                        .icon(LucideIcon::Languages)
+                                        .label("Translate")
+                                        .tooltip("Translate")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            let Some(root) = this.root.clone() else {
+                                                return;
+                                            };
+                                            let original = this.body.read(cx).value().to_string();
+                                            let dark = this.dark;
+                                            window.remove_window();
+                                            translate_result(cx, root, dark, original);
+                                        })),
+                                )
+                            })
                             .child(
                                 Button::new("result-copy")
                                     .icon(LucideIcon::ClipboardCopy)
@@ -79,13 +169,33 @@ impl ResultView {
                                         cx.notify();
                                     })),
                             )
+                            .when_some(translation.clone(), |row, translated| {
+                                row.child(
+                                    Button::new("result-copy-translation")
+                                        .icon(LucideIcon::ClipboardCopy)
+                                        .label("Copy translation")
+                                        .tooltip("Copy translation")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                translated.clone(),
+                                            ));
+                                            this.extra = "Copied translation".into();
+                                            cx.notify();
+                                        })),
+                                )
+                            })
                             .child(
                                 Button::new("result-save")
                                     .icon(LucideIcon::Save)
                                     .label("Save")
                                     .tooltip("Save Markdown")
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        save_markdown(cx, save_text.clone());
+                                        save_markdown(
+                                            cx,
+                                            save_text.clone(),
+                                            this.folder.clone(),
+                                            this.save_name.clone(),
+                                        );
                                         this.extra = "Save…".into();
                                         cx.notify();
                                     })),
@@ -115,6 +225,67 @@ impl ResultView {
             )
             .into_any_element()
     }
+}
+
+fn collapse_to_single_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn translate_result(cx: &mut App, root: std::path::PathBuf, dark: bool, original: String) {
+    let source = original.trim().to_string();
+    if source.is_empty() {
+        return;
+    }
+    let (cancel, toast) = crate::toast::begin_http(cx, "Translating…");
+    cx.spawn(async move |cx| {
+        let root_job = root.clone();
+        let text = source.clone();
+        let job_cancel = cancel.clone();
+        let result = cx
+            .background_executor()
+            .spawn(async move {
+                crate::job_cancel::install(&job_cancel);
+                let outcome = {
+                    let code = crate::ai::local_language_code(&root_job);
+                    let name = crate::ai::local_language_name(&code);
+                    crate::ai::build_prompt(
+                        &root_job,
+                        "text_translate_to_local",
+                        &[
+                            ("TEXT", text.as_str()),
+                            ("LOCAL_LANGUAGE", name),
+                            ("LOCAL_LANGUAGE_CODE", code.as_str()),
+                        ],
+                    )
+                    .and_then(|prompt| crate::ai::ask(&root_job, &prompt, &[], None))
+                };
+                crate::job_cancel::clear();
+                outcome
+            })
+            .await;
+        let _ = cx.update(|cx| {
+            if crate::toast::finish_http(cx, toast, &cancel) {
+                return;
+            }
+            match result {
+                Ok(translated) if !translated.trim().is_empty() => {
+                    show_ai_result(
+                        cx,
+                        root,
+                        dark,
+                        "Recognized text + translation",
+                        &source,
+                        Some(translated),
+                        None,
+                        None,
+                    );
+                }
+                Ok(_) => show_text(cx, dark, "Translate", "AI returned an empty translation"),
+                Err(err) => show_text(cx, dark, "BotHub Error", &format!("{err:#}")),
+            }
+        });
+    })
+    .detach();
 }
 
 fn looks_like_markdown(text: &str) -> bool {
@@ -215,9 +386,19 @@ fn plain_md(text: &str) -> String {
     text.replace("**", "").replace('`', "")
 }
 
-fn save_markdown(cx: &mut App, text: String) {
-    let start = std::env::temp_dir();
-    let rx = cx.prompt_for_new_path(&start, Some("result.md"));
+fn save_markdown(
+    cx: &mut App,
+    text: String,
+    folder: Option<std::path::PathBuf>,
+    save_name: String,
+) {
+    let start = folder.unwrap_or_else(std::env::temp_dir);
+    let suggested = if save_name.trim().is_empty() {
+        "result.md".to_string()
+    } else {
+        save_name
+    };
+    let rx = cx.prompt_for_new_path(&start, Some(&suggested));
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(mut path))) = rx.await else {
             return;
@@ -598,16 +779,75 @@ pub fn show_result(
     text: &str,
     folder: Option<std::path::PathBuf>,
 ) {
+    show_result_with(
+        cx,
+        None,
+        dark,
+        title,
+        text,
+        None,
+        folder,
+        false,
+        "result.md".into(),
+    );
+}
+
+/// Show recognized or AI text, with Translate when the text is not the local language.
+pub fn show_ai_result(
+    cx: &mut App,
+    root: std::path::PathBuf,
+    dark: bool,
+    title: &str,
+    text: &str,
+    translation: Option<String>,
+    folder: Option<std::path::PathBuf>,
+    save_name: Option<String>,
+) {
+    let offer_translate = translation.is_none()
+        && crate::text_actions::text_needs_translation(
+            text,
+            &crate::ai::local_language_code(&root),
+        );
+    show_result_with(
+        cx,
+        Some(root),
+        dark,
+        title,
+        text,
+        translation,
+        folder,
+        offer_translate,
+        save_name.unwrap_or_else(|| "result.md".into()),
+    );
+}
+
+fn show_result_with(
+    cx: &mut App,
+    root: Option<std::path::PathBuf>,
+    dark: bool,
+    title: &str,
+    text: &str,
+    translation: Option<String>,
+    folder: Option<std::path::PathBuf>,
+    offer_translate: bool,
+    save_name: String,
+) {
     crate::console::print_result(text);
     crate::action_log::finish_with(text);
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
     crate::toast::show(cx, "Copied to Clipboard", 1600, true);
     let title = title.to_string();
     let body_text = text.to_string();
-    let markdown = looks_like_markdown(text);
+    let translation_text = translation.filter(|item| !item.trim().is_empty());
+    let markdown = translation_text.is_none() && looks_like_markdown(text);
+    let width = if translation_text.is_some() {
+        1100.
+    } else {
+        720.
+    };
     let bounds = Bounds::centered(
         None,
-        size(px(720.), px(if markdown { 640. } else { 520. })),
+        size(px(width), px(if markdown { 640. } else { 520. })),
         cx,
     );
     let window_title = title.clone();
@@ -627,13 +867,20 @@ pub fn show_result(
             );
             crate::fonts::apply_ui_font(cx);
             let body = cx.new(|cx| TextareaState::new(window, cx).default_value(body_text.clone()));
+            let translation = translation_text.as_ref().map(|item| {
+                cx.new(|cx| TextareaState::new(window, cx).default_value(item.clone()))
+            });
             cx.new(|_| ResultView {
                 title,
                 body,
+                translation,
                 extra: "Copied to clipboard".into(),
                 markdown,
                 folder,
+                save_name,
                 dark,
+                root,
+                offer_translate,
             })
         },
     );

@@ -2,6 +2,7 @@
 
 mod db;
 mod dumbbell_weights;
+mod exercise_dialog;
 mod images;
 
 use std::cell::{Cell, RefCell};
@@ -382,6 +383,31 @@ enum PendingSave {
         date: String,
         rows: Vec<(String, String, String)>,
     },
+}
+
+fn find_duplicate_exercise(
+    rows: &[Exercise],
+    name: &str,
+    name_local: &str,
+    exclude_id: Option<i64>,
+) -> Option<(String, String)> {
+    let name = name.trim();
+    let name_local = name_local.trim();
+    rows.iter().find_map(|row| {
+        if exclude_id == Some(row.id) {
+            return None;
+        }
+        let english_hit = !name.is_empty()
+            && (row.name.eq_ignore_ascii_case(name) || row.name_local.eq_ignore_ascii_case(name));
+        let local_hit = !name_local.is_empty()
+            && (row.name.eq_ignore_ascii_case(name_local)
+                || row.name_local.eq_ignore_ascii_case(name_local));
+        if english_hit || local_hit {
+            Some((row.name.clone(), row.name_local.clone()))
+        } else {
+            None
+        }
+    })
 }
 
 fn exercise_label(name: &str, favorite: bool, extra: &str, dumbbell: bool) -> String {
@@ -3944,15 +3970,7 @@ impl FitnessView {
                                     .icon(LucideIcon::Plus)
                                     .label("Add exercise")
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        let name = this.new_exercise.read(cx).value().to_string();
-                                        if name.trim().is_empty() {
-                                            return;
-                                        }
-                                        if let Some(db) = this.db.as_ref() {
-                                            let _ =
-                                                db.add_exercise(name.trim(), "times", false, 0.0);
-                                        }
-                                        this.reload_all(window, cx);
+                                        this.add_exercise_from_menu(window, cx);
                                     })),
                             ),
                     )
@@ -4053,7 +4071,7 @@ impl FitnessView {
         let palette = *p;
         let body = list(self.exercises_list.clone(), move |ix, _, cx| {
             entity
-                .update(cx, |this, _cx| this.catalog_exercise_row(ix, &palette))
+                .update(cx, |this, cx| this.catalog_exercise_row(ix, &palette, cx))
                 .unwrap_or_else(|_| div().into_any_element())
         })
         .size_full();
@@ -4078,12 +4096,16 @@ impl FitnessView {
     }
 
     fn render_catalog_types(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        sync_catalog_list(&self.types_list, self.types.len());
+        let visible = self.visible_type_indices();
+        sync_catalog_list(&self.types_list, visible.len());
         let entity = cx.entity().downgrade();
         let palette = *p;
         let body = list(self.types_list.clone(), move |ix, _, cx| {
             entity
-                .update(cx, |this, _cx| this.catalog_type_row(ix, &palette))
+                .update(cx, |this, cx| {
+                    let index = this.visible_type_indices().get(ix).copied().unwrap_or(ix);
+                    this.catalog_type_row(index, &palette, cx)
+                })
                 .unwrap_or_else(|_| div().into_any_element())
         })
         .size_full();
@@ -4106,10 +4128,30 @@ impl FitnessView {
             ))
     }
 
-    fn catalog_exercise_row(&self, index: usize, p: &Palette) -> AnyElement {
+    fn visible_type_indices(&self) -> Vec<usize> {
+        let Some(name) = self.selected_exercise.as_deref() else {
+            return (0..self.types.len()).collect();
+        };
+        self.types
+            .iter()
+            .enumerate()
+            .filter(|(_, ty)| ty.exercise_name == name)
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    fn catalog_exercise_row(
+        &self,
+        index: usize,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(ex) = self.exercises.get(index) else {
             return div().into_any_element();
         };
+        let selected = self.selected_exercise.as_deref() == Some(ex.name.as_str());
+        let name = ex.name.clone();
+        let edit_name = ex.name.clone();
         h_flex()
             .id(("fit-ex-row", index))
             .w_full()
@@ -4117,6 +4159,47 @@ impl FitnessView {
             .px_2()
             .items_center()
             .gap_2()
+            .cursor_pointer()
+            .when(selected, |row| row.bg(p.selection))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.selected_exercise = Some(name.clone());
+                cx.notify();
+            }))
+            .context_menu({
+                let view = cx.entity();
+                move |menu, _, cx| {
+                    crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                    let edit_name = edit_name.clone();
+                    menu.item(
+                        PopupMenuItem::new("Edit exercise")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Pencil))
+                            .on_click({
+                                let view = view.clone();
+                                let edit_name = edit_name.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.selected_exercise = Some(edit_name.clone());
+                                        this.edit_selected_exercise(cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Delete exercise")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Trash))
+                            .on_click({
+                                let view = view.clone();
+                                let edit_name = edit_name.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.selected_exercise = Some(edit_name.clone());
+                                        this.confirm_delete_exercise(cx);
+                                    });
+                                }
+                            }),
+                    )
+                }
+            })
             .child(self.thumb(&ex.name, false, 28.))
             .child(
                 div()
@@ -4154,10 +4237,15 @@ impl FitnessView {
             .into_any_element()
     }
 
-    fn catalog_type_row(&self, index: usize, p: &Palette) -> AnyElement {
+    fn catalog_type_row(&self, index: usize, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let Some(ty) = self.types.get(index) else {
             return div().into_any_element();
         };
+        let selected = self.selected_type.as_deref() == Some(ty.name.as_str())
+            && self.selected_exercise.as_deref() == Some(ty.exercise_name.as_str());
+        let type_name = ty.name.clone();
+        let exercise_name = ty.exercise_name.clone();
+        let type_id = ty.id;
         h_flex()
             .id(("fit-ty-row", index))
             .w_full()
@@ -4165,6 +4253,44 @@ impl FitnessView {
             .px_2()
             .items_center()
             .gap_2()
+            .cursor_pointer()
+            .when(selected, |row| row.bg(p.selection))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.selected_exercise = Some(exercise_name.clone());
+                this.selected_type = Some(type_name.clone());
+                let _ = window;
+                cx.notify();
+            }))
+            .context_menu({
+                let view = cx.entity();
+                move |menu, _, cx| {
+                    crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                    menu.item(
+                        PopupMenuItem::new("Edit type")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Pencil))
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.edit_type(type_id, cx);
+                                    });
+                                }
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Delete type")
+                            .icon(crate::app_menu::menu_icon(LucideIcon::Trash))
+                            .on_click({
+                                let view = view.clone();
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.confirm_delete_type(type_id, cx);
+                                    });
+                                }
+                            }),
+                    )
+                }
+            })
             .child(self.thumb(&ty.exercise_name, false, 28.))
             .child(
                 div()
@@ -6690,50 +6816,100 @@ impl FitnessView {
         );
     }
 
-    fn save_exercise_fields(
+    fn save_exercise_draft(
         &mut self,
         existing_id: Option<i64>,
-        values: Vec<String>,
+        draft: exercise_dialog::ExerciseDraft,
         cx: &mut Context<Self>,
     ) {
-        let name = values
-            .first()
-            .map(|s| s.trim().to_string())
-            .unwrap_or_default();
+        let name = draft.name.trim().to_string();
         if name.is_empty() {
+            self.status = "Enter an exercise name".into();
+            cx.notify();
             return;
         }
-        let local = values
-            .get(1)
-            .map(|s| s.trim().to_string())
-            .unwrap_or_default();
-        let unit = values
-            .get(2)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "times".into());
-        let kcal = values
-            .get(3)
-            .and_then(|s| s.trim().parse::<f64>().ok())
-            .unwrap_or(0.0);
-        let type_required = values.get(4).is_some_and(|s| {
-            matches!(s.trim().to_ascii_lowercase().as_str(), "yes" | "1" | "true")
-        });
-        let favorite = values.get(5).is_some_and(|s| {
-            matches!(s.trim().to_ascii_lowercase().as_str(), "yes" | "1" | "true")
-        });
-        if let Some(db) = self.db.as_ref() {
-            let result = if let Some(id) = existing_id {
-                db.update_exercise(id, &name, &local, &unit, type_required, kcal, favorite)
+        let local = draft.name_local.trim().to_string();
+        let unit = {
+            let unit = draft.unit.trim();
+            if unit.is_empty() {
+                "times".into()
             } else {
-                db.add_exercise_full(&name, &local, &unit, type_required, kcal, favorite)
+                unit.to_string()
+            }
+        };
+        let type_required = draft.type_required || draft.dumbbells;
+        if let Some(db) = self.db.as_ref() {
+            if let Some(duplicate) = db
+                .exercises()
+                .ok()
+                .and_then(|rows| find_duplicate_exercise(&rows, &name, &local, existing_id))
+            {
+                crate::text_result::show_text(
+                    cx,
+                    self.dark,
+                    "Exercise already exists",
+                    &format!(
+                        "An exercise with this name already exists.\nEnglish: {}\nLocal: {}",
+                        if duplicate.0.is_empty() {
+                            "—"
+                        } else {
+                            duplicate.0.as_str()
+                        },
+                        if duplicate.1.is_empty() {
+                            "—"
+                        } else {
+                            duplicate.1.as_str()
+                        }
+                    ),
+                );
+                self.status = "Exercise already exists".into();
+                cx.notify();
+                return;
+            }
+            let result = if let Some(id) = existing_id {
+                db.update_exercise(
+                    id,
+                    &name,
+                    &local,
+                    &unit,
+                    type_required,
+                    draft.calories_per_unit,
+                    draft.favorite,
+                )
+            } else {
+                db.add_exercise_full(
+                    &name,
+                    &local,
+                    &unit,
+                    type_required,
+                    draft.calories_per_unit,
+                    draft.favorite,
+                )
             };
             if let Err(err) = result {
                 self.status = format!("Exercise: {err:#}");
                 cx.notify();
                 return;
             }
+            if draft.dumbbells {
+                if let Ok(Some(id)) = db.exercise_id_by_name(&name) {
+                    let _ = db.add_dumbbell_types_for(id);
+                }
+            }
+            if let Some(path) = self.caption_db_path() {
+                if let Err(err) =
+                    exercise_dialog::save_draft_media(&draft, &path, &self.project_root)
+                {
+                    self.status = format!("Saved exercise {name}. Media: {err}");
+                    self.exercises = db.exercises().unwrap_or_default();
+                    self.dumbbells = db.dumbbell_names().unwrap_or_default();
+                    cx.notify();
+                    return;
+                }
+            }
             self.exercises = db.exercises().unwrap_or_default();
+            self.dumbbells = db.dumbbell_names().unwrap_or_default();
+            self.types = db.all_types().unwrap_or_default();
         }
         self.status = format!("Saved exercise {name}");
         cx.notify();
@@ -6821,48 +6997,32 @@ impl FitnessView {
         } else {
             "Add Exercise"
         };
-        let fields = if let Some(exercise) = existing.as_ref() {
-            vec![
-                ("Name", exercise.name.clone()),
-                ("Local", exercise.name_local.clone()),
-                ("Unit", exercise.unit.clone()),
-                (
-                    "Calories per unit",
-                    format!("{}", exercise.calories_per_unit),
-                ),
-                (
-                    "Type required (yes/no)",
-                    if exercise.is_type_required {
-                        "yes".into()
-                    } else {
-                        "no".into()
-                    },
-                ),
-                (
-                    "Favorite (yes/no)",
-                    if exercise.is_favorite {
-                        "yes".into()
-                    } else {
-                        "no".into()
-                    },
-                ),
-            ]
-        } else {
-            vec![
-                ("Name", String::new()),
-                ("Local", String::new()),
-                ("Unit", "times".into()),
-                ("Calories per unit", "0".into()),
-                ("Type required (yes/no)", "no".into()),
-                ("Favorite (yes/no)", "no".into()),
-            ]
-        };
-        let existing_id = existing.map(|exercise| exercise.id);
-        crate::finance::catalog::prompt_fields(cx, self.dark, title, fields, move |cx, values| {
-            let _ = view.update(cx, |this, cx| {
-                this.save_exercise_fields(existing_id, values, cx);
-            });
-        });
+        let existing_id = existing.as_ref().map(|exercise| exercise.id);
+        let dumbbells = existing
+            .as_ref()
+            .is_some_and(|exercise| self.dumbbells.contains(&exercise.name));
+        let media_path = existing
+            .as_ref()
+            .and_then(|exercise| {
+                self.caption_db_path()
+                    .map(|path| exercise_dialog::existing_media_path(&path, &exercise.name))
+            })
+            .unwrap_or_default();
+        let project_root = self.project_root.clone();
+        exercise_dialog::prompt_exercise(
+            cx,
+            self.dark,
+            title,
+            existing.as_ref(),
+            dumbbells,
+            media_path,
+            project_root,
+            move |cx, draft| {
+                let _ = view.update(cx, |this, cx| {
+                    this.save_exercise_draft(existing_id, draft, cx);
+                });
+            },
+        );
     }
 
     fn edit_selected_exercise(&mut self, cx: &mut Context<Self>) {
@@ -6890,22 +7050,152 @@ impl FitnessView {
             return;
         };
         let view = cx.entity();
-        crate::text_result::prompt_text(cx, self.dark, "Add Exercise Type", "", move |cx, name| {
-            let name = name.trim().to_string();
-            if name.is_empty() {
-                return;
-            }
-            let _ = view.update(cx, |this, cx| {
-                let Some(ex) = this.exercises.iter().find(|item| item.name == ex_name) else {
+        crate::finance::catalog::prompt_fields(
+            cx,
+            self.dark,
+            "Add Exercise Type",
+            vec![
+                ("Name", String::new()),
+                ("Local", String::new()),
+                ("Calories modifier", "1".into()),
+            ],
+            move |cx, values| {
+                let name = values.first().cloned().unwrap_or_default();
+                let name = name.trim().to_string();
+                if name.is_empty() {
                     return;
-                };
-                if let Some(db) = this.db.as_ref() {
-                    let _ = db.add_type(ex.id, &name);
                 }
-                this.status = format!("Added type {name}");
-                cx.notify();
-            });
-        });
+                let local = values.get(1).cloned().unwrap_or_default();
+                let modifier = values
+                    .get(2)
+                    .and_then(|value| value.trim().replace(',', ".").parse::<f64>().ok())
+                    .unwrap_or(1.0);
+                let _ = view.update(cx, |this, cx| {
+                    let Some(ex) = this.exercises.iter().find(|item| item.name == ex_name) else {
+                        return;
+                    };
+                    if let Some(db) = this.db.as_ref() {
+                        if db.type_id(ex.id, &name).unwrap_or(-1) > 0 {
+                            this.status =
+                                format!("Exercise type '{name}' already exists for '{ex_name}'");
+                            cx.notify();
+                            return;
+                        }
+                        let _ = db.add_type_spec(ex.id, &name, modifier, &local);
+                        this.types = db.all_types().unwrap_or_default();
+                    }
+                    this.status = format!("Added type {name}");
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn confirm_delete_exercise(&mut self, cx: &mut Context<Self>) {
+        let Some(name) = self.selected_exercise.clone() else {
+            return;
+        };
+        let Some(exercise) = self
+            .exercises
+            .iter()
+            .find(|item| item.name == name)
+            .cloned()
+        else {
+            return;
+        };
+        if exercise.id == STEPS_ID {
+            self.status = "Steps cannot be deleted".into();
+            cx.notify();
+            return;
+        }
+        let view = cx.entity();
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            self.dark,
+            "Delete exercise",
+            &format!("Delete {name} and its sets?"),
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let _ = db.delete_exercise(exercise.id);
+                        this.exercises = db.exercises().unwrap_or_default();
+                        this.types = db.all_types().unwrap_or_default();
+                    }
+                    this.selected_exercise = None;
+                    this.selected_type = None;
+                    this.reload_process(cx);
+                    this.status = format!("Deleted {name}");
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn confirm_delete_type(&mut self, type_id: i64, cx: &mut Context<Self>) {
+        let Some(ty) = self.types.iter().find(|item| item.id == type_id).cloned() else {
+            return;
+        };
+        let view = cx.entity();
+        crate::dev::dialogs::open_yes_no(
+            cx,
+            self.dark,
+            "Delete type",
+            &format!("Delete type {} and its sets?", ty.name),
+            move |cx, result| {
+                if !matches!(result, crate::dev::dialogs::DialogResult::Yes) {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let _ = db.delete_type(type_id);
+                        this.types = db.all_types().unwrap_or_default();
+                    }
+                    this.selected_type = None;
+                    this.reload_process(cx);
+                    this.status = format!("Deleted type {}", ty.name);
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn edit_type(&mut self, type_id: i64, cx: &mut Context<Self>) {
+        let Some(ty) = self.types.iter().find(|item| item.id == type_id).cloned() else {
+            return;
+        };
+        let view = cx.entity();
+        crate::finance::catalog::prompt_fields(
+            cx,
+            self.dark,
+            "Edit Exercise Type",
+            vec![
+                ("Name", ty.name.clone()),
+                ("Local", ty.name_local.clone()),
+                ("Calories modifier", format!("{}", ty.calories_modifier)),
+            ],
+            move |cx, values| {
+                let name = values.first().cloned().unwrap_or_default();
+                if name.trim().is_empty() {
+                    return;
+                }
+                let local = values.get(1).cloned().unwrap_or_default();
+                let modifier = values
+                    .get(2)
+                    .and_then(|value| value.trim().replace(',', ".").parse::<f64>().ok())
+                    .unwrap_or(1.0);
+                let _ = view.update(cx, |this, cx| {
+                    if let Some(db) = this.db.as_ref() {
+                        let _ = db.update_type(type_id, name.trim(), modifier, local.trim());
+                        this.types = db.all_types().unwrap_or_default();
+                    }
+                    this.status = format!("Updated type {}", name.trim());
+                    cx.notify();
+                });
+            },
+        );
     }
 
     fn open_lightbox_from_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
