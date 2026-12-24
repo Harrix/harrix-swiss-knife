@@ -30,6 +30,9 @@ use ops::{
 
 pub const WINDOW_TITLE: &str = "Git commit";
 
+/// Height of a one-line diff row, used until the row is measured.
+const DIFF_LINE_HINT_PX: f32 = 19.;
+
 const SCOPES: &[(&str, &str)] = &[
     ("all", "All repositories"),
     ("private", "Private only"),
@@ -135,7 +138,7 @@ pub struct GitCommitView {
     suggestions: Vec<(String, bool)>,
     history: HashMap<String, Vec<ops::HistoryEntry>>,
     quick_paste: Vec<String>,
-    diff: String,
+    diff_lines: Vec<String>,
     summary: CommitDaySummary,
     status: String,
     busy: bool,
@@ -152,7 +155,7 @@ pub struct GitCommitView {
     repos_scroll: ScrollHandle,
     files_scroll: ScrollHandle,
     suggestions_scroll: ScrollHandle,
-    diff_scroll: ScrollHandle,
+    diff_list: ListState,
     heatmap_scroll: ScrollHandle,
 }
 
@@ -201,7 +204,7 @@ impl GitCommitView {
             suggestions: Vec::new(),
             history: HashMap::new(),
             quick_paste: Vec::new(),
-            diff: String::new(),
+            diff_lines: Vec::new(),
             summary: CommitDaySummary::default(),
             status: "Checking all repositories…".into(),
             busy: true,
@@ -218,7 +221,7 @@ impl GitCommitView {
             repos_scroll: ScrollHandle::new(),
             files_scroll: ScrollHandle::new(),
             suggestions_scroll: ScrollHandle::new(),
-            diff_scroll: ScrollHandle::new(),
+            diff_list: crate::table_list::new_state(),
             heatmap_scroll: ScrollHandle::new(),
         };
         view.start_scan(cx);
@@ -402,7 +405,7 @@ impl GitCommitView {
         } else {
             self.selected = None;
             self.checked.clear();
-            self.diff.clear();
+            self.set_diff("");
             self.suggestions.clear();
         }
     }
@@ -446,25 +449,35 @@ impl GitCommitView {
         self.suggestions = filter_suggestions(&self.suggestion_subjects, &query);
     }
 
+    fn set_diff(&mut self, text: &str) {
+        self.diff_lines = if text.trim().is_empty() {
+            Vec::new()
+        } else {
+            text.lines().map(str::to_string).collect()
+        };
+        self.diff_list
+            .reset_with_uniform_height(self.diff_lines.len(), px(DIFF_LINE_HINT_PX));
+    }
+
     fn load_diff(&mut self, cx: &mut Context<Self>) {
         let Some(repo) = self.selected.clone() else {
-            self.diff.clear();
+            self.set_diff("");
             return;
         };
         let Some(status) = self.current() else {
-            self.diff.clear();
+            self.set_diff("");
             return;
         };
         if status.files.is_empty() {
-            self.diff.clear();
+            self.set_diff("");
             return;
         }
         let Some(index) = self.focused_file else {
-            self.diff.clear();
+            self.set_diff("");
             return;
         };
         let Some(file) = status.files.get(index).cloned() else {
-            self.diff.clear();
+            self.set_diff("");
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -473,7 +486,7 @@ impl GitCommitView {
                 .spawn(async move { diff_text(&repo, &file.path, &file.status) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.diff = text;
+                this.set_diff(&text);
                 cx.notify();
             });
         })
@@ -1673,6 +1686,31 @@ impl GitCommitView {
             )
     }
 
+    fn render_diff_line(&self, index: usize) -> AnyElement {
+        let p = self.palette();
+        let Some(line) = self.diff_lines.get(index) else {
+            return div().into_any_element();
+        };
+        let (fg, bg) = match diff_line_kind(line) {
+            "add" => (p.success, Some(p.success_bg)),
+            "delete" => (p.critical, Some(p.critical_bg)),
+            "hunk" => (p.caution, Some(p.caution_bg)),
+            "meta" => (p.text_secondary, None),
+            _ => (p.text, None),
+        };
+        div()
+            .id(SharedString::from(format!("diff-{index}")))
+            .w_full()
+            .pl_2()
+            .pr(px(20.))
+            .font_family("JetBrains Mono")
+            .text_xs()
+            .text_color(fg)
+            .when_some(bg, |row, bg| row.bg(bg))
+            .child(line.clone())
+            .into_any_element()
+    }
+
     fn render_diff(
         &self,
         p: &Palette,
@@ -1680,15 +1718,14 @@ impl GitCommitView {
         unpushed: Option<&RepoStatus>,
         can_push: bool,
     ) -> impl IntoElement {
-        let mut body = v_flex().w_full().font_family("JetBrains Mono");
-        if let Some(status) = unpushed {
+        let note = || v_flex().w_full().p_3().font_family("JetBrains Mono");
+        let body = if let Some(status) = unpushed {
             let noun = if status.unpushed == 1 {
                 "commit"
             } else {
                 "commits"
             };
-            body = body
-                .p_3()
+            note()
                 .gap_2()
                 .child(
                     div().text_sm().text_color(p.text).child(format!(
@@ -1710,37 +1747,26 @@ impl GitCommitView {
                         .tooltip(format!("Push {} {noun}", status.unpushed))
                         .disabled(!can_push)
                         .on_click(cx.listener(|this, _, _, cx| this.run_push(cx))),
-                );
-        } else if self.diff.trim().is_empty() {
-            body = body.p_3().child(
-                div()
-                    .text_sm()
-                    .text_color(p.text_secondary)
-                    .child("No diff to show.\nSelect a changed file to view its diff."),
-            );
+                )
+                .into_any_element()
+        } else if self.diff_lines.is_empty() {
+            note()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text_secondary)
+                        .child("No diff to show.\nSelect a changed file to view its diff."),
+                )
+                .into_any_element()
         } else {
-            for (index, line) in self.diff.lines().enumerate() {
-                let kind = diff_line_kind(line);
-                let (fg, bg) = match kind {
-                    "add" => (p.success, Some(p.success_bg)),
-                    "delete" => (p.critical, Some(p.critical_bg)),
-                    "hunk" => (p.caution, Some(p.caution_bg)),
-                    "meta" => (p.text_secondary, None),
-                    _ => (p.text, None),
-                };
-                let mut row = div()
-                    .id(SharedString::from(format!("diff-{index}")))
-                    .w_full()
-                    .px_2()
-                    .text_xs()
-                    .text_color(fg)
-                    .child(line.to_string());
-                if let Some(bg) = bg {
-                    row = row.bg(bg);
-                }
-                body = body.child(row);
-            }
-        }
+            // Long lines wrap, so the rows have different heights.
+            let entity = cx.entity();
+            let lines = list(self.diff_list.clone(), move |ix, _, cx| {
+                entity.read(cx).render_diff_line(ix)
+            })
+            .size_full();
+            crate::table_list::frame("git-diff", &self.diff_list, lines).into_any_element()
+        };
         v_flex()
             .flex_1()
             .min_w_0()
@@ -1758,19 +1784,7 @@ impl GitCommitView {
                     .border_1()
                     .border_color(p.border)
                     .bg(p.tile_bg)
-                    .child(
-                        div()
-                            .id("git-diff")
-                            .size_full()
-                            .flex()
-                            .items_start()
-                            .pr(px(12.))
-                            .pb(px(12.))
-                            .overflow_scroll()
-                            .track_scroll(&self.diff_scroll)
-                            .child(body),
-                    )
-                    .child(crate::scroll_pane::bar_both(&self.diff_scroll)),
+                    .child(body),
             )
     }
 

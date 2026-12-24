@@ -4439,10 +4439,16 @@ impl FitnessView {
                 .child(div().w(px(80.)).child("Weight"))
                 .child(div().flex_1().child("Date")),
         );
-        for (index, row) in self.weights.iter().enumerate() {
-            let selected = self.selected_weight == Some(row.id);
-            let id = row.id;
-            table = table.child(
+        table = table.child(crate::scroll_pane::rows(
+            &self.weight_scroll,
+            window,
+            28.,
+            self.weights.len(),
+            |index| {
+                let row = &self.weights[index];
+                let selected = self.selected_weight == Some(row.id);
+                let id = row.id;
+
                 h_flex()
                     .id(("fit-wrow", index))
                     .w_full()
@@ -4484,9 +4490,9 @@ impl FitnessView {
                             .text_sm()
                             .text_color(p.text)
                             .child(row.date.clone()),
-                    ),
-            );
-        }
+                    )
+            },
+        ));
         let charts_w = self.charts_w;
         let accent = p.accent;
         h_flex()
@@ -4728,7 +4734,12 @@ impl FitnessView {
             )
     }
 
-    fn render_statistics(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_statistics(
+        &self,
+        window: &Window,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let preview = Self::selected_text(&self.records_exercise, cx);
         let mut table = v_flex().w_full();
         match self.stats_mode {
@@ -4749,9 +4760,14 @@ impl FitnessView {
                         .child(div().flex_1().child("Year Date")),
                 );
                 let today = CivilDate::today();
-                for (index, (all, year)) in self.stats_records.iter().enumerate() {
-                    table =
-                        table.child(
+                table =
+                    table.child(crate::scroll_pane::rows(
+                        &self.stats_scroll,
+                        window,
+                        28.,
+                        self.stats_records.len(),
+                        |index| {
+                            let (all, year) = &self.stats_records[index];
                             h_flex()
                                 .id(("fit-stat", index))
                                 .w_full()
@@ -4763,6 +4779,7 @@ impl FitnessView {
                                         .w(px(140.))
                                         .text_sm()
                                         .text_color(p.text)
+                                        .truncate()
                                         .child(all.exercise_name.clone()),
                                 )
                                 .child(
@@ -4770,6 +4787,7 @@ impl FitnessView {
                                         .w(px(100.))
                                         .text_sm()
                                         .text_color(p.text)
+                                        .truncate()
                                         .child(all.type_name.clone()),
                                 )
                                 .child(
@@ -4809,9 +4827,9 @@ impl FitnessView {
                                             .map(|r| decorate_record_date(&r.date, today))
                                             .unwrap_or_default(),
                                     ),
-                                ),
-                        );
-                }
+                                )
+                        },
+                    ));
             }
             StatsMode::LastExercises => {
                 table = table.child(
@@ -4824,8 +4842,13 @@ impl FitnessView {
                         .child(div().w(px(160.)).child("Last Execution Date"))
                         .child(div().w(px(90.)).child("Days Ago")),
                 );
-                for (index, row) in self.last_exercises.iter().enumerate() {
-                    table = table.child(
+                table = table.child(crate::scroll_pane::rows(
+                    &self.stats_scroll,
+                    window,
+                    28.,
+                    self.last_exercises.len(),
+                    |index| {
+                        let row = &self.last_exercises[index];
                         h_flex()
                             .id(("fit-last", index))
                             .w_full()
@@ -4837,6 +4860,7 @@ impl FitnessView {
                                     .flex_1()
                                     .text_sm()
                                     .text_color(p.text)
+                                    .truncate()
                                     .child(row.name.clone()),
                             )
                             .child(
@@ -4852,9 +4876,9 @@ impl FitnessView {
                                     .text_sm()
                                     .text_color(p.text)
                                     .child(row.days_ago.to_string()),
-                            ),
-                    );
-                }
+                            )
+                    },
+                ));
             }
             StatsMode::CheckSteps => {
                 table = table.child(
@@ -4867,8 +4891,13 @@ impl FitnessView {
                         .child(div().w(px(120.)).child("Date"))
                         .child(div().flex_1().child("Details")),
                 );
-                for (index, (kind, date, details)) in self.steps_rows.iter().enumerate() {
-                    table = table.child(
+                table = table.child(crate::scroll_pane::rows(
+                    &self.stats_scroll,
+                    window,
+                    28.,
+                    self.steps_rows.len(),
+                    |index| {
+                        let (kind, date, details) = &self.steps_rows[index];
                         h_flex()
                             .id(("fit-steps", index))
                             .w_full()
@@ -4895,9 +4924,9 @@ impl FitnessView {
                                     .text_sm()
                                     .text_color(p.text)
                                     .child(details.clone()),
-                            ),
-                    );
-                }
+                            )
+                    },
+                ));
             }
             StatsMode::Goals => {
                 table = table.child(
@@ -4916,8 +4945,13 @@ impl FitnessView {
                         .child(div().w(px(150.)).child("Daily Needed (Last Month)"))
                         .child(div().flex_1().child("Daily Needed (Max)")),
                 );
-                for (index, row) in self.goal_rows.iter().enumerate() {
-                    table = table.child(
+                table = table.child(crate::scroll_pane::rows(
+                    &self.stats_scroll,
+                    window,
+                    28.,
+                    self.goal_rows.len(),
+                    |index| {
+                        let row = &self.goal_rows[index];
                         h_flex()
                             .id(("fit-goal", index))
                             .w_full()
@@ -4929,6 +4963,7 @@ impl FitnessView {
                                     .w(px(160.))
                                     .text_sm()
                                     .text_color(p.text)
+                                    .truncate()
                                     .child(row.first().cloned().unwrap_or_default()),
                             )
                             .child(
@@ -4986,9 +5021,9 @@ impl FitnessView {
                                     .text_sm()
                                     .text_color(p.text)
                                     .child(row.get(8).cloned().unwrap_or_default()),
-                            ),
-                    );
-                }
+                            )
+                    },
+                ));
             }
         }
 
@@ -7594,7 +7629,7 @@ impl FitnessView {
             Page::Charts => self.render_charts(window, &p, cx).into_any_element(),
             Page::Exercises => self.render_exercises(window, &p, cx).into_any_element(),
             Page::Weight => self.render_weight(window, &p, cx).into_any_element(),
-            Page::Statistics => self.render_statistics(&p, cx).into_any_element(),
+            Page::Statistics => self.render_statistics(window, &p, cx).into_any_element(),
         };
         v_flex()
             .size_full()
@@ -7867,7 +7902,7 @@ impl FitnessView {
                                 .rounded_lg()
                                 .border_1()
                                 .border_color(p.border)
-                                .bg(p.tile_bg)
+                                .bg(crate::caption_chrome::popup_fill(self.dark))
                                 .child(
                                     div()
                                         .font_weight(FontWeight::SEMIBOLD)

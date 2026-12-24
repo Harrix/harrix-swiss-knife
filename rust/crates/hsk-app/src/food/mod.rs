@@ -8,6 +8,7 @@ mod macros_view;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use day_macros::{
     calendar_week_bounds, day_macros_menu_label, days_needing_macros, food_day_input_hash,
@@ -2508,10 +2509,27 @@ impl FoodView {
                 .child(div().w(px(64.)).child("kcal"))
                 .child(div().flex_1().child("Notes")),
         );
-        for day in &self.stats {
-            let analysis = self.macros.get(&day.date);
-            let (p_text, f_text, c_text, fi_text, kcal_text, notes_text, p_fill, f_fill, c_fill) =
-                if let Some(row) = analysis {
+        let stats_days: Rc<Vec<String>> =
+            Rc::new(self.stats.iter().map(|row| row.date.clone()).collect());
+        table_rows = table_rows.child(crate::scroll_pane::rows(
+            &self.stats_scroll,
+            window,
+            26.,
+            self.stats.len(),
+            |index| {
+                let day = &self.stats[index];
+                let analysis = self.macros.get(&day.date);
+                let (
+                    p_text,
+                    f_text,
+                    c_text,
+                    fi_text,
+                    kcal_text,
+                    notes_text,
+                    p_fill,
+                    f_fill,
+                    c_fill,
+                ) = if let Some(row) = analysis {
                     (
                         format!("{:.1}", row.protein_g),
                         format!("{:.1}", row.fat_g),
@@ -2542,11 +2560,8 @@ impl FoodView {
                         None,
                     )
                 };
-            let stats_day = day.date.clone();
-            let stats_label = day_macros_menu_label(self.macros_status(&day.date));
-            let stats_days: Vec<String> = self.stats.iter().map(|row| row.date.clone()).collect();
-            let view = cx.entity();
-            table_rows = table_rows.child(
+                let stats_day = day.date.clone();
+                let view = cx.entity();
                 h_flex()
                     .id(SharedString::from(format!("food-stats-{}", day.date)))
                     .w_full()
@@ -2567,8 +2582,12 @@ impl FoodView {
                         let stats_days = stats_days.clone();
                         move |menu, _, cx| {
                             crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
-                            let actions = view.update(cx, |this, _| {
-                                this.macros_actions_for_days(&stats_days, &day)
+                            // The status reads the database, so it waits for the menu.
+                            let (stats_label, actions) = view.update(cx, |this, _| {
+                                (
+                                    day_macros_menu_label(this.macros_status(&day)),
+                                    this.macros_actions_for_days(&stats_days, &day),
+                                )
                             });
                             let mut menu = menu.item(crate::app_menu::view_item(
                                 stats_label,
@@ -2587,7 +2606,7 @@ impl FoodView {
                                     {
                                         let days = stats_days.clone();
                                         move |this, _, cx| {
-                                            this.fill_macros_for_days(days.clone(), cx)
+                                            this.fill_macros_for_days(days.to_vec(), cx)
                                         }
                                     },
                                 ));
@@ -2600,7 +2619,7 @@ impl FoodView {
                                     {
                                         let days = stats_days.clone();
                                         move |this, _, cx| {
-                                            this.recalculate_macros_for_days(days.clone(), cx)
+                                            this.recalculate_macros_for_days(days.to_vec(), cx)
                                         }
                                     },
                                 ));
@@ -2673,9 +2692,9 @@ impl FoodView {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .child(notes_text),
-                    ),
-            );
-        }
+                    )
+            },
+        ));
 
         let mut radios = v_flex().w_full().gap_1();
         for metric in ChartMetric::all() {
@@ -6141,7 +6160,7 @@ impl FoodView {
                                 .rounded_lg()
                                 .border_1()
                                 .border_color(p.border)
-                                .bg(p.tile_bg)
+                                .bg(crate::caption_chrome::popup_fill(self.dark))
                                 .child(
                                     div()
                                         .font_weight(FontWeight::SEMIBOLD)
@@ -6294,7 +6313,7 @@ impl FoodView {
                                 .rounded_lg()
                                 .border_1()
                                 .border_color(p.border)
-                                .bg(p.tile_bg)
+                                .bg(crate::caption_chrome::popup_fill(self.dark))
                                 .child(
                                     div()
                                         .font_weight(FontWeight::SEMIBOLD)
@@ -6349,20 +6368,30 @@ impl FoodView {
                 )
             })
             .when(self.show_items_catalog, |el| {
-                let mut list = v_flex().w_full().gap_1();
-                for item in &self.items {
-                    let selected = self.selected_item == Some(item.id);
-                    let item_id = item.id;
-                    let kcal = item
-                        .calories_per_100g
-                        .map(|value| format!("{value:.0} kcal/100g"))
-                        .unwrap_or_else(|| "—".into());
-                    list = list.child(
+                let mut list = v_flex().w_full();
+                list = list.child(crate::scroll_pane::rows(
+                    &self.recipes_scroll,
+                    window,
+                    35.,
+                    self.items.len(),
+                    |index| {
+                        let item = &self.items[index];
+                        let selected = self.selected_item == Some(item.id);
+                        let item_id = item.id;
+                        let kcal = item
+                            .calories_per_100g
+                            .map(|value| format!("{value:.0} kcal/100g"))
+                            .unwrap_or_else(|| "—".into());
+
                         div()
                             .id(("food-catalog-item", item_id as usize))
                             .w_full()
                             .px_2()
-                            .py_1()
+                            .h(px(31.))
+                            .flex()
+                            .items_center()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
                             .rounded_md()
                             .cursor_pointer()
                             .when(selected, |row| {
@@ -6374,9 +6403,9 @@ impl FoodView {
                                 this.selected_item = Some(item_id);
                                 cx.notify();
                             }))
-                            .child(format!("{}  ·  {kcal}", item.name)),
-                    );
-                }
+                            .child(format!("{}  ·  {kcal}", item.name))
+                    },
+                ));
                 el.child(
                     div()
                         .id("food-items-overlay")
@@ -6395,7 +6424,7 @@ impl FoodView {
                                 .rounded_lg()
                                 .border_1()
                                 .border_color(p.border)
-                                .bg(p.tile_bg)
+                                .bg(crate::caption_chrome::popup_fill(self.dark))
                                 .child(
                                     div()
                                         .font_weight(FontWeight::SEMIBOLD)

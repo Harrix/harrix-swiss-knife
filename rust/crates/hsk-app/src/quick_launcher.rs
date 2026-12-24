@@ -588,7 +588,7 @@ impl LauncherView {
                                 .rounded_lg()
                                 .border_1()
                                 .border_color(p.border)
-                                .bg(p.tile_bg)
+                                .bg(crate::caption_chrome::popup_fill(self.dark))
                                 .child(
                                     div()
                                         .font_weight(FontWeight::SEMIBOLD)

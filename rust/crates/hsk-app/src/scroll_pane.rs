@@ -1,6 +1,6 @@
 //! Bounded scroll panes with an always-visible Fluent scrollbar.
 
-use crate::identity_menu::div;
+use crate::identity_menu::{div, v_flex};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::*;
 use std::ops::Range;
@@ -89,6 +89,58 @@ pub fn styled(scrollbar: Scrollbar) -> Scrollbar {
                 .thumb_hover(|thumb| thumb.radius(px(4.)).width(px(8.)))
                 .thumb_active(|thumb| thumb.radius(px(4.)).width(px(8.)))
         })
+}
+
+/// Indexes of the rows on screen for a table inside [`vertical`].
+///
+/// The window height stands in for the pane height, so a table header or other rows
+/// above the table do not need to be known here.
+pub fn row_range(
+    scroll: &ScrollHandle,
+    window: &Window,
+    row_height: f32,
+    count: usize,
+) -> Range<usize> {
+    visible_range(
+        -f32::from(scroll.offset().y),
+        f32::from(window.viewport_size().height),
+        row_height,
+        count,
+        4,
+    )
+}
+
+/// Table body that builds only the rows on screen; spacers stand in for the others.
+///
+/// Building every row makes each scroll step slow: the whole view is laid out again.
+/// Every row takes exactly `row_height`, including the gap below it.
+pub fn rows<E: IntoElement>(
+    scroll: &ScrollHandle,
+    window: &Window,
+    row_height: f32,
+    count: usize,
+    mut row: impl FnMut(usize) -> E,
+) -> impl IntoElement {
+    let range = row_range(scroll, window, row_height, count);
+    let spacer = |rows: usize| {
+        div()
+            .w_full()
+            .h(px(rows as f32 * row_height))
+            .flex_shrink_0()
+    };
+    let (above, below) = (range.start, count - range.end);
+    v_flex()
+        .w_full()
+        .flex_shrink_0()
+        .child(spacer(above))
+        .children(range.map(|index| {
+            div()
+                .w_full()
+                .h(px(row_height))
+                .flex_shrink_0()
+                .child(row(index))
+        }))
+        .child(spacer(below))
 }
 
 /// Indexes of equally sized items that are on screen, plus `overscan` on both sides.

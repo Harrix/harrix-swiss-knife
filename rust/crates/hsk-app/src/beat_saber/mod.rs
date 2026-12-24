@@ -3,7 +3,7 @@
 mod db;
 mod ingest;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -36,6 +36,8 @@ use smallvec::SmallVec;
 
 pub const WINDOW_TITLE: &str = "Beat Saber tracker";
 const ALBUM_ICON: f32 = 128.;
+/// Longest side of a cover decoded for the score tables. Source files are 640 px.
+const COVER_THUMB_PX: u32 = 256;
 const SONG_COVER: f32 = 72.;
 const PACK_COVER: f32 = 96.;
 const ALBUM_GRID_GAP: f32 = 8.;
@@ -178,6 +180,8 @@ pub struct BeatSaberView {
     missing_covers: Option<Vec<(String, String)>>,
     song_detail: Option<SongDetailState>,
     covers: HashMap<String, Arc<RenderImage>>,
+    /// Score covers that are being decoded in the background.
+    covers_pending: HashSet<String>,
     busy: bool,
     album_detail_w: f32,
     album_detail_dragged: bool,
@@ -271,6 +275,7 @@ impl BeatSaberView {
             missing_covers: None,
             song_detail: None,
             covers: HashMap::new(),
+            covers_pending: HashSet::new(),
             busy: false,
             album_detail_w: 420.,
             album_detail_dragged: false,
@@ -527,9 +532,33 @@ impl BeatSaberView {
         if self.covers.contains_key(&key) {
             return;
         }
-        if let Some(image) = raster_file(path) {
+        if let Some(image) = raster_file(path, None) {
             self.covers.insert(key, image);
         }
+    }
+
+    /// Decode a score cover off the UI thread, so scrolling does not wait for it.
+    fn request_cover(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let key = path.display().to_string();
+        if self.covers.contains_key(&key) || !self.covers_pending.insert(key.clone()) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let image = cx
+                .background_executor()
+                .spawn(async move { raster_file(&path, Some(COVER_THUMB_PX)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                // A file that cannot be decoded stays pending: retrying it on every
+                // frame would never succeed.
+                if let Some(image) = image {
+                    this.covers_pending.remove(&key);
+                    this.covers.insert(key, image);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn cover_el(&self, path: Option<PathBuf>, size: f32) -> AnyElement {
@@ -1741,7 +1770,7 @@ impl BeatSaberView {
         cell
     }
 
-    fn render_scores(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_scores(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let cover_size = if matches!(
             self.score_mode,
@@ -1756,12 +1785,18 @@ impl BeatSaberView {
         } else {
             0
         };
-        let rows = self.score_rows.clone();
-        for (index, row) in rows.iter().enumerate().take(80) {
-            if let Some(path) = resolve_song_cover(&self.db.path, &row.level_id) {
-                self.load_cover(&path);
+        let row_h = cover_size + 8.;
+        let shown = crate::scroll_pane::row_range(
+            &self.scores_scroll,
+            window,
+            row_h,
+            self.score_rows.len(),
+        );
+        for index in shown {
+            let cover = resolve_song_cover(&self.db.path, &self.score_rows[index].level_id);
+            if let Some(path) = cover {
+                self.request_cover(path, cx);
             }
-            let _ = index;
         }
         let mut table = v_flex().gap_0();
         let mut header = h_flex().gap_2().px_2().py_1().bg(p.hover);
@@ -1778,95 +1813,105 @@ impl BeatSaberView {
             );
         }
         table = table.child(header);
-        for (index, row) in rows.iter().enumerate() {
-            let selected = self.selected_score == Some(index);
-            let cover = resolve_song_cover(&self.db.path, &row.level_id);
-            let mut line = h_flex()
-                .id(SharedString::from(format!("score-{index}")))
-                .gap_2()
-                .px_2()
-                .py_1()
-                .items_center()
-                .bg(if selected {
-                    p.selection
-                } else if row.is_new {
-                    if self.dark {
-                        rgb(NEW_SCORE_BG_DARK).into()
-                    } else {
-                        hexa(NEW_SCORE_BG, 0.8)
-                    }
-                } else {
-                    p.tile_bg
-                })
-                .cursor_pointer()
-                .on_click(cx.listener({
-                    let level_id = row.level_id.clone();
-                    move |this, event: &ClickEvent, _, cx| {
-                        this.selected_score = Some(index);
-                        if event.click_count() >= 2 {
-                            this.open_song_detail(&level_id, cx);
+        table = table.child(crate::scroll_pane::rows(
+            &self.scores_scroll,
+            window,
+            row_h,
+            self.score_rows.len(),
+            |index| {
+                let row = &self.score_rows[index];
+                let selected = self.selected_score == Some(index);
+                let cover = resolve_song_cover(&self.db.path, &row.level_id);
+                let mut line = h_flex()
+                    .id(SharedString::from(format!("score-{index}")))
+                    .gap_2()
+                    .px_2()
+                    .h_full()
+                    .overflow_hidden()
+                    .items_center()
+                    .bg(if selected {
+                        p.selection
+                    } else if row.is_new {
+                        if self.dark {
+                            rgb(NEW_SCORE_BG_DARK).into()
                         } else {
-                            cx.notify();
+                            hexa(NEW_SCORE_BG, 0.8)
                         }
-                    }
-                }))
-                .context_menu({
-                    let view = cx.entity();
-                    let level_id = row.level_id.clone();
-                    let screenshot = row.screenshot_relpath.clone();
-                    let places = self.score_mode == ScoreMode::Places;
-                    move |menu, _, cx| {
-                        crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
-                        let mut menu = menu.item(crate::app_menu::view_item(
-                            "Open song…",
-                            LucideIcon::Music,
-                            view.clone(),
-                            {
-                                let level_id = level_id.clone();
-                                move |this, _, cx| {
-                                    this.selected_score = Some(index);
-                                    this.open_song_detail(&level_id, cx);
-                                }
-                            },
-                        ));
-                        if places {
-                            let path =
-                                resolve_place_screenshot(&view.read(cx).db.path, &screenshot);
-                            menu = menu.item(crate::app_menu::view_item(
-                                "View screenshot…",
-                                LucideIcon::Image,
+                    } else {
+                        p.tile_bg
+                    })
+                    .cursor_pointer()
+                    .on_click(cx.listener({
+                        let level_id = row.level_id.clone();
+                        move |this, event: &ClickEvent, _, cx| {
+                            this.selected_score = Some(index);
+                            if event.click_count() >= 2 {
+                                this.open_song_detail(&level_id, cx);
+                            } else {
+                                cx.notify();
+                            }
+                        }
+                    }))
+                    .context_menu({
+                        let view = cx.entity();
+                        let level_id = row.level_id.clone();
+                        let screenshot = row.screenshot_relpath.clone();
+                        let places = self.score_mode == ScoreMode::Places;
+                        move |menu, _, cx| {
+                            crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                            let mut menu = menu.item(crate::app_menu::view_item(
+                                "Open song…",
+                                LucideIcon::Music,
                                 view.clone(),
-                                move |this, _, cx| {
-                                    if let Some(path) = path.clone() {
-                                        this.status = path.display().to_string();
-                                        let _ = std::process::Command::new("explorer")
-                                            .arg(&path)
-                                            .spawn();
-                                    } else {
-                                        this.status = "No screenshot for this place.".into();
+                                {
+                                    let level_id = level_id.clone();
+                                    move |this, _, cx| {
+                                        this.selected_score = Some(index);
+                                        this.open_song_detail(&level_id, cx);
                                     }
-                                    cx.notify();
                                 },
                             ));
+                            if places {
+                                let path =
+                                    resolve_place_screenshot(&view.read(cx).db.path, &screenshot);
+                                menu = menu.item(crate::app_menu::view_item(
+                                    "View screenshot…",
+                                    LucideIcon::Image,
+                                    view.clone(),
+                                    move |this, _, cx| {
+                                        if let Some(path) = path.clone() {
+                                            this.status = path.display().to_string();
+                                            let _ = std::process::Command::new("explorer")
+                                                .arg(&path)
+                                                .spawn();
+                                        } else {
+                                            this.status = "No screenshot for this place.".into();
+                                        }
+                                        cx.notify();
+                                    },
+                                ));
+                            }
+                            menu
                         }
-                        menu
-                    }
-                })
-                .child(self.cover_el(cover, cover_size));
-            for (col, cell) in row.cells.iter().enumerate() {
-                let pale = row.is_pale;
-                line = line.child(
-                    div()
-                        .flex_1()
-                        .min_w(px(64.))
-                        .text_xs()
-                        .text_color(if pale { p.text_secondary } else { p.text })
-                        .when(col == song_col, |el| el.font_weight(FontWeight::MEDIUM))
-                        .child(cell.clone()),
-                );
-            }
-            table = table.child(line);
-        }
+                    })
+                    .child(self.cover_el(cover, cover_size));
+                for (col, cell) in row.cells.iter().enumerate() {
+                    let pale = row.is_pale;
+                    line = line.child(
+                        div()
+                            .flex_1()
+                            .min_w(px(64.))
+                            .text_xs()
+                            // A low row has room for one line only.
+                            .when(cover_size < 40., |el| el.truncate())
+                            .text_color(if pale { p.text_secondary } else { p.text })
+                            .when(col == song_col, |el| el.font_weight(FontWeight::MEDIUM))
+                            .child(cell.clone()),
+                    );
+                }
+                line
+            },
+        ));
         let preview = if self.score_mode == ScoreMode::Places {
             self.selected_score
                 .and_then(|index| self.score_rows.get(index))
@@ -2528,7 +2573,7 @@ impl BeatSaberView {
         let p = self.palette();
         let page = match self.page {
             Page::Albums => self.render_albums(window, cx).into_any_element(),
-            Page::Scores => self.render_scores(cx).into_any_element(),
+            Page::Scores => self.render_scores(window, cx).into_any_element(),
             Page::Charts => self.render_charts(cx).into_any_element(),
         };
         let show_missing = self.missing_covers.is_some();
@@ -2914,15 +2959,19 @@ fn song_card_tooltip(song: &PackSong) -> String {
     lines.join("\n")
 }
 
-fn raster_file(path: &Path) -> Option<Arc<RenderImage>> {
+fn raster_file(path: &Path, max_edge: Option<u32>) -> Option<Arc<RenderImage>> {
     // Pack covers are often WEBP/PNG bytes stored with a .jpg suffix.
     let image = ImageReader::open(path)
         .ok()?
         .with_guessed_format()
         .ok()?
         .decode()
-        .ok()?
-        .to_rgba8();
+        .ok()?;
+    let image = match max_edge {
+        Some(edge) if image.width().max(image.height()) > edge => image.thumbnail(edge, edge),
+        _ => image,
+    }
+    .to_rgba8();
     let (w, h) = image.dimensions();
     let mut rgba = image.into_raw();
     for px in rgba.chunks_exact_mut(4) {

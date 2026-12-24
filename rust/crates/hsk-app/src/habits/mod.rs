@@ -1787,28 +1787,24 @@ impl HabitsView {
             .chain(self.archived.iter().filter(|_| self.show_archived))
             .collect();
         let allowed: std::collections::HashSet<i64> = habits.iter().map(|habit| habit.id).collect();
-        let mut cells: HashMap<(String, i64), (i64, i64)> = HashMap::new();
-        let mut dates = std::collections::BTreeSet::new();
+        // Rows come newest first, so equal dates are adjacent.
+        let mut date_list: Vec<String> = Vec::new();
         for row in &self.process_rows {
-            if !allowed.contains(&row.habit_id) {
-                continue;
+            if allowed.contains(&row.habit_id) && date_list.last() != Some(&row.date) {
+                date_list.push(row.date.clone());
             }
-            dates.insert(row.date.clone());
-            cells.insert((row.date.clone(), row.habit_id), (row.id, row.value));
         }
-        if let Some(last) = dates.iter().next_back().cloned() {
+        if let Some(mut cursor) = date_list.first().and_then(|last| parse_civil(last)) {
             let today = CivilDate::today().format();
-            if last < today {
-                if let Some(mut cursor) = parse_civil(&last) {
-                    while cursor.format() < today {
-                        cursor = cursor.add_days(1);
-                        dates.insert(cursor.format());
-                    }
-                }
+            let mut newer = Vec::new();
+            while cursor.format() < today {
+                cursor = cursor.add_days(1);
+                newer.push(cursor.format());
             }
+            newer.reverse();
+            newer.append(&mut date_list);
+            date_list = newer;
         }
-        let mut date_list: Vec<String> = dates.into_iter().collect();
-        date_list.sort_by(|left, right| right.cmp(left));
         h_flex()
             .id("hab-process-panes")
             .size_full()
@@ -2173,84 +2169,101 @@ impl HabitsView {
                                             )
                                     })),
                             )
-                            .children(date_list.iter().enumerate().map(|(index, date)| {
-                                let band = if index % 2 == 0 {
-                                    p.hover
-                                } else {
-                                    transparent_black()
-                                };
-                                h_flex()
-                                    .id(SharedString::from(format!("hab-date-{date}")))
-                                    .bg(band)
-                                    .items_center()
-                                    .child(div().w(px(108.)).px_2().text_xs().child(date.clone()))
-                                    .children(habits.iter().map(|habit| {
-                                        let habit_id = habit.id;
-                                        let date_key = date.clone();
-                                        let value =
-                                            cells.get(&(date.clone(), habit.id)).map(|item| item.1);
-                                        let selected = self.selected_process.as_ref()
-                                            == Some(&(date.clone(), habit.id));
-                                        let parsed = parse_civil(date);
-                                        div()
-                                            .id(SharedString::from(format!(
-                                                "hab-cell-{date}-{habit_id}"
-                                            )))
-                                            .w(px(86.))
-                                            .h(px(32.))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .when(selected, |el| el.bg(p.selection))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.selected_process =
-                                                    Some((date_key.clone(), habit_id));
-                                                if let Some(day) = parsed {
-                                                    this.toggle_day(habit_id, day, cx);
-                                                } else {
-                                                    cx.notify();
-                                                }
-                                            }))
-                                            .on_mouse_down(
-                                                MouseButton::Middle,
-                                                cx.listener({
-                                                    let date_key = date.clone();
-                                                    move |this, _, _, cx| {
-                                                        cx.stop_propagation();
-                                                        this.selected_process =
-                                                            Some((date_key.clone(), habit_id));
-                                                        if let Some(day) = parsed {
-                                                            this.set_day_value(
+                            .child(crate::scroll_pane::rows(
+                                &self.process_scroll,
+                                window,
+                                32.,
+                                date_list.len(),
+                                |index| {
+                                    let date = &date_list[index];
+                                    let start =
+                                        self.process_rows.partition_point(|row| row.date > *date);
+                                    let day_values: HashMap<i64, i64> = self.process_rows[start..]
+                                        .iter()
+                                        .take_while(|row| row.date == *date)
+                                        .map(|row| (row.habit_id, row.value))
+                                        .collect();
+                                    let band = if index % 2 == 0 {
+                                        p.hover
+                                    } else {
+                                        transparent_black()
+                                    };
+                                    h_flex()
+                                        .id(SharedString::from(format!("hab-date-{date}")))
+                                        .bg(band)
+                                        .items_center()
+                                        .child(
+                                            div().w(px(108.)).px_2().text_xs().child(date.clone()),
+                                        )
+                                        .children(habits.iter().map(|habit| {
+                                            let habit_id = habit.id;
+                                            let date_key = date.clone();
+                                            let value = day_values.get(&habit.id).copied();
+                                            let selected = self.selected_process.as_ref()
+                                                == Some(&(date.clone(), habit.id));
+                                            let parsed = parse_civil(date);
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "hab-cell-{date}-{habit_id}"
+                                                )))
+                                                .w(px(86.))
+                                                .h(px(32.))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .when(selected, |el| el.bg(p.selection))
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.selected_process =
+                                                        Some((date_key.clone(), habit_id));
+                                                    if let Some(day) = parsed {
+                                                        this.toggle_day(habit_id, day, cx);
+                                                    } else {
+                                                        cx.notify();
+                                                    }
+                                                }))
+                                                .on_mouse_down(
+                                                    MouseButton::Middle,
+                                                    cx.listener({
+                                                        let date_key = date.clone();
+                                                        move |this, _, _, cx| {
+                                                            cx.stop_propagation();
+                                                            this.selected_process =
+                                                                Some((date_key.clone(), habit_id));
+                                                            if let Some(day) = parsed {
+                                                                this.set_day_value(
+                                                                    habit_id,
+                                                                    day,
+                                                                    Some(0),
+                                                                    cx,
+                                                                );
+                                                            }
+                                                        }
+                                                    }),
+                                                )
+                                                .context_menu({
+                                                    let view = cx.entity();
+                                                    let date = date.clone();
+                                                    move |menu, _, cx| {
+                                                        if let Some(day) = parse_civil(&date) {
+                                                            day_checkin_menu(
+                                                                menu,
+                                                                view.clone(),
                                                                 habit_id,
                                                                 day,
-                                                                Some(0),
                                                                 cx,
-                                                            );
+                                                            )
+                                                        } else {
+                                                            menu
                                                         }
                                                     }
-                                                }),
-                                            )
-                                            .context_menu({
-                                                let view = cx.entity();
-                                                let date = date.clone();
-                                                move |menu, _, cx| {
-                                                    if let Some(day) = parse_civil(&date) {
-                                                        day_checkin_menu(
-                                                            menu,
-                                                            view.clone(),
-                                                            habit_id,
-                                                            day,
-                                                            cx,
-                                                        )
-                                                    } else {
-                                                        menu
-                                                    }
-                                                }
-                                            })
-                                            .child(chrome::day_circle(value, 20., false, self.dark))
-                                    }))
-                            })),
+                                                })
+                                                .child(chrome::day_circle(
+                                                    value, 20., false, self.dark,
+                                                ))
+                                        }))
+                                },
+                            )),
                     )),
             )
     }

@@ -4507,33 +4507,40 @@ impl FinanceView {
                     .child(crate::scroll_pane::vertical(
                         "fin-rates-table",
                         &self.rates_scroll,
-                        v_flex().w_full().children(self.rates.iter().map(|row| {
-                            let id = row.id;
-                            let selected = self.selected_rate == Some(id);
-                            h_flex()
-                                .id(format!("fin-rate-{id}"))
-                                .w_full()
-                                .px_2()
-                                .py_1()
-                                .gap_2()
-                                .cursor_pointer()
-                                .when(selected, |el| {
-                                    el.bg(p.selection).border_1().border_color(p.accent)
-                                })
-                                .when(!selected, |el| el.hover(|s| s.bg(p.hover)))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.select_rate_row(id, window, cx);
-                                }))
-                                .child(div().w(px(48.)).text_sm().child(row.to_code.clone()))
-                                .child(div().w(px(48.)).text_sm().child(row.from_code.clone()))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_sm()
-                                        .child(format!("{:.6}", display_rate(row.rate))),
-                                )
-                                .child(div().w(px(100.)).text_sm().child(row.date.clone()))
-                        })),
+                        crate::scroll_pane::rows(
+                            &self.rates_scroll,
+                            window,
+                            31.,
+                            self.rates.len(),
+                            |index| {
+                                let row = &self.rates[index];
+                                let id = row.id;
+                                let selected = self.selected_rate == Some(id);
+                                h_flex()
+                                    .id(format!("fin-rate-{id}"))
+                                    .w_full()
+                                    .px_2()
+                                    .h_full()
+                                    .gap_2()
+                                    .cursor_pointer()
+                                    .when(selected, |el| {
+                                        el.bg(p.selection).border_1().border_color(p.accent)
+                                    })
+                                    .when(!selected, |el| el.hover(|s| s.bg(p.hover)))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.select_rate_row(id, window, cx);
+                                    }))
+                                    .child(div().w(px(48.)).text_sm().child(row.to_code.clone()))
+                                    .child(div().w(px(48.)).text_sm().child(row.from_code.clone()))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_sm()
+                                            .child(format!("{:.6}", display_rate(row.rate))),
+                                    )
+                                    .child(div().w(px(100.)).text_sm().child(row.date.clone()))
+                            },
+                        ),
                     )),
             )
     }
@@ -5064,7 +5071,7 @@ impl FinanceView {
                     .id("fin-series-plot")
                     .relative()
                     .flex_1()
-                    .min_h(px(280.))
+                    .min_h(px(120.))
                     .w_full()
                     .on_prepaint(move |bounds, _, cx| {
                         entity.update(cx, |this, _| this.chart_plot.set(Some(bounds)));
