@@ -50,6 +50,18 @@ pub fn primary_button_hover() -> Hsla {
     hexa(ACCENT_BUTTON_HOVER, 1.0)
 }
 
+/// Fill for text fields that sit directly on a gray dialog.
+///
+/// The kit takes the light field color from the theme background, which is clear.
+pub fn field_fill(cx: &App) -> Hsla {
+    let theme = Theme::global(cx);
+    if theme.is_dark() {
+        theme.input_background()
+    } else {
+        hexa(0xFF_FF_FF, 0.70)
+    }
+}
+
 /// Tune the kit theme: accent underline on inputs, brand blue on checked controls.
 pub fn apply_to_theme(cx: &mut App) {
     Theme::update(cx, |theme| {

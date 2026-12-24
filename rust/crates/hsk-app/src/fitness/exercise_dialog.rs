@@ -88,10 +88,10 @@ impl ExerciseDialogView {
                             cx.notify();
                         }
                     }))
-                    .child(field("Name", &self.name))
-                    .child(field("Local", &self.local))
-                    .child(field("Unit", &self.unit))
-                    .child(field("Calories per unit", &self.calories))
+                    .child(field("Name", &self.name, cx))
+                    .child(field("Local", &self.local, cx))
+                    .child(field("Unit", &self.unit, cx))
+                    .child(field("Calories per unit", &self.calories, cx))
                     .child(
                         Checkbox::new("fit-ex-type-required")
                             .label("Type required")
@@ -125,6 +125,7 @@ impl ExerciseDialogView {
                     .child(field(
                         "Media (drop a video or image, or paste a path)",
                         &self.media,
+                        cx,
                     ))
                     .child(
                         Button::new("fit-ex-fill-ai")
@@ -272,11 +273,15 @@ impl ExerciseDialogView {
     }
 }
 
-fn field(label: &str, input: &Entity<InputState>) -> impl IntoElement {
+fn field(label: &str, input: &Entity<InputState>, cx: &App) -> impl IntoElement {
     v_flex()
         .gap_1()
         .child(div().text_sm().child(label.to_string()))
-        .child(Input::new(input).w_full())
+        .child(
+            Input::new(input)
+                .w_full()
+                .bg(crate::field_chrome::field_fill(cx)),
+        )
 }
 
 /// Parse a TSV fill row: Name, NameLocal, Unit, CaloriesPerUnit.

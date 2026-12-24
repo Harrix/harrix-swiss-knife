@@ -889,7 +889,11 @@ impl ResultView {
                         .min_h_0()
                         .gap_1()
                         .child(div().text_sm().child("Before"))
-                        .child(Textarea::new(before).h_full()),
+                        .child(
+                            Textarea::new(before)
+                                .h_full()
+                                .bg(crate::field_chrome::field_fill(cx)),
+                        ),
                 )
                 .child(
                     v_flex()
@@ -897,16 +901,22 @@ impl ResultView {
                         .min_h_0()
                         .gap_1()
                         .child(div().text_sm().child("After"))
-                        .child(Textarea::new(&self.after).h_full()),
+                        .child(
+                            Textarea::new(&self.after)
+                                .h_full()
+                                .bg(crate::field_chrome::field_fill(cx)),
+                        ),
                 )
         } else {
-            v_flex()
-                .flex_1()
-                .min_h_0()
-                .child(Textarea::new(&self.after).h_full())
+            v_flex().flex_1().min_h_0().child(
+                Textarea::new(&self.after)
+                    .h_full()
+                    .bg(crate::field_chrome::field_fill(cx)),
+            )
         };
         v_flex()
             .size_full()
+            .bg(crate::dialog_chrome::fill(cx))
             .child(crate::dialog_chrome::title_bar(
                 format!("{} - Harrix Swiss Knife", self.title),
                 window,

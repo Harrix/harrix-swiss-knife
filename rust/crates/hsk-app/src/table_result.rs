@@ -91,6 +91,7 @@ impl TableView {
         }
         v_flex()
             .size_full()
+            .bg(crate::dialog_chrome::fill(cx))
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,

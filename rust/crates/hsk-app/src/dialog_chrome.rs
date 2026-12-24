@@ -44,6 +44,7 @@ pub fn nonmodal_window_options(
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
     options.is_resizable = false;
     options.is_minimizable = false;
+    options.window_background = WindowBackgroundAppearance::MicaBackdrop;
     // `fit_height` may make the window lower than its first size.
     options.window_min_size = Some(size(bounds.size.width, px(MIN_HEIGHT)));
     with_title(options, title)
@@ -67,6 +68,7 @@ pub fn with_title(mut options: WindowOptions, title: impl Into<SharedString>) ->
 /// Apply the HWND title and the HSK taskbar / Alt-Tab icon to a newly opened window.
 pub fn apply_taskbar_chrome(window: &mut Window, title: &str) {
     window.set_window_title(title);
+    window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
     apply_taskbar_icon();
     hsk_win::window_vis::bind_modal_dialog(title);
     fit_pending_client_size(window, title);
@@ -87,7 +89,14 @@ fn fit_pending_client_size(window: &Window, title: &str) {
     let _ = hsk_win::window_vis::fit_gpui_client_size(title, client_w, client_h);
 }
 
-/// Make the window exactly as tall as `content`, up to `max_height`.
+/// Window fill of a dialog: the same gray Mica tint as the main apps.
+pub fn fill(cx: &App) -> Background {
+    let mut tint = rgb(0xF3_F3_F3);
+    tint.a = 0.30;
+    crate::caption_chrome::window_fill(Theme::global(cx).is_dark(), tint.into())
+}
+
+/// Make the window exactly as tall as `content`, up to `max_height`, on the dialog fill.
 ///
 /// `content` is the root column with the title bar, the body, and the buttons. It must
 /// not set its own height: lists inside it (`flex_1` + `min_h_0` + scrolling) take the
@@ -106,6 +115,7 @@ where
     content
         .relative()
         .w_full()
+        .bg(fill(cx))
         .max_h(px(limit))
         .on_prepaint(move |bounds, window, cx| {
             let scale = window.scale_factor();
@@ -158,6 +168,8 @@ pub fn title_bar(title: impl Into<SharedString>, window: &Window, cx: &App) -> i
     .into();
     crate::caption_chrome::caption_title_bar()
         .window_controls(false)
+        .bg(transparent_black())
+        .border_color(transparent_black())
         .child(
             h_flex()
                 .w_full()

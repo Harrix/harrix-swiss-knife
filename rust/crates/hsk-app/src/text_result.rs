@@ -63,7 +63,11 @@ impl ResultView {
                         .min_h_0()
                         .gap_1()
                         .child(div().text_sm().child("Original"))
-                        .child(Textarea::new(&self.body).h_full()),
+                        .child(
+                            Textarea::new(&self.body)
+                                .h_full()
+                                .bg(crate::field_chrome::field_fill(cx)),
+                        ),
                 )
                 .child(
                     v_flex()
@@ -71,7 +75,11 @@ impl ResultView {
                         .min_h_0()
                         .gap_1()
                         .child(div().text_sm().child("Translation"))
-                        .child(Textarea::new(translated).h_full()),
+                        .child(
+                            Textarea::new(translated)
+                                .h_full()
+                                .bg(crate::field_chrome::field_fill(cx)),
+                        ),
                 )
                 .into_any_element()
         } else {
@@ -89,11 +97,16 @@ impl ResultView {
                             .child(view),
                     )
                 })
-                .child(Textarea::new(&self.body).h_full())
+                .child(
+                    Textarea::new(&self.body)
+                        .h_full()
+                        .bg(crate::field_chrome::field_fill(cx)),
+                )
                 .into_any_element()
         };
         v_flex()
             .size_full()
+            .bg(crate::dialog_chrome::fill(cx))
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,
@@ -450,6 +463,7 @@ impl PromptView {
         let tx = self.tx.clone();
         v_flex()
             .size_full()
+            .bg(crate::dialog_chrome::fill(cx))
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,
@@ -461,7 +475,11 @@ impl PromptView {
                     .min_h_0()
                     .p_3()
                     .gap_2()
-                    .child(Textarea::new(&self.body).h_full())
+                    .child(
+                        Textarea::new(&self.body)
+                            .h_full()
+                            .bg(crate::field_chrome::field_fill(cx)),
+                    )
                     .child(
                         h_flex().gap_2().child(
                             Button::new("prompt-ok")
@@ -511,7 +529,7 @@ impl LinePromptView {
                     .p_3()
                     .gap_2()
                     .child(div().text_sm().child(self.label.clone()))
-                    .child(Input::new(&self.input))
+                    .child(Input::new(&self.input).bg(crate::field_chrome::field_fill(cx)))
                     .child(
                         h_flex()
                             .gap_2()
@@ -570,6 +588,7 @@ impl ReviewPromptView {
         let tx_ok = self.tx.clone();
         v_flex()
             .size_full()
+            .bg(crate::dialog_chrome::fill(cx))
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,
@@ -582,7 +601,11 @@ impl ReviewPromptView {
                     .p_3()
                     .gap_2()
                     .child(div().text_sm().child(self.label.clone()))
-                    .child(Textarea::new(&self.body).h_full())
+                    .child(
+                        Textarea::new(&self.body)
+                            .h_full()
+                            .bg(crate::field_chrome::field_fill(cx)),
+                    )
                     .when_some(self.notice.as_ref(), |el, notice| {
                         let button = notice.replacement.clone().map(|(label, text)| {
                             Button::new("review-replace")

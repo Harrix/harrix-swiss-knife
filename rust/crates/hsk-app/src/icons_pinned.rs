@@ -152,6 +152,7 @@ impl PinnedView {
         }
         v_flex()
             .size_full()
+            .bg(crate::dialog_chrome::fill(cx))
             .child(crate::caption_chrome::caption_title_bar().child(
                 crate::caption_chrome::caption_icon_title(
                     crate::caption_chrome::app_caption_icon_path(cx),

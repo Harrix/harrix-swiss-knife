@@ -421,7 +421,7 @@ impl SpeechView {
                     )
                     .when(show_recording, |el| {
                         el.child(div().text_sm().child("Microphone:"))
-                            .child(Select::new(&self.mic_select).w_full())
+                            .child(Select::new(&self.mic_select).w_full().bg(crate::field_chrome::field_fill(cx)))
                             .child(self.record_controls(recording, elapsed, &playback, cx))
                     })
                     .child(
@@ -626,7 +626,7 @@ impl SpeechView {
                     } else {
                         rgb(0xDB_DB_DB)
                     })
-                    .bg(rgb(0xFF_FF_FF))
+                    .bg(crate::field_chrome::field_fill(cx))
                     .text_sm()
                     .child(label)
                     .drag_over::<ExternalPaths>(|style, _, _, _| {

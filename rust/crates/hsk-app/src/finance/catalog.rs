@@ -103,6 +103,7 @@ impl CatalogView {
         let selected = self.selected;
         v_flex()
             .size_full()
+            .bg(crate::dialog_chrome::fill(cx))
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,
@@ -675,7 +676,11 @@ impl FieldsView {
                                 v_flex()
                                     .gap_1()
                                     .child(div().text_sm().child(label.clone()))
-                                    .child(Input::new(input).w_full())
+                                    .child(
+                                        Input::new(input)
+                                            .w_full()
+                                            .bg(crate::field_chrome::field_fill(cx)),
+                                    )
                             },
                         )),
                 )

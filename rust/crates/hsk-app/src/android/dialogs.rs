@@ -310,11 +310,7 @@ impl BuildView {
             } else {
                 rgb(0xDB_DB_DB)
             })
-            .bg(if dark {
-                rgb(0x20_20_20)
-            } else {
-                rgb(0xFF_FF_FF)
-            });
+            .bg(crate::field_chrome::field_fill(cx));
         for (index, folder) in self.folders.iter().enumerate() {
             let selected = index == self.folder_index;
             let tx = self.tx.clone();
@@ -351,11 +347,7 @@ impl BuildView {
             } else {
                 rgb(0xDB_DB_DB)
             })
-            .bg(if dark {
-                rgb(0x20_20_20)
-            } else {
-                rgb(0xFF_FF_FF)
-            });
+            .bg(crate::field_chrome::field_fill(cx));
         if self.devices.is_empty() {
             devices = devices.child(
                 div()
@@ -546,13 +538,7 @@ fn dialog_shell(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    let dark = Theme::global(cx).is_dark();
     let content = v_flex()
-        .bg(if dark {
-            rgb(0x20_20_20)
-        } else {
-            rgb(0xFF_FF_FF)
-        })
         .child(crate::dialog_chrome::title_bar(
             format!("{title} - Harrix Swiss Knife"),
             window,
@@ -731,11 +717,9 @@ fn open_dialog<V: Render>(
 ) {
     let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
     let window_title = format!("{title} - Harrix Swiss Knife");
-    let mut options = crate::dialog_chrome::window_options(bounds, window_title.clone());
-    options.window_background = WindowBackgroundAppearance::Opaque;
+    let options = crate::dialog_chrome::window_options(bounds, window_title.clone());
     let _ = gpui_kit::open_window(options, cx, move |window, cx| {
         crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
-        window.set_background_appearance(WindowBackgroundAppearance::Opaque);
         Theme::change(
             if dark {
                 ThemeMode::Dark

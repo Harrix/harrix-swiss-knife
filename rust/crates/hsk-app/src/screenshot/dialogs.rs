@@ -177,7 +177,6 @@ impl Render for ColorInfo {
                 )
         });
         let content = v_flex()
-            .bg(theme.background)
             .text_color(theme.foreground)
             .child(crate::dialog_chrome::title_bar(COLOR_TITLE, window, cx))
             .child(
@@ -337,17 +336,21 @@ impl SizeDialog {
 impl Render for SizeDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::global(cx);
-        let (background, foreground) = (theme.background, theme.foreground);
+        let foreground = theme.foreground;
+        let field_fill = crate::field_chrome::field_fill(cx);
         let row = |label: &'static str, field: &Entity<InputState>| {
             h_flex()
                 .gap_2()
                 .items_center()
                 .child(div().w(px(56.)).text_sm().child(label))
-                .child(div().w(px(160.)).child(NumberInput::new(field)))
+                .child(
+                    div()
+                        .w(px(160.))
+                        .child(NumberInput::new(field).bg(field_fill)),
+                )
                 .child(div().text_sm().child("px"))
         };
         let content = v_flex()
-            .bg(background)
             .text_color(foreground)
             .on_key_down(|event: &KeyDownEvent, window, _| {
                 if event.keystroke.key == "escape" {
@@ -438,7 +441,6 @@ impl Render for NoteDialog {
         let theme = Theme::global(cx);
         let empty = self.note.read(cx).value().trim().is_empty();
         let content = v_flex()
-            .bg(theme.background)
             .text_color(theme.foreground)
             .on_key_down(|event: &KeyDownEvent, window, _| {
                 if event.keystroke.key == "escape" {
@@ -451,7 +453,11 @@ impl Render for NoteDialog {
                     .p_4()
                     .gap_2()
                     .child(div().text_sm().child("Note for the AI:"))
-                    .child(Textarea::new(&self.note).h(px(150.)))
+                    .child(
+                        Textarea::new(&self.note)
+                            .h(px(150.))
+                            .bg(crate::field_chrome::field_fill(cx)),
+                    )
                     .child(
                         h_flex()
                             .w_full()

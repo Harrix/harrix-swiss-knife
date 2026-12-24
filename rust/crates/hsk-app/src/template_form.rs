@@ -79,10 +79,11 @@ impl FormView {
             rows = rows.child(div().text_sm().child(label));
             rows = match &self.editors[index] {
                 FieldEditor::Line(input) => {
-                    let mut row = h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(div().flex_1().child(Input::new(input)));
+                    let mut row = h_flex().gap_1().items_center().child(
+                        div()
+                            .flex_1()
+                            .child(Input::new(input).bg(crate::field_chrome::field_fill(cx))),
+                    );
                     if matches!(
                         field.field_type.as_str(),
                         "image" | "images" | "file" | "files"
@@ -176,7 +177,11 @@ impl FormView {
                     }
                     rows.child(row)
                 }
-                FieldEditor::Area(input) => rows.child(Textarea::new(input).h(px(88.))),
+                FieldEditor::Area(input) => rows.child(
+                    Textarea::new(input)
+                        .h(px(88.))
+                        .bg(crate::field_chrome::field_fill(cx)),
+                ),
                 FieldEditor::Flag(checked) => {
                     let checked = *checked;
                     rows.child(

@@ -1937,6 +1937,7 @@ impl LogsView {
             .unwrap_or_default();
         v_flex()
             .size_full()
+            .bg(crate::dialog_chrome::fill(cx))
             .child(crate::dialog_chrome::title_bar(
                 "View recent action logs - Harrix Swiss Knife",
                 window,

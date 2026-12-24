@@ -163,11 +163,6 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let bg = if self.dark {
-            rgb(0x20_20_20)
-        } else {
-            rgb(0xFF_FF_FF)
-        };
         let text = if self.dark {
             rgb(0xF3_F3_F3)
         } else {
@@ -185,7 +180,6 @@ impl EditorView {
             })
         });
         let content = v_flex()
-            .bg(bg)
             .text_color(text)
             .child(crate::dialog_chrome::title_bar(
                 "Edit dumbbell weights",
@@ -209,6 +203,7 @@ impl EditorView {
                             .overflow_y_scrollbar()
                             .border_1()
                             .border_color(rgb(0xDB_DB_DB))
+                            .bg(crate::field_chrome::field_fill(cx))
                             .rounded_md()
                             .children(self.drafts.iter().enumerate().map(|(index, draft)| {
                                 let used = self.is_used(

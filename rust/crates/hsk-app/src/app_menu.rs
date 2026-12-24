@@ -346,18 +346,12 @@ impl TextDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let bg = if self.dark {
-            rgb(0x20_20_20)
-        } else {
-            rgb(0xFF_FF_FF)
-        };
         let text = if self.dark {
             rgb(0xF3_F3_F3)
         } else {
             rgb(0x1A_1A_1A)
         };
         let content = v_flex()
-            .bg(bg)
             .text_color(text)
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),

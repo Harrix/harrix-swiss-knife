@@ -56,10 +56,16 @@ pub fn register_gdi_fonts() {
     });
 }
 
-/// Re-apply Roboto and the brand primary color after `Theme::change`.
+/// Re-apply Roboto, the clear root background, and the brand primary color after
+/// `Theme::change`.
+///
+/// The kit theme is shared by all windows and its root paints the background under
+/// each of them. A solid color there would hide Mica in every open window as soon as
+/// one dialog opens, so each window paints its own fill instead.
 pub fn apply_ui_font(cx: &mut App) {
     Theme::update(cx, |theme| {
         theme.font_family = UI_FONT_FAMILY.into();
+        theme.background = transparent_black();
     });
     crate::field_chrome::apply_to_theme(cx);
     apply_scrollbars(cx);
