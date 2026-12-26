@@ -94,6 +94,17 @@ fn px_f32(value: Pixels) -> f32 {
     value.into()
 }
 
+/// Quick-launcher actions, sorted like Python and without `OnNewMarkdown` when the panel is on.
+pub fn launcher_actions(items: Vec<CatalogItem>, split_markdown: bool) -> Vec<CatalogItem> {
+    let mut actions: Vec<_> = items
+        .into_iter()
+        .filter(|item| item.quick_launcher)
+        .filter(|item| !(split_markdown && item.id == "OnNewMarkdown"))
+        .collect();
+    actions.sort_by(|a, b| a.plain_title().cmp(b.plain_title()));
+    actions
+}
+
 /// Load Markdown panel choices from `config.json`, matching `OnNewMarkdown`.
 pub fn load_markdown_choices(project_root: &Path) -> (bool, Vec<MarkdownChoice>) {
     let Some(value) = crate::config::load_app_config(project_root) else {
@@ -523,6 +534,14 @@ impl LauncherView {
                     "right" => this.move_selection(1, 0, window, cx),
                     "up" => this.move_selection(0, -1, window, cx),
                     "down" => this.move_selection(0, 1, window, cx),
+                    "tab" => {
+                        let dx = if event.keystroke.modifiers.shift {
+                            -1
+                        } else {
+                            1
+                        };
+                        this.move_selection(dx, 0, window, cx);
+                    }
                     "f1" => {
                         this.help_open = true;
                         cx.notify();
@@ -599,6 +618,7 @@ impl LauncherView {
                                     "Run the focused action card",
                                     &p,
                                 ))
+                                .child(help_line("Tab", "Move focus between cards", &p))
                                 .child(help_line("Arrow keys", "Move focus between cards", &p))
                                 .child(help_line("F1", "Show this keyboard shortcuts help", &p))
                                 .child(
@@ -836,6 +856,63 @@ pub fn open_quick_launcher(
     });
     cx.spawn(async move |_| {
         let (handle, _view) = open.await.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+        let _ = hsk_win::set_gpui_window_topmost(WINDOW_TITLE);
         Ok(handle)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{launcher_actions, markdown_sort_key};
+    use crate::catalog::CatalogItem;
+
+    fn item(id: &str, title: &str, quick_launcher: bool) -> CatalogItem {
+        CatalogItem {
+            id: id.into(),
+            title: title.into(),
+            title_plain: title.into(),
+            title_markdown: String::new(),
+            description: String::new(),
+            icon: "⭐".into(),
+            icon_svg: String::new(),
+            tray_icon_path: String::new(),
+            tray_icon_emoji: String::new(),
+            group: String::new(),
+            group_icon: String::new(),
+            group_icon_path: String::new(),
+            added_at: String::new(),
+            added_date: String::new(),
+            missing_added_at: false,
+            cli_available: false,
+            cli_copy: String::new(),
+            bold_title: false,
+            identity_name: String::new(),
+            identity_class: String::new(),
+            identity_path: String::new(),
+            search_haystack: String::new(),
+            quick_launcher,
+        }
+    }
+
+    #[test]
+    fn markdown_panel_hides_new_markdown_action() {
+        let items = vec![
+            item("OnFlipSlashes", "Flip slashes", true),
+            item("OnNewMarkdown", "New Markdown…", true),
+            item("OnAbout", "About", false),
+        ];
+        let hidden = launcher_actions(items.clone(), true);
+        assert_eq!(hidden.len(), 1);
+        assert_eq!(hidden[0].id, "OnFlipSlashes");
+        let shown = launcher_actions(items, false);
+        assert_eq!(shown.len(), 2);
+        assert_eq!(shown[0].id, "OnFlipSlashes");
+        assert_eq!(shown[1].id, "OnNewMarkdown");
+    }
+
+    #[test]
+    fn markdown_sort_ignores_leading_emoji() {
+        assert_eq!(markdown_sort_key("📖 Book"), "book");
+        assert!(markdown_sort_key("📖 Book") < markdown_sort_key("☕ Coffee"));
+    }
 }

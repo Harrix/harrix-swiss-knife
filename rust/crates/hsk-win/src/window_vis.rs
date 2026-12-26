@@ -549,6 +549,30 @@ fn place_gpui_window_z(
     }
 }
 
+/// Keep a titled GPUI overlay above other windows, matching Python stay-on-top.
+pub fn set_gpui_window_topmost(title: &str) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let topped = ex_style | WS_EX_TOPMOST.0;
+        if topped != ex_style {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, topped as i32);
+        }
+        SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+        .is_ok()
+    }
+}
+
 /// Drop stay-on-top from a titled GPUI window (app chrome must not cover the desktop).
 pub fn clear_gpui_window_topmost(title: &str) -> bool {
     let Some(hwnd) = gpui_hwnd_for_title(title) else {

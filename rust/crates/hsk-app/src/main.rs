@@ -676,12 +676,14 @@ fn toggle_quick_launcher(cx: &mut App) {
         .and_then(|g| g.launcher_window.lock().clone());
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(quick_launcher::WINDOW_TITLE);
+        let _ = hsk_win::set_gpui_window_topmost(quick_launcher::WINDOW_TITLE);
         let activated = handle
             .update(cx, |_, window, _| {
                 window.activate_window();
             })
             .is_ok();
         if activated {
+            let _ = hsk_win::set_gpui_window_topmost(quick_launcher::WINDOW_TITLE);
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -695,13 +697,8 @@ fn toggle_quick_launcher(cx: &mut App) {
     let prefs = globals.prefs.lock().clone();
     let icon_path = globals.icon_path.clone();
     let project_root = globals.project_root.clone();
-    let mut actions: Vec<_> = globals
-        .catalog()
-        .items
-        .into_iter()
-        .filter(|item| item.quick_launcher)
-        .collect();
-    actions.sort_by(|a, b| a.plain_title().cmp(b.plain_title()));
+    let (split, _) = quick_launcher::load_markdown_choices(&project_root);
+    let actions = quick_launcher::launcher_actions(globals.catalog().items, split);
     let open =
         quick_launcher::open_quick_launcher(prefs.dark(), icon_path, project_root, actions, cx);
     cx.spawn(async move |cx| match open.await {
@@ -711,6 +708,7 @@ fn toggle_quick_launcher(cx: &mut App) {
                     *globals.launcher_window.lock() = Some(handle);
                 }
             });
+            let _ = hsk_win::set_gpui_window_topmost(quick_launcher::WINDOW_TITLE);
         }
         Err(err) => eprintln!("failed to open Quick launcher: {err:#}"),
     })
