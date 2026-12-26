@@ -27,7 +27,7 @@ pub struct Drag {
 
 /// Load persisted splitter sizes, or `default` when the saved value is missing.
 pub fn load_sizes(root: &Path, key: &str, default: &[f32]) -> Vec<f32> {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let loaded = harrix_rslib::dev::config_load(&path, true, false).unwrap_or(Value::Null);
     let Some(raw) = loaded.get(key).and_then(Value::as_array) else {
         return default.to_vec();
@@ -57,8 +57,8 @@ pub fn save_sizes(root: &Path, key: &str, sizes: &[f32]) {
         .iter()
         .map(|size| size.round().max(1.0) as i64)
         .collect();
-    let path = root.join("config").join("config.json");
-    let temp = root.join("config").join("config-temp.json");
+    let path = crate::config::config_file_path(root);
+    let temp = crate::config::temp_config_file_path(root);
     if !temp.is_file() {
         let _ = std::fs::write(&temp, "{}\n");
     }

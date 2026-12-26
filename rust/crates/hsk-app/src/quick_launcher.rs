@@ -14,6 +14,7 @@ use gpui_kit::*;
 use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
+use crate::caption_chrome::{hexa, px_f32};
 use crate::catalog::CatalogItem;
 use crate::identity_menu::{div, h_flex, v_flex};
 
@@ -82,16 +83,6 @@ impl Palette {
             }
         }
     }
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut c = rgb(hex);
-    c.a = a;
-    c.into()
-}
-
-fn px_f32(value: Pixels) -> f32 {
-    value.into()
 }
 
 /// Quick-launcher actions, sorted like Python and without `OnNewMarkdown` when the panel is on.

@@ -7,6 +7,7 @@ use gpui_kit::component::link::Link;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::IconName;
 
+use crate::caption_chrome::hexa;
 use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -52,12 +53,6 @@ impl Palette {
             }
         }
     }
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut c = rgb(hex);
-    c.a = a;
-    c.into()
 }
 
 fn apply_theme(dark: bool, cx: &mut App) {

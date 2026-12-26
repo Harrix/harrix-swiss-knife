@@ -7,6 +7,7 @@
 //! near-black (`neutral-900`), which paints checkboxes, radios, switches, and
 //! primary buttons black. Primary buttons hover to the lighter Fluent accent.
 
+use crate::caption_chrome::hexa;
 use crate::identity_menu::div;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::input::{Input, InputState};
@@ -47,12 +48,6 @@ const SEARCH_ICON: u32 = 0x5C_63_70;
 /// nearly disappears, and a white button looks lower than a solid blue one next to it.
 /// This tone has the same contrast on gray as `#dbdbdb` has on white.
 const CONTROL_BORDER: u32 = 0xCF_CF_CF;
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut c = rgb(hex);
-    c.a = a;
-    c.into()
-}
 
 /// Lighter hover fill for a primary-color button.
 pub fn primary_button_hover() -> Hsla {

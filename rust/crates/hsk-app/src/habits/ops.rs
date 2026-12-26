@@ -12,8 +12,8 @@ use crate::soft_calendar::CivilDate;
 const STEPS: &str = "steps";
 
 pub fn resolve_backup_dir(project_root: &Path) -> PathBuf {
-    let config_path = project_root.join("config").join("config.json");
-    let temp_path = project_root.join("config").join("config-temp.json");
+    let config_path = crate::config::config_file_path(project_root);
+    let temp_path = crate::config::temp_config_file_path(project_root);
     if let Some(path) = path_backups_from_file(&temp_path) {
         return path;
     }
@@ -147,7 +147,7 @@ fn load_config(project_root: &Path) -> Option<Value> {
     if let Some(config) = crate::config::load_app_config(project_root) {
         return Some(config);
     }
-    let path = project_root.join("config").join("config.json");
+    let path = crate::config::config_file_path(project_root);
     let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str(&text).ok()
 }
@@ -408,7 +408,7 @@ mod tests {
             .unwrap();
         std::fs::create_dir_all(root.join("config")).unwrap();
         std::fs::write(
-            root.join("config").join("config.json"),
+            crate::config::config_file_path(&root),
             format!(
                 "{{\"habits_sport_habit_name\":\"Sport\",\"sqlite_fitness\":\"{}\",\"habits_sport_lookback_days\":2}}",
                 fitness_path.to_string_lossy().replace('\\', "/")

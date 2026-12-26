@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::caption_chrome::{hexa, px_f32};
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::job_cancel::Token;
 use actions::Device;
@@ -111,16 +112,6 @@ fn new_clear_bg(dark: bool) -> u32 {
     } else {
         NEW_CLEAR_BG
     }
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut color = rgb(hex);
-    color.a = a;
-    color.into()
-}
-
-fn px_f32(value: Pixels) -> f32 {
-    value.into()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -23,7 +23,7 @@ from harrix_swiss_knife.apps.food.calorie_thresholds_calc import (
     person_profile_to_mapping,
     thresholds_to_mapping,
 )
-from harrix_swiss_knife.paths import get_config_path_str
+from harrix_swiss_knife.paths import ensure_temp_config_file, get_config_path_str, sibling_temp_config_path
 
 if TYPE_CHECKING:
     from harrix_swiss_knife.apps.food.day_macros import CalorieThresholds
@@ -211,13 +211,6 @@ def _clamp_age(age: int) -> int:
     return min(_AGE_MAX, max(_AGE_MIN, int(age)))
 
 
-def _ensure_temp_config_file(config_path: str) -> None:
-    temp_path = _sibling_temp_config_path(config_path)
-    temp_path.parent.mkdir(parents=True, exist_ok=True)
-    if not temp_path.exists() or temp_path.stat().st_size == 0:
-        temp_path.write_text("{}", encoding="utf-8")
-
-
 def _save_food_person_age_height(
     profile: PersonProfile,
     *,
@@ -231,15 +224,8 @@ def _save_food_person_age_height(
         "height_cm": round(float(profile.height_cm), 1),
         "age_recorded_on": recorded_on.isoformat(),
     }
-    _ensure_temp_config_file(config_path)
+    ensure_temp_config_file(sibling_temp_config_path(config_path))
     h.dev.config_update_value(FOOD_PERSON_AGE_HEIGHT_KEY, payload, config_path, is_temp=True)
-
-
-def _sibling_temp_config_path(config_path: str) -> Path:
-    path = Path(config_path)
-    if not path.is_absolute():
-        path = Path(h.dev.get_project_root()) / path
-    return path.with_name(f"{path.stem}-temp{path.suffix}")
 
 
 def _stored_age_height_from_mapping(raw: object) -> StoredAgeHeight | None:

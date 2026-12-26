@@ -168,7 +168,7 @@ pub fn pack(
         ));
     }
     if selection.config {
-        let src = root.join("config").join("config.json");
+        let src = crate::config::config_file_path(root);
         if !src.is_file() {
             return Err(format!("config.json not found: {}", src.display()));
         }
@@ -325,7 +325,7 @@ pub fn install(
         lines.push(format!("Imported {count} API key file(s)."));
     }
     if selection.config && present.config {
-        let dest = root.join("config").join("config.json");
+        let dest = crate::config::config_file_path(root);
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
         }

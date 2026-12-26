@@ -49,7 +49,7 @@ pub fn refresh(project_root: &Path) -> Result<IconsSnapshot> {
 /// Persist one UI preference and return an updated snapshot.
 pub fn set_pref(project_root: &Path, key: &str, value: Value) -> Result<IconsSnapshot> {
     let root = last_folder(project_root).context("No icons folder open")?;
-    let config_path = config_path(project_root);
+    let config_path = crate::config::config_file_path(project_root);
     match key {
         "icon_size" => {
             let size = value
@@ -139,7 +139,7 @@ pub fn toggle_favorites(project_root: &Path, ids: &[String]) -> Result<IconsSnap
     let _ = harrix_rslib::dev::config_update_value(
         "vector_icons_favorites",
         Value::Object(map),
-        &config_path(project_root),
+        &crate::config::config_file_path(project_root),
         true,
     );
     snapshot(project_root, &root)
@@ -241,7 +241,7 @@ pub fn remove_favorites(project_root: &Path, ids: &[String]) -> Result<()> {
     let _ = harrix_rslib::dev::config_update_value(
         "vector_icons_favorites",
         Value::Object(map),
-        &config_path(project_root),
+        &crate::config::config_file_path(project_root),
         true,
     );
     Ok(())
@@ -396,7 +396,7 @@ pub fn remember_selection(project_root: &Path, family_id: &str) {
     let _ = harrix_rslib::dev::config_update_value(
         "vector_icons_last_icons",
         Value::Object(map),
-        &config_path(project_root),
+        &crate::config::config_file_path(project_root),
         true,
     );
 }
@@ -626,7 +626,7 @@ pub fn set_category_icon(
     let _ = harrix_rslib::dev::config_update_value(
         "vector_icons_category_icons",
         Value::Object(map),
-        &config_path(project_root),
+        &crate::config::config_file_path(project_root),
         true,
     );
     refresh(project_root)
@@ -1616,7 +1616,7 @@ fn last_folder(project_root: &Path) -> Option<PathBuf> {
 }
 
 fn remember_folder(project_root: &Path, root: &Path) {
-    let config = config_path(project_root);
+    let config = crate::config::config_file_path(project_root);
     let key = folder_key(root);
     let _ = harrix_rslib::dev::config_update_value(
         "vector_icons_last_folder",
@@ -1693,7 +1693,7 @@ fn save_pinned(project_root: &Path, pinned: &[PathBuf]) {
     let _ = harrix_rslib::dev::config_update_value(
         "path_vector_icons_pinned",
         json!(values),
-        &config_path(project_root),
+        &crate::config::config_file_path(project_root),
         false,
     );
 }
@@ -1887,12 +1887,8 @@ fn empty_snapshot(project_root: &Path, message: &str) -> IconsSnapshot {
     }
 }
 
-fn config_path(project_root: &Path) -> PathBuf {
-    project_root.join("config").join("config.json")
-}
-
 fn temp_config(project_root: &Path) -> Option<Value> {
-    harrix_rslib::dev::config_load(config_path(project_root), true, false).ok()
+    harrix_rslib::dev::config_load(crate::config::config_file_path(project_root), true, false).ok()
 }
 
 fn temp_object(project_root: &Path, key: &str) -> serde_json::Map<String, Value> {
@@ -2230,7 +2226,7 @@ fn drop_verbatim_folder_keys(project_root: &Path) {
             let _ = harrix_rslib::dev::config_update_value(
                 name,
                 Value::Object(cleaned),
-                &config_path(project_root),
+                &crate::config::config_file_path(project_root),
                 true,
             );
         }

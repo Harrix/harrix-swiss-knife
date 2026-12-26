@@ -531,7 +531,7 @@ fn clamp_pos(
 }
 
 fn load_enabled(root: &Path, app: FabApp) -> bool {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     harrix_rslib::dev::config_load(&path, false, false)
         .ok()
         .and_then(|value| value.get(app.enabled_key()).and_then(Value::as_bool))
@@ -539,12 +539,12 @@ fn load_enabled(root: &Path, app: FabApp) -> bool {
 }
 
 fn save_enabled(root: &Path, app: FabApp, enabled: bool) {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let _ = harrix_rslib::dev::config_update_value(app.enabled_key(), json!(enabled), &path, false);
 }
 
 fn load_pos(root: &Path, app: FabApp) -> Option<(i32, i32)> {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let value = harrix_rslib::dev::config_load(&path, true, false).ok()?;
     let raw = value.get(app.pos_key())?.as_array()?;
     if raw.len() != 2 {
@@ -566,12 +566,12 @@ fn json_coord(value: &Value) -> Option<i32> {
 }
 
 fn save_pos(root: &Path, app: FabApp, left: i32, top: i32) {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let _ = harrix_rslib::dev::config_update_value(app.pos_key(), json!([left, top]), &path, true);
 }
 
 fn clear_pos(root: &Path, app: FabApp) {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let _ = harrix_rslib::dev::config_update_value(app.pos_key(), json!([-1, -1]), &path, true);
 }
 

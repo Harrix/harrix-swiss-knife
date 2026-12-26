@@ -9,18 +9,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QLabel, QWidget
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import QAbstractItemView, QFrame, QLabel, QListView, QTableView, QWidget
 
 from harrix_swiss_knife.apps.common.ui_chrome import muted_caption_qss
+from harrix_swiss_knife.fluent.app_chrome import style_fluent_item_view, style_fluent_table
 from harrix_swiss_knife.fluent.theme import bind_theme, css, mix, palette_for
-from harrix_swiss_knife.fluent.tokens import SPACE_XS
+from harrix_swiss_knife.fluent.tokens import ICON_SIZE, SPACE_XS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
 # Left field captions (Description:, Date:, …) — same column width as Currency exchange.
 FIELD_LABEL_WIDTH = 90
+TRACKER_TABLE_ROW_HEIGHT = 30
+_TRACKER_TABLE_MIN_SECTION = 24
 
 
 def apply_tracker_column_surfaces(
@@ -39,6 +42,54 @@ def apply_tracker_column_surfaces(
     _apply_column_surfaces(host, soft_panes=soft_panes, content_panes=content_panes)
     for box in quiet_boxes:
         quiet_group_box(box)
+
+
+def compact_tracker_list(view: QListView) -> None:
+    """Apply compact Fluent list chrome used by tracker secondary panes."""
+    view.setUniformItemSizes(True)
+    view.setSpacing(0)
+    view.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
+    view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    view.setTextElideMode(Qt.TextElideMode.ElideRight)
+    view.setSelectionRectVisible(False)
+    view.setMouseTracking(True)
+    view.setWordWrap(False)
+    style_fluent_item_view(view)
+
+
+def compact_tracker_table(
+    table: QTableView,
+    *,
+    row_height: int = TRACKER_TABLE_ROW_HEIGHT,
+    fit_icons: bool = False,
+    fluent: bool = False,
+) -> None:
+    """Apply compact row metrics used by tracker tables.
+
+    Args:
+
+    - `table` (`QTableView`): Table to polish.
+    - `row_height` (`int`): Default row height. Defaults to `TRACKER_TABLE_ROW_HEIGHT`.
+    - `fit_icons` (`bool`): Grow rows when the icon size exceeds `row_height`.
+    - `fluent` (`bool`): Re-apply Fluent table ink after the row metrics.
+
+    """
+    vertical = table.verticalHeader()
+    effective_height = row_height
+    min_section = _TRACKER_TABLE_MIN_SECTION
+    if fit_icons:
+        icon_h = table.iconSize().height()
+        if icon_h > 0:
+            effective_height = max(row_height, icon_h + 8)
+        if icon_h > row_height:
+            min_section = effective_height
+    vertical.setMinimumSectionSize(min_section)
+    vertical.setDefaultSectionSize(effective_height)
+    table.setWordWrap(False)
+    table.setTextElideMode(Qt.TextElideMode.ElideRight)
+    if fluent:
+        style_fluent_table(table)
 
 
 def install_tracker_column_chrome(
@@ -143,6 +194,11 @@ def soft_panel_css(host: QWidget) -> str:
     """Return the soft card fill for rare panes that still need a raised column."""
     palette = palette_for(host)
     return css(mix(palette.window_bg, palette.card_bg))
+
+
+def tracker_caption_qss() -> str:
+    """Return muted tracker caption QSS with the shared top padding."""
+    return muted_caption_qss(extra=" padding-top: 2px;")
 
 
 def _apply_column_surfaces(

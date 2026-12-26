@@ -65,7 +65,7 @@ impl TxCol {
 
 /// Hidden columns of the transactions table.
 pub(super) fn load_hidden_columns(root: &std::path::Path) -> Vec<TxCol> {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let config = harrix_rslib::dev::config_load(&path, true, false).unwrap_or_default();
     let saved = config.get(VISIBILITY_KEY);
     TxCol::OPTIONAL

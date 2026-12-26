@@ -98,7 +98,7 @@ pub fn start_optimize_selected(cx: &mut App, root: PathBuf, dark: bool) {
 }
 
 fn save_max_size(root: &Path, value: i64) {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let _ = harrix_rslib::dev::config_update_value(CONFIG_KEY, Value::from(value), &path, false);
 }
 

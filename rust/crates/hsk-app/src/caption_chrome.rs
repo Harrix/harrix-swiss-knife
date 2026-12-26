@@ -49,10 +49,16 @@ const TAB_ACCENT: u32 = 0x3A_78_BC;
 /// Dark caption-tab accent, matching Finance dark `accent`.
 const TAB_ACCENT_DARK: u32 = 0x8F_BB_E0;
 
-fn hexa(hex: u32, a: f32) -> Hsla {
+/// Hex RGB with alpha, converted to the GPUI color type.
+pub(crate) fn hexa(hex: u32, a: f32) -> Hsla {
     let mut color = rgb(hex);
     color.a = a;
     color.into()
+}
+
+/// Pixel length as `f32`.
+pub(crate) fn px_f32(value: Pixels) -> f32 {
+    value.into()
 }
 
 /// Primary underline color for the selected caption tab.

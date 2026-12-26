@@ -158,7 +158,7 @@ fn git_pull(
 ) -> Option<MergeTask> {
     let name = file_name(repo);
     let swiss = name == "harrix-swiss-knife";
-    let cfg = repo.join("config").join("config.json");
+    let cfg = crate::config::config_file_path(repo);
     let (local, local_err) = if swiss { load_json(&cfg) } else { (None, None) };
     if let Some(err) = local_err.clone() {
         lines.push(format!(
@@ -259,7 +259,7 @@ fn apply_zip(dest: &Path, src: &Path, tmp: &Path, lines: &mut Vec<String>) -> Op
         lines.push(format!("✅ {name}: updated from ZIP."));
         return None;
     }
-    let cfg = dest.join("config").join("config.json");
+    let cfg = crate::config::config_file_path(dest);
     let (local, local_err) = load_json(&cfg);
     if let Some(err) = local_err.clone() {
         lines.push(format!(

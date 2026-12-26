@@ -1,5 +1,6 @@
 //! Virtualized scrolling lists for tracker tables.
 
+use crate::caption_chrome::px_f32;
 use crate::identity_menu::div;
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::*;
@@ -67,10 +68,6 @@ pub fn pane_near_bottom(scroll: &ScrollHandle) -> bool {
     }
     let scrolled = -px_f32(scroll.offset().y);
     scrolled > 1.0 && scrolled + LOAD_MORE_SLACK_PX >= max
-}
-
-fn px_f32(value: Pixels) -> f32 {
-    f32::from(value)
 }
 
 /// Give rows a height again after the list was laid out with a new width.

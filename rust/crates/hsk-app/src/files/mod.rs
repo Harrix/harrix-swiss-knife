@@ -392,8 +392,8 @@ pub(crate) fn cfg_list(root: &Path, key: &str) -> Vec<String> {
 }
 
 pub(crate) fn resolve_backup_dir(root: &Path, config: &Value) -> PathBuf {
-    let config_path = root.join("config").join("config.json");
-    let temp_sibling = config_path.with_file_name("config-temp.json");
+    let config_path = crate::config::config_file_path(root);
+    let temp_sibling = crate::config::temp_config_file_path(root);
     if let Some(path) = path_backups_from_file(&temp_sibling) {
         return path;
     }

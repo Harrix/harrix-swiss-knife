@@ -115,7 +115,7 @@ impl HistoryState {
 }
 
 fn load_hidden(root: &Path) -> Vec<SetCol> {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let config = harrix_rslib::dev::config_load(&path, true, false).unwrap_or_default();
     let shown = |key: &str| config.get(VISIBILITY_KEY)?.get(key)?.as_bool();
     SetCol::OPTIONAL

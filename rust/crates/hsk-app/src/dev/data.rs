@@ -208,7 +208,7 @@ pub fn relocate_sqlite_paths(config: &mut Value, local: Option<&Value>) {
 }
 
 fn persist_config(root: &Path, data_root: &Path, notes: &[String]) -> Result<(), String> {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let mut data = harrix_rslib::dev::config_load(&path, false, false).unwrap_or(json!({}));
     let updates = build_updates(data_root, notes);
     if let Some(obj) = data.as_object_mut() {

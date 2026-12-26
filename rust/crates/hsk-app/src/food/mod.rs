@@ -35,6 +35,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use icons::{ensure_icon, lucide_dir, normalize_icon, IconCache};
 
+use crate::caption_chrome::{hexa, px_f32};
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{CivilDate, SoftCalendarModel, WEEKDAYS};
 
@@ -184,16 +185,6 @@ impl Palette {
             }
         }
     }
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut c = rgb(hex);
-    c.a = a;
-    c.into()
-}
-
-fn px_f32(value: Pixels) -> f32 {
-    value.into()
 }
 
 fn calorie_band_fill(kcal: f64, thresholds: CalorieThresholds) -> Hsla {
@@ -5432,7 +5423,7 @@ impl FoodView {
         medium_high: f64,
         cx: &mut Context<Self>,
     ) {
-        let path = self.project_root.join("config").join("config.json");
+        let path = crate::config::config_file_path(&self.project_root);
         let mut data = crate::config::load_app_config(&self.project_root)
             .unwrap_or(serde_json::Value::Object(Default::default()));
         if let Some(obj) = data.as_object_mut() {

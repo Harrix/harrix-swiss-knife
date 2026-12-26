@@ -25,6 +25,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+pub(crate) use crate::caption_chrome::{hexa, px_f32};
+
 use db::{
     resolve_finance_db_path, AccountRow, Category, Currency, ExchangeRow, FinanceDb, RateRow,
     TransactionRow,
@@ -164,16 +166,6 @@ impl Palette {
             }
         }
     }
-}
-
-pub(crate) fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut c = rgb(hex);
-    c.a = a;
-    c.into()
-}
-
-pub(crate) fn px_f32(value: Pixels) -> f32 {
-    value.into()
 }
 
 fn category_label(category: &Category) -> String {

@@ -301,7 +301,7 @@ fn format_harrix_errors(folder: &Path, errors: &[String]) -> String {
 }
 
 fn save_py_check_all_passed(root: &Path, all_passed: bool) {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let _ = harrix_rslib::dev::config_update_value(
         "maintenance_checklist_py_check_all_passed",
         serde_json::json!(all_passed),

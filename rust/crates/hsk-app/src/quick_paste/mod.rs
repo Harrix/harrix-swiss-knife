@@ -5,6 +5,7 @@ pub(crate) mod db;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::caption_chrome::hexa;
 use crate::identity_menu::{div, h_flex, v_flex};
 use db::{
     matches_search, parse_bulk, parse_hex_color, serialize_items, sort_items, SnippetItem,
@@ -169,12 +170,6 @@ impl Palette {
             }
         }
     }
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut color = rgb(hex);
-    color.a = a;
-    color.into()
 }
 
 pub struct QuickPasteView {

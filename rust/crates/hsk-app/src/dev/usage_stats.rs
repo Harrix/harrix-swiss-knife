@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::caption_chrome::hexa;
 use crate::catalog::CatalogItem;
 use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::assets::IconName as LucideIcon;
@@ -313,12 +314,6 @@ fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderI
     Some(Arc::new(RenderImage::new(SmallVec::from_const([
         Frame::new(buffer),
     ]))))
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut c = rgb(hex);
-    c.a = a;
-    c.into()
 }
 
 impl UsageView {

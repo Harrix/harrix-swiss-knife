@@ -380,7 +380,7 @@ mod tests {
     fn local_exercise_avif_decodes_animation_frames() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let decoder = avifdec_path(&root);
-        let config = root.join("config").join("config.json");
+        let config = crate::config::config_file_path(&root);
         let Ok(text) = std::fs::read_to_string(&config) else {
             return;
         };

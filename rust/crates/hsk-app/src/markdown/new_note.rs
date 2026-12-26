@@ -260,7 +260,7 @@ fn remember_note_folder(root: &Path, folder: &Path) {
 }
 
 fn config_file(root: &Path) -> PathBuf {
-    root.join("config").join("config.json")
+    crate::config::config_file_path(root)
 }
 
 /// Text that starts a new note, with the personal data of the config.
@@ -279,7 +279,8 @@ struct Beginning {
 
 fn beginnings(root: &Path) -> Vec<Beginning> {
     // Without the texts in place of `snippet:` paths, so the names are known.
-    let config = harrix_rslib::dev::config_load(root.join("config/config.json"), false, false);
+    let config =
+        harrix_rslib::dev::config_load(crate::config::config_file_path(root), false, false);
     let config = config.unwrap_or_default();
     config["note_beginning_templates"]
         .as_array()

@@ -8,7 +8,7 @@ from typing import Any
 
 import harrix_pylib as h
 
-from harrix_swiss_knife.paths import get_config_path_str
+from harrix_swiss_knife.paths import get_config_path_str, sibling_temp_config_path
 
 DEFAULT_INITIAL_COUNT = 1000
 DEFAULT_LOAD_MORE_COUNT = 500
@@ -393,20 +393,6 @@ def _read_config_key(config_path: str, key: str, *, is_temp: bool) -> str:
     return str(data.get(key) or "").strip()
 
 
-def _resolve_config_file(config_path: str) -> Path:
-    """Return the on-disk path `harrix_pylib` uses for `config_path`."""
-    path = Path(config_path)
-    if path.is_absolute():
-        return path
-    return Path(h.dev.get_project_root()) / path
-
-
-def _sibling_temp_config_path(config_path: str) -> Path:
-    """Return `config-temp.json` next to `config.json`."""
-    path = _resolve_config_file(config_path)
-    return path.with_name(f"{path.stem}-temp{path.suffix}")
-
-
 def _strip_key_from_json_file(path: Path, key: str) -> None:
     """Remove `key` from a JSON object file when present."""
     if not path.is_file():
@@ -424,4 +410,4 @@ def _strip_key_from_json_file(path: Path, key: str) -> None:
 
 def _strip_key_from_temp_config_file(config_path: str, key: str) -> None:
     """Remove `key` from the sibling temp config when it is present."""
-    _strip_key_from_json_file(_sibling_temp_config_path(config_path), key)
+    _strip_key_from_json_file(sibling_temp_config_path(config_path), key)

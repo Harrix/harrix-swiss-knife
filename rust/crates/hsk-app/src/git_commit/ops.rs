@@ -664,7 +664,7 @@ pub fn add_git_root(project_root: &Path, folder: &Path) -> (bool, String, Vec<Fo
             Vec::new(),
         );
     }
-    let config_path = project_root.join("config").join("config.json");
+    let config_path = crate::config::config_file_path(project_root);
     let mut items: Vec<String> = configured_roots(project_root)
         .into_iter()
         .map(|path| path.to_string_lossy().replace('\\', "/"))
@@ -702,7 +702,7 @@ pub fn add_git_root(project_root: &Path, folder: &Path) -> (bool, String, Vec<Fo
 }
 
 pub fn splitter_sizes(project_root: &Path) -> [f32; 3] {
-    let path = project_root.join("config").join("config.json");
+    let path = crate::config::config_file_path(project_root);
     let loaded = harrix_rslib::dev::config_load(&path, true, false).unwrap_or(Value::Null);
     let raw = loaded
         .get("git_dirty_repos_commit_splitter_sizes_v3")
@@ -721,8 +721,8 @@ pub fn splitter_sizes(project_root: &Path) -> [f32; 3] {
 }
 
 pub fn save_all_clean(project_root: &Path, all_clean: bool) {
-    let path = project_root.join("config").join("config.json");
-    let temp = project_root.join("config").join("config-temp.json");
+    let path = crate::config::config_file_path(project_root);
+    let temp = crate::config::temp_config_file_path(project_root);
     if !temp.is_file() {
         let _ = std::fs::write(&temp, "{}\n");
     }

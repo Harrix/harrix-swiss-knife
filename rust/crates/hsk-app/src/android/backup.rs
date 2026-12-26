@@ -6,7 +6,7 @@ use serde_json::Value;
 
 /// `{path_backups}` using temp config, then `config.json`, then LocalAppData.
 pub fn resolve_backup_dir(root: &Path) -> PathBuf {
-    let config_path = root.join("config").join("config.json");
+    let config_path = crate::config::config_file_path(root);
     if let Some(path) = path_backups_from_load(&config_path, true) {
         return path;
     }

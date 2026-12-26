@@ -16,6 +16,8 @@ use gpui_kit::component::{Disableable as _, Icon, TitleBar, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::caption_chrome::hexa;
+
 use super::annotate::{parse_hex, to_hex, Tool};
 use super::canvas::{Canvas, CanvasEvent, Command};
 use super::canvas_paint::to_hsla;
@@ -1329,12 +1331,6 @@ fn palette(dark: bool) -> Palette {
             text: hexa(0, 0.90),
         }
     }
-}
-
-fn hexa(hex: u32, alpha: f32) -> Hsla {
-    let mut color = rgb(hex);
-    color.a = alpha;
-    color.into()
 }
 
 /// Place the new window like the other app windows.

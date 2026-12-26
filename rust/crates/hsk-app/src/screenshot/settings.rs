@@ -46,7 +46,7 @@ pub struct EditorSettings {
 
 impl EditorSettings {
     pub fn load(project_root: &Path) -> Self {
-        let config = project_root.join("config").join("config.json");
+        let config = crate::config::config_file_path(project_root);
         let saved = harrix_rslib::dev::config_load(&config, true, false).unwrap_or(Value::Null);
         let entry = saved.get(TEXT_KEY).cloned().unwrap_or(Value::Null);
         let mut colors: HashMap<_, _> = COLOR_TOOLS

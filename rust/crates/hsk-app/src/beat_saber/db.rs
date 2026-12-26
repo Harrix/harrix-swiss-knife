@@ -1615,7 +1615,7 @@ pub fn clear_goal_require_screenshot_from_config(config: &Value) -> bool {
 }
 
 pub fn ensure_clear_goal_require_screenshot_setting(project_root: &Path) {
-    let path = project_root.join("config").join("config.json");
+    let path = crate::config::config_file_path(project_root);
     let Ok(config) = harrix_rslib::dev::config_load(&path, false, false) else {
         return;
     };

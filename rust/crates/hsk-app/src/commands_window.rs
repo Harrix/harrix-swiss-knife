@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::caption_chrome::{hexa, px_f32};
 use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -123,12 +124,6 @@ impl Palette {
     }
 }
 
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut c = rgb(hex);
-    c.a = a;
-    c.into()
-}
-
 /// Python `FluentLayerPanel` fill: `#80ffffff` in light, `#4c3a3a3a` in dark.
 fn content_layer(dark: bool) -> Hsla {
     if dark {
@@ -145,10 +140,6 @@ fn content_layer_stroke(dark: bool) -> Hsla {
     } else {
         hexa(0x00_00_00, 15.0 / 255.0)
     }
-}
-
-fn px_f32(value: Pixels) -> f32 {
-    f32::from(value)
 }
 
 fn resolve_card_width(available: f32) -> f32 {

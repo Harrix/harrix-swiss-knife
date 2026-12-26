@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::caption_chrome::{hexa, px_f32};
 use crate::identity_menu::{div, h_flex, v_flex, IdentityDiv};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -25,12 +26,6 @@ fn library_menu_label(path: &str) -> String {
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| path.to_string())
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut c = rgb(hex);
-    c.a = a;
-    c.into()
 }
 
 use crate::icons_catalog::FAVORITES;
@@ -120,10 +115,6 @@ impl Palette {
             }
         }
     }
-}
-
-fn px_f32(v: Pixels) -> f32 {
-    f32::from(v)
 }
 
 fn apply_theme(dark: bool, cx: &mut App) {

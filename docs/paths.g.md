@@ -14,6 +14,8 @@ lang: en
 - [🔧 Function `clear_directory_contents`](#-function-clear_directory_contents)
 - [🔧 Function `clear_temp_folder`](#-function-clear_temp_folder)
 - [🔧 Function `ensure_local_config`](#-function-ensure_local_config)
+- [🔧 Function `ensure_temp_config`](#-function-ensure_temp_config)
+- [🔧 Function `ensure_temp_config_file`](#-function-ensure_temp_config_file)
 - [🔧 Function `get_action_added_at_path`](#-function-get_action_added_at_path)
 - [🔧 Function `get_action_output_dir`](#-function-get_action_output_dir)
 - [🔧 Function `get_action_usage_path`](#-function-get_action_usage_path)
@@ -26,6 +28,8 @@ lang: en
 - [🔧 Function `list_recent_action_output_files`](#-function-list_recent_action_output_files)
 - [🔧 Function `new_action_output_file_path`](#-function-new_action_output_file_path)
 - [🔧 Function `prune_action_output_dir`](#-function-prune_action_output_dir)
+- [🔧 Function `resolve_config_file`](#-function-resolve_config_file)
+- [🔧 Function `sibling_temp_config_path`](#-function-sibling_temp_config_path)
 
 </details>
 
@@ -149,6 +153,44 @@ def ensure_local_config() -> Path:
 
     msg = f"Missing config file and example: {config_path} / {example_path}"
     raise FileNotFoundError(msg)
+```
+
+</details>
+
+## 🔧 Function `ensure_temp_config`
+
+```python
+def ensure_temp_config() -> None
+```
+
+Create an empty `config-temp.json` when the file is missing or blank.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def ensure_temp_config() -> None:
+    ensure_temp_config_file(get_temp_config_path())
+```
+
+</details>
+
+## 🔧 Function `ensure_temp_config_file`
+
+```python
+def ensure_temp_config_file(temp_config_path: Path) -> None
+```
+
+Create an empty temp config at `temp_config_path` when missing or blank.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def ensure_temp_config_file(temp_config_path: Path) -> None:
+    temp_config_path.parent.mkdir(parents=True, exist_ok=True)
+    if not temp_config_path.exists() or temp_config_path.stat().st_size == 0:
+        temp_config_path.write_text("{}", encoding="utf-8")
 ```
 
 </details>
@@ -406,6 +448,46 @@ def prune_action_output_dir(
     for path in paths[max_files:]:
         with contextlib.suppress(OSError):
             path.unlink()
+```
+
+</details>
+
+## 🔧 Function `resolve_config_file`
+
+```python
+def resolve_config_file(config_path: str) -> Path
+```
+
+Return the on-disk path `harrix_pylib` uses for `config_path`.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def resolve_config_file(config_path: str) -> Path:
+    path = Path(config_path)
+    if path.is_absolute():
+        return path
+    return get_project_root() / path
+```
+
+</details>
+
+## 🔧 Function `sibling_temp_config_path`
+
+```python
+def sibling_temp_config_path(config_path: str) -> Path
+```
+
+Return `config-temp.json` next to the given `config.json` path.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def sibling_temp_config_path(config_path: str) -> Path:
+    path = resolve_config_file(config_path)
+    return path.with_name(f"{path.stem}-temp{path.suffix}")
 ```
 
 </details>

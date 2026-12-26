@@ -257,7 +257,7 @@ pub fn open(cx: &mut App, root: PathBuf, dark: bool) {
 
 /// Open Settings filtered to one tracker app, matching Python `SettingsEditorDialog`.
 pub fn open_for_app(cx: &mut App, root: PathBuf, dark: bool, app_id: &str, window_title: &str) {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(&root);
     let data = harrix_rslib::dev::config_load(&path, false, false)
         .unwrap_or(Value::Object(Default::default()));
     let app_id = if app_id.is_empty() {

@@ -1163,7 +1163,7 @@ fn persist_variant(root: &Path, release: bool) {
     if cfg_str(root, "android_build_variant") == key {
         return;
     }
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let _ = harrix_rslib::dev::config_update_value(
         "android_build_variant",
         serde_json::json!(key),
@@ -1232,7 +1232,7 @@ mod tests {
         let config = serde_json::json!({
             "paths_android_projects": [project, root.join("config"), root.join("missing")],
         });
-        std::fs::write(root.join("config").join("config.json"), config.to_string()).unwrap();
+        std::fs::write(crate::config::config_file_path(&root), config.to_string()).unwrap();
         let (projects, notes) = configured_projects(&root);
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(projects.len(), 1);

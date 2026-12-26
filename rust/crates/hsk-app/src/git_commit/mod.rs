@@ -19,6 +19,7 @@ use gpui_kit::component::{Disableable as _, Icon, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::caption_chrome::{hexa, px_f32};
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::CivilDate;
 use ops::{
@@ -110,16 +111,6 @@ impl Palette {
             }
         }
     }
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut color = rgb(hex);
-    color.a = a;
-    color.into()
-}
-
-fn px_f32(value: Pixels) -> f32 {
-    value.into()
 }
 
 pub struct GitCommitView {

@@ -7,7 +7,6 @@ import re
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import suppress
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -28,10 +27,11 @@ from harrix_swiss_knife.integrations.ai.config import (
     other_bothub_router,
 )
 from harrix_swiss_knife.integrations.http_transport import build_https_opener
-from harrix_swiss_knife.paths import get_config_path
+from harrix_swiss_knife.paths import ensure_temp_config_file, get_config_path, sibling_temp_config_path
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 TEMP_ACTIVE_PROVIDER_KEY = "ai_active_provider"
 TEMP_ACTIVE_SPEECH_PROVIDER_KEY = "ai_active_speech_provider"
@@ -96,7 +96,7 @@ def persist_ai_provider(
 
     """
     path_str = str(config_path or get_config_path())
-    _ensure_temp_config_file(path_str)
+    ensure_temp_config_file(sibling_temp_config_path(path_str))
     h.dev.config_update_value(TEMP_ACTIVE_PROVIDER_KEY, provider, path_str, is_temp=True)
     if speech_provider is not None:
         h.dev.config_update_value(TEMP_ACTIVE_SPEECH_PROVIDER_KEY, speech_provider, path_str, is_temp=True)
@@ -312,13 +312,6 @@ def _ensure_ai_section(config: dict[str, Any]) -> dict[str, Any]:
     return ai
 
 
-def _ensure_temp_config_file(config_path: str) -> None:
-    temp_path = _sibling_temp_config_path(config_path)
-    temp_path.parent.mkdir(parents=True, exist_ok=True)
-    if not temp_path.exists() or temp_path.stat().st_size == 0:
-        temp_path.write_text("{}", encoding="utf-8")
-
-
 def _has_usable_key(config: dict[str, Any], provider: ProviderName) -> bool:
     key = get_api_key(config, provider)
     return bool(key) and not key.startswith("paste-your-")
@@ -405,18 +398,6 @@ def _read_temp_key(config_path: str, key: str) -> str:
     if not isinstance(data, dict):
         return ""
     return str(data.get(key) or "").strip()
-
-
-def _resolve_config_file(config_path: str) -> Path:
-    path = Path(config_path)
-    if path.is_absolute():
-        return path
-    return Path(h.dev.get_project_root()) / path
-
-
-def _sibling_temp_config_path(config_path: str) -> Path:
-    path = _resolve_config_file(config_path)
-    return path.with_name(f"{path.stem}-temp{path.suffix}")
 
 
 def _speech_provider_after_switch(config: dict[str, Any], new_provider: ProviderName) -> str | None:

@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use crate::caption_chrome::{hexa, px_f32};
 use comments::HabitCommentsStore;
 use db::{
     last_seven_days, month_bounds, resolve_habits_db_path, Habit, HabitStats, HabitsDb, ProcessRow,
@@ -156,16 +157,6 @@ impl Palette {
             }
         }
     }
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut c = rgb(hex);
-    c.a = a;
-    c.into()
-}
-
-fn px_f32(value: Pixels) -> f32 {
-    value.into()
 }
 
 struct HabitsView {
@@ -990,7 +981,7 @@ impl HabitsView {
         let Some(habit) = self.selected_habit().cloned() else {
             return;
         };
-        let path = self.project_root.join("config").join("config.json");
+        let path = crate::config::config_file_path(&self.project_root);
         if let Err(err) = harrix_rslib::dev::config_update_value(
             "habits_sport_habit_name",
             serde_json::json!(habit.name),

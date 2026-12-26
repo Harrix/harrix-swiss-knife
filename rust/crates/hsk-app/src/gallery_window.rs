@@ -54,6 +54,7 @@ use gpui_kit::*;
 use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
+use crate::caption_chrome::{hexa, px_f32};
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{
     days_in_month, month_labels, CivilDate, SoftCalPanel, SoftCalendarModel, POPUP_WIDTH, WEEKDAYS,
@@ -378,16 +379,6 @@ fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderI
     Some(Arc::new(RenderImage::new(SmallVec::from_const([
         Frame::new(buffer),
     ]))))
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut c = rgb(hex);
-    c.a = a;
-    c.into()
-}
-
-fn px_f32(v: Pixels) -> f32 {
-    f32::from(v)
 }
 
 fn gallery_tree_items(filter: &str) -> Vec<TreeItem> {

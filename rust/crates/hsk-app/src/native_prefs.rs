@@ -7,11 +7,11 @@ use serde_json::{json, Map, Value};
 use crate::ipc::Prefs;
 
 fn config_path(root: &Path) -> PathBuf {
-    root.join("config").join("config.json")
+    crate::config::config_file_path(root)
 }
 
 fn temp_config_path(root: &Path) -> PathBuf {
-    root.join("config").join("config-temp.json")
+    crate::config::temp_config_file_path(root)
 }
 
 fn usage_path(root: &Path) -> PathBuf {

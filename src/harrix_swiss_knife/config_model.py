@@ -8,7 +8,8 @@ from typing import Any, NotRequired, TypedDict
 
 import harrix_pylib as h
 
-from harrix_swiss_knife.paths import get_config_path_str, get_temp_config_path
+from harrix_swiss_knife.paths import ensure_temp_config as _ensure_temp_config
+from harrix_swiss_knife.paths import get_config_path_str
 
 SHOW_MAIN_WINDOW_ON_STARTUP_DEFAULT = True
 SHOW_MAIN_WINDOW_ON_STARTUP_KEY = "show_main_window_on_startup"
@@ -466,13 +467,6 @@ def validate_app_config(config: dict[str, Any]) -> list[str]:
             warnings.append(f"Config key '{key}' still has a placeholder value.")
 
     return warnings
-
-
-def _ensure_temp_config() -> None:
-    temp_config_path = get_temp_config_path()
-    temp_config_path.parent.mkdir(parents=True, exist_ok=True)
-    if not temp_config_path.exists() or temp_config_path.stat().st_size == 0:
-        temp_config_path.write_text("{}", encoding="utf-8")
 
 
 def _migrate_main_window_sort_mode_from_config() -> str | None:

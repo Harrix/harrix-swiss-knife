@@ -1167,7 +1167,7 @@ fn countdown_seconds(root: &Path) -> u64 {
 }
 
 fn saved_audio(root: &Path) -> usize {
-    let path = root.join("config").join("config-temp.json");
+    let path = crate::config::temp_config_file_path(root);
     let mode = std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())

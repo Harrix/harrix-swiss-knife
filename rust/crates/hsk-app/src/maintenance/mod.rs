@@ -13,6 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 
+use crate::caption_chrome::hexa;
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::CivilDate;
 
@@ -237,12 +238,6 @@ impl Palette {
             }
         }
     }
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut color = rgb(hex);
-    color.a = a;
-    color.into()
 }
 
 pub struct MaintenanceView {
@@ -756,13 +751,13 @@ fn last_used(root: &Path, class_name: &str) -> String {
 }
 
 fn load_temp_bool(root: &Path, key: &str) -> Option<bool> {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let loaded = harrix_rslib::dev::config_load(&path, true, false).ok()?;
     loaded.get(key).and_then(Value::as_bool)
 }
 
 fn save_temp_bool(root: &Path, key: &str, value: bool) {
-    let path = root.join("config").join("config.json");
+    let path = crate::config::config_file_path(root);
     let _ = harrix_rslib::dev::config_update_value(key, serde_json::json!(value), &path, true);
 }
 

@@ -12,11 +12,14 @@ lang: en
 ## Contents
 
 - [🔧 Function `apply_tracker_column_surfaces`](#-function-apply_tracker_column_surfaces)
+- [🔧 Function `compact_tracker_list`](#-function-compact_tracker_list)
+- [🔧 Function `compact_tracker_table`](#-function-compact_tracker_table)
 - [🔧 Function `install_tracker_column_chrome`](#-function-install_tracker_column_chrome)
 - [🔧 Function `polish_left_field_labels`](#-function-polish_left_field_labels)
 - [🔧 Function `quiet_group_box`](#-function-quiet_group_box)
 - [🔧 Function `show_splitter_hairlines`](#-function-show_splitter_hairlines)
 - [🔧 Function `soft_panel_css`](#-function-soft_panel_css)
+- [🔧 Function `tracker_caption_qss`](#-function-tracker_caption_qss)
 
 </details>
 
@@ -45,6 +48,78 @@ def apply_tracker_column_surfaces(
     _apply_column_surfaces(host, soft_panes=soft_panes, content_panes=content_panes)
     for box in quiet_boxes:
         quiet_group_box(box)
+```
+
+</details>
+
+## 🔧 Function `compact_tracker_list`
+
+```python
+def compact_tracker_list(view: QListView) -> None
+```
+
+Apply compact Fluent list chrome used by tracker secondary panes.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def compact_tracker_list(view: QListView) -> None:
+    view.setUniformItemSizes(True)
+    view.setSpacing(0)
+    view.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
+    view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    view.setTextElideMode(Qt.TextElideMode.ElideRight)
+    view.setSelectionRectVisible(False)
+    view.setMouseTracking(True)
+    view.setWordWrap(False)
+    style_fluent_item_view(view)
+```
+
+</details>
+
+## 🔧 Function `compact_tracker_table`
+
+```python
+def compact_tracker_table(table: QTableView, *, row_height: int = TRACKER_TABLE_ROW_HEIGHT, fit_icons: bool = False, fluent: bool = False) -> None
+```
+
+Apply compact row metrics used by tracker tables.
+
+Args:
+
+- `table` (`QTableView`): Table to polish.
+- `row_height` (`int`): Default row height. Defaults to `TRACKER_TABLE_ROW_HEIGHT`.
+- `fit_icons` (`bool`): Grow rows when the icon size exceeds `row_height`.
+- `fluent` (`bool`): Re-apply Fluent table ink after the row metrics.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def compact_tracker_table(
+    table: QTableView,
+    *,
+    row_height: int = TRACKER_TABLE_ROW_HEIGHT,
+    fit_icons: bool = False,
+    fluent: bool = False,
+) -> None:
+    vertical = table.verticalHeader()
+    effective_height = row_height
+    min_section = _TRACKER_TABLE_MIN_SECTION
+    if fit_icons:
+        icon_h = table.iconSize().height()
+        if icon_h > 0:
+            effective_height = max(row_height, icon_h + 8)
+        if icon_h > row_height:
+            min_section = effective_height
+    vertical.setMinimumSectionSize(min_section)
+    vertical.setDefaultSectionSize(effective_height)
+    table.setWordWrap(False)
+    table.setTextElideMode(Qt.TextElideMode.ElideRight)
+    if fluent:
+        style_fluent_table(table)
 ```
 
 </details>
@@ -208,6 +283,24 @@ Return the soft card fill for rare panes that still need a raised column.
 def soft_panel_css(host: QWidget) -> str:
     palette = palette_for(host)
     return css(mix(palette.window_bg, palette.card_bg))
+```
+
+</details>
+
+## 🔧 Function `tracker_caption_qss`
+
+```python
+def tracker_caption_qss() -> str
+```
+
+Return muted tracker caption QSS with the shared top padding.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def tracker_caption_qss() -> str:
+    return muted_caption_qss(extra=" padding-top: 2px;")
 ```
 
 </details>

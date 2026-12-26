@@ -608,8 +608,7 @@ impl FitnessView {
         if let Some(lightbox) = self.lightbox.as_mut() {
             lightbox.black = black;
         }
-        let folder = self.project_root.join("config");
-        let temp = folder.join("config-temp.json");
+        let temp = crate::config::temp_config_file_path(&self.project_root);
         if !temp.is_file() {
             let _ = std::fs::write(&temp, "{}\n");
         }
@@ -617,7 +616,7 @@ impl FitnessView {
         let _ = harrix_rslib::dev::config_update_value(
             BACKDROP_KEY,
             serde_json::json!(color),
-            folder.join("config.json"),
+            crate::config::config_file_path(&self.project_root),
             true,
         );
         cx.notify();

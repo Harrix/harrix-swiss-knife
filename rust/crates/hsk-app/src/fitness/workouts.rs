@@ -163,7 +163,7 @@ impl FitnessView {
     }
 
     fn generate_workout_with(&mut self, answer: Preferences, cx: &mut Context<Self>) {
-        let config = self.project_root.join("config/config.json");
+        let config = crate::config::config_file_path(&self.project_root);
         for (key, value) in [
             (
                 "apps.fitness_workout_gender",

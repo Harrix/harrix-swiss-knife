@@ -237,10 +237,6 @@ fn load_config(root: &Path) -> Value {
     crate::config::load_app_config(root).unwrap_or(Value::Null)
 }
 
-fn config_path(root: &Path) -> PathBuf {
-    root.join("config").join("config.json")
-}
-
 fn shortcut_job(root: &Path, startup: bool) -> String {
     if !cfg!(windows) {
         return "This action is only available on Windows.".into();
@@ -838,7 +834,7 @@ fn run_npm(npm: &Path, args: &[&str]) -> String {
 }
 
 fn open_config(root: &Path) -> String {
-    let path = config_path(root);
+    let path = crate::config::config_file_path(root);
     let config = harrix_rslib::dev::config_load(&path, false, false).unwrap_or(Value::Null);
     let editor_raw = config
         .get("editor")
@@ -1031,7 +1027,7 @@ fn start_private_export(cx: &mut App, root: PathBuf, dark: bool) {
     ];
     let has = [
         !keys.is_empty(),
-        root.join("config").join("config.json").is_file(),
+        crate::config::config_file_path(&root).is_file(),
         root.join("config")
             .join("spellcheck_user_dict.txt")
             .is_file(),

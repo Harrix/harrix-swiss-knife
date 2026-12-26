@@ -7,6 +7,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::caption_chrome::hexa;
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::soft_calendar::{days_in_month, CivilDate};
 
@@ -391,12 +392,6 @@ fn pastel_for_habit(habit_id: i64) -> Hsla {
         0xE0_E7_FF,
     ];
     rgb(COLORS[(habit_id.unsigned_abs() as usize) % COLORS.len()]).into()
-}
-
-fn hexa(hex: u32, a: f32) -> Hsla {
-    let mut color = rgb(hex);
-    color.a = a;
-    color.into()
 }
 
 /// Sunday-start weekday index: Sunday is 0.
