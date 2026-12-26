@@ -10,12 +10,17 @@ use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+/// Scroll offset below the end of any log.
+const LOG_END: f64 = -1e9;
+
 struct ResultView {
     title: String,
     body: Entity<TextareaState>,
     translation: Option<Entity<TextareaState>>,
     extra: String,
     markdown: bool,
+    /// Log with a table aligned by spaces.
+    mono: bool,
     folder: Option<std::path::PathBuf>,
     save_name: String,
     dark: bool,
@@ -75,6 +80,9 @@ impl ResultView {
                             .overflow_y_scroll()
                             .child(view),
                     )
+                })
+                .when(self.mono, |el| {
+                    el.font_family(crate::fonts::MONO_FONT_FAMILY)
                 })
                 .child(fill_textarea(&self.body, cx))
                 .into_any_element()
@@ -297,6 +305,14 @@ fn translate_result(cx: &mut App, root: std::path::PathBuf, dark: bool, original
         });
     })
     .detach();
+}
+
+/// Whether `text` has a dash ruler, as under the header of a space-aligned table.
+fn has_aligned_table(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim();
+        line.len() >= 20 && line.bytes().all(|byte| byte == b'-')
+    })
 }
 
 fn looks_like_markdown(text: &str) -> bool {
@@ -896,7 +912,10 @@ fn show_result_with(
     let title = title.to_string();
     let body_text = text.to_string();
     let translation_text = translation.filter(|item| !item.trim().is_empty());
-    let markdown = translation_text.is_none() && looks_like_markdown(text);
+    // Only AI text is Markdown. Logs may have `* What went wrong` lines and stay plain.
+    let is_log = root.is_none();
+    let markdown = !is_log && translation_text.is_none() && looks_like_markdown(text);
+    let mono = is_log && has_aligned_table(text);
     let width = if translation_text.is_some() {
         1100.
     } else {
@@ -924,6 +943,10 @@ fn show_result_with(
             );
             crate::fonts::apply_ui_font(cx);
             let body = cx.new(|cx| TextareaState::new(window, cx).default_value(body_text.clone()));
+            if is_log {
+                // The outcome is on the last lines. The offset is clamped after layout.
+                body.update(cx, |input, cx| input.set_scroll_y_f64(LOG_END, cx));
+            }
             let translation = translation_text.as_ref().map(|item| {
                 cx.new(|cx| TextareaState::new(window, cx).default_value(item.clone()))
             });
@@ -933,6 +956,7 @@ fn show_result_with(
                 translation,
                 extra: "Copied to clipboard".into(),
                 markdown,
+                mono,
                 folder,
                 save_name,
                 dark,
@@ -941,4 +965,17 @@ fn show_result_with(
             })
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_aligned_table;
+
+    #[test]
+    fn dash_ruler_marks_aligned_table() {
+        assert!(has_aligned_table(
+            "Rank  Song\n-------------------------\nSS    Angel"
+        ));
+        assert!(!has_aligned_table("Title\n---\n| --- | --- |"));
+    }
 }

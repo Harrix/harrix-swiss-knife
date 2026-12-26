@@ -2032,7 +2032,7 @@ fn folder_key(path: &Path) -> String {
 ///
 /// Python stores plain paths in the same config, so a prefixed path would look
 /// like another folder there.
-fn plain_path(path: &Path) -> PathBuf {
+pub(crate) fn plain_path(path: &Path) -> PathBuf {
     if !cfg!(windows) {
         return path.to_path_buf();
     }

@@ -72,6 +72,8 @@ struct ToastView {
     detail: String,
     cancellable: bool,
     cancel: Option<Token>,
+    /// Without a focused element gpui drops key events, so Esc would never arrive.
+    focus: FocusHandle,
     drag: Option<(f32, f32)>,
 }
 
@@ -202,7 +204,7 @@ fn open_toast(
     let title = toast_title(id);
     let width = if pinned { COMPACT_W } else { EXPANDED_W };
     let height = toast_height(kind, pinned, false);
-    let view = cx.new(|_| ToastView {
+    let view = cx.new(|cx| ToastView {
         id,
         title: title.clone(),
         message: message.to_string(),
@@ -215,6 +217,7 @@ fn open_toast(
         detail: String::new(),
         cancellable,
         cancel,
+        focus: cx.focus_handle(),
         drag: None,
     });
     hub_mut(cx).toasts.push(ToastEntry {
@@ -255,6 +258,10 @@ fn open_toast(
             crate::fonts::apply_ui_font(cx);
             window.set_background_appearance(WindowBackgroundAppearance::Transparent);
             window.set_window_title(&build_title);
+            if cancellable {
+                let focus = build_view.read(cx).focus.clone();
+                window.focus(&focus, cx);
+            }
             build_view
         },
     );
@@ -517,12 +524,14 @@ impl Render for ToastView {
                 },
             )
             .when(cancellable, |el| {
-                el.on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                    if event.keystroke.key.eq_ignore_ascii_case("escape") {
-                        let id = this.id;
-                        window.defer(cx, move |window, cx| user_close(window, cx, id));
-                    }
-                }))
+                el.track_focus(&self.focus).on_key_down(cx.listener(
+                    |this, event: &KeyDownEvent, window, cx| {
+                        if event.keystroke.key.eq_ignore_ascii_case("escape") {
+                            let id = this.id;
+                            window.defer(cx, move |window, cx| user_close(window, cx, id));
+                        }
+                    },
+                ))
             })
     }
 }

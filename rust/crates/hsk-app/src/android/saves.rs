@@ -113,12 +113,21 @@ pub fn import_pc_saves(zip_path: &Path) -> TransferResult {
     let _ = std::fs::create_dir_all(&folder);
     let mut written = Vec::new();
     let mut lines = Vec::new();
-    for (name, src) in &extracted {
+    for (name, src) in in_save_order(&extracted) {
         let dest = folder.join(name);
-        if std::fs::copy(src, &dest).is_ok() {
-            written.push(name.clone());
-            lines.push(format!("Wrote `{}`", dest.display()));
+        if let Err(err) = std::fs::copy(src, &dest) {
+            cleanup(&extracted);
+            return TransferResult {
+                ok: false,
+                message: format!(
+                    "Could not write `{}`: {err}. Quit Beat Saber and import again.",
+                    dest.display()
+                ),
+                lines,
+            };
         }
+        written.push(name.to_string());
+        lines.push(format!("Wrote `{}`", dest.display()));
     }
     cleanup(&extracted);
     TransferResult {
@@ -148,7 +157,7 @@ pub fn import_quest_saves(adb: &Path, serial: &str, zip_path: &Path) -> Transfer
     let remote_dir = quest_remote_files_dir();
     let mut written = Vec::new();
     let mut lines = Vec::new();
-    for (name, src) in &extracted {
+    for (name, src) in in_save_order(&extracted) {
         let remote = format!("{remote_dir}/{name}");
         let out = adb_push(adb, serial, src, &remote);
         if !out.ok {
@@ -168,7 +177,7 @@ pub fn import_quest_saves(adb: &Path, serial: &str, zip_path: &Path) -> Transfer
                 lines,
             };
         }
-        written.push(name.clone());
+        written.push(name.to_string());
         lines.push(format!("Pushed `{name}` → `{remote}`"));
     }
     cleanup(&extracted);
@@ -180,6 +189,13 @@ pub fn import_quest_saves(adb: &Path, serial: &str, zip_path: &Path) -> Transfer
         ),
         lines,
     }
+}
+
+/// Files in the order of `SAVE_FILE_NAMES`, so the report reads the same every time.
+fn in_save_order(files: &HashMap<String, PathBuf>) -> impl Iterator<Item = (&'static str, &Path)> {
+    SAVE_FILE_NAMES
+        .iter()
+        .filter_map(|name| Some((*name, files.get(*name)?.as_path())))
 }
 
 fn write_zip(
@@ -201,7 +217,10 @@ fn write_zip(
     names.sort();
     for name in &names {
         if let Some(path) = files.get(name) {
-            let _ = std::fs::copy(path, saves.join(name));
+            if let Err(err) = std::fs::copy(path, saves.join(name)) {
+                let _ = std::fs::remove_dir_all(&stage);
+                return fail(mode, source, format!("Could not read `{name}`: {err}"));
+            }
         }
     }
     let manifest = serde_json::json!({
@@ -253,7 +272,7 @@ fn write_zip(
         message: format!(
             "Exported {} file(s) to `{}`.",
             names.len(),
-            zip_path.display()
+            crate::icons_catalog::plain_path(&zip_path).display()
         ),
         lines,
     }
@@ -326,28 +345,16 @@ fn find_named(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 fn cleanup(files: &HashMap<String, PathBuf>) {
-    let mut parents = Vec::new();
+    // Only our own temp folders: PC saves are read in place and must stay.
     for path in files.values() {
-        if let Some(parent) = path.parent() {
-            parents.push(parent.to_path_buf());
-        }
-    }
-    for parent in parents {
-        let current = parent;
-        while current
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("hsk-beat-saber-"))
-        {
-            let _ = std::fs::remove_dir_all(&current);
-            break;
-        }
-        if let Some(ancestor) = current.ancestors().find(|path| {
-            path.file_name()
+        let temp_root = path.ancestors().skip(1).find(|folder| {
+            folder
+                .file_name()
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.starts_with("hsk-beat-saber-"))
-        }) {
-            let _ = std::fs::remove_dir_all(ancestor);
+        });
+        if let Some(temp_root) = temp_root {
+            let _ = std::fs::remove_dir_all(temp_root);
         }
     }
 }
@@ -432,11 +439,17 @@ fn load_level_clears(path: &Path) -> (Vec<LevelClear>, String) {
             clears.push(clear);
         }
     }
+    sort_clears(&mut clears);
+    (clears, String::new())
+}
+
+/// Best rank first, and full combos first within a rank.
+fn sort_clears(clears: &mut [LevelClear]) {
     clears.sort_by(|left, right| {
         right
             .rank_name_order()
             .cmp(&left.rank_name_order())
-            .then((!right.full_combo as u8).cmp(&(!left.full_combo as u8)))
+            .then(right.full_combo.cmp(&left.full_combo))
             .then(
                 left.display_name
                     .to_lowercase()
@@ -449,7 +462,6 @@ fn load_level_clears(path: &Path) -> (Vec<LevelClear>, String) {
                     .cmp(&right.characteristic.to_lowercase()),
             )
     });
-    (clears, String::new())
 }
 
 impl LevelClear {

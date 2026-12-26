@@ -364,9 +364,18 @@ pub fn activate_gpui_window(title: &str) -> bool {
 }
 
 fn activate_gpui_window_once(title: &str) -> bool {
-    let Some(hwnd) = gpui_hwnd_for_title(title) else {
-        return false;
-    };
+    gpui_hwnd_for_title(title).is_some_and(activate_hwnd)
+}
+
+/// Bring the app window that owns dialogs back to the foreground.
+///
+/// A system picker runs on another thread. When it closes, Windows may activate
+/// a window of another program, and the next dialog would open behind it.
+pub fn activate_dialog_owner() -> bool {
+    preferred_dialog_owner(None).is_some_and(activate_hwnd)
+}
+
+fn activate_hwnd(hwnd: HWND) -> bool {
     unsafe {
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);

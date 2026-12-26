@@ -187,13 +187,15 @@ pub fn write_android_local_properties(
     android_dir: &Path,
     sdk_root: &Path,
 ) -> std::io::Result<PathBuf> {
-    let sdk_dir = sdk_root
+    // Gradle cannot read the `\\?\` form that `canonicalize` returns.
+    let resolved = sdk_root
         .canonicalize()
-        .unwrap_or_else(|_| sdk_root.to_path_buf())
+        .unwrap_or_else(|_| sdk_root.to_path_buf());
+    let sdk_dir = crate::icons_catalog::plain_path(&resolved)
         .display()
         .to_string()
         .replace('\\', "\\\\");
-    let path = android_dir.join("local.properties");
+    let path = crate::icons_catalog::plain_path(android_dir).join("local.properties");
     std::fs::write(&path, format!("sdk.dir={sdk_dir}\n"))?;
     Ok(path)
 }

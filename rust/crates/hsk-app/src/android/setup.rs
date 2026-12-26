@@ -67,6 +67,9 @@ fn run_setup_inner(
     let sdk_root = default_android_sdk_root();
     ensure_cmdline_tools(&sdk_root, config, lines)?;
     install_sdk_packages(&sdk_root, &java_home, lines)?;
+    if crate::job_cancel::cancelled() {
+        return Err("cancelled by user.".into());
+    }
     apply_user_environment(&java_home, &sdk_root, lines)?;
     lines.push("🔵 5/6 android/local.properties".into());
     let local_props =

@@ -2,7 +2,7 @@
 
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,6 +21,9 @@ impl CmdOut {
 }
 
 /// Run `program` without a console window. `timeout` kills a hung child.
+///
+/// Cancel in the job toast also kills the child, and later calls of the same job
+/// return at once.
 pub fn run(
     program: &str,
     args: &[&str],
@@ -28,6 +31,9 @@ pub fn run(
     env: Option<&[(String, String)]>,
     timeout: Option<Duration>,
 ) -> CmdOut {
+    if crate::job_cancel::cancelled() {
+        return cancelled_out(String::new());
+    }
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -63,9 +69,14 @@ pub fn run(
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
+            Ok(None) if crate::job_cancel::cancelled() => {
+                kill_tree(&mut child);
+                let stdout = join_pipe(stdout_handle);
+                let _ = join_pipe(stderr_handle);
+                return cancelled_out(stdout);
+            }
             Ok(None) if timeout.is_some_and(|limit| start.elapsed() > limit) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_tree(&mut child);
                 let stdout = join_pipe(stdout_handle);
                 let stderr = join_pipe(stderr_handle);
                 return CmdOut {
@@ -104,6 +115,34 @@ pub fn run(
             },
         },
     }
+}
+
+fn cancelled_out(stdout: String) -> CmdOut {
+    CmdOut {
+        ok: false,
+        code: -1,
+        stdout,
+        stderr: "Command cancelled".into(),
+    }
+}
+
+/// Kill the child with everything it started.
+///
+/// `gradlew.bat` runs in `cmd.exe`, and the work is done by a nested `java.exe`. If
+/// only `cmd.exe` dies, `java.exe` goes on and keeps the output pipes open.
+fn kill_tree(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("taskkill");
+        cmd.args(["/T", "/F", "/PID", &child.id().to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        hide_window(&mut cmd);
+        let _ = cmd.status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn read_pipe(mut pipe: impl Read) -> String {

@@ -4,6 +4,7 @@ pub mod app_icon;
 pub mod drag_move;
 pub mod hotkey;
 pub mod menu_icon;
+pub mod open_dialog;
 pub mod raster_ops;
 pub mod save_dialog;
 pub mod screen_capture;

@@ -8,6 +8,7 @@ const QUEST_SCREENSHOTS_DIR: &str = "/sdcard/Oculus/Screenshots";
 const IMAGE_SUFFIXES: &[&str] = &[".jpg", ".jpeg", ".png", ".webp", ".bmp"];
 
 pub struct QuestBackupResult {
+    pub ok: bool,
     pub lines: Vec<String>,
 }
 
@@ -17,12 +18,14 @@ pub fn backup_quest_screenshots(adb: &Path, serial: &str, dest: &Path) -> QuestB
         Ok(names) => names,
         Err(err) => {
             return QuestBackupResult {
+                ok: false,
                 lines: vec![format!("❌ {err}")],
             };
         }
     };
     if names.is_empty() {
         return QuestBackupResult {
+            ok: true,
             lines: vec![format!("ℹ️ `{QUEST_SCREENSHOTS_DIR}` is empty.")],
         };
     }
@@ -31,6 +34,10 @@ pub fn backup_quest_screenshots(adb: &Path, serial: &str, dest: &Path) -> QuestB
     let mut failed = 0;
     let mut lines = vec![format!("Found {} screenshot(s) on Quest.", names.len())];
     for name in names {
+        if crate::job_cancel::cancelled() {
+            lines.push("Cancelled.".into());
+            return QuestBackupResult { ok: false, lines };
+        }
         let local_path = dest.join(&name);
         if local_path.is_file() {
             skipped += 1;
@@ -64,8 +71,7 @@ pub fn backup_quest_screenshots(adb: &Path, serial: &str, dest: &Path) -> QuestB
     } else {
         lines.push(format!("⚠️ {message}"));
     }
-    let _ = ok;
-    QuestBackupResult { lines }
+    QuestBackupResult { ok, lines }
 }
 
 fn list_quest_screenshot_names(adb: &Path, serial: &str) -> Result<Vec<String>, String> {

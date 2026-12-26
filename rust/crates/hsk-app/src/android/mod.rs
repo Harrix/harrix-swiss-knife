@@ -88,6 +88,26 @@ struct InstallTarget {
     id: String,
 }
 
+impl InstallTarget {
+    /// Rebuild the target picked in the dialog from its `kind:key` id.
+    ///
+    /// The device may be gone by now. Then the install step says so, and the APK does
+    /// not go to some other connected device.
+    fn from_id(id: &str) -> Option<Self> {
+        let (kind, key) = id.split_once(':')?;
+        let kind = ["apk_folder", "adb", "avd"]
+            .into_iter()
+            .find(|known| *known == kind)?;
+        Some(Self {
+            kind,
+            key: key.to_string(),
+            label: key.to_string(),
+            serial: (kind == "adb").then(|| key.to_string()),
+            id: id.to_string(),
+        })
+    }
+}
+
 fn start_gradle_action(
     cx: &mut App,
     root: PathBuf,
@@ -127,13 +147,7 @@ fn start_gradle_action(
                 });
                 return;
             }
-            run_gradle_folder(
-                cx,
-                dark,
-                title,
-                task,
-                PathBuf::from(dialogs::strip_folder_prefix(&item.label)),
-            );
+            run_gradle_folder(cx, dark, title, task, dialogs::folder_path(&item.label));
         },
     );
 }
@@ -236,6 +250,7 @@ fn start_build(cx: &mut App, root: PathBuf, dark: bool) {
         return;
     }
     let root_bg = root.clone();
+    let toast = crate::toast::show(cx, "Loading Android devices and AVDs…", 60_000, false);
     cx.spawn(async move |cx| {
         let (folders, devices, release) = cx
             .background_executor()
@@ -257,6 +272,7 @@ fn start_build(cx: &mut App, root: PathBuf, dark: bool) {
             })
             .await;
         let _ = cx.update(|cx| {
+            crate::toast::close(cx, toast);
             dialogs::open_build(
                 cx,
                 dark,
@@ -278,54 +294,33 @@ fn start_build(cx: &mut App, root: PathBuf, dark: bool) {
 
 fn finish_build_choice(cx: &mut App, root: PathBuf, dark: bool, choice: BuildChoice) {
     persist_variant(&root, choice.release);
-    let folders = {
-        let mut items = vec!["📁 Select folder …".to_string()];
-        items.extend(
-            cfg_list(&root, "paths_android_projects")
-                .into_iter()
-                .map(|folder| format!("📁 {folder}")),
-        );
-        items
-    };
-    let devices = collect_install_targets(&root);
-    let target = devices
-        .get(choice.device_index)
-        .map(|item| item.1.clone())
-        .unwrap_or_else(|| "apk_folder:outputs".into());
+    let target = choice.target_id;
     if choice.build_all {
-        let projects = configured_projects(&root);
+        let (projects, mut notes) = configured_projects(&root);
         if projects.is_empty() {
-            show(
-                cx,
-                dark,
-                BUILD_TITLE,
-                "❌ No valid Android projects in paths_android_projects.",
-            );
+            notes.push("❌ No valid Android projects in paths_android_projects.".into());
+            show(cx, dark, BUILD_TITLE, &notes.join("\n"));
             return;
         }
-        run_build_projects(cx, dark, root, projects, choice.release, target);
+        run_build_projects(cx, dark, projects, notes, choice.release, target);
         return;
     }
-    let label = folders
-        .get(choice.folder_index)
-        .cloned()
-        .unwrap_or_default();
-    if dialogs::is_select_folder(&label) {
+    if dialogs::is_select_folder(&choice.folder) {
         let default_path = cfg_str(&root, "path_github");
         pick_folder(cx, default_path, move |cx, folder| {
-            run_build_projects(cx, dark, root, vec![folder], choice.release, target);
+            run_build_projects(cx, dark, vec![folder], Vec::new(), choice.release, target);
         });
         return;
     }
-    let folder = PathBuf::from(dialogs::strip_folder_prefix(&label));
-    run_build_projects(cx, dark, root, vec![folder], choice.release, target);
+    let folder = dialogs::folder_path(&choice.folder);
+    run_build_projects(cx, dark, vec![folder], Vec::new(), choice.release, target);
 }
 
 fn run_build_projects(
     cx: &mut App,
     dark: bool,
-    root: PathBuf,
     projects: Vec<PathBuf>,
+    notes: Vec<String>,
     release: bool,
     target_id: String,
 ) {
@@ -355,19 +350,18 @@ fn run_build_projects(
     };
     let variant = if release { "release" } else { "debug" };
     crate::bg_jobs::show_result_bg(cx, dark, BUILD_TITLE, move || {
-        let config = crate::config::load_app_config(&root).unwrap_or(Value::Null);
-        let mut lines = vec![format!(
+        let mut lines = notes;
+        lines.push(format!(
             "🔵 Build variant: {variant} ({}) — tray dialog",
             if release {
                 "assembleRelease"
             } else {
                 "assembleDebug"
             }
-        )];
-        let outcome = run_projects_build(
-            &config, &projects, variant, &java_home, &target_id, &mut lines,
-        );
-        if outcome.open_folder {
+        ));
+        let outcome = run_projects_build(&projects, variant, &java_home, &target_id, &mut lines);
+        // Python opens the folder only when every project was built.
+        if outcome.open_folder && !outcome.failed && !crate::job_cancel::cancelled() {
             if let Some(folder) = outcome.folder.clone() {
                 match harrix_rslib::file::open_file_or_folder(&folder) {
                     Ok(()) => lines.push(format!("📂 Opened APK folder: {}", folder.display())),
@@ -381,11 +375,11 @@ fn run_build_projects(
 
 struct BuildOutcome {
     open_folder: bool,
+    failed: bool,
     folder: Option<PathBuf>,
 }
 
 fn run_projects_build(
-    config: &Value,
     projects: &[PathBuf],
     variant: &str,
     java_home: &str,
@@ -401,9 +395,11 @@ fn run_projects_build(
     let mut failed = Vec::new();
     let mut last_folder = None;
     let mut open_folder = false;
-    let targets = collect_targets(config);
-    let target = targets.iter().find(|item| item.id == target_id).cloned();
+    let target = InstallTarget::from_id(target_id);
     for (index, project) in projects.iter().enumerate() {
+        if crate::job_cancel::cancelled() {
+            break;
+        }
         if total > 1 {
             lines.push(format!(
                 "\n=== [{}/{}] {} ({}) ===",
@@ -445,6 +441,7 @@ fn run_projects_build(
     }
     BuildOutcome {
         open_folder,
+        failed: !failed.is_empty(),
         folder: last_folder,
     }
 }
@@ -642,7 +639,7 @@ fn wait_for_adb_device(adb: &Path, lines: &mut Vec<String>) -> Vec<String> {
         "🔵 adb device unauthorized ({serials}). Confirm the USB debugging fingerprint on the phone (waiting up to 120s)…"
     ));
     let deadline = std::time::Instant::now() + Duration::from_secs(120);
-    while std::time::Instant::now() < deadline {
+    while std::time::Instant::now() < deadline && !crate::job_cancel::cancelled() {
         std::thread::sleep(Duration::from_secs(2));
         let (authorized, unauthorized, _) = list_adb_device_states(adb);
         if !authorized.is_empty() {
@@ -672,7 +669,7 @@ fn wait_for_specific_adb_device(
         "🔵 adb device unauthorized ({serial}). Confirm the USB debugging fingerprint on the phone (waiting up to 120s)…"
     ));
     let deadline = std::time::Instant::now() + Duration::from_secs(120);
-    while std::time::Instant::now() < deadline {
+    while std::time::Instant::now() < deadline && !crate::job_cancel::cancelled() {
         let (authorized, unauthorized, _) = list_adb_device_states(adb);
         if authorized.iter().any(|item| item == serial) {
             lines.push(format!("✅ USB debugging authorized: {serial}"));
@@ -723,7 +720,7 @@ fn wait_for_avd_boot(adb: &Path, avd_name: &str, lines: &mut Vec<String>) -> Opt
         "🔵 Waiting for AVD `{avd_name}` to boot (up to 180s)…"
     ));
     let deadline = std::time::Instant::now() + Duration::from_secs(180);
-    while std::time::Instant::now() < deadline {
+    while std::time::Instant::now() < deadline && !crate::job_cancel::cancelled() {
         if let Some(serial) = find_running_avd_serial(adb, avd_name) {
             if adb_shell_getprop(adb, &serial, "sys.boot_completed").as_deref() == Some("1") {
                 lines.push(format!("✅ AVD `{avd_name}` ready as {serial}"));
@@ -841,15 +838,27 @@ fn extra_model_names(config: &Value) -> Option<HashMap<String, String>> {
     (!out.is_empty()).then_some(out)
 }
 
-fn configured_projects(root: &Path) -> Vec<PathBuf> {
-    cfg_list(root, "paths_android_projects")
-        .into_iter()
-        .map(|entry| {
-            let path = PathBuf::from(&entry);
-            path.canonicalize().unwrap_or(path)
-        })
-        .filter(|path| path.is_dir() && is_android_project(path))
-        .collect()
+/// Android projects from the config, and a note for every skipped entry.
+fn configured_projects(root: &Path) -> (Vec<PathBuf>, Vec<String>) {
+    let mut projects = Vec::new();
+    let mut notes = Vec::new();
+    for entry in cfg_list(root, "paths_android_projects") {
+        let path = PathBuf::from(&entry);
+        // `cmd.exe` cannot start in a `\\?\` folder, so Gradle needs the plain form.
+        let path =
+            crate::icons_catalog::plain_path(&path.canonicalize().unwrap_or_else(|_| path.clone()));
+        if !path.is_dir() {
+            notes.push(format!("⚠️ Skip (not a directory): {}", path.display()));
+        } else if !is_android_project(&path) {
+            notes.push(format!(
+                "⚠️ Skip (not an Android project): {}",
+                path.display()
+            ));
+        } else {
+            projects.push(path);
+        }
+    }
+    (projects, notes)
 }
 
 fn start_saves(cx: &mut App, root: PathBuf, dark: bool) {
@@ -914,12 +923,10 @@ fn choose_saves_source(cx: &mut App, root: PathBuf, dark: bool, mode: &'static s
             };
             let source = if index == 0 { "pc" } else { "quest" };
             if source == "quest" {
-                match resolve_quest_device(cx, dark, SAVES_TITLE, root.clone(), mode, source) {
-                    QuestPick::Ready(adb, serial) => {
-                        continue_saves(cx, root, dark, mode, source, Some(adb), Some(serial))
-                    }
-                    QuestPick::Pending | QuestPick::Failed => {}
-                }
+                with_quest_device(cx, dark, SAVES_TITLE, move |cx, device| {
+                    let (adb, serial) = (Some(device.adb), Some(device.serial));
+                    continue_saves(cx, root, dark, mode, source, adb, serial);
+                });
                 return;
             }
             continue_saves(cx, root, dark, mode, source, None, None);
@@ -927,58 +934,78 @@ fn choose_saves_source(cx: &mut App, root: PathBuf, dark: bool, mode: &'static s
     );
 }
 
-enum QuestPick {
-    Ready(PathBuf, String),
-    Pending,
-    Failed,
+/// Authorized headset chosen for the action.
+struct QuestDevice {
+    adb: PathBuf,
+    serial: String,
+    label: String,
 }
 
-fn resolve_quest_device(
+/// Find authorized devices, or explain why there is none. Runs adb, so keep it off the UI thread.
+fn scan_quest_devices() -> Result<Vec<QuestDevice>, String> {
+    let Some(adb) = resolve_adb() else {
+        return Err(format!("❌ adb not found. {ANDROID_SDK_SETUP_HINT}"));
+    };
+    let (authorized, unauthorized, output) = list_adb_device_states(&adb);
+    if authorized.is_empty() {
+        let reason = if unauthorized.is_empty() {
+            "❌ No authorized adb devices. Connect the Quest with USB debugging enabled."
+        } else {
+            "❌ Headset connected but unauthorized — allow USB debugging on the Quest."
+        };
+        return Err(if output.is_empty() {
+            reason.to_string()
+        } else {
+            format!("{output}\n{reason}")
+        });
+    }
+    Ok(authorized
+        .into_iter()
+        .map(|serial| QuestDevice {
+            label: device_label(&adb, &serial),
+            adb: adb.clone(),
+            serial,
+        })
+        .collect())
+}
+
+/// Resolve one headset and run `then` with it. Asks only when several are connected.
+fn with_quest_device(
     cx: &mut App,
     dark: bool,
     title: &'static str,
-    root: PathBuf,
-    mode: &'static str,
-    source: &'static str,
-) -> QuestPick {
-    let Some(adb) = resolve_adb() else {
-        show(
-            cx,
-            dark,
-            title,
-            &format!("❌ adb not found. {ANDROID_SDK_SETUP_HINT}"),
-        );
-        return QuestPick::Failed;
-    };
-    let (authorized, unauthorized, output) = list_adb_device_states(&adb);
-    if !output.is_empty() {
-        show(cx, dark, title, &output);
+    then: impl FnOnce(&mut App, QuestDevice) + 'static,
+) {
+    crate::bg_jobs::begin();
+    cx.spawn(async move |cx| {
+        let found = cx
+            .background_executor()
+            .spawn(async move { scan_quest_devices() })
+            .await;
+        let _ = cx.update(|cx| match found {
+            Err(text) => show(cx, dark, title, &text),
+            Ok(devices) => choose_quest_device(cx, dark, title, devices, then),
+        });
+        crate::bg_jobs::end();
+    })
+    .detach();
+}
+
+fn choose_quest_device(
+    cx: &mut App,
+    dark: bool,
+    title: &'static str,
+    mut devices: Vec<QuestDevice>,
+    then: impl FnOnce(&mut App, QuestDevice) + 'static,
+) {
+    if devices.len() == 1 {
+        then(cx, devices.remove(0));
+        return;
     }
-    if !unauthorized.is_empty() && authorized.is_empty() {
-        show(
-            cx,
-            dark,
-            title,
-            "❌ Headset connected but unauthorized — allow USB debugging on the Quest.",
-        );
-        return QuestPick::Failed;
-    }
-    if authorized.is_empty() {
-        show(
-            cx,
-            dark,
-            title,
-            "❌ No authorized adb devices. Connect the Quest with USB debugging enabled.",
-        );
-        return QuestPick::Failed;
-    }
-    if authorized.len() == 1 {
-        return QuestPick::Ready(adb, authorized[0].clone());
-    }
-    let labels: Vec<dialogs::ChoiceItem> = authorized
+    let labels = devices
         .iter()
-        .map(|serial| dialogs::ChoiceItem {
-            label: device_label(&adb, serial),
+        .map(|device| dialogs::ChoiceItem {
+            label: device.label.clone(),
             description: String::new(),
         })
         .collect();
@@ -994,17 +1021,11 @@ fn resolve_quest_device(
                 show(cx, dark, title, "Cancelled.");
                 return;
             };
-            let Some(serial) = authorized.get(index).cloned() else {
-                return;
-            };
-            if title == SAVES_TITLE {
-                continue_saves(cx, root, dark, mode, source, Some(adb), Some(serial));
-            } else {
-                run_quest_backup(cx, root, dark, adb, serial);
+            if index < devices.len() {
+                then(cx, devices.swap_remove(index));
             }
         },
     );
-    QuestPick::Pending
 }
 
 fn continue_saves(
@@ -1021,26 +1042,18 @@ fn continue_saves(
         run_saves_job(cx, dark, mode, source, zip, adb, serial);
         return;
     }
-    let start = saves::default_export_zip_path(&root)
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| root.clone());
-    let rx = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: false,
-        prompt: Some("Select Beat Saber backup ZIP".into()),
-    });
-    cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = rx.await else {
-            let _ = cx.update(|cx| show(cx, dark, SAVES_TITLE, "Cancelled."));
-            return;
-        };
-        let Some(zip) = paths.into_iter().next() else {
-            return;
-        };
-        let _ = start;
-        let _ = cx.update(|cx| {
+    let start = backup::beat_saber_backup_root(&root);
+    ask_path(
+        cx,
+        "Select Beat Saber backup ZIP",
+        start,
+        false,
+        &[("ZIP archives", "*.zip")],
+        move |cx, zip| {
+            let Some(zip) = zip else {
+                show(cx, dark, SAVES_TITLE, "Cancelled.");
+                return;
+            };
             let target = if source == "pc" {
                 format!("PC folder `{}`", saves::pc_saves_dir().display())
             } else {
@@ -1057,9 +1070,8 @@ fn continue_saves(
                 }
                 run_saves_job(cx, dark, mode, source, zip, adb, serial);
             });
-        });
-    })
-    .detach();
+        },
+    );
 }
 
 fn run_saves_job(
@@ -1095,28 +1107,26 @@ fn run_saves_job(
         } else {
             lines.push(format!("❌ {}", result.message));
         }
-        (lines.join("\n"), folder)
+        (lines.join("\n"), folder.filter(|_| result.ok))
     });
 }
 
 fn start_quest(cx: &mut App, root: PathBuf, dark: bool) {
-    match resolve_quest_device(cx, dark, QUEST_TITLE, root.clone(), "", "") {
-        QuestPick::Ready(adb, serial) => run_quest_backup(cx, root, dark, adb, serial),
-        QuestPick::Pending | QuestPick::Failed => {}
-    }
+    with_quest_device(cx, dark, QUEST_TITLE, move |cx, device| {
+        run_quest_backup(cx, &root, dark, device);
+    });
 }
 
-fn run_quest_backup(cx: &mut App, root: PathBuf, dark: bool, adb: PathBuf, serial: String) {
-    let dest = backup::oculus_screenshots_backup_root(&root);
-    let label = device_label(&adb, &serial);
+fn run_quest_backup(cx: &mut App, root: &Path, dark: bool, device: QuestDevice) {
+    let dest = backup::oculus_screenshots_backup_root(root);
     crate::bg_jobs::show_result_bg(cx, dark, QUEST_TITLE, move || {
         let mut lines = vec![
-            format!("Device: `{label}`"),
+            format!("Device: `{}`", device.label),
             format!("Destination: `{}`", dest.display()),
         ];
-        let result = quest::backup_quest_screenshots(&adb, &serial, &dest);
+        let result = quest::backup_quest_screenshots(&device.adb, &device.serial, &dest);
         lines.extend(result.lines);
-        (lines.join("\n"), Some(dest))
+        (lines.join("\n"), result.ok.then_some(dest))
     });
 }
 
@@ -1147,8 +1157,12 @@ fn preflight(android_dir: &Path) -> Option<String> {
     None
 }
 
+/// Remember the Release checkbox. An unchanged value leaves `config.json` alone.
 fn persist_variant(root: &Path, release: bool) {
     let key = if release { "release" } else { "debug" };
+    if cfg_str(root, "android_build_variant") == key {
+        return;
+    }
     let path = root.join("config").join("config.json");
     let _ = harrix_rslib::dev::config_update_value(
         "android_build_variant",
@@ -1158,25 +1172,58 @@ fn persist_variant(root: &Path, release: bool) {
     );
 }
 
-fn pick_folder(
+fn pick_folder(cx: &mut App, default_path: String, then: impl FnOnce(&mut App, PathBuf) + 'static) {
+    ask_path(
+        cx,
+        "📁 Select folder …",
+        PathBuf::from(default_path),
+        true,
+        &[],
+        move |cx, path| {
+            if let Some(path) = path {
+                then(cx, path);
+            }
+        },
+    );
+}
+
+/// Show the Windows picker in `start`, then pass on the path, or `None` on cancel.
+fn ask_path(
     cx: &mut App,
-    _default_path: String,
-    then: impl FnOnce(&mut App, PathBuf) + 'static,
+    title: &'static str,
+    start: PathBuf,
+    pick_folder: bool,
+    filters: &'static [(&'static str, &'static str)],
+    then: impl FnOnce(&mut App, Option<PathBuf>) + 'static,
 ) {
-    let rx = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: Some("📁 Select folder …".into()),
-    });
     cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = rx.await else {
-            return;
-        };
-        let Some(path) = paths.into_iter().next() else {
-            return;
-        };
-        let _ = cx.update(|cx| then(cx, path));
+        // The dialog that led here keeps its owner disabled for a moment after closing.
+        let mut owner = None;
+        for _ in 0..10 {
+            owner = cx.update(|_| hsk_win::window_vis::dialog_owner_hwnd());
+            if owner.is_some() {
+                break;
+            }
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(20))
+                .await;
+        }
+        let path = cx
+            .background_executor()
+            .spawn(async move {
+                hsk_win::open_dialog::ask_open_path(&hsk_win::open_dialog::OpenRequest {
+                    owner,
+                    title,
+                    folder: Some(&start),
+                    pick_folder,
+                    filters,
+                })
+            })
+            .await;
+        let _ = cx.update(|cx| {
+            let _ = hsk_win::window_vis::activate_dialog_owner();
+            then(cx, path);
+        });
     })
     .detach();
 }
@@ -1211,4 +1258,38 @@ fn cfg_list(root: &Path, key: &str) -> Vec<String> {
             })
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{configured_projects, InstallTarget};
+
+    #[test]
+    fn target_id_round_trips() {
+        let phone = InstallTarget::from_id("adb:192.168.1.5:5555").expect("adb target");
+        assert_eq!(phone.kind, "adb");
+        assert_eq!(phone.serial.as_deref(), Some("192.168.1.5:5555"));
+        let avd = InstallTarget::from_id("avd:Pixel_8").expect("avd target");
+        assert_eq!((avd.kind, avd.key.as_str()), ("avd", "Pixel_8"));
+        assert!(avd.serial.is_none());
+        assert!(InstallTarget::from_id("").is_none());
+    }
+
+    #[test]
+    fn configured_projects_are_plain_paths_with_skip_notes() {
+        let root = std::env::temp_dir().join(format!("hsk-android-{}", std::process::id()));
+        let project = root.join("app one");
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("gradlew.bat"), "").unwrap();
+        let config = serde_json::json!({
+            "paths_android_projects": [project, root.join("config"), root.join("missing")],
+        });
+        std::fs::write(root.join("config").join("config.json"), config.to_string()).unwrap();
+        let (projects, notes) = configured_projects(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(projects.len(), 1);
+        assert!(!projects[0].to_string_lossy().starts_with(r"\\?\"));
+        assert_eq!(notes.len(), 2);
+    }
 }
