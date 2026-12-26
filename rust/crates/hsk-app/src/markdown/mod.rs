@@ -2,244 +2,174 @@
 
 pub(crate) mod beautify;
 mod check;
+mod combo_field;
+mod commit_offer;
+mod date_field;
+mod geo;
+mod geo_dialog;
+pub(crate) mod new_note;
+mod new_picker;
 mod optimize;
+mod quotes;
+mod template;
+mod template_ai;
+mod template_flow;
+mod template_form;
+mod template_records;
+mod template_save;
 
 use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
-use serde_json::Value;
 
-use crate::dev::dialogs::{self, ChoiceItem, DialogResult};
+use crate::dialog_parts;
+use crate::files::{cfg_list, pick_listed_folder, show_bg, show_now, start_folder};
+use crate::icons_catalog::plain_path;
+use crate::path_picker::{self, Filters, PathRequest};
+use crate::text_result::{prompt_labeled, prompt_line, show_instructions};
+
+const MARKDOWN_FILTERS: Filters = &[("Markdown", "*.md"), ("All Files", "*.*")];
 
 /// Run one Markdown catalog action. Returns `false` when `action_id` is not Markdown.
 pub fn run(cx: &mut App, action_id: &str) -> bool {
     let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
         return false;
     };
-    let root = harrix_rslib::dev::get_project_root_from(globals.project_root());
+    let root = plain_path(&harrix_rslib::dev::get_project_root_from(
+        globals.project_root(),
+    ));
     let dark = globals.dark();
     match action_id {
-        "OnNewMarkdown" => {
-            prompt_new_markdown(cx, root, dark);
-            true
-        }
-        "OnIncreaseHeadingLevelContent" => {
-            prompt_heading(cx, dark, true);
-            true
-        }
-        "OnDecreaseHeadingLevelContent" => {
-            prompt_heading(cx, dark, false);
-            true
-        }
-        "OnGetListMoviesBooks" => {
-            prompt_movies_books(cx, dark);
-            true
-        }
+        "OnNewMarkdown" => new_picker::open(cx, root, dark),
+        "OnIncreaseHeadingLevelContent" => prompt_heading(cx, dark, true),
+        "OnDecreaseHeadingLevelContent" => prompt_heading(cx, dark, false),
+        "OnGetListMoviesBooks" => prompt_movies_books(cx, dark),
         "OnAppendYamlTag" => {
-            pick_notes_folder(cx, root, dark, move |cx, folder| {
-                crate::text_result::prompt_text(
-                    cx,
-                    dark,
-                    "YAML Tag Key",
-                    "author",
-                    move |cx, key| {
-                        let key = key.trim().to_string();
-                        if key.is_empty() {
-                            return;
-                        }
-                        crate::text_result::prompt_text(
-                            cx,
-                            dark,
-                            "YAML Tag Value",
-                            "",
-                            move |cx, value| {
-                                show_bg(cx, dark, "Append YAML tag in …", move || {
-                                    harrix_rslib::file::apply_func(
-                                        &folder,
-                                        ".md",
-                                        |path| {
-                                            Ok(harrix_rslib::md::append_yaml_tag(
-                                                path, &key, &value,
-                                            )
-                                            .into())
-                                        },
-                                        None,
-                                        None,
-                                        false,
-                                    )
-                                });
-                            },
-                        );
-                    },
-                );
+            pick_notes_folder(cx, &root, dark, move |cx, folder| {
+                ask_yaml_tag(cx, dark, folder);
             });
-            true
         }
-        "OnBeautifyMd" => {
-            beautify::start_beautify(cx, root, dark, false);
-            true
-        }
-        "OnBeautifyMdAndRegenerateGMd" => {
-            beautify::start_beautify(cx, root, dark, true);
-            true
-        }
+        "OnBeautifyMd" => beautify::start_beautify(cx, root, dark, false),
+        "OnBeautifyMdAndRegenerateGMd" => beautify::start_beautify(cx, root, dark, true),
         "OnRegenerateGMd" => {
-            pick_notes_folder(cx, root.clone(), dark, move |cx, folder| {
-                if reject_python_project(cx, dark, &folder) {
+            const TITLE: &str = "Regenerate `.g.md` in …";
+            pick_notes_folder(cx, &root.clone(), dark, move |cx, folder| {
+                if harrix_rslib::py::is_python_project(&folder) {
+                    show_now(cx, dark, TITLE, beautify::python_project_note(&folder));
                     return;
                 }
-                let root = root.clone();
-                show_bg(cx, dark, "Regenerate `.g.md` in …", move || {
+                show_bg(cx, dark, TITLE, move || {
                     beautify::regenerate_g_md(&root, &folder)
                 });
             });
-            true
         }
         "OnCheckMd" => {
-            pick_notes_folder(cx, root, dark, move |cx, folder| {
+            pick_notes_folder(cx, &root, dark, move |cx, folder| {
                 check::prompt_rules(cx, dark, folder);
             });
-            true
         }
         "OnMoveMdIntoNamedFolders" => {
-            show_now(
-                cx,
-                dark,
-                "Move MD into named folders in …",
-                MOVE_INSTRUCTIONS.into(),
-            );
-            pick_notes_folder(cx, root, dark, move |cx, folder| {
-                start_move_named(cx, dark, folder);
-            });
-            true
-        }
-        "OnDownloadAndReplaceImages" => {
-            dialogs::pick_folder(
-                cx,
-                "Select folder with Markdown files",
-                move |cx, folder| {
-                    let Some(folder) = folder else {
-                        return;
-                    };
-                    show_bg(cx, dark, "Download images in …", move || {
-                        download_images(&folder)
-                    });
-                },
-            );
-            true
-        }
-        "OnFixMdWithQuotes" => {
-            show_now(
-                cx,
-                dark,
-                "Fix MD with quotes in …",
-                QUOTES_INSTRUCTIONS.into(),
-            );
-            dialogs::pick_folder(cx, "Select folder with quotes", move |cx, folder| {
-                let Some(folder) = folder else {
-                    return;
-                };
-                show_bg(cx, dark, "Fix MD with quotes in …", move || {
-                    harrix_rslib::file::apply_func(
-                        &folder,
-                        ".md",
-                        |path| {
-                            Ok(harrix_rslib::md::generate_author_book(path)
-                                .unwrap_or_else(|| format!("skipped {}", path.display()))
-                                .into())
-                        },
-                        None,
-                        None,
-                        false,
-                    )
+            show_instructions(cx, dark, MOVE_TITLE, MOVE_INSTRUCTIONS, move |cx| {
+                pick_notes_folder(cx, &root, dark, move |cx, folder| {
+                    start_move_named(cx, dark, folder);
                 });
             });
-            true
+        }
+        "OnDownloadAndReplaceImages" => {
+            let start = start_folder(&root, "path_articles");
+            let prompt = "Select folder with Markdown files";
+            path_picker::pick_folder(cx, prompt, start, move |cx, folder| {
+                show_bg(cx, dark, "Download images in …", move || {
+                    download_images(&folder)
+                });
+            });
+        }
+        "OnFixMdWithQuotes" => {
+            const TITLE: &str = "Fix MD with quotes in …";
+            show_instructions(cx, dark, TITLE, QUOTES_INSTRUCTIONS, move |cx| {
+                let start = start_folder(&root, "path_quotes");
+                let prompt = "Select folder with quotes";
+                path_picker::pick_folder(cx, prompt, start, move |cx, folder| {
+                    show_bg(cx, dark, TITLE, move || fix_quotes(&folder));
+                });
+            });
         }
         "OnGenerateShortNoteTocWithLinks" => {
-            dialogs::pick_file(cx, "Open Markdown file", move |cx, filename| {
-                let Some(filename) = filename else {
-                    return;
-                };
-                show_bg(
-                    cx,
-                    dark,
-                    "Generate a short version with only TOC in …",
-                    move || harrix_rslib::md::generate_short_note_toc_with_links(&filename),
-                );
+            let start = start_folder(&root, "path_articles");
+            pick_markdown_file(cx, start, move |cx, filename| {
+                let title = "Generate a short version with only TOC in …";
+                show_bg(cx, dark, title, move || {
+                    harrix_rslib::md::generate_short_note_toc_with_links(&filename)
+                });
             });
-            true
         }
         "OnGetSetVariablesFromYaml" => {
-            pick_notes_folder(cx, root, dark, move |cx, folder| {
+            pick_notes_folder(cx, &root, dark, move |cx, folder| {
                 show_bg(cx, dark, "Get set variables from YAML in …", move || {
                     yaml_variables(&folder)
                 });
             });
-            true
         }
-        "OnOptimizeImagesInMd" => {
-            optimize::start_optimize_in_md(cx, root, dark);
-            true
-        }
-        "OnOptimizeSelectedImages" => {
-            optimize::start_optimize_selected(cx, root, dark);
-            true
-        }
+        "OnOptimizeImagesInMd" => optimize::start_optimize_in_md(cx, root, dark),
+        "OnOptimizeSelectedImages" => optimize::start_optimize_selected(cx, root, dark),
         "OnSortSections" => {
-            dialogs::pick_file(cx, "Open Markdown file", move |cx, filename| {
-                let Some(filename) = filename else {
-                    return;
-                };
+            let start = start_folder(&root, "path_notes");
+            pick_markdown_file(cx, start, move |cx, filename| {
                 show_bg(cx, dark, "Sort sections in …", move || {
                     let sections = harrix_rslib::md::sort_sections(&filename, false);
                     let dates = harrix_rslib::md::sort_list_by_date(&filename, true);
                     format!("{sections}\n{dates}")
                 });
             });
-            true
         }
-        _ => false,
+        _ => return false,
     }
+    true
 }
 
 const HEADING_DEFAULT: &str = "# Title\n\nText\n\n## Subtitle\n\nText";
 const MOVIES_DEFAULT: &str = "### Song of the Sea: 8.5\n\n- **Original or English title:** Song of the Sea\n- **Date watching:** 2019-10-28\n- **Kinopoisk:** <https://www.kinopoisk.ru/film/714248/>\n- **IMDb:** <https://www.imdb.com/title/tt1865505/>\n- **Review:** A beautiful cartoon that needs to be shown to children.\n\n### Red Turtle: 9\n\n- **Original or English title:** La tortue rouge\n- **Date watching:** 2019-10-12\n- **Kinopoisk:** <https://www.kinopoisk.ru/film/879827/>\n- **IMDb:** <https://www.imdb.com/title/tt3666024/>\n- **Review:** Beautiful meditative cartoon.";
+const MOVE_TITLE: &str = "Move MD into named folders in …";
 const MOVE_INSTRUCTIONS: &str = "Move Markdown notes into same-named subfolders (one note — one folder).\n\nNotes already in the correct layout (e.g. `Python/Python.md`) are left unchanged.\nFlat notes (e.g. `Math/Numbers.md`) are moved to `Math/Numbers/Numbers.md`.\nFiles with the `.g.md` extension are skipped.";
-const QUOTES_INSTRUCTIONS: &str = "Given a file like `C:/test/Name-Surname/Title-of-book.md`, quotes are rewritten as blockquotes with `-- _Name Surname, Title of book_`.";
+const QUOTES_INSTRUCTIONS: &str = r"Given a file like `C:/test/Name-Surname/Title-of-book.md` with content:
 
-fn prompt_new_markdown(cx: &mut App, root: PathBuf, dark: bool) {
-    let (_, choices) = crate::quick_launcher::load_markdown_choices(&root);
-    let items = choices
-        .iter()
-        .map(|choice| ChoiceItem {
-            label: format!("{} {}", choice.icon, choice.title),
-            description: String::new(),
-        })
-        .collect();
-    dialogs::open_choice(
-        cx,
-        dark,
-        "New Markdown…",
-        "Choose which Markdown file to create:",
-        items,
-        move |cx, result| {
-            let DialogResult::Choice(index) = result else {
-                return;
-            };
-            let Some(choice) = choices.get(index) else {
-                return;
-            };
-            crate::markdown_choice::run(
-                cx,
-                root.clone(),
-                dark,
-                choice.title.clone(),
-                choice.ai_screenshot,
-            );
-        },
-    );
-}
+````markdown
+# Title of book
+
+Line 1.
+
+Line 2.
+
+---
+
+Line 3.
+
+Line 4.
+
+-- Modified title of book
+
+````
+
+After processing:
+
+````markdown
+# Title of book
+
+> Line 1.
+>
+> Line 2.
+>
+> -- _Name Surname, Title of book_
+
+---
+
+> Line 3.
+>
+> Line 4.
+>
+> -- _Name Surname, Modified title of book_
+
+````";
 
 fn prompt_heading(cx: &mut App, dark: bool, increase: bool) {
     let title = if increase {
@@ -247,10 +177,7 @@ fn prompt_heading(cx: &mut App, dark: bool, increase: bool) {
     } else {
         "Heading level: Decrease…"
     };
-    crate::text_result::prompt_text(cx, dark, title, HEADING_DEFAULT, move |cx, text| {
-        if text.trim().is_empty() {
-            return;
-        }
+    prompt_markdown(cx, dark, HEADING_DEFAULT, move |cx, text| {
         let out = if increase {
             harrix_rslib::md::increase_heading_level_content(&text)
         } else {
@@ -261,23 +188,80 @@ fn prompt_heading(cx: &mut App, dark: bool, increase: bool) {
 }
 
 fn prompt_movies_books(cx: &mut App, dark: bool) {
-    crate::text_result::prompt_text(
-        cx,
-        dark,
-        "Get a list of movies, books for web…",
-        MOVIES_DEFAULT,
-        move |cx, text| {
-            if text.trim().is_empty() {
-                return;
-            }
-            show_now(
-                cx,
-                dark,
-                "Get a list of movies, books for web…",
-                movies_books_list(&text),
-            );
+    prompt_markdown(cx, dark, MOVIES_DEFAULT, move |cx, text| {
+        let title = "Get a list of movies, books for web…";
+        show_now(cx, dark, title, movies_books_list(&text));
+    });
+}
+
+fn prompt_markdown(
+    cx: &mut App,
+    dark: bool,
+    initial: &str,
+    then: impl FnOnce(&mut App, String) + 'static,
+) {
+    let label = "Input Markdown content";
+    prompt_labeled(cx, dark, "Markdown content", label, initial, then);
+}
+
+fn ask_yaml_tag(cx: &mut App, dark: bool, folder: PathBuf) {
+    let label = "Enter the YAML tag key:";
+    prompt_line(cx, dark, "YAML Tag Key", label, "author", move |cx, key| {
+        let key = key.trim().to_string();
+        if key.is_empty() {
+            return;
+        }
+        let label = "Enter the YAML tag value:";
+        prompt_line(cx, dark, "YAML Tag Value", label, "", move |cx, value| {
+            show_bg(cx, dark, "Append YAML tag in …", move || {
+                let report = harrix_rslib::file::apply_func(
+                    &folder,
+                    ".md",
+                    |path| Ok(harrix_rslib::md::append_yaml_tag(path, &key, &value).into()),
+                    None,
+                    None,
+                    false,
+                );
+                format!(
+                    "🔵 Starting processing for path: {}\n{report}",
+                    folder.display()
+                )
+            });
+        });
+    });
+}
+
+fn pick_markdown_file(
+    cx: &mut App,
+    start: PathBuf,
+    then: impl FnOnce(&mut App, PathBuf) + 'static,
+) {
+    let request = PathRequest {
+        title: "Open Markdown file".into(),
+        start,
+        filters: MARKDOWN_FILTERS,
+        ..Default::default()
+    };
+    path_picker::ask_path(cx, request, move |cx, path| {
+        if let Some(path) = path {
+            then(cx, path);
+        }
+    });
+}
+
+fn fix_quotes(folder: &Path) -> String {
+    harrix_rslib::file::apply_func(
+        folder,
+        ".md",
+        |path| {
+            Ok(harrix_rslib::md::generate_author_book(path)
+                .unwrap_or_else(|| format!("skipped {}", path.display()))
+                .into())
         },
-    );
+        None,
+        None,
+        false,
+    )
 }
 
 fn movies_books_list(content: &str) -> String {
@@ -301,13 +285,15 @@ fn movies_books_list(content: &str) -> String {
 
 fn yaml_variables(folder: &Path) -> String {
     let variables = harrix_rslib::md::get_set_variables_from_yaml(folder);
+    let mut lines = vec![format!("🔵 Processing folder: {}", folder.display())];
     if variables.is_empty() {
-        return "ℹ️ No variables found in YAML frontmatter.".into();
+        lines.push("ℹ️ No variables found in YAML frontmatter.".into());
+        return lines.join("\n");
     }
-    let mut lines = vec![
-        format!("🔵 Processing folder: {}", folder.display()),
-        format!("\n✅ Found {} unique variable(s):\n", variables.len()),
-    ];
+    lines.push(format!(
+        "\n✅ Found {} unique variable(s):\n",
+        variables.len()
+    ));
     for variable in variables {
         lines.push(format!("  - {variable}"));
     }
@@ -318,18 +304,31 @@ fn download_images(folder: &Path) -> String {
     let mut files = Vec::new();
     rglob_md(folder, true, &mut files);
     files.sort();
-    let mut lines = Vec::new();
+    if files.is_empty() {
+        return format!("❌ No Markdown files in {}", folder.display());
+    }
+    let mut messages = Vec::new();
     for path in files {
-        match std::panic::catch_unwind(|| harrix_rslib::md::download_and_replace_images(&path)) {
-            Ok(msg) => lines.push(format!("{}: {msg}", path.display())),
-            Err(_) => lines.push(format!("❌ {}", path.display())),
+        if crate::job_cancel::cancelled() {
+            break;
         }
+        messages.push(harrix_rslib::md::download_and_replace_images(&path));
     }
-    if lines.is_empty() {
-        format!("No Markdown files in {}", folder.display())
-    } else {
-        lines.join("\n")
+    summarize_changes(messages, "File is not changed.")
+}
+
+/// Keep messages about changes and count the files that stay the same.
+fn summarize_changes(messages: Vec<String>, unchanged: &str) -> String {
+    let total = messages.len();
+    let mut lines: Vec<String> = messages
+        .into_iter()
+        .filter(|message| message != unchanged)
+        .collect();
+    let same = total - lines.len();
+    if same > 0 {
+        lines.push(format!("ℹ️ {same} file(s) not changed."));
     }
+    lines.join("\n")
 }
 
 struct MovePlan {
@@ -343,7 +342,6 @@ struct MovePlan {
 }
 
 fn start_move_named(cx: &mut App, dark: bool, folder: PathBuf) {
-    let folder = folder.canonicalize().unwrap_or(folder);
     let (to_move, conflicts, already_ok, g_md) = scan_named_moves(&folder);
     let plan = MovePlan {
         folder,
@@ -412,24 +410,21 @@ fn ask_next_conflict(cx: &mut App, dark: bool, plan: MovePlan) {
         target.display(),
         source.display()
     );
-    dialogs::open_yes_no(
+    let buttons = dialog_parts::YES_NO;
+    dialog_parts::open_question(
         cx,
         dark,
         "File already exists",
         &message,
-        move |cx, result| {
-            let mut plan = plan;
-            match result {
-                DialogResult::Yes => plan.moves.push((source, target, true)),
-                _ => {
-                    plan.skipped_conflicts += 1;
-                    let rel = source
-                        .strip_prefix(&plan.folder)
-                        .unwrap_or(&source)
-                        .display()
-                        .to_string();
-                    plan.lines.push(format!("⏭️ Skipped (conflict): {rel}"));
-                }
+        buttons,
+        move |cx, yes| {
+            if yes {
+                plan.moves.push((source, target, true));
+            } else {
+                plan.skipped_conflicts += 1;
+                let rel = source.strip_prefix(&plan.folder).unwrap_or(&source);
+                plan.lines
+                    .push(format!("⏭️ Skipped (conflict): {}", rel.display()));
             }
             ask_next_conflict(cx, dark, plan);
         },
@@ -445,20 +440,15 @@ fn finish_move_named(cx: &mut App, dark: bool, plan: MovePlan) {
     if plan.skipped_conflicts > 0 {
         header.push(format!("🔢 Skipped conflicts: {}", plan.skipped_conflicts));
     }
-    header.extend(plan.lines.clone());
+    header.extend(plan.lines);
     if plan.moves.is_empty() {
         header.push("✅ Nothing to move.".into());
-        show_now(
-            cx,
-            dark,
-            "Move MD into named folders in …",
-            header.join("\n"),
-        );
+        show_now(cx, dark, MOVE_TITLE, header.join("\n"));
         return;
     }
     header.push(format!("🔢 To move: {}", plan.moves.len()));
     let prefix = header.join("\n");
-    show_bg(cx, dark, "Move MD into named folders in …", move || {
+    show_bg(cx, dark, MOVE_TITLE, move || {
         let mut lines = vec![prefix];
         let mut moved = 0usize;
         let mut errors = 0usize;
@@ -476,10 +466,13 @@ fn finish_move_named(cx: &mut App, dark: bool, plan: MovePlan) {
             if let Some(parent) = target.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            if overwrite && target.exists() {
-                let _ = std::fs::remove_file(&target);
-            }
-            match std::fs::rename(&source, &target) {
+            // `rename` replaces the old note, so it must be allowed explicitly.
+            let result = if target.exists() && !overwrite {
+                Err(std::io::Error::other("the target already exists"))
+            } else {
+                std::fs::rename(&source, &target)
+            };
+            match result {
                 Ok(()) => {
                     lines.push(format!("✅ Moved: {rel_source} → {rel_target}"));
                     moved += 1;
@@ -503,116 +496,25 @@ fn finish_move_named(cx: &mut App, dark: bool, plan: MovePlan) {
     });
 }
 
-pub(crate) fn pick_notes_folder(
+/// Choose a folder from `paths_notes`, or any other one that starts in `path_notes`.
+fn pick_notes_folder(
     cx: &mut App,
-    root: PathBuf,
+    root: &Path,
     dark: bool,
     then: impl FnOnce(&mut App, PathBuf) + 'static,
 ) {
-    let folders = cfg_list(&root, "paths_notes");
-    if folders.is_empty() {
-        dialogs::pick_folder(cx, "Select folder", move |cx, path| {
-            if let Some(path) = path {
-                then(cx, path);
-            }
-        });
-        return;
-    }
-    let mut items = vec![ChoiceItem {
-        label: "📁 Select folder …".into(),
-        description: String::new(),
-    }];
-    items.extend(folders.iter().map(|folder| ChoiceItem {
-        label: format!("📁 {folder}"),
-        description: String::new(),
-    }));
-    dialogs::open_choice(
-        cx,
-        dark,
-        "Folders",
-        "📁 Select folder …",
-        items,
-        move |cx, result| {
-            let DialogResult::Choice(index) = result else {
-                return;
-            };
-            if index == 0 {
-                dialogs::pick_folder(cx, "Select folder", move |cx, path| {
-                    if let Some(path) = path {
-                        then(cx, path);
-                    }
-                });
-                return;
-            }
-            if let Some(folder) = folders.get(index - 1) {
-                then(cx, PathBuf::from(folder));
-            }
-        },
-    );
+    let folders = cfg_list(root, "paths_notes");
+    let start = start_folder(root, "path_notes");
+    pick_listed_folder(cx, dark, folders, start, then);
 }
 
-pub(crate) fn reject_python_project(cx: &mut App, dark: bool, folder: &Path) -> bool {
-    if !harrix_rslib::py::is_python_project(folder) {
-        return false;
-    }
-    show_now(
-        cx,
-        dark,
-        "Markdown",
-        format!(
-            "❌ {} is a Python project (has pyproject.toml). Use `hsk py ruff-sort-docs` instead.",
-            folder.display()
-        ),
-    );
-    true
-}
-
-pub(crate) fn load_config(root: &Path) -> Value {
-    crate::config::load_app_config(root).unwrap_or(Value::Null)
-}
-
-pub(crate) fn cfg_list(root: &Path, key: &str) -> Vec<String> {
-    load_config(root)
-        .get(key)
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(ToOwned::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-pub(crate) fn cfg_i64(root: &Path, key: &str, default: i64) -> i64 {
-    load_config(root)
-        .get(key)
-        .and_then(Value::as_i64)
-        .filter(|n| *n > 0)
-        .unwrap_or(default)
-}
-
-pub(crate) fn show_now(cx: &mut App, dark: bool, title: &str, text: String) {
-    crate::text_result::show_text(cx, dark, title, &text);
-}
-
-pub(crate) fn show_bg(
-    cx: &mut App,
-    dark: bool,
-    title: &str,
-    job: impl FnOnce() -> String + Send + 'static,
-) {
-    crate::bg_jobs::show_text_bg(cx, dark, title, job);
-}
-
-pub(crate) fn is_g_md(path: &Path) -> bool {
+fn is_g_md(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.ends_with(".g.md"))
 }
 
-pub(crate) fn rglob_md(folder: &Path, include_g_md: bool, out: &mut Vec<PathBuf>) {
+fn rglob_md(folder: &Path, include_g_md: bool, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
     };
@@ -629,5 +531,29 @@ pub(crate) fn rglob_md(folder: &Path, include_g_md: bool, out: &mut Vec<PathBuf>
         {
             out.push(path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{movies_books_list, summarize_changes};
+    use core::prelude::v1::test;
+
+    #[test]
+    fn movies_list_counts_headings() {
+        assert_eq!(
+            movies_books_list("### A: 8\n\ntext\n\n### B: 9"),
+            "- A: 8\n- B: 9\n\nCount: 2"
+        );
+        assert_eq!(movies_books_list("## A\n"), "- A\n\nCount: 1");
+    }
+
+    #[test]
+    fn unchanged_files_become_one_line() {
+        let messages = vec!["same".to_string(), "✅ a".into(), "same".into()];
+        assert_eq!(
+            summarize_changes(messages, "same"),
+            "✅ a\nℹ️ 2 file(s) not changed."
+        );
     }
 }

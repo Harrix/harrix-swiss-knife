@@ -281,7 +281,9 @@ impl QuestionView {
                 )
                 .child(
                     h_flex()
+                        .w_full()
                         .flex_shrink_0()
+                        .justify_end()
                         .gap_2()
                         .when(question, |el| {
                             el.child(
@@ -439,7 +441,9 @@ pub(crate) fn finish<T>(tx: &Sender<T>, result: T, window: &mut Window) {
 /// Cancel and OK. OK sends `accept`; Cancel only closes the window.
 pub(crate) fn footer<T: Clone + 'static>(tx: Sender<T>, accept: T) -> impl IntoElement {
     h_flex()
+        .w_full()
         .flex_shrink_0()
+        .justify_end()
         .gap_2()
         .child(
             Button::new("dialog-cancel")

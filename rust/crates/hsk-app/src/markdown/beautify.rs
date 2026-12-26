@@ -6,16 +6,18 @@ use gpui_kit::*;
 
 use crate::dev::dialogs::{self, CheckItem, DialogResult};
 
-use super::{cfg_list, pick_notes_folder, show_bg, show_now};
+use crate::files::{cfg_list, show_bg, show_now, start_folder};
+use crate::icons_catalog::plain_path;
+
+use super::pick_notes_folder;
 
 pub fn start_beautify(cx: &mut App, root: PathBuf, dark: bool, with_g: bool) {
     if with_g {
         let folders = configured_regenerate_folders(&root);
         if folders.is_empty() {
-            dialogs::pick_folder(cx, "Select note folder", move |cx, folder| {
-                let Some(folder) = folder else {
-                    return;
-                };
+            let start = start_folder(&root, "path_notes");
+            let prompt = "Select note folder";
+            crate::path_picker::pick_folder(cx, prompt, start, move |cx, folder| {
                 run_selected(cx, root, dark, vec![folder], true);
             });
             return;
@@ -42,9 +44,17 @@ pub fn start_beautify(cx: &mut App, root: PathBuf, dark: bool, with_g: bool) {
         );
         return;
     }
-    pick_notes_folder(cx, root.clone(), dark, move |cx, folder| {
+    pick_notes_folder(cx, &root.clone(), dark, move |cx, folder| {
         run_selected(cx, root, dark, vec![folder], false);
     });
+}
+
+/// Why a Python project is not processed as notes.
+pub fn python_project_note(folder: &Path) -> String {
+    format!(
+        "❌ {} is a Python project (has pyproject.toml). Use `hsk py ruff-sort-docs` instead.",
+        folder.display()
+    )
 }
 
 fn prompt_folder_checks(
@@ -78,23 +88,20 @@ fn prompt_folder_checks(
 }
 
 fn run_selected(cx: &mut App, root: PathBuf, dark: bool, selected: Vec<PathBuf>, with_g: bool) {
+    let title = if with_g {
+        "Beautify MD and regenerate `.g.md` in …"
+    } else {
+        "Beautify MD in …"
+    };
     if selected.is_empty() {
-        show_now(
-            cx,
-            dark,
-            "Beautify MD",
-            "❌ No note folders selected.".into(),
-        );
+        show_now(cx, dark, title, "❌ No note folders selected.".into());
         return;
     }
     let mut kept = Vec::new();
     let mut notes = Vec::new();
     for path in selected {
         if harrix_rslib::py::is_python_project(&path) {
-            notes.push(format!(
-                "❌ {} is a Python project (has pyproject.toml). Use `hsk py ruff-sort-docs` instead.",
-                path.display()
-            ));
+            notes.push(python_project_note(&path));
             continue;
         }
         if !path.is_dir() {
@@ -105,15 +112,10 @@ fn run_selected(cx: &mut App, root: PathBuf, dark: bool, selected: Vec<PathBuf>,
     }
     if kept.is_empty() {
         notes.push("❌ No note folders to beautify.".into());
-        show_now(cx, dark, "Beautify MD", notes.join("\n"));
+        show_now(cx, dark, title, notes.join("\n"));
         return;
     }
     let prefix = notes.join("\n");
-    let title = if with_g {
-        "Beautify MD and regenerate `.g.md` in …"
-    } else {
-        "Beautify MD in …"
-    };
     show_bg(cx, dark, title, move || {
         let mut lines = Vec::new();
         if !prefix.is_empty() {
@@ -121,6 +123,9 @@ fn run_selected(cx: &mut App, root: PathBuf, dark: bool, selected: Vec<PathBuf>,
         }
         let total = kept.len();
         for (index, folder) in kept.iter().enumerate() {
+            if crate::job_cancel::cancelled() {
+                break;
+            }
             lines.push(format!(
                 "🔵 Starting processing for path ({}/{total}): {}",
                 index + 1,
@@ -143,6 +148,7 @@ fn configured_regenerate_folders(root: &Path) -> Vec<PathBuf> {
     let exclude = cfg_list(root, "paths_notes_beautify_md_only")
         .into_iter()
         .filter_map(|entry| PathBuf::from(entry).canonicalize().ok())
+        .map(|path| plain_path(&path))
         .collect::<Vec<_>>();
     existing_note_folders(root, "paths_notes", &exclude)
 }
@@ -152,7 +158,7 @@ fn existing_note_folders(root: &Path, key: &str, exclude: &[PathBuf]) -> Vec<Pat
     let mut seen = Vec::new();
     for entry in cfg_list(root, key) {
         let path = PathBuf::from(&entry);
-        let Ok(resolved) = path.canonicalize() else {
+        let Ok(resolved) = path.canonicalize().map(|path| plain_path(&path)) else {
             continue;
         };
         if exclude.iter().any(|item| item == &resolved) {
@@ -287,18 +293,22 @@ fn format_g_md_files(folder: &Path) -> String {
 }
 
 fn generate_summaries_under(root: &Path, folder: &Path) -> String {
-    let folder_resolved = folder
-        .canonicalize()
-        .unwrap_or_else(|_| folder.to_path_buf());
+    let folder_resolved = resolve(folder);
     let mut lines = Vec::new();
     for entry in cfg_list(root, "paths_notes_for_summaries") {
-        let path = PathBuf::from(&entry);
-        let resolved = path.canonicalize().unwrap_or(path);
+        let resolved = resolve(Path::new(&entry));
         if resolved.starts_with(&folder_resolved) {
             lines.push(harrix_rslib::md::generate_summaries(&resolved));
         }
     }
     lines.join("\n")
+}
+
+/// Full path without the `\\?\` prefix that `canonicalize` adds on Windows.
+fn resolve(path: &Path) -> PathBuf {
+    path.canonicalize()
+        .map(|path| plain_path(&path))
+        .unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn apply_skip(

@@ -321,7 +321,7 @@ pub(crate) fn start_folder(root: &Path, key: &str) -> PathBuf {
 }
 
 /// Console program without a console window.
-fn hidden_command(program: &str) -> Command {
+pub(crate) fn hidden_command(program: &str) -> Command {
     #[allow(unused_mut)]
     let mut command = Command::new(program);
     #[cfg(windows)]

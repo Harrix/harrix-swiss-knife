@@ -42,7 +42,7 @@ pub struct MarkdownChoice {
 }
 
 #[derive(Clone, Copy)]
-struct Palette {
+pub(crate) struct Palette {
     window_bg: Hsla,
     titlebar_bg: Hsla,
     tile_bg: Hsla,
@@ -55,7 +55,7 @@ struct Palette {
 }
 
 impl Palette {
-    fn from_dark(dark: bool) -> Self {
+    pub(crate) fn from_dark(dark: bool) -> Self {
         if dark {
             Self {
                 window_bg: hexa(0x20_20_20, 0.92),
@@ -231,13 +231,7 @@ impl LauncherView {
     }
 
     fn emoji_icon(&self, icon: &str) -> AnyElement {
-        if let Some(raster) = self.emoji_icons.get(icon) {
-            return img(raster.clone())
-                .size(px(ICON_PX))
-                .object_fit(ObjectFit::Contain)
-                .into_any_element();
-        }
-        emoji_fallback(icon)
+        emoji_icon(&self.emoji_icons, icon)
     }
 
     fn palette(&self) -> Palette {
@@ -299,7 +293,7 @@ impl LauncherView {
         else {
             return;
         };
-        crate::markdown_choice::run(cx, root, self.dark, title.to_string(), ai_screenshot);
+        crate::markdown::new_note::run(cx, root, self.dark, title.to_string(), ai_screenshot);
     }
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -360,42 +354,42 @@ impl LauncherView {
                     )),
             )
     }
+}
 
-    fn tile(
-        &self,
-        id: impl Into<ElementId>,
-        icon: AnyElement,
-        title: String,
-        selected: bool,
-        p: &Palette,
-        tile_w: f32,
-    ) -> Stateful<crate::identity_menu::IdentityDiv> {
-        v_flex()
-            .id(id)
-            .w(px(tile_w))
-            .h(px(TILE_H))
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .px_2()
-            .rounded_lg()
-            .border_1()
-            .border_color(if selected { p.accent } else { p.border })
-            .bg(if selected { p.selection } else { p.tile_bg })
-            .cursor_pointer()
-            .hover(|el| el.bg(p.tile_hover))
-            .tooltip(crate::tooltip::hover(title.clone()))
-            .child(icon)
-            .child(
-                div()
-                    .w_full()
-                    .text_xs()
-                    .text_center()
-                    .text_color(p.text)
-                    .child(title),
-            )
-    }
+/// Card of the launcher and of the New Markdown window.
+pub(crate) fn tile(
+    id: impl Into<ElementId>,
+    icon: AnyElement,
+    title: String,
+    selected: bool,
+    p: &Palette,
+    tile_w: f32,
+) -> Stateful<crate::identity_menu::IdentityDiv> {
+    v_flex()
+        .id(id)
+        .w(px(tile_w))
+        .h(px(TILE_H))
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .px_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(if selected { p.accent } else { p.border })
+        .bg(if selected { p.selection } else { p.tile_bg })
+        .cursor_pointer()
+        .hover(|el| el.bg(p.tile_hover))
+        .tooltip(crate::tooltip::hover(title.clone()))
+        .child(icon)
+        .child(
+            div()
+                .w_full()
+                .text_xs()
+                .text_center()
+                .text_color(p.text)
+                .child(title),
+        )
 }
 
 impl Render for LauncherView {
@@ -423,7 +417,7 @@ impl LauncherView {
             let menu_title = title.clone();
             let menu_id = id.clone();
             actions = actions.child(
-                self.tile(
+                tile(
                     SharedString::from(format!("ql-action-{id}")),
                     icon,
                     title,
@@ -470,7 +464,7 @@ impl LauncherView {
                     div()
                         .relative()
                         .child(
-                            self.tile(
+                            tile(
                                 SharedString::from(format!("ql-md-{index}")),
                                 self.emoji_icon(&choice.icon),
                                 choice.title.clone(),
@@ -478,49 +472,35 @@ impl LauncherView {
                                 &p,
                                 tile_w,
                             )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.selected = this.actions.len() + index;
-                                    this.run_markdown(&title, false, cx);
-                                },
-                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.selected = this.actions.len() + index;
+                                this.run_markdown(&title, false, cx);
+                            }))
                             .context_menu({
                                 let title = choice.title.clone();
                                 move |menu, _, menu_cx| {
-                                    crate::app_menu::set_menu_dark(Theme::global(menu_cx).is_dark());
+                                    crate::app_menu::set_menu_dark(
+                                        Theme::global(menu_cx).is_dark(),
+                                    );
                                     let title = title.clone();
-                                    menu.item(PopupMenuItem::new(format!("Copy title: {title}")).on_click(
-                                        move |_, _, cx| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                title.clone(),
-                                            ));
-                                        },
-                                    ))
+                                    menu.item(
+                                        PopupMenuItem::new(format!("Copy title: {title}"))
+                                            .on_click(move |_, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    title.clone(),
+                                                ));
+                                            }),
+                                    )
                                 }
                             }),
                         )
                         .when(show_ai, |el| {
-                            el.child(
-                                div()
-                                    .absolute()
-                                    .top(px(6.))
-                                    .right(px(6.))
-                                    .occlude()
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation();
-                                    })
-                                    .child(
-                                        Button::new(("ql-ai", index))
-                                            .ghost()
-                                            .icon(LucideIcon::Camera)
-                                            .tooltip(
-                                                "Fill with AI from screenshot: capture region, send to BotHub, then open the filled form",
-                                            )
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.run_markdown(&ai_title, true, cx);
-                                            })),
-                                    ),
-                            )
+                            el.child(ai_screenshot_button(
+                                ("ql-ai", index),
+                                cx.listener(move |this, _, _, cx| {
+                                    this.run_markdown(&ai_title, true, cx);
+                                }),
+                            ))
                         }),
                 );
             }
@@ -637,6 +617,39 @@ impl LauncherView {
     }
 }
 
+/// Rendered emojis by their text.
+pub(crate) type EmojiIcons = HashMap<String, Arc<RenderImage>>;
+
+pub(crate) fn emoji_icon(icons: &EmojiIcons, icon: &str) -> AnyElement {
+    if let Some(raster) = icons.get(icon) {
+        return img(raster.clone())
+            .size(px(ICON_PX))
+            .object_fit(ObjectFit::Contain)
+            .into_any_element();
+    }
+    emoji_fallback(icon)
+}
+
+/// Camera button in the corner of a template card.
+pub(crate) fn ai_screenshot_button(
+    id: impl Into<ElementId>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .absolute()
+        .top(px(6.))
+        .right(px(6.))
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            Button::new(id)
+                .ghost()
+                .icon(LucideIcon::Camera)
+                .tooltip("Fill with AI from screenshot: capture region, send to BotHub, then open the filled form")
+                .on_click(on_click),
+        )
+}
+
 fn emoji_fallback(icon: &str) -> AnyElement {
     div()
         .size(px(ICON_PX))
@@ -648,10 +661,10 @@ fn emoji_fallback(icon: &str) -> AnyElement {
         .into_any_element()
 }
 
-fn raster_emoji_icons(
+pub(crate) fn raster_emoji_icons(
     actions: &[CatalogItem],
     markdown: &[MarkdownChoice],
-) -> HashMap<String, Arc<RenderImage>> {
+) -> EmojiIcons {
     let mut icons = HashMap::new();
     let mut remember = |emoji: &str| {
         if emoji.is_empty() || icons.contains_key(emoji) {
@@ -713,7 +726,12 @@ fn rgba_to_render_image(w: u32, h: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderI
 /// Column count and tile width that fill the pane, matching Python
 /// `resolve_uniform_item_width` (base 140, gap 8, min scale 0.82).
 fn grid_metrics(window_width: f32) -> (usize, f32) {
-    let available = (window_width - CONTENT_PAD_X - SCROLL_GUTTER).max(1.0);
+    fit_columns(window_width - CONTENT_PAD_X - SCROLL_GUTTER)
+}
+
+/// Same for a pane whose inner width is known.
+pub(crate) fn fit_columns(available: f32) -> (usize, f32) {
+    let available = available.max(1.0);
     let mut columns = (((available + GRID_GAP) / (TILE_W + GRID_GAP)).floor() as usize).max(1);
     let extra = columns + 1;
     let width_for_extra = (available - (extra as f32 - 1.0) * GRID_GAP) / extra as f32;

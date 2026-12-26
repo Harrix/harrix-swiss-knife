@@ -310,7 +310,9 @@ impl ExtensionsView {
                 .child(list_frame(list, dark, cx).flex_1())
                 .child(
                     h_flex()
+                        .w_full()
                         .flex_shrink_0()
+                        .justify_end()
                         .gap_2()
                         .child(
                             Button::new("extensions-cancel")

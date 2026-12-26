@@ -12,9 +12,6 @@ use std::time::{Duration, Instant};
 const TOOL_TIMEOUT: Duration = Duration::from_secs(600);
 const TOOL_EXTENSIONS: [&str; 3] = [".gif", ".mp4", ".avif"];
 const RASTER_EXTENSIONS: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
-const OUTPUT_EXTENSION_ORDER: [&str; 8] = [
-    ".avif", ".png", ".svg", ".jpg", ".jpeg", ".webp", ".gif", ".mp4",
-];
 const PALETTE_COLORS: usize = 256;
 const FLAT_GRAPHIC_MAX_UNIQUE_COLORS: usize = 2048;
 const FLAT_GRAPHIC_MIN_DOMINANT_SHARE: f64 = 0.5;
@@ -42,28 +39,22 @@ impl Default for OptimizeOptions {
     }
 }
 
-struct SizeStats {
+/// Sizes of the images before and after a run.
+#[derive(Default)]
+pub(crate) struct SizeStats {
     before_bytes: i64,
     after_bytes: i64,
-    count: usize,
+    pub count: usize,
 }
 
 impl SizeStats {
-    fn new() -> Self {
-        Self {
-            before_bytes: 0,
-            after_bytes: 0,
-            count: 0,
-        }
-    }
-
-    fn add(&mut self, before: i64, after: i64) {
+    pub fn add(&mut self, before: i64, after: i64) {
         self.before_bytes += before;
         self.after_bytes += after;
         self.count += 1;
     }
 
-    fn format_summary(&self) -> String {
+    pub fn format_summary(&self) -> String {
         if self.count == 0 {
             return "📊 No images optimized for size summary.".into();
         }
@@ -112,7 +103,7 @@ fn optimize_folder(
 ) -> (String, Vec<(PathBuf, PathBuf)>) {
     let mut lines = Vec::new();
     let mut outputs = Vec::new();
-    let mut stats = SizeStats::new();
+    let mut stats = SizeStats::default();
     if options.clear_output {
         if output_folder.exists() {
             clear_dir_contents(output_folder);
@@ -227,7 +218,7 @@ fn replace_originals(folder: &Path, outputs: &[(PathBuf, PathBuf)]) -> Vec<Strin
 }
 
 /// Whether two files of one folder are the same file on Windows (`A.PNG` = `a.png`).
-fn same_name(left: &Path, right: &Path) -> bool {
+pub(crate) fn same_name(left: &Path, right: &Path) -> bool {
     file_name(left).to_lowercase() == file_name(right).to_lowercase()
 }
 
@@ -312,7 +303,10 @@ pub fn optimize_clipboard_png(
     ))
 }
 
-fn optimize_image_file(
+/// Write the optimized version of one image into `output_folder`.
+///
+/// Returns the report line and the new file, or `None` for other files.
+pub(crate) fn optimize_image_file(
     source: &Path,
     output_folder: &Path,
     project_root: &Path,
@@ -687,16 +681,6 @@ fn is_flat_graphic(image: &DynamicImage) -> bool {
     }
     let dominant = colors.values().copied().max().unwrap_or(0);
     (dominant as f64) / (total_pixels as f64) >= FLAT_GRAPHIC_MIN_DOMINANT_SHARE
-}
-
-pub(crate) fn find_optimized_output(output_folder: &Path, stem: &str) -> Option<PathBuf> {
-    for ext in OUTPUT_EXTENSION_ORDER {
-        let candidate = output_folder.join(format!("{stem}{ext}"));
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
 }
 
 pub(crate) fn is_canvas_numbered_image(path: &Path) -> bool {

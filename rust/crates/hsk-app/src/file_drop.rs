@@ -8,11 +8,12 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::theme::Theme;
 
 use crate::dialog_parts::{
-    dialog_shell, finish, list_frame, main_text, muted_text, open_dialog, primary_ok_with,
+    dialog_shell, finish, list_frame, main_text, muted_text, open_dialog_with, primary_ok_with,
     scroll_list, wait_result, DialogKey,
 };
 use crate::identity_menu::{div, h_flex, v_flex};
 use crate::path_picker::{self, Filters, PathRequest};
+use crate::size_limit::SizeLimit;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -24,9 +25,13 @@ struct FileDropView {
     start: PathBuf,
     filters: Filters,
     files: Vec<PathBuf>,
+    /// Row with the largest image side, only for images.
+    limit: Option<SizeLimit>,
     focus: FocusHandle,
-    tx: Sender<Vec<PathBuf>>,
+    tx: Sender<Dropped>,
 }
+
+type Dropped = (Vec<PathBuf>, Option<i32>);
 
 impl Render for FileDropView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -42,8 +47,8 @@ impl FileDropView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let dark = Theme::global(cx).is_dark();
-        let on_key = cx.listener(|this, key: &DialogKey, window, _| match key {
-            DialogKey::Accept => this.accept(window),
+        let on_key = cx.listener(|this, key: &DialogKey, window, cx| match key {
+            DialogKey::Accept => this.accept(window, cx),
             DialogKey::Cancel => window.remove_window(),
             DialogKey::Move(_) => {}
         });
@@ -57,6 +62,16 @@ impl FileDropView {
                     .child(file.display().to_string()),
             );
         }
+        let toggle = cx.listener(|this, checked: &bool, _, cx| {
+            if let Some(limit) = this.limit.as_mut() {
+                limit.enabled = *checked;
+            }
+            cx.notify();
+        });
+        let limit = self
+            .limit
+            .as_ref()
+            .map(|limit| limit.row("Resize images (max size, px)", toggle, cx));
         dialog_shell(
             &self.title,
             v_flex()
@@ -103,6 +118,7 @@ impl FileDropView {
                 .when(!self.files.is_empty(), |el| {
                     el.child(list_frame(list, dark, cx).max_h(px(FILES_HEIGHT)))
                 })
+                .children(limit)
                 .child(
                     h_flex()
                         .flex_shrink_0()
@@ -132,7 +148,7 @@ impl FileDropView {
                         )
                         .child(primary_ok_with(
                             "OK",
-                            cx.listener(|this, _: &ClickEvent, window, _| this.accept(window)),
+                            cx.listener(|this, _: &ClickEvent, window, cx| this.accept(window, cx)),
                         )),
                 ),
             640.,
@@ -143,8 +159,13 @@ impl FileDropView {
         )
     }
 
-    fn accept(&mut self, window: &mut Window) {
-        finish(&self.tx, std::mem::take(&mut self.files), window);
+    fn accept(&mut self, window: &mut Window, cx: &App) {
+        let max_size = self.limit.as_ref().and_then(|limit| limit.max_size(cx));
+        finish(
+            &self.tx,
+            (std::mem::take(&mut self.files), max_size),
+            window,
+        );
     }
 
     fn add(&mut self, paths: Vec<PathBuf>) {
@@ -187,19 +208,49 @@ pub fn open(
     filters: Filters,
     then: impl FnOnce(&mut App, Vec<PathBuf>) + 'static,
 ) {
+    open_window(cx, dark, title, start, filters, None, |cx, files, _| {
+        then(cx, files);
+    });
+}
+
+/// Same for images, with a row for the largest side. The row is off at first.
+pub fn open_with_limit(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    start: PathBuf,
+    filters: Filters,
+    default_size: i64,
+    then: impl FnOnce(&mut App, Vec<PathBuf>, Option<i32>) + 'static,
+) {
+    open_window(cx, dark, title, start, filters, Some(default_size), then);
+}
+
+fn open_window(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    start: PathBuf,
+    filters: Filters,
+    default_size: Option<i64>,
+    then: impl FnOnce(&mut App, Vec<PathBuf>, Option<i32>) + 'static,
+) {
     let (tx, rx) = std::sync::mpsc::channel();
     let view_title = title.to_string();
-    open_dialog(cx, dark, title, 720., 300., move |focus| FileDropView {
-        title: view_title,
-        start,
-        filters,
-        files: Vec::new(),
-        focus,
-        tx,
+    open_dialog_with(cx, dark, title, 720., 300., move |focus, window, cx| {
+        FileDropView {
+            title: view_title,
+            start,
+            filters,
+            files: Vec::new(),
+            limit: default_size.map(|size| SizeLimit::new(false, size, window, cx)),
+            focus,
+            tx,
+        }
     });
-    wait_result(cx, rx, |cx, files: Option<Vec<PathBuf>>| {
-        if let Some(files) = files.filter(|files| !files.is_empty()) {
-            then(cx, files);
+    wait_result(cx, rx, |cx, answer: Option<Dropped>| {
+        if let Some((files, max_size)) = answer.filter(|(files, _)| !files.is_empty()) {
+            then(cx, files, max_size);
         }
     });
 }

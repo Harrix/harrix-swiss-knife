@@ -340,7 +340,11 @@ fn process_speech(
     .detach();
 }
 
-fn transcribe_then_fix(root: &Path, audio_path: &Path, mime_type: &str) -> Result<String, String> {
+pub(crate) fn transcribe_then_fix(
+    root: &Path,
+    audio_path: &Path,
+    mime_type: &str,
+) -> Result<String, String> {
     let bytes = std::fs::read(audio_path).map_err(|err| err.to_string())?;
     let mime = if mime_type.trim().is_empty() {
         let suffix = audio_path
@@ -630,7 +634,7 @@ fn translate_speech_text(cx: &mut App, root: PathBuf, dark: bool, original: Stri
     .detach();
 }
 
-fn complete_text(root: &Path, key: &str, text: &str) -> Result<String, String> {
+pub(crate) fn complete_text(root: &Path, key: &str, text: &str) -> Result<String, String> {
     let prompt =
         crate::ai::build_prompt(root, key, &[("TEXT", text)]).map_err(|err| err.to_string())?;
     crate::ai::ask(root, &prompt, &[], None).map_err(|err| format!("{err:#}"))
