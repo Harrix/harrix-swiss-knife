@@ -99,6 +99,20 @@ impl ChartMetric {
         }
     }
 
+    fn chart_title(self) -> &'static str {
+        match self {
+            Self::Calories => "Calories Consumed",
+            Self::FoodWeight => "Food Weight Consumed (excluding drinks)",
+            Self::Drinks => "Drinks Consumed",
+            Self::Protein => "Protein",
+            Self::Fat => "Fat",
+            Self::Carb => "Carbohydrates",
+            Self::Heatmap => "Calories heatmap",
+            Self::CompareLast => "Compare last months",
+            Self::CompareSame => "Compare same months",
+        }
+    }
+
     fn unit(self) -> &'static str {
         match self {
             Self::Calories | Self::Heatmap | Self::CompareLast | Self::CompareSame => "kcal",
@@ -274,6 +288,7 @@ pub(crate) struct FoodView {
     yesterday_drinks: i64,
     chart_metric: ChartMetric,
     stats_period_kind: usize,
+    stats_label_kind: usize,
     name_input: Entity<InputState>,
     weight_input: Entity<InputState>,
     kcal_input: Entity<InputState>,
@@ -286,6 +301,7 @@ pub(crate) struct FoodView {
     stats_from: Entity<InputState>,
     stats_to: Entity<InputState>,
     stats_period: Entity<SelectState<SearchableVec<String>>>,
+    stats_labels: Entity<SelectState<SearchableVec<String>>>,
     portion_weight: Entity<InputState>,
     portion_kcal: Entity<InputState>,
     portion_open: bool,
@@ -413,6 +429,18 @@ impl FoodView {
                 cx,
             )
         });
+        let stats_labels = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(vec![
+                    "Auto".to_string(),
+                    "All".to_string(),
+                    "Off".to_string(),
+                ]),
+                Some(IndexPath::new(0)),
+                window,
+                cx,
+            )
+        });
 
         cx.subscribe_in(&name_input, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::Change) {
@@ -512,6 +540,7 @@ impl FoodView {
             yesterday_drinks: 0,
             chart_metric: ChartMetric::Calories,
             stats_period_kind: 0,
+            stats_label_kind: 0,
             name_input,
             weight_input,
             kcal_input,
@@ -524,6 +553,7 @@ impl FoodView {
             stats_from,
             stats_to,
             stats_period,
+            stats_labels,
             portion_weight,
             portion_kcal,
             portion_open: false,
@@ -541,18 +571,20 @@ impl FoodView {
             form_w: crate::splitter::load_sizes(
                 &project_root,
                 "food_log_splitter_sizes_v1",
-                &[320., 280., 968.],
-            )[0],
+                &[420., 280., 968.],
+            )[0]
+            .max(420.),
             items_w: crate::splitter::load_sizes(
                 &project_root,
                 "food_log_splitter_sizes_v1",
-                &[320., 280., 968.],
+                &[420., 280., 968.],
             )[1],
             stats_w: crate::splitter::load_sizes(
                 &project_root,
                 "food_stats_splitter_sizes_v1",
-                &[480., 1088.],
-            )[0],
+                &[640., 928.],
+            )[0]
+            .max(560.),
             split_drag: None,
             _f1_help: crate::app_menu::bind_f1_shortcuts(
                 cx,
@@ -605,13 +637,13 @@ impl FoodView {
         match (drag.key, drag.handle) {
             (0, 0) => {
                 let max = viewport - 24. - self.items_w - crate::splitter::HANDLE_PX * 2. - 400.;
-                self.form_w = crate::splitter::clamp_size(next, 280., max);
+                self.form_w = crate::splitter::clamp_size(next, 420., max);
             }
             (0, 1) => {
                 let max = viewport - 24. - self.form_w - crate::splitter::HANDLE_PX * 2. - 400.;
                 self.items_w = crate::splitter::clamp_size(next, 240., max);
             }
-            (1, 0) => self.stats_w = crate::splitter::clamp_size(next, 280., viewport - 420.),
+            (1, 0) => self.stats_w = crate::splitter::clamp_size(next, 480., viewport - 420.),
             _ => {}
         }
         cx.notify();
@@ -748,6 +780,21 @@ impl FoodView {
     }
 
     fn apply_log_filter_with(&mut self, cx: &App, append: bool) {
+        self.commit_typed_dates(cx);
+        let name = self.filter_name.read(cx).value().to_string();
+        let kind = self.current_filter_kind(cx);
+        self.filter_kind = kind;
+        let from = self.filter_from_date.format();
+        let to = self.filter_to_date.format();
+        let use_dates = self.use_date_filter;
+        let name_filter = !name.trim().is_empty();
+        let filtered = name_filter || kind != 0 || use_dates;
+        let limit = if self.show_all || self.check_mode {
+            None
+        } else {
+            Some(self.log_limit)
+        };
+        let previous_items = self.log_items.len();
         let Some(db) = &self.db else {
             self.log.clear();
             self.log_items.clear();
@@ -755,30 +802,30 @@ impl FoodView {
             crate::table_list::reset(&self.log_list, 0);
             return;
         };
-        let limit = if self.show_all || self.check_mode {
-            None
-        } else {
-            Some(self.log_limit)
-        };
-        let previous_items = self.log_items.len();
         let loaded = if self.check_mode {
             db.problematic_log()
+        } else if filtered {
+            let fetch_limit = if name_filter { None } else { limit };
+            db.filtered_log(
+                match kind {
+                    1 => Some(false),
+                    2 => Some(true),
+                    _ => None,
+                },
+                use_dates.then_some(from.as_str()),
+                use_dates.then_some(to.as_str()),
+                fetch_limit,
+            )
         } else {
             db.recent_log(limit)
         };
         match loaded {
             Ok(rows) => {
-                self.log_has_more = limit.is_some_and(|cap| rows.len() as i64 >= cap);
-                let name = self.filter_name.read(cx).value().to_string();
-                let kind = self.current_filter_kind(cx);
-                self.filter_kind = kind;
-                let from = self.filter_from_date.format();
-                let to = self.filter_to_date.format();
-                let use_dates = self.use_date_filter;
+                let fetched = rows.len();
                 self.log = rows
                     .into_iter()
                     .filter(|row| {
-                        if !name.trim().is_empty() {
+                        if name_filter {
                             let needle = name.to_lowercase();
                             let hit = row.name.to_lowercase().contains(&needle)
                                 || row
@@ -791,19 +838,31 @@ impl FoodView {
                                 return false;
                             }
                         }
-                        if kind == 1 && row.is_drink {
-                            return false;
-                        }
-                        if kind == 2 && !row.is_drink {
-                            return false;
-                        }
-                        let day = row.day();
-                        if use_dates && (day < from.as_str() || day > to.as_str()) {
-                            return false;
+                        if self.check_mode {
+                            if kind == 1 && row.is_drink {
+                                return false;
+                            }
+                            if kind == 2 && !row.is_drink {
+                                return false;
+                            }
+                            let day = row.day();
+                            if use_dates && (day < from.as_str() || day > to.as_str()) {
+                                return false;
+                            }
                         }
                         true
                     })
                     .collect();
+                if name_filter {
+                    if let Some(cap) = limit {
+                        self.log_has_more = self.log.len() as i64 > cap;
+                        self.log.truncate(cap as usize);
+                    } else {
+                        self.log_has_more = false;
+                    }
+                } else {
+                    self.log_has_more = limit.is_some_and(|cap| fetched as i64 >= cap);
+                }
                 let filtered = !name.trim().is_empty() || kind != 0 || use_dates;
                 let mut parts = Vec::new();
                 if filtered {
@@ -919,7 +978,31 @@ impl FoodView {
             .unwrap_or(0)
     }
 
+    fn stats_label_index(&self, cx: &App) -> usize {
+        self.stats_labels
+            .read(cx)
+            .selected_index(cx)
+            .map(|path| path.row)
+            .unwrap_or(0)
+    }
+
+    fn commit_typed_dates(&mut self, cx: &App) {
+        if let Some(date) = CivilDate::parse(&self.filter_from.read(cx).value()) {
+            self.filter_from_date = date;
+        }
+        if let Some(date) = CivilDate::parse(&self.filter_to.read(cx).value()) {
+            self.filter_to_date = date;
+        }
+        if let Some(date) = CivilDate::parse(&self.stats_from.read(cx).value()) {
+            self.stats_from_date = date;
+        }
+        if let Some(date) = CivilDate::parse(&self.stats_to.read(cx).value()) {
+            self.stats_to_date = date;
+        }
+    }
+
     fn reload_stats(&mut self, cx: &App) {
+        self.commit_typed_dates(cx);
         let Some(db) = &self.db else {
             self.stats.clear();
             self.macros.clear();
@@ -1374,19 +1457,18 @@ impl FoodView {
             p,
             v_flex()
                 .w_full()
-                .items_center()
+                .items_start()
                 .child(
                     div()
-                        .text_color(p.accent)
+                        .text_color(p.text)
                         .font_weight(FontWeight::BOLD)
-                        .when(large, |el| el.text_xl())
-                        .when(!large, |el| el.text_lg())
+                        .when(large, |el| el.text_2xl())
+                        .when(!large, |el| el.text_xl())
                         .child(format!("{kcal:.1} kcal")),
                 )
                 .child(
                     div()
                         .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text_secondary)
                         .child(format!("{liters:.1} L drinks")),
                 ),
@@ -1698,7 +1780,32 @@ impl FoodView {
                                             Some("Food or drink name"),
                                             "Clear food name input",
                                         ),
-                                    )),
+                                    ))
+                                    .child({
+                                        let view = cx.entity();
+                                        div()
+                                            .id("food-kcal-ai-wrap")
+                                            .context_menu(move |menu, _, cx| {
+                                                crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                                                menu.item(crate::app_menu::view_item(
+                                                    "Determine portion weight from calories",
+                                                    LucideIcon::Sparkles,
+                                                    view.clone(),
+                                                    |this, _, cx| {
+                                                        this.portion_weight_from_calories_with_ai(cx);
+                                                    },
+                                                ))
+                                            })
+                                            .child(
+                                                Button::new("food-kcal-ai")
+                                                    .ghost()
+                                                    .icon(LucideIcon::Sparkles)
+                                                    .tooltip("Look up calories, drink flag, weight, and entry mode via AI from the food name. Right-click to determine portion weight from calories.")
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.kcal_with_ai(window, cx);
+                                                    })),
+                                            )
+                                    }),
                             )
                             .child(
                                 h_flex()
@@ -1805,40 +1912,15 @@ impl FoodView {
                                         this.add_log(window, cx);
                                     })),
                             )
-                            .child({
-                                let view = cx.entity();
-                                div()
-                                    .id("food-kcal-ai-wrap")
-                                    .w_full()
-                                    .context_menu(move |menu, _, cx| {
-                                        crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
-                                        menu.item(crate::app_menu::view_item(
-                                            "Determine portion weight from calories",
-                                            LucideIcon::Sparkles,
-                                            view.clone(),
-                                            |this, _, cx| {
-                                                this.portion_weight_from_calories_with_ai(cx);
-                                            },
-                                        ))
-                                    })
-                                    .child(
-                                        Button::new("food-kcal-ai")
-                                            .w_full()
-                                            .icon(LucideIcon::Sparkles)
-                                            .label("kcal with AI")
-                                            .tooltip("Look up calories, drink flag, weight, and entry mode via AI from the food name. Right-click to determine portion weight from calories.")
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.kcal_with_ai(window, cx);
-                                            })),
-                                    )
-                            })
-                            .child(
-                                Button::new("food-save-log")
-                                    .w_full()
-                                    .icon(LucideIcon::Save)
-                                    .label("Save selected row")
-                                    .on_click(cx.listener(|this, _, _, cx| this.apply_log_edit(cx))),
-                            ),
+                            .when(self.selected_log.is_some(), |el| {
+                                el.child(
+                                    Button::new("food-save-log")
+                                        .w_full()
+                                        .icon(LucideIcon::Save)
+                                        .label("Save selected row")
+                                        .on_click(cx.listener(|this, _, _, cx| this.apply_log_edit(cx))),
+                                )
+                            }),
                     ))
                     .child(
                         v_flex()
@@ -1865,21 +1947,23 @@ impl FoodView {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.add_food_with_ai(true, cx);
                                             })),
+                                    )
+                                    .child(
+                                        Button::new("food-macros")
+                                            .flex_1()
+                                            .icon(LucideIcon::ChartPie)
+                                            .label("Analyze macros")
+                                            .tooltip("Analyze missing or outdated day macros for the current week, then open the week report")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.analyze_week_macros(cx);
+                                            })),
                                     ),
-                            )
-                            .child(
-                                Button::new("food-macros")
-                                    .w_full()
-                                    .icon(LucideIcon::ChartPie)
-                                    .label("Analyze macros")
-                                    .tooltip("Analyze missing or outdated day macros for the current week, then open the week report")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.analyze_week_macros(cx);
-                                    })),
                             ),
                     )
-                    .child(
+                    .child({
+                        let accent = p.accent;
                         div()
+                            .id("food-drop-zone")
                             .w_full()
                             .h(px(56.))
                             .rounded_lg()
@@ -1891,8 +1975,14 @@ impl FoodView {
                             .justify_center()
                             .text_xs()
                             .text_color(p.text_secondary)
-                            .child("Use Add with AI, or Import JSON for a food-log file"),
-                    )
+                            .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                                style.border_color(accent)
+                            })
+                            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                                this.handle_dropped_paths(paths.paths(), cx);
+                            }))
+                            .child("Drop images or food-log JSON here")
+                    })
                     .child(Self::summary_card(
                         "Today",
                         self.today_kcal,
@@ -2224,12 +2314,28 @@ impl FoodView {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.text_secondary)
             .child(div().w(px(64.)).child("ID"))
-            .child(div().flex_1().min_w_0().child("Name"))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child("Name"),
+            )
             .child(div().w(px(72.)).child("Is Drink"))
             .child(div().w(px(72.)).child("Weight"))
             .child(div().w(px(88.)).child("kcal/100g"))
             .child(div().w(px(64.)).child("kcal"))
-            .child(div().flex_1().min_w_0().child("English Name"))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child("English Name"),
+            )
     }
 
     fn log_data_row(
@@ -2464,6 +2570,7 @@ impl FoodView {
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
+                    .text_ellipsis()
                     .child(row.name.clone()),
             )
             .child(
@@ -2494,6 +2601,7 @@ impl FoodView {
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
+                    .text_ellipsis()
                     .text_color(p.text_secondary)
                     .child(row.name_en.clone().unwrap_or_default()),
             )
@@ -2505,24 +2613,26 @@ impl FoodView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let mut table_rows = v_flex().w_full();
+        const STATS_TABLE_W: f32 = 640.;
+        let mut table_rows = v_flex().w(px(STATS_TABLE_W)).flex_shrink_0();
         table_rows = table_rows.child(
             h_flex()
                 .w_full()
                 .h(px(26.))
                 .px_2()
                 .items_center()
+                .overflow_hidden()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text_secondary)
-                .child(div().w(px(96.)).child("Date"))
-                .child(div().w(px(72.)).child("Calories"))
-                .child(div().w(px(48.)).child("P"))
-                .child(div().w(px(48.)).child("F"))
-                .child(div().w(px(48.)).child("C"))
-                .child(div().w(px(48.)).child("Fi"))
-                .child(div().w(px(64.)).child("kcal"))
-                .child(div().flex_1().child("Notes")),
+                .child(div().w(px(96.)).flex_shrink_0().child("Date"))
+                .child(div().w(px(72.)).flex_shrink_0().child("Calories"))
+                .child(div().w(px(48.)).flex_shrink_0().child("P"))
+                .child(div().w(px(48.)).flex_shrink_0().child("F"))
+                .child(div().w(px(48.)).flex_shrink_0().child("C"))
+                .child(div().w(px(48.)).flex_shrink_0().child("Fi"))
+                .child(div().w(px(64.)).flex_shrink_0().child("kcal"))
+                .child(div().w(px(180.)).flex_shrink_0().child("Notes")),
         );
         let stats_days: Rc<Vec<String>> =
             Rc::new(self.stats.iter().map(|row| row.date.clone()).collect());
@@ -2583,6 +2693,7 @@ impl FoodView {
                     .h(px(26.))
                     .px_2()
                     .items_center()
+                    .overflow_hidden()
                     .text_sm()
                     .text_color(p.text)
                     .cursor_pointer()
@@ -2670,42 +2781,45 @@ impl FoodView {
                             ))
                         }
                     })
-                    .child(div().w(px(96.)).child(day.date.clone()))
+                    .child(div().w(px(96.)).flex_shrink_0().child(day.date.clone()))
                     .child(
                         div()
                             .w(px(72.))
+                            .flex_shrink_0()
                             .rounded_sm()
                             .bg(calorie_band_fill(day.calories, self.thresholds))
                             .child(format!("{:.1}", day.calories)),
                     )
                     .child({
-                        let mut cell = div().w(px(48.)).child(p_text);
+                        let mut cell = div().w(px(48.)).flex_shrink_0().child(p_text);
                         if let Some(fill) = p_fill {
                             cell = cell.rounded_sm().bg(fill);
                         }
                         cell
                     })
                     .child({
-                        let mut cell = div().w(px(48.)).child(f_text);
+                        let mut cell = div().w(px(48.)).flex_shrink_0().child(f_text);
                         if let Some(fill) = f_fill {
                             cell = cell.rounded_sm().bg(fill);
                         }
                         cell
                     })
                     .child({
-                        let mut cell = div().w(px(48.)).child(c_text);
+                        let mut cell = div().w(px(48.)).flex_shrink_0().child(c_text);
                         if let Some(fill) = c_fill {
                             cell = cell.rounded_sm().bg(fill);
                         }
                         cell
                     })
-                    .child(div().w(px(48.)).child(fi_text))
-                    .child(div().w(px(64.)).child(kcal_text))
+                    .child(div().w(px(48.)).flex_shrink_0().child(fi_text))
+                    .child(div().w(px(64.)).flex_shrink_0().child(kcal_text))
                     .child(
                         div()
-                            .flex_1()
+                            .w(px(180.))
+                            .flex_shrink_0()
                             .overflow_hidden()
                             .whitespace_nowrap()
+                            .text_ellipsis()
                             .child(notes_text),
                     )
             },
@@ -2751,12 +2865,7 @@ impl FoodView {
                     .min_h_0()
                     .gap_2()
                     .child(Self::group("Chart", p, radios))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(p.text)
-                            .child("Daily calories & macros:"),
-                    )
+                    .child(div().text_sm().text_color(p.text).child("Daily calories"))
                     .child(
                         div()
                             .flex()
@@ -2768,7 +2877,7 @@ impl FoodView {
                             .border_color(p.border)
                             .bg(p.tile_bg)
                             .overflow_hidden()
-                            .child(crate::scroll_pane::vertical(
+                            .child(crate::scroll_pane::both(
                                 "food-stats-table",
                                 &self.stats_scroll,
                                 table_rows,
@@ -2816,6 +2925,23 @@ impl FoodView {
                                             .w(px(110.)),
                                     )
                                     .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(p.text_secondary)
+                                            .child("Labels"),
+                                    )
+                                    .child(
+                                        Select::new(&self.stats_labels)
+                                            .bg(crate::field_chrome::field_fill(cx))
+                                            .w(px(90.)),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
                                         div().text_sm().text_color(p.text_secondary).child("From:"),
                                     )
                                     .child(self.date_field(
@@ -2836,13 +2962,7 @@ impl FoodView {
                                         window,
                                         p,
                                         cx,
-                                    )),
-                            )
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .gap_2()
-                                    .items_center()
+                                    ))
                                     .child(
                                         Button::new("food-week")
                                             .icon(LucideIcon::CalendarDays)
@@ -2930,31 +3050,61 @@ impl FoodView {
 
     fn render_heatmap(&self, p: &Palette) -> impl IntoElement {
         let mut grid = h_flex().w_full().flex_wrap().gap_1();
-        let mut days = self.stats.clone();
-        days.sort_by(|a, b| a.date.cmp(&b.date));
-        for day in days {
+        let by_date: HashMap<&str, f64> = self
+            .stats
+            .iter()
+            .map(|day| (day.date.as_str(), day.calories))
+            .collect();
+        let mut cursor = self.stats_from_date;
+        let end = self.stats_to_date;
+        let mut guard = 0;
+        while cursor.day_number() <= end.day_number() && guard < 4000 {
+            let key = cursor.format();
+            let calories = by_date.get(key.as_str()).copied();
+            let fill = calories
+                .map(|value| calorie_band_fill(value, self.thresholds))
+                .unwrap_or(p.hover);
+            let label = if cursor.day == 1 {
+                format!("{:02}-{:02}", cursor.month, cursor.day)
+            } else {
+                format!("{:02}", cursor.day)
+            };
             grid = grid.child(
                 v_flex()
                     .w(px(52.))
                     .h(px(44.))
                     .rounded_md()
-                    .bg(calorie_band_fill(day.calories, self.thresholds))
+                    .bg(fill)
                     .items_center()
                     .justify_center()
                     .child(
                         div()
                             .text_xs()
-                            .text_color(hexa(0x1A_1A_1A, 0.9))
-                            .child(day.date.get(8..).unwrap_or("").to_string()),
+                            .text_color(if calories.is_some() {
+                                hexa(0x1A_1A_1A, 0.9)
+                            } else {
+                                p.text_secondary
+                            })
+                            .child(label),
                     )
                     .child(
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(hexa(0x1A_1A_1A, 0.94))
-                            .child(format!("{:.0}", day.calories)),
+                            .text_color(if calories.is_some() {
+                                hexa(0x1A_1A_1A, 0.94)
+                            } else {
+                                p.text_secondary
+                            })
+                            .child(
+                                calories
+                                    .map(|value| format!("{value:.0}"))
+                                    .unwrap_or_else(|| "—".into()),
+                            ),
                     ),
             );
+            cursor = cursor.add_days(1);
+            guard += 1;
         }
         v_flex()
             .flex_1()
@@ -3065,6 +3215,7 @@ impl FoodView {
                         y_max,
                         p.text_secondary,
                         p.text,
+                        self.stats_label_kind,
                     )),
             )
     }
@@ -3121,7 +3272,12 @@ impl FoodView {
     fn render_line_chart(&self, p: &Palette) -> impl IntoElement {
         let mut points = self.chart_points.clone();
         points.sort_by(|a, b| a.0.cmp(&b.0));
-        let title = format!("{} ({})", self.chart_metric.label(), "Days");
+        let period = match self.stats_period_kind {
+            1 => "Months",
+            2 => "Years",
+            _ => "Days",
+        };
+        let title = format!("{} ({period})", self.chart_metric.chart_title());
         let show_thresholds = self.chart_metric == ChartMetric::Calories;
         let thresholds = self.thresholds;
         let line = p.accent;
@@ -3166,6 +3322,29 @@ impl FoodView {
                     .justify_center()
                     .child(title),
             )
+            .when(show_thresholds, |el| {
+                el.child(
+                    h_flex()
+                        .w_full()
+                        .gap_3()
+                        .justify_center()
+                        .child(threshold_legend(
+                            "Low",
+                            thresholds.low,
+                            hexa(0x4C_AF_50, 0.95),
+                        ))
+                        .child(threshold_legend(
+                            "Medium-low",
+                            thresholds.medium_low,
+                            hexa(0xC4_9A_2A, 0.95),
+                        ))
+                        .child(threshold_legend(
+                            "Medium-high",
+                            thresholds.medium_high,
+                            hexa(0xCC_58_4C, 0.95),
+                        )),
+                )
+            })
             .child(
                 div()
                     .relative()
@@ -3209,7 +3388,14 @@ impl FoodView {
                         .absolute()
                         .inset_0()
                     })
-                    .child(chart_axis_labels(&labels, y_min, y_max, text, p.text)),
+                    .child(chart_axis_labels(
+                        &labels,
+                        y_min,
+                        y_max,
+                        text,
+                        p.text,
+                        self.stats_label_kind,
+                    )),
             )
     }
 
@@ -3446,6 +3632,48 @@ impl FoodView {
             Err(err) => self.status = format!("Export failed: {err}"),
         }
         cx.notify();
+    }
+
+    fn handle_dropped_paths(&mut self, paths: &[std::path::PathBuf], cx: &mut Context<Self>) {
+        if let Some(json) = paths.iter().find(|path| {
+            path.extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        }) {
+            match self.apply_food_log_json(json) {
+                Ok(added) => {
+                    self.status = format!("Imported {added} food rows");
+                    self.reload_all(cx);
+                }
+                Err(err) => self.status = format!("Import failed: {err}"),
+            }
+            cx.notify();
+            return;
+        }
+        let images: Vec<(Vec<u8>, String)> = paths
+            .iter()
+            .filter(|path| {
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        matches!(
+                            ext.to_ascii_lowercase().as_str(),
+                            "png" | "jpg" | "jpeg" | "webp" | "bmp" | "gif"
+                        )
+                    })
+            })
+            .filter_map(|path| {
+                std::fs::read(path)
+                    .ok()
+                    .map(|bytes| (bytes, "image/png".into()))
+            })
+            .collect();
+        if images.is_empty() {
+            self.status = "Drop images or a food-log JSON file".into();
+            cx.notify();
+            return;
+        }
+        self.add_food_with_ai_images(cx, images);
     }
 
     fn import_log_json(&mut self, cx: &mut Context<Self>) {
@@ -4796,12 +5024,53 @@ fn paint_polyline(
     }
 }
 
+fn threshold_legend(label: &'static str, value: f64, color: Hsla) -> impl IntoElement {
+    h_flex()
+        .gap_1()
+        .items_center()
+        .child(div().w(px(16.)).h(px(2.)).bg(color))
+        .child(
+            div()
+                .text_xs()
+                .text_color(color)
+                .child(format!("{label} ≤ {value:.0} kcal")),
+        )
+}
+
+fn chart_value_label_indexes(points: &[(String, f64)], mode: usize) -> Vec<usize> {
+    if points.is_empty() || mode == 2 {
+        return Vec::new();
+    }
+    if mode == 1 && points.len() <= 40 {
+        return (0..points.len()).collect();
+    }
+    let mut indexes = vec![0, points.len() - 1];
+    if let Some((min_at, _)) = points
+        .iter()
+        .enumerate()
+        .min_by(|left, right| left.1 .1.total_cmp(&right.1 .1))
+    {
+        indexes.push(min_at);
+    }
+    if let Some((max_at, _)) = points
+        .iter()
+        .enumerate()
+        .max_by(|left, right| left.1 .1.total_cmp(&right.1 .1))
+    {
+        indexes.push(max_at);
+    }
+    indexes.sort_unstable();
+    indexes.dedup();
+    indexes
+}
+
 fn chart_axis_labels(
     points: &[(String, f64)],
     y_min: f64,
     y_max: f64,
     muted: Hsla,
     text: Hsla,
+    label_mode: usize,
 ) -> impl IntoElement {
     let mut labels = div().absolute().inset_0();
     for i in 0..=4 {
@@ -4819,27 +5088,27 @@ fn chart_axis_labels(
     }
     if !points.is_empty() {
         let step = (points.len() / 8).max(1);
+        let value_indexes = chart_value_label_indexes(points, label_mode);
         for (i, (date, value)) in points.iter().enumerate() {
-            if i % step != 0 && i + 1 != points.len() {
-                continue;
-            }
             let x_pct = if points.len() == 1 {
                 0.5
             } else {
                 i as f32 / (points.len() - 1) as f32
             };
-            labels = labels.child(
-                div()
-                    .absolute()
-                    .left(relative(0.08 + x_pct * 0.86))
-                    .bottom(px(4.))
-                    .text_xs()
-                    .text_color(muted)
-                    .child(date.get(5..).unwrap_or(date).to_string()),
-            );
-            if points.len() <= 16 {
+            if i % step == 0 || i + 1 == points.len() {
+                labels = labels.child(
+                    div()
+                        .absolute()
+                        .left(relative(0.08 + x_pct * 0.86))
+                        .bottom(px(4.))
+                        .text_xs()
+                        .text_color(muted)
+                        .child(date.get(5..).unwrap_or(date).to_string()),
+                );
+            }
+            if value_indexes.contains(&i) {
                 let t = ((*value - y_min) / (y_max - y_min)).clamp(0.0, 1.0) as f32;
-                let top_pct = 0.06 + (1.0 - t) * 0.78;
+                let top_pct = (0.02 + (1.0 - t) * 0.78 - 0.045).max(0.0);
                 labels = labels.child(
                     div()
                         .absolute()
@@ -6109,6 +6378,7 @@ impl FoodView {
         if self.page == Page::Charts && period != self.stats_period_kind {
             self.reload_stats(cx);
         }
+        self.stats_label_kind = self.stats_label_index(cx);
 
         let page = match self.page {
             Page::Food => self.render_food_page(window, &p, cx).into_any_element(),

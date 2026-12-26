@@ -312,6 +312,33 @@ impl FoodDb {
             .map_err(Into::into)
     }
 
+    /// Log rows matching the toolbar filter, newest first.
+    ///
+    /// `limit` of `None` returns every matching row. Name search stays in the
+    /// caller because SQLite `LOWER()` is ASCII-only.
+    pub fn filtered_log(
+        &self,
+        is_drink: Option<bool>,
+        date_from: Option<&str>,
+        date_to: Option<&str>,
+        limit: Option<i64>,
+    ) -> Result<Vec<FoodLogRow>> {
+        let sql = format!(
+            "SELECT _id, date, weight, calories_per_100g, name, name_en, is_drink
+             FROM food_log
+             WHERE (?1 IS NULL OR IFNULL(is_drink, 0) = ?1)
+               AND (?2 IS NULL OR {DAY} >= ?2)
+               AND (?3 IS NULL OR {DAY} <= ?3)
+             ORDER BY {DAY} DESC, _id DESC
+             LIMIT ?4"
+        );
+        let drink = is_drink.map(|value| if value { 1_i64 } else { 0 });
+        let cap = limit.unwrap_or(-1);
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![drink, date_from, date_to, cap], map_log)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     pub fn recent_log(&self, limit: Option<i64>) -> Result<Vec<FoodLogRow>> {
         let sql = if limit.is_some() {
             format!(
