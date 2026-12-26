@@ -12,6 +12,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::radio::Radio;
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, Icon, TitleBar};
@@ -29,9 +30,6 @@ use ops::{
 };
 
 pub const WINDOW_TITLE: &str = "Git commit";
-
-/// Height of a one-line diff row, used until the row is measured.
-const DIFF_LINE_HINT_PX: f32 = 19.;
 
 const SCOPES: &[(&str, &str)] = &[
     ("all", "All repositories"),
@@ -157,6 +155,8 @@ pub struct GitCommitView {
     suggestions_scroll: ScrollHandle,
     diff_list: ListState,
     heatmap_scroll: ScrollHandle,
+    charts_scroll: ScrollHandle,
+    year_scrolls: Vec<ScrollHandle>,
 }
 
 impl GitCommitView {
@@ -221,8 +221,10 @@ impl GitCommitView {
             repos_scroll: ScrollHandle::new(),
             files_scroll: ScrollHandle::new(),
             suggestions_scroll: ScrollHandle::new(),
-            diff_list: crate::table_list::new_state(),
+            diff_list: ListState::new(0, ListAlignment::Top, px(480.)),
             heatmap_scroll: ScrollHandle::new(),
+            charts_scroll: ScrollHandle::new(),
+            year_scrolls: Vec::new(),
         };
         view.start_scan(cx);
         view.start_refresh_timer(cx);
@@ -455,8 +457,7 @@ impl GitCommitView {
         } else {
             text.lines().map(str::to_string).collect()
         };
-        self.diff_list
-            .reset_with_uniform_height(self.diff_lines.len(), px(DIFF_LINE_HINT_PX));
+        self.diff_list.reset(self.diff_lines.len());
     }
 
     fn load_diff(&mut self, cx: &mut Context<Self>) {
@@ -808,13 +809,16 @@ impl GitCommitView {
     }
 
     fn discard_checked(&mut self, cx: &mut Context<Self>) {
-        let paths = self.checked_paths();
+        self.confirm_discard_paths(self.checked_paths(), cx);
+    }
+
+    fn confirm_discard_paths(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
         if paths.is_empty() {
             return;
         }
         if self.confirm_discard.as_ref() != Some(&paths) {
             self.confirm_discard = Some(paths);
-            self.status = "Discard the checked files? Click Discard again to confirm.".into();
+            self.status = "Discard these files? Choose Discard changes again to confirm.".into();
             cx.notify();
             return;
         }
@@ -888,7 +892,7 @@ impl GitCommitView {
             self.confirm_discard_repo = true;
             self.status =
                 format!(
-                "Discard all uncommitted changes in {}? Click Discard repository again to confirm.",
+                "Discard all uncommitted changes in {}? Choose Discard changes again to confirm.",
                 status.path.file_name().and_then(|name| name.to_str()).unwrap_or("repository")
             );
             cx.notify();
@@ -939,6 +943,7 @@ impl GitCommitView {
                 this.chart_years = payload.0;
                 this.chart_counts = payload.1;
                 this.chart_ready = true;
+                this.sync_year_scrolls();
                 this.present_charts();
                 cx.notify();
             });
@@ -971,9 +976,9 @@ impl GitCommitView {
         };
         let noun = if total == 1 { "commit" } else { "commits" };
         self.chart_status = if matches!(self.chart_period, Period::All) {
-            format!("{total} {noun} across all years")
+            format!("{} {noun} across all years", fmt_int(total))
         } else {
-            format!("{total} {noun} in the selected period")
+            format!("{} {noun} in the selected period", fmt_int(total))
         };
     }
 
@@ -1321,6 +1326,7 @@ impl GitCommitView {
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
+                    .text_ellipsis()
                     .text_sm()
                     .text_color(color)
                     .child(row.list_label()),
@@ -1416,6 +1422,62 @@ impl GitCommitView {
                     .items_center()
                     .when(focused, |el| el.bg(p.selection))
                     .hover(|el| el.bg(p.hover))
+                    .context_menu({
+                        let view = cx.entity();
+                        let path = path.clone();
+                        let copy_name = copy_name.clone();
+                        move |menu, _, cx| {
+                            crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+                            let path_for_focus = path.clone();
+                            let _ = view.update(cx, |this, cx| {
+                                if let Some(row) = this.current() {
+                                    this.focused_file = row
+                                        .files
+                                        .iter()
+                                        .position(|file| file.path == path_for_focus);
+                                }
+                                this.load_diff(cx);
+                                cx.notify();
+                            });
+                            let copy_path = path.clone();
+                            let discard_path = path.clone();
+                            menu.item(crate::app_menu::view_item(
+                                "Copy relative path",
+                                LucideIcon::ClipboardCopy,
+                                view.clone(),
+                                move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        copy_path.clone(),
+                                    ));
+                                },
+                            ))
+                            .item(crate::app_menu::view_item(
+                                "Copy file name",
+                                LucideIcon::File,
+                                view.clone(),
+                                {
+                                    let copy_name = copy_name.clone();
+                                    move |_, _, cx| {
+                                        let name = std::path::Path::new(&copy_name)
+                                            .file_name()
+                                            .and_then(|value| value.to_str())
+                                            .unwrap_or(&copy_name);
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            name.to_string(),
+                                        ));
+                                    }
+                                },
+                            ))
+                            .item(crate::app_menu::view_item(
+                                "Discard changes",
+                                LucideIcon::Undo2,
+                                view.clone(),
+                                move |this, _, cx| {
+                                    this.confirm_discard_paths(vec![discard_path.clone()], cx);
+                                },
+                            ))
+                        }
+                    })
                     .child(
                         Checkbox::new(SharedString::from(format!("file-check-{index}")))
                             .checked(checked)
@@ -1438,6 +1500,9 @@ impl GitCommitView {
                             .id(SharedString::from(format!("file-path-{index}")))
                             .flex_1()
                             .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
                             .text_sm()
                             .text_color(p.text)
                             .cursor_pointer()
@@ -1463,19 +1528,6 @@ impl GitCommitView {
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
                             })),
-                    )
-                    .child(
-                        Button::new(SharedString::from(format!("file-copy-name-{index}")))
-                            .ghost()
-                            .icon(LucideIcon::File)
-                            .tooltip("Copy file name")
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                let name = std::path::Path::new(&copy_name)
-                                    .file_name()
-                                    .and_then(|value| value.to_str())
-                                    .unwrap_or(&copy_name);
-                                cx.write_to_clipboard(ClipboardItem::new_string(name.to_string()));
-                            })),
                     ),
             );
         }
@@ -1489,6 +1541,9 @@ impl GitCommitView {
                     .w_full()
                     .px_2()
                     .py_1()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
                     .text_sm()
                     .text_color(if *matched { p.text } else { p.text_secondary })
                     .cursor_pointer()
@@ -1554,30 +1609,6 @@ impl GitCommitView {
                     )
                     .child(crate::scroll_pane::bar(&self.files_scroll)),
             )
-            .when(!files_empty, |col| {
-                col.child(
-                    Button::new("git-discard")
-                        .icon(LucideIcon::Undo2)
-                        .label(if self.confirm_discard.is_some() {
-                            "Confirm discard"
-                        } else {
-                            "Discard changes"
-                        })
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|this, _, _, cx| this.discard_checked(cx))),
-                )
-                .child(
-                    Button::new("git-discard-repo")
-                        .icon(LucideIcon::Undo2)
-                        .label(if self.confirm_discard_repo {
-                            "Confirm discard repository"
-                        } else {
-                            "Discard repository"
-                        })
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|this, _, _, cx| this.discard_selected_repo(cx))),
-                )
-            })
             .child(
                 div()
                     .text_sm()
@@ -1632,6 +1663,7 @@ impl GitCommitView {
                 h_flex()
                     .w_full()
                     .gap_2()
+                    .flex_wrap()
                     .when(!is_local, |row| {
                         row.child(
                             Button::new("git-commit-push")
@@ -1645,7 +1677,6 @@ impl GitCommitView {
                     })
                     .child({
                         let mut button = Button::new("git-commit")
-                            .icon(LucideIcon::GitCommitHorizontal)
                             .label("Commit")
                             .disabled(!can_commit)
                             .on_click(cx.listener(|this, _, _, cx| this.run_commit(false, cx)));
@@ -1670,7 +1701,6 @@ impl GitCommitView {
                     })
                     .child(
                         Button::new("git-desktop")
-                            .icon(LucideIcon::Github)
                             .label("Open in GitHub Desktop")
                             .disabled(self.selected.is_none())
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -1759,13 +1789,21 @@ impl GitCommitView {
                 )
                 .into_any_element()
         } else {
-            // Long lines wrap, so the rows have different heights.
             let entity = cx.entity();
             let lines = list(self.diff_list.clone(), move |ix, _, cx| {
                 entity.read(cx).render_diff_line(ix)
             })
             .size_full();
-            crate::table_list::frame("git-diff", &self.diff_list, lines).into_any_element()
+            div()
+                .id("git-diff")
+                .relative()
+                .size_full()
+                .overflow_hidden()
+                .child(lines)
+                .child(div().absolute().inset_0().child(crate::scroll_pane::styled(
+                    Scrollbar::vertical(&self.diff_list),
+                )))
+                .into_any_element()
         };
         v_flex()
             .flex_1()
@@ -1810,16 +1848,9 @@ impl GitCommitView {
         let can_prev = self.period_index() > 0;
         let can_next = self.period_index() + 1 < self.period_steps().len();
 
-        let (start, end) = self.period_bounds().unwrap_or_else(|| {
-            let today = CivilDate::today();
-            let first = self
-                .chart_counts
-                .keys()
-                .map(|day| day.to_civil())
-                .min_by(|a, b| ops::date_key_cmp(*a, *b))
-                .unwrap_or(today);
-            (first, today)
-        });
+        let (start, end) = self
+            .period_bounds()
+            .unwrap_or_else(|| self.all_year_bounds());
         let stats = period_stats(&self.chart_counts, start, end);
         let title = SCOPES
             .iter()
@@ -1918,9 +1949,85 @@ impl GitCommitView {
                             .text_color(p.text)
                             .child(title),
                     )
-                    .child(self.render_heatmap(start, end, &p))
-                    .when(!matches!(self.chart_period, Period::All), |col| {
-                        col.child(self.render_timeline(start, end, &p))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .id("git-charts-body")
+                                    .size_full()
+                                    .when(matches!(self.chart_period, Period::All), |body| {
+                                        body.overflow_y_scroll().track_scroll(&self.charts_scroll)
+                                    })
+                                    .child(
+                                        v_flex()
+                                            .w_full()
+                                            .gap_2()
+                                            .when(
+                                                !matches!(self.chart_period, Period::All),
+                                                |col| col.size_full(),
+                                            )
+                                            .when(matches!(self.chart_period, Period::All), |col| {
+                                                col.children(
+                                                    self.chart_years.iter().enumerate().map(
+                                                        |(index, year)| {
+                                                            let scroll = self
+                                                                .year_scrolls
+                                                                .get(index)
+                                                                .unwrap_or(&self.heatmap_scroll);
+                                                            v_flex()
+                                                                .w_full()
+                                                                .gap_1()
+                                                                .child(
+                                                                    div()
+                                                                        .text_sm()
+                                                                        .font_weight(
+                                                                            FontWeight::SEMIBOLD,
+                                                                        )
+                                                                        .text_color(p.text)
+                                                                        .child(year.to_string()),
+                                                                )
+                                                                .child(self.render_heatmap(
+                                                                    CivilDate::new(*year, 1, 1),
+                                                                    CivilDate::new(*year, 12, 31),
+                                                                    start,
+                                                                    end,
+                                                                    scroll,
+                                                                    false,
+                                                                    &p,
+                                                                ))
+                                                        },
+                                                    ),
+                                                )
+                                            })
+                                            .when(
+                                                !matches!(self.chart_period, Period::All),
+                                                |col| {
+                                                    col.child(self.render_heatmap(
+                                                        start,
+                                                        end,
+                                                        start,
+                                                        end,
+                                                        &self.heatmap_scroll,
+                                                        true,
+                                                        &p,
+                                                    ))
+                                                    .child(div().flex_1().min_h(px(220.)).child(
+                                                        self.render_timeline(start, end, &p),
+                                                    ))
+                                                },
+                                            ),
+                                    ),
+                            )
+                            .when(matches!(self.chart_period, Period::All), |pane| {
+                                pane.child(crate::scroll_pane::bar(&self.charts_scroll))
+                            }),
+                    )
+                    .when(matches!(self.chart_period, Period::All), |col| {
+                        col.child(self.render_legend(start, end, &p))
                     })
                     .child(
                         div()
@@ -1929,6 +2036,18 @@ impl GitCommitView {
                             .child(self.chart_status.clone()),
                     ),
             )
+    }
+
+    fn all_year_bounds(&self) -> (CivilDate, CivilDate) {
+        let today = CivilDate::today();
+        let oldest = self.chart_years.iter().copied().min().unwrap_or(today.year);
+        let newest = self.chart_years.iter().copied().max().unwrap_or(today.year);
+        (CivilDate::new(oldest, 1, 1), CivilDate::new(newest, 12, 31))
+    }
+
+    fn sync_year_scrolls(&mut self) {
+        self.year_scrolls
+            .resize_with(self.chart_years.len(), ScrollHandle::new);
     }
 
     fn period_steps(&self) -> Vec<Period> {
@@ -1963,113 +2082,190 @@ impl GitCommitView {
         self.present_charts();
     }
 
-    fn render_heatmap(&self, start: CivilDate, end: CivilDate, p: &Palette) -> impl IntoElement {
-        let lead = (weekday_mon0(start) + 1) % 7;
-        let mut cursor = start.add_days(-(lead as i32));
-        let mut months = h_flex().gap_1().pl(px(34.));
-        let mut weeks = h_flex().gap_1();
-        let mut month_groups: Vec<(u32, usize)> = Vec::new();
-        while ops::date_key_cmp(cursor, end) != std::cmp::Ordering::Greater {
-            let mut week_month = 0_u32;
-            let mut col = v_flex().gap_1().flex_shrink_0();
-            for _ in 0..7 {
-                let in_range = ops::date_key_cmp(cursor, start) != std::cmp::Ordering::Less
-                    && ops::date_key_cmp(cursor, end) != std::cmp::Ordering::Greater;
-                if in_range && week_month == 0 {
-                    week_month = cursor.month;
-                }
-                let count = self
-                    .chart_counts
-                    .get(&CivilDateKey::from(cursor))
-                    .copied()
-                    .unwrap_or(0);
-                let fill = if !in_range {
-                    hexa(0x00_00_00, 0.0)
-                } else if count <= 0 {
-                    hexa(0xEB_EB_EB, 1.0)
-                } else if count <= 2 {
-                    hexa(0xC5_D8_EE, 1.0)
-                } else if count <= 5 {
-                    hexa(0x7A_A6_D4, 1.0)
-                } else {
-                    p.accent
-                };
-                let ink = if count >= 6 {
-                    hexa(0xFF_FF_FF, 0.95)
-                } else {
-                    hexa(0x1A_1A_1A, 0.82)
-                };
-                col = col.child(
-                    div()
-                        .size(px(16.))
-                        .flex_shrink_0()
-                        .rounded_sm()
-                        .bg(fill)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_xs()
-                        .text_color(ink)
-                        .when(in_range, |cell| cell.child(cursor.day.to_string())),
-                );
-                cursor = cursor.add_days(1);
-            }
-            if week_month != 0 {
-                match month_groups.last_mut() {
-                    Some((month, count)) if *month == week_month => *count += 1,
-                    _ => month_groups.push((week_month, 1)),
-                }
-            }
-            weeks = weeks.child(col);
-        }
-        for (month, count) in month_groups {
-            let width = (count as f32) * 16. + (count.saturating_sub(1) as f32) * 4.;
-            months = months.child(
-                div()
-                    .w(px(width))
-                    .flex_shrink_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_xs()
-                    .text_color(p.text_secondary)
-                    .child(month_abbr(month)),
+    fn render_heatmap(
+        &self,
+        start: CivilDate,
+        end: CivilDate,
+        scale_start: CivilDate,
+        scale_end: CivilDate,
+        scroll: &ScrollHandle,
+        show_legend: bool,
+        p: &Palette,
+    ) -> impl IntoElement {
+        const CELL: f32 = 18.;
+        const GAP: f32 = 3.;
+        let today = CivilDate::today();
+        let ranges = quantile_ranges(positive_counts(&self.chart_counts, scale_start, scale_end));
+        let mut blocks = h_flex().gap_3().items_start();
+        let mut month_cursor = CivilDate::new(start.year, start.month, 1);
+        let mut guard = 0;
+        while ops::date_key_cmp(month_cursor, end) != std::cmp::Ordering::Greater && guard < 240 {
+            let month_last = CivilDate::new(
+                month_cursor.year,
+                month_cursor.month,
+                crate::soft_calendar::days_in_month(month_cursor.year, month_cursor.month),
             );
+            let block_start = if ops::date_key_cmp(month_cursor, start) == std::cmp::Ordering::Less
+            {
+                start
+            } else {
+                month_cursor
+            };
+            let block_end = if ops::date_key_cmp(month_last, end) == std::cmp::Ordering::Greater {
+                end
+            } else {
+                month_last
+            };
+            let lead = weekday_sun0(block_start);
+            let mut cursor = block_start.add_days(-(lead as i32));
+            let mut weeks = h_flex().gap(px(GAP));
+            while ops::date_key_cmp(cursor, block_end) != std::cmp::Ordering::Greater {
+                let mut col = v_flex().gap(px(GAP)).flex_shrink_0();
+                for _ in 0..7 {
+                    let in_range = cursor.month == month_cursor.month
+                        && cursor.year == month_cursor.year
+                        && ops::date_key_cmp(cursor, start) != std::cmp::Ordering::Less
+                        && ops::date_key_cmp(cursor, end) != std::cmp::Ordering::Greater;
+                    let count = self
+                        .chart_counts
+                        .get(&CivilDateKey::from(cursor))
+                        .copied()
+                        .unwrap_or(0);
+                    let future = ops::date_key_cmp(cursor, today) == std::cmp::Ordering::Greater;
+                    let bin = if in_range && !future && count > 0 {
+                        bin_index(count, &ranges)
+                    } else {
+                        None
+                    };
+                    let fill = match bin {
+                        Some(index) => accent_bin(index, ranges.len()),
+                        None if in_range => hexa(0xEB_ED_F0, 1.0),
+                        None => hexa(0x00_00_00, 0.0),
+                    };
+                    let ink =
+                        if bin.is_some_and(|index| index + 1 == ranges.len() && ranges.len() > 1) {
+                            hexa(0xFF_FF_FF, 0.95)
+                        } else {
+                            hexa(0x1A_1A_1A, 0.82)
+                        };
+                    let tip = if in_range {
+                        let noun = if count == 1 { "commit" } else { "commits" };
+                        if count > 0 {
+                            format!(
+                                "{:04}-{:02}-{:02}\n{count} {noun}",
+                                cursor.year, cursor.month, cursor.day
+                            )
+                        } else {
+                            format!(
+                                "{:04}-{:02}-{:02}\nNo commits",
+                                cursor.year, cursor.month, cursor.day
+                            )
+                        }
+                    } else {
+                        String::new()
+                    };
+                    col = col.child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "git-day-{}-{}-{}",
+                                cursor.year, cursor.month, cursor.day
+                            )))
+                            .size(px(CELL))
+                            .flex_shrink_0()
+                            .rounded_sm()
+                            .bg(fill)
+                            .when(in_range && bin.is_none(), |cell| {
+                                cell.border_1().border_color(hexa(0xD0_D4_DA, 1.0))
+                            })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_xs()
+                            .text_color(ink)
+                            .when(bin.is_some(), |cell| cell.child(count.to_string()))
+                            .when(!tip.is_empty(), |cell| {
+                                cell.tooltip({
+                                    let tip = tip.clone();
+                                    move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                                })
+                            }),
+                    );
+                    cursor = cursor.add_days(1);
+                }
+                weeks = weeks.child(col);
+            }
+            blocks = blocks.child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(p.text_secondary)
+                            .child(month_abbr(month_cursor.month)),
+                    )
+                    .child(weeks),
+            );
+            month_cursor = month_cursor.add_months(1);
+            guard += 1;
         }
-        let mut days = v_flex().gap_1().pt(px(16.));
+        let mut days = v_flex().gap(px(GAP)).pt(px(18.));
         for label in ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] {
             days = days.child(
                 div()
-                    .h(px(16.))
-                    .w(px(30.))
+                    .h(px(CELL))
+                    .w(px(28.))
                     .text_xs()
                     .text_color(p.text_secondary)
                     .child(label),
             );
         }
+        let legend = self.render_legend(scale_start, scale_end, p);
+        let heat_id = SharedString::from(format!(
+            "git-heatmap-{}-{}-{}",
+            start.year, start.month, start.day
+        ));
         div()
             .relative()
             .w_full()
-            .overflow_hidden()
+            .flex_shrink_0()
             .rounded_md()
             .border_1()
             .border_color(p.border)
             .bg(p.tile_bg)
             .child(
                 div()
-                    .id("git-heatmap")
+                    .relative()
                     .w_full()
-                    .pb(px(12.))
-                    .overflow_x_scroll()
-                    .track_scroll(&self.heatmap_scroll)
-                    .p_2()
+                    .overflow_hidden()
                     .child(
-                        v_flex()
-                            .gap_1()
-                            .child(months)
-                            .child(h_flex().gap_2().child(days).child(weeks)),
-                    ),
+                        div()
+                            .id(heat_id)
+                            .w_full()
+                            .overflow_x_scroll()
+                            .track_scroll(scroll)
+                            .p_2()
+                            .child(h_flex().gap_2().child(days).child(blocks)),
+                    )
+                    .child(crate::scroll_pane::bar_both(scroll)),
             )
-            .child(crate::scroll_pane::bar_both(&self.heatmap_scroll))
+            .when(show_legend, |card| {
+                card.child(div().px_2().pb_2().child(legend))
+            })
+    }
+
+    fn render_legend(&self, start: CivilDate, end: CivilDate, p: &Palette) -> impl IntoElement {
+        let ranges = quantile_ranges(positive_counts(&self.chart_counts, start, end));
+        let mut legend = h_flex().gap_3().flex_wrap();
+        legend = legend.child(legend_swatch("No data", hexa(0xEB_ED_F0, 1.0), p));
+        for (index, (lo, hi)) in ranges.iter().enumerate() {
+            let label = if lo == hi {
+                lo.to_string()
+            } else {
+                format!("{lo}-{hi}")
+            };
+            legend = legend.child(legend_swatch(&label, accent_bin(index, ranges.len()), p));
+        }
+        legend
     }
 
     fn render_timeline(&self, start: CivilDate, end: CivilDate, p: &Palette) -> impl IntoElement {
@@ -2080,48 +2276,141 @@ impl GitCommitView {
             end
         };
         let mut bars = Vec::new();
+        let mut averages = Vec::new();
+        let mut labels = Vec::new();
+        let mut tips = Vec::new();
         let mut cursor = start;
         while ops::date_key_cmp(cursor, last) != std::cmp::Ordering::Greater {
-            let week_end = cursor.add_days(6);
+            let week_end = cursor.add_days(6 - weekday_sun0(cursor) as i32);
             let span_end = if ops::date_key_cmp(week_end, last) == std::cmp::Ordering::Greater {
                 last
             } else {
                 week_end
             };
             let mut total = 0;
+            let mut recorded = 0;
             let mut day = cursor;
             while ops::date_key_cmp(day, span_end) != std::cmp::Ordering::Greater {
-                total += self
-                    .chart_counts
-                    .get(&CivilDateKey::from(day))
-                    .copied()
-                    .unwrap_or(0);
+                if let Some(value) = self.chart_counts.get(&CivilDateKey::from(day)).copied() {
+                    total += value;
+                    recorded += 1;
+                }
                 day = day.add_days(1);
             }
-            bars.push(total);
+            if recorded > 0 {
+                let window_start = span_end.add_days(-6);
+                let mut window_sum = 0;
+                let mut window_days = 0;
+                let mut window_day = window_start;
+                while ops::date_key_cmp(window_day, span_end) != std::cmp::Ordering::Greater {
+                    if ops::date_key_cmp(window_day, start) != std::cmp::Ordering::Less
+                        && ops::date_key_cmp(window_day, last) != std::cmp::Ordering::Greater
+                    {
+                        if let Some(value) = self
+                            .chart_counts
+                            .get(&CivilDateKey::from(window_day))
+                            .copied()
+                        {
+                            window_sum += value;
+                            window_days += 1;
+                        }
+                    }
+                    window_day = window_day.add_days(1);
+                }
+                let average = if window_days > 0 {
+                    window_sum as f32 / window_days as f32
+                } else {
+                    0.
+                };
+                bars.push(total);
+                averages.push(average);
+                labels.push(cursor);
+                tips.push(format!(
+                    "{:04}-{:02}-{:02} - {:04}-{:02}-{:02}\nTotal: {total}\nRecorded days: {recorded}",
+                    cursor.year,
+                    cursor.month,
+                    cursor.day,
+                    span_end.year,
+                    span_end.month,
+                    span_end.day
+                ));
+            }
             cursor = span_end.add_days(1);
         }
-        let max = bars.iter().copied().max().unwrap_or(1).max(1) as f32;
-        let mut row = h_flex()
-            .flex_1()
-            .min_w_0()
-            .w_full()
-            .h(px(220.))
-            .gap_1()
-            .items_end();
-        for (index, total) in bars.iter().enumerate() {
-            let height = 4. + 200. * (*total as f32 / max);
-            row = row.child(
+        let bar_max = bars.iter().copied().max().unwrap_or(1).max(1) as f32;
+        let line_max = averages.iter().copied().fold(0., f32::max).max(1.);
+        let mut axis = h_flex().flex_1().min_w_0().w_full().gap_1();
+        let label_step = (bars.len() / 8).max(1);
+        for (index, day) in labels.iter().enumerate() {
+            let caption = if index % label_step == 0 || index + 1 == labels.len() {
+                format!("{} {}", month_abbr(day.month), day.day)
+            } else {
+                String::new()
+            };
+            axis = axis.child(
                 div()
-                    .id(SharedString::from(format!("bar-{index}")))
                     .flex_1()
-                    .h(px(height))
-                    .rounded_sm()
-                    .bg(if *total > 0 { p.accent } else { p.border }),
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(caption),
             );
         }
+        let paint_bars = bars.clone();
+        let paint_line = averages.clone();
+        let accent = p.accent;
+        let line_color = hexa(0x3A_78_BC, 1.0);
+        let paint = canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                let left = px_f32(bounds.origin.x);
+                let top = px_f32(bounds.origin.y);
+                let width = px_f32(bounds.size.width);
+                let height = px_f32(bounds.size.height);
+                let count = paint_bars.len().max(1) as f32;
+                let slot = width / count;
+                for (index, total) in paint_bars.iter().enumerate() {
+                    let bar_h = height * (*total as f32 / bar_max);
+                    let x = left + slot * index as f32 + slot * 0.12;
+                    let bar_w = (slot * 0.76).max(1.);
+                    let area = Bounds::from_corners(
+                        point(px(x), px(top + height - bar_h)),
+                        point(px(x + bar_w), px(top + height)),
+                    );
+                    window.paint_quad(fill(area, accent));
+                }
+                let points: Vec<_> = paint_line
+                    .iter()
+                    .enumerate()
+                    .map(|(index, value)| {
+                        point(
+                            px(left + slot * (index as f32 + 0.5)),
+                            px(top + height * (1. - *value / line_max)),
+                        )
+                    })
+                    .collect();
+                stroke_line(window, &points, line_color);
+            },
+        )
+        .absolute()
+        .size_full();
+        let tips = tips.clone();
+        let slots = bars.len().max(1) as f32;
+        let hover = (0..bars.len()).map(|index| {
+            let tip = tips[index].clone();
+            div()
+                .id(SharedString::from(format!("git-bar-{index}")))
+                .absolute()
+                .top_0()
+                .h_full()
+                .left(relative(index as f32 / slots))
+                .w(relative(1. / slots))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        });
         v_flex()
             .w_full()
+            .h_full()
             .gap_1()
             .child(
                 div()
@@ -2132,31 +2421,85 @@ impl GitCommitView {
                     .child("Commits over time"),
             )
             .child(
+                h_flex()
+                    .gap_3()
+                    .child(legend_swatch("Weekly total", p.accent, p))
+                    .child(legend_swatch("7-day average", hexa(0x3A_78_BC, 1.0), p)),
+            )
+            .child(
                 div()
                     .w_full()
+                    .flex_1()
+                    .min_h_0()
                     .p_2()
                     .rounded_md()
                     .border_1()
                     .border_color(p.border)
                     .bg(p.tile_bg)
                     .child(
-                        h_flex()
+                        v_flex()
                             .w_full()
-                            .gap_2()
-                            .items_end()
+                            .h_full()
+                            .gap_1()
                             .child(
-                                v_flex()
-                                    .h(px(220.))
-                                    .justify_between()
+                                h_flex()
+                                    .w_full()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .gap_2()
+                                    .items_stretch()
+                                    .child(
+                                        v_flex()
+                                            .h_full()
+                                            .justify_between()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(p.text_secondary)
+                                                    .child(format!("{bar_max:.0}")),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(p.text_secondary)
+                                                    .child("0"),
+                                            ),
+                                    )
                                     .child(
                                         div()
-                                            .text_xs()
-                                            .text_color(p.text_secondary)
-                                            .child(format!("{:.0}", max)),
+                                            .relative()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .h_full()
+                                            .child(paint)
+                                            .children(hover),
                                     )
-                                    .child(div().text_xs().text_color(p.text_secondary).child("0")),
+                                    .child(
+                                        v_flex()
+                                            .h_full()
+                                            .justify_between()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(p.text_secondary)
+                                                    .child(format!("{line_max:.1}")),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(p.text_secondary)
+                                                    .child("0"),
+                                            ),
+                                    ),
                             )
-                            .child(row),
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .child(div().w(px(28.)))
+                                    .child(axis)
+                                    .child(div().w(px(28.))),
+                            ),
                     ),
             )
     }
@@ -2232,7 +2575,7 @@ fn day_card(caption: &str, counts: &DayCounts, today: bool, p: &Palette) -> impl
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(today, |el| el.text_2xl())
                 .when(!today, |el| el.text_xl())
-                .child(counts.total.to_string()),
+                .child(fmt_int(counts.total)),
         )
         .child(
             div()
@@ -2256,8 +2599,25 @@ fn metric(label: &str, value: i32, p: &Palette) -> impl IntoElement {
                 .text_lg()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
-                .child(value.to_string()),
+                .child(fmt_int(value)),
         )
+}
+
+fn fmt_int(value: i32) -> String {
+    let negative = value < 0;
+    let digits = value.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(ch);
+    }
+    if negative {
+        format!("-{out}")
+    } else {
+        out
+    }
 }
 
 fn month_abbr(month: u32) -> &'static str {
@@ -2326,6 +2686,141 @@ fn period_stats(
         day = day.add_days(1);
     }
     (total, active, streak, longest)
+}
+
+fn weekday_sun0(date: CivilDate) -> u32 {
+    (weekday_mon0(date) + 1) % 7
+}
+
+fn positive_counts(
+    counts: &HashMap<CivilDateKey, i32>,
+    start: CivilDate,
+    end: CivilDate,
+) -> Vec<i32> {
+    counts
+        .iter()
+        .filter(|(day, value)| {
+            let date = day.to_civil();
+            **value > 0
+                && ops::date_key_cmp(date, start) != std::cmp::Ordering::Less
+                && ops::date_key_cmp(date, end) != std::cmp::Ordering::Greater
+        })
+        .map(|(_, value)| *value)
+        .collect()
+}
+
+fn quantile_ranges(values: Vec<i32>) -> Vec<(i32, i32)> {
+    let mut positive: Vec<i32> = values.into_iter().filter(|value| *value > 0).collect();
+    positive.sort_unstable();
+    positive.dedup();
+    if positive.is_empty() {
+        return Vec::new();
+    }
+    let bins = 4.min(positive.len());
+    if positive.len() <= bins {
+        return positive.into_iter().map(|value| (value, value)).collect();
+    }
+    let count = positive.len();
+    let mut ranges: Vec<(i32, i32)> = Vec::new();
+    for index in 0..bins {
+        let start_index = ((index * count) as f32 / bins as f32).round() as usize;
+        let end_index = (((index + 1) * count) as f32 / bins as f32).round() as usize;
+        let end_index = end_index.saturating_sub(1);
+        if end_index < start_index || start_index >= count {
+            continue;
+        }
+        let lo = positive[start_index];
+        let hi = positive[end_index.min(count - 1)];
+        if let Some(last) = ranges.last_mut() {
+            if lo <= last.1 {
+                last.1 = last.1.max(hi);
+                continue;
+            }
+        }
+        ranges.push((lo, hi));
+    }
+    ranges
+}
+
+fn bin_index(value: i32, ranges: &[(i32, i32)]) -> Option<usize> {
+    ranges
+        .iter()
+        .position(|(lo, hi)| *lo <= value && value <= *hi)
+}
+
+fn accent_bin(index: usize, steps: usize) -> Hsla {
+    let steps = steps.max(1);
+    let t = if steps == 1 {
+        1.0
+    } else {
+        0.32 + 0.68 * index as f32 / (steps - 1) as f32
+    };
+    let mix = |from: u32, to: u32| -> u32 {
+        let channel = |shift: u32| {
+            let a = ((from >> shift) & 0xFF) as f32;
+            let b = ((to >> shift) & 0xFF) as f32;
+            (a + (b - a) * t).round() as u32
+        };
+        (channel(16) << 16) | (channel(8) << 8) | channel(0)
+    };
+    hexa(mix(0xFF_FF_FF, 0x3A_78_BC), 1.0)
+}
+
+fn legend_swatch(label: &str, fill: Hsla, p: &Palette) -> impl IntoElement {
+    h_flex()
+        .gap_1()
+        .items_center()
+        .child(div().size(px(12.)).rounded_sm().bg(fill))
+        .child(
+            div()
+                .text_xs()
+                .text_color(p.text_secondary)
+                .child(label.to_string()),
+        )
+}
+
+fn stroke_line(window: &mut Window, points: &[Point<Pixels>], color: Hsla) {
+    let [first, rest @ ..] = points else {
+        return;
+    };
+    if rest.is_empty() {
+        return;
+    }
+    let mut builder = PathBuilder::stroke(px(2.));
+    builder.move_to(*first);
+    for next in rest {
+        builder.line_to(*next);
+    }
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fmt_int, quantile_ranges};
+
+    #[test]
+    fn quantile_ranges_keep_an_outlier_in_the_upper_bin() {
+        let ranges = quantile_ranges(vec![1, 1, 2, 3, 4, 5, 8, 145]);
+        assert!(!ranges.is_empty());
+        assert_eq!(ranges[0].0, 1);
+        assert_eq!(ranges[ranges.len() - 1].1, 145);
+        assert!(ranges[0].1 < 50);
+    }
+
+    #[test]
+    fn quantile_ranges_collapse_equal_values_and_ignore_zero() {
+        assert!(quantile_ranges(vec![0, 0, 0]).is_empty());
+        assert_eq!(quantile_ranges(vec![4, 4, 0]), vec![(4, 4)]);
+    }
+
+    #[test]
+    fn fmt_int_uses_space_thousands() {
+        assert_eq!(fmt_int(953), "953");
+        assert_eq!(fmt_int(5953), "5 953");
+        assert_eq!(fmt_int(20943), "20 943");
+    }
 }
 
 pub fn open_git_commit_window(
