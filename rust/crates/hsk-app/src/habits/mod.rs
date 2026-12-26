@@ -21,6 +21,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -138,7 +139,7 @@ impl Palette {
                 accent: hexa(0x8F_BB_E0, 1.0),
                 selection: hexa(0x3A_78_BC, 0.28),
                 hover: hexa(0xFF_FF_FF, 0.06),
-                done: hexa(0x4C_AF_50, 0.85),
+                done: hexa(0x3A_78_BC, 0.95),
             }
         } else {
             Self {
@@ -151,7 +152,7 @@ impl Palette {
                 accent: hexa(0x3A_78_BC, 1.0),
                 selection: hexa(0xEA_F1_F8, 1.0),
                 hover: hexa(0xF3_F7_FB, 1.0),
-                done: hexa(0x4C_AF_50, 0.80),
+                done: hexa(0x3A_78_BC, 0.95),
             }
         }
     }
@@ -2396,7 +2397,7 @@ impl HabitsView {
                     })),
             );
         }
-        let (start, end) = period_bounds(self.chart_period);
+        let (start, end) = period_bounds(self.chart_period, self.chart_years.iter().copied().min());
         let habit = self.selected_habit();
         let is_bool = habit.map(|item| item.is_bool).unwrap_or(true);
         let title = habit
@@ -2539,7 +2540,10 @@ impl HabitsView {
             );
         }
         let counts = self.ticktick_day_counts();
-        let (start, end) = period_bounds(self.ticktick_period);
+        let (start, end) = period_bounds(
+            self.ticktick_period,
+            ticktick_years(&self.ticktick).into_iter().min(),
+        );
         let selected_day = self
             .ticktick_day
             .clone()
@@ -2878,7 +2882,7 @@ impl HabitsView {
             row = row
                 .child(chrome::metric_chip(
                     "Completed",
-                    &completed.to_string(),
+                    &fmt_count(completed),
                     p.text_secondary,
                     p.text,
                 ))
@@ -2898,7 +2902,7 @@ impl HabitsView {
                 ))
                 .child(chrome::metric_chip(
                     "Active days",
-                    &completed.to_string(),
+                    &fmt_count(completed),
                     p.text_secondary,
                     p.text,
                 ));
@@ -2933,10 +2937,21 @@ impl HabitsView {
         }
         match self.chart_mode {
             ChartMode::Heatmap => {
+                let ranges = habit_quantile_ranges(&self.year_values, start, end, is_bool);
+                let legend = habit_legend(
+                    &self.year_values,
+                    start,
+                    end,
+                    is_bool,
+                    &ranges,
+                    self.dark,
+                    p,
+                );
                 if self.chart_period == ChartPeriod::All {
                     let years = years_in_range(start, end);
                     v_flex()
                         .gap_3()
+                        .child(legend)
                         .children(years.into_iter().map(|year| {
                             v_flex()
                                 .gap_1()
@@ -2945,21 +2960,36 @@ impl HabitsView {
                                     CivilDate::new(year, 1, 1),
                                     CivilDate::new(year, 12, 31),
                                     is_bool,
+                                    &ranges,
                                     p,
                                 ))
                         }))
                         .into_any_element()
                 } else {
                     v_flex()
+                        .size_full()
                         .gap_3()
-                        .child(self.habit_heatmap(start, end, is_bool, p))
-                        .child(month_bars(
+                        .child(self.habit_heatmap(start, end, is_bool, &ranges, p))
+                        .child(legend)
+                        .child(timeline_chart(
                             if is_bool {
                                 "Completion over time"
                             } else {
                                 "Value over time"
                             },
-                            &habit_week_bars(&self.year_values, start, end, is_bool),
+                            &habit_timeline_bars(&self.year_values, start, end, is_bool),
+                            if is_bool {
+                                "Weekly completion"
+                            } else {
+                                "Weekly total"
+                            },
+                            if is_bool {
+                                "30-day average"
+                            } else {
+                                "7-day average"
+                            },
+                            is_bool,
+                            !is_bool,
                             p,
                         ))
                         .into_any_element()
@@ -3001,38 +3031,42 @@ impl HabitsView {
         start: CivilDate,
         end: CivilDate,
         is_bool: bool,
+        ranges: &[(i32, i32)],
         p: &Palette,
     ) -> impl IntoElement {
         let values = self.year_values.clone();
+        let ranges = ranges.to_vec();
         let today = CivilDate::today();
-        let activity = values.keys().min().cloned();
+        let activity = values
+            .keys()
+            .filter_map(|date| parse_civil(date))
+            .min_by_key(|day| day.format());
         let done = p.done;
-        let zero = hexa(0x5C_63_70, 0.32);
-        let empty = if self.dark {
-            hexa(0x2D_33_3B, 1.0)
-        } else {
-            hexa(0xEB_ED_F0, 1.0)
-        };
+        let zero = heatmap_zero();
+        let empty = heatmap_empty(self.dark);
         chrome::contribution_heatmap(
             start,
             end,
             |day| chrome::weekday_sun0(day, weekday_mon0),
             move |day| {
                 if day.format() > today.format()
-                    || activity.as_ref().is_some_and(|first| day.format() < *first)
+                    || heatmap_day_before_activity(day, activity)
+                    || !values.contains_key(&day.format())
                 {
                     return (empty, true);
                 }
-                match values.get(&day.format()).copied() {
-                    None => (empty, true),
-                    Some(0) => (zero, false),
-                    Some(value) if is_bool || value == 1 => (done, false),
-                    Some(value) if value < 0 => (hexa(0xC4_9A_2A, 0.85), false),
-                    Some(value) => {
-                        let alpha = (0.35 + (value.min(8) as f32) * 0.08).min(0.95);
-                        (hexa(0x3A_78_BC, alpha), false)
-                    }
+                let value = values.get(&day.format()).copied().unwrap_or(0);
+                if value == 0 || (is_bool && value <= 0) {
+                    return (zero, false);
                 }
+                if is_bool {
+                    return (done, false);
+                }
+                if value < 0 {
+                    return (hexa(0xC4_9A_2A, 0.85), false);
+                }
+                let index = bin_index(value as i32, &ranges).unwrap_or(0);
+                (accent_bin(index, ranges.len()), false)
             },
             p.text_secondary,
             empty,
@@ -3101,7 +3135,7 @@ impl HabitsView {
             .gap_4()
             .child(chrome::metric_chip(
                 "Completed",
-                &completed.to_string(),
+                &fmt_count(completed),
                 p.text_secondary,
                 p.text,
             ))
@@ -3141,10 +3175,13 @@ impl HabitsView {
     ) -> impl IntoElement {
         match self.ticktick_mode {
             ChartMode::Heatmap => {
+                let ranges = ticktick_quantile_ranges(counts, start, end);
+                let legend = ticktick_legend(&ranges, p);
                 if self.ticktick_period == ChartPeriod::All {
                     let years = years_in_range(start, end);
                     v_flex()
                         .gap_3()
+                        .child(legend)
                         .children(years.into_iter().map(|year| {
                             v_flex()
                                 .gap_1()
@@ -3153,8 +3190,9 @@ impl HabitsView {
                                     counts,
                                     CivilDate::new(year, 1, 1),
                                     CivilDate::new(year, 12, 31),
-                                    p,
+                                    &ranges,
                                     self.dark,
+                                    p,
                                     self.ticktick_day.clone(),
                                     cx,
                                 ))
@@ -3162,19 +3200,26 @@ impl HabitsView {
                         .into_any_element()
                 } else {
                     v_flex()
+                        .size_full()
                         .gap_3()
                         .child(ticktick_heatmap(
                             counts,
                             start,
                             end,
-                            p,
+                            &ranges,
                             self.dark,
+                            p,
                             self.ticktick_day.clone(),
                             cx,
                         ))
-                        .child(month_bars(
+                        .child(legend)
+                        .child(timeline_chart(
                             "Completed tasks over time, weekly totals",
-                            &count_week_bars(counts, start, end),
+                            &ticktick_timeline_bars(counts, start, end),
+                            "Weekly totals",
+                            "7-day average, tasks/day",
+                            false,
+                            true,
                             p,
                         ))
                         .into_any_element()
@@ -4008,12 +4053,25 @@ fn period_chip(
         .child(label.to_string())
 }
 
-fn period_bounds(period: ChartPeriod) -> (CivilDate, CivilDate) {
+fn fmt_count(value: usize) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn period_bounds(period: ChartPeriod, oldest_year: Option<i32>) -> (CivilDate, CivilDate) {
     let today = CivilDate::today();
     match period {
-        ChartPeriod::Last365 => (today.add_days(-364), today),
+        // Python habits charts use `today - timedelta(days=365)` through today.
+        ChartPeriod::Last365 => (today.add_days(-365), today),
         ChartPeriod::All => {
-            let start_year = today.year.saturating_sub(8).max(2000);
+            let start_year = oldest_year.unwrap_or(today.year);
             (CivilDate::new(start_year, 1, 1), today)
         }
         ChartPeriod::Year(year) => (CivilDate::new(year, 1, 1), CivilDate::new(year, 12, 31)),
@@ -4173,75 +4231,188 @@ fn habit_year_totals(values: &HashMap<String, i64>, is_bool: bool) -> Vec<(Strin
 }
 
 fn count_year_totals(counts: &BTreeMap<String, usize>) -> Vec<(String, f64)> {
-    let values: HashMap<String, i64> = counts
-        .iter()
-        .map(|(date, count)| (date.clone(), *count as i64))
-        .collect();
-    habit_year_totals(&values, false)
+    let today = CivilDate::today();
+    let mut totals: BTreeMap<i32, f64> = BTreeMap::new();
+    for (date, count) in counts {
+        let Some(day) = parse_civil(date) else {
+            continue;
+        };
+        if day.format() > today.format() {
+            continue;
+        }
+        *totals.entry(day.year).or_default() += *count as f64;
+    }
+    let Some(start_year) = totals.keys().next().copied() else {
+        return Vec::new();
+    };
+    (start_year..=today.year)
+        .map(|year| (year.to_string(), totals.get(&year).copied().unwrap_or(0.0)))
+        .collect()
 }
 
-fn week_start_sunday(day: CivilDate) -> CivilDate {
-    day.add_days(-(chrome::weekday_sun0(day, weekday_mon0) as i32))
+fn week_end_saturday(day: CivilDate) -> CivilDate {
+    day.add_days(6 - chrome::weekday_sun0(day, weekday_mon0) as i32)
 }
 
-fn habit_week_bars(
+fn month_label(cursor: CivilDate, previous: Option<CivilDate>) -> String {
+    if previous.is_none_or(|day| day.month != cursor.month || day.year != cursor.year) {
+        chrome::MONTHS_SHORT[(cursor.month as usize).saturating_sub(1)].to_string()
+    } else {
+        String::new()
+    }
+}
+
+struct TimelineBar {
+    label: String,
+    value: f64,
+    average: Option<f64>,
+    tip: String,
+}
+
+fn habit_timeline_bars(
     values: &HashMap<String, i64>,
     start: CivilDate,
     end: CivilDate,
     is_bool: bool,
-) -> Vec<(String, f64)> {
+) -> Vec<TimelineBar> {
     let today = CivilDate::today();
     let last = end.min_date(today);
     let mut out = Vec::new();
-    let mut cursor = week_start_sunday(start);
+    let mut cursor = start;
+    let mut previous = None;
     while cursor.format() <= last.format() {
-        let span_end = cursor.add_days(6).min_date(last);
+        let span_end = week_end_saturday(cursor).min_date(last);
         let mut counted = 0usize;
         let mut done = 0usize;
         let mut total = 0i64;
         let mut day = cursor;
         while day.format() <= span_end.format() {
-            if day.format() >= start.format() {
-                if let Some(value) = values.get(&day.format()).copied() {
-                    counted += 1;
-                    if value > 0 {
-                        done += 1;
-                    }
-                    total += value.max(0);
+            if let Some(value) = values.get(&day.format()).copied() {
+                counted += 1;
+                if value > 0 {
+                    done += 1;
                 }
+                total += value.max(0);
             }
             day = day.add_days(1);
         }
-        let value = if is_bool {
-            if counted == 0 {
-                0.0
+        if counted > 0 {
+            let (value, average, tip) = if is_bool {
+                let percent = 100.0 * done as f64 / counted as f64;
+                let window_start = span_end.add_days(-29);
+                let mut window_done = 0usize;
+                let mut window_counted = 0usize;
+                let mut window_day = window_start;
+                while window_day.format() <= span_end.format() {
+                    if window_day.format() >= start.format() && window_day.format() <= last.format()
+                    {
+                        if let Some(window_value) = values.get(&window_day.format()).copied() {
+                            window_counted += 1;
+                            if window_value > 0 {
+                                window_done += 1;
+                            }
+                        }
+                    }
+                    window_day = window_day.add_days(1);
+                }
+                let rolling = if window_counted == 0 {
+                    None
+                } else {
+                    Some(100.0 * window_done as f64 / window_counted as f64)
+                };
+                (
+                    percent,
+                    rolling,
+                    format!(
+                        "{} - {}\nDone: {done}\nCounted days: {counted}\n{:.0}%",
+                        cursor.format(),
+                        span_end.format(),
+                        percent
+                    ),
+                )
             } else {
-                100.0 * done as f64 / counted as f64
-            }
-        } else {
-            total as f64
-        };
-        let label = if cursor.day <= 7 {
-            chrome::MONTHS_SHORT[(cursor.month as usize).saturating_sub(1)].to_string()
-        } else {
-            String::new()
-        };
-        out.push((label, value));
-        cursor = cursor.add_days(7);
+                let window_start = span_end.add_days(-6);
+                let mut window_sum = 0i64;
+                let mut window_days = 0usize;
+                let mut window_day = window_start;
+                while window_day.format() <= span_end.format() {
+                    if window_day.format() >= start.format() && window_day.format() <= last.format()
+                    {
+                        if let Some(window_value) = values.get(&window_day.format()).copied() {
+                            window_sum += window_value;
+                            window_days += 1;
+                        }
+                    }
+                    window_day = window_day.add_days(1);
+                }
+                let average = if window_days == 0 {
+                    None
+                } else {
+                    Some(window_sum as f64 / window_days as f64)
+                };
+                (
+                    total as f64,
+                    average,
+                    format!(
+                        "{} - {}\nTotal: {total}\nRecorded days: {counted}",
+                        cursor.format(),
+                        span_end.format()
+                    ),
+                )
+            };
+            out.push(TimelineBar {
+                label: month_label(cursor, previous),
+                value,
+                average,
+                tip,
+            });
+            previous = Some(cursor);
+        }
+        cursor = span_end.add_days(1);
     }
     out
 }
 
-fn count_week_bars(
+fn ticktick_timeline_bars(
     counts: &BTreeMap<String, usize>,
     start: CivilDate,
     end: CivilDate,
-) -> Vec<(String, f64)> {
-    let values: HashMap<String, i64> = counts
-        .iter()
-        .map(|(date, count)| (date.clone(), *count as i64))
-        .collect();
-    habit_week_bars(&values, start, end, false)
+) -> Vec<TimelineBar> {
+    let today = CivilDate::today();
+    let last = end.min_date(today);
+    let mut out = Vec::new();
+    let mut cursor = start;
+    let mut previous = None;
+    while cursor.format() <= last.format() {
+        let span_end = week_end_saturday(cursor).min_date(last);
+        let mut total = 0usize;
+        let mut days = 0usize;
+        let mut day = cursor;
+        while day.format() <= span_end.format() {
+            total += counts.get(&day.format()).copied().unwrap_or(0);
+            days += 1;
+            day = day.add_days(1);
+        }
+        let average = if days == 0 {
+            None
+        } else {
+            Some(total as f64 / days as f64)
+        };
+        out.push(TimelineBar {
+            label: month_label(cursor, previous),
+            value: total as f64,
+            average,
+            tip: format!(
+                "{} - {}\n{total} tasks\n7-day average, tasks/day: {:.1}",
+                cursor.format(),
+                span_end.format(),
+                average.unwrap_or(0.0)
+            ),
+        });
+        previous = Some(cursor);
+        cursor = span_end.add_days(1);
+    }
+    out
 }
 
 fn selected_day_title(date: &str) -> String {
@@ -4257,20 +4428,421 @@ fn selected_day_title(date: &str) -> String {
     )
 }
 
+fn heatmap_empty(dark: bool) -> Hsla {
+    if dark {
+        hexa(0x2D_33_3B, 1.0)
+    } else {
+        hexa(0xEB_ED_F0, 1.0)
+    }
+}
+
+fn heatmap_zero() -> Hsla {
+    hexa(0x5C_63_70, 0.32)
+}
+
+fn heatmap_day_before_activity(day: CivilDate, activity: Option<CivilDate>) -> bool {
+    activity.is_some_and(|start| day.year == start.year && day.format() < start.format())
+}
+
+fn quantile_ranges(values: impl IntoIterator<Item = i32>) -> Vec<(i32, i32)> {
+    let mut positive: Vec<i32> = values.into_iter().filter(|value| *value > 0).collect();
+    positive.sort_unstable();
+    positive.dedup();
+    if positive.is_empty() {
+        return Vec::new();
+    }
+    let bins = 4.min(positive.len());
+    if positive.len() <= bins {
+        return positive.into_iter().map(|value| (value, value)).collect();
+    }
+    let count = positive.len();
+    let mut ranges: Vec<(i32, i32)> = Vec::new();
+    for index in 0..bins {
+        let start_index = py_round(index * count, bins);
+        let end_index = py_round((index + 1) * count, bins).saturating_sub(1);
+        if end_index < start_index || start_index >= count {
+            continue;
+        }
+        let lo = positive[start_index];
+        let hi = positive[end_index.min(count - 1)];
+        if let Some(last) = ranges.last_mut() {
+            if lo <= last.1 {
+                last.1 = last.1.max(hi);
+                continue;
+            }
+        }
+        ranges.push((lo, hi));
+    }
+    ranges
+}
+
+fn py_round(numerator: usize, denominator: usize) -> usize {
+    // Python 3 `round` sends a half to the nearest even integer.
+    let denominator = denominator.max(1);
+    let quotient = numerator / denominator;
+    let remainder = numerator % denominator;
+    let doubled = remainder * 2;
+    if doubled < denominator {
+        quotient
+    } else if doubled > denominator {
+        quotient + 1
+    } else if quotient % 2 == 0 {
+        quotient
+    } else {
+        quotient + 1
+    }
+}
+
+fn bin_index(value: i32, ranges: &[(i32, i32)]) -> Option<usize> {
+    ranges
+        .iter()
+        .position(|(lo, hi)| *lo <= value && value <= *hi)
+}
+
+fn accent_bin(index: usize, steps: usize) -> Hsla {
+    let steps = steps.max(1);
+    let t = if steps == 1 {
+        1.0
+    } else {
+        0.32 + 0.68 * index as f32 / (steps - 1) as f32
+    };
+    let mix = |from: u32, to: u32| -> u32 {
+        let channel = |shift: u32| {
+            let a = ((from >> shift) & 0xFF) as f32;
+            let b = ((to >> shift) & 0xFF) as f32;
+            (a + (b - a) * t).round() as u32
+        };
+        (channel(16) << 16) | (channel(8) << 8) | channel(0)
+    };
+    hexa(mix(0xFF_FF_FF, 0x3A_78_BC), 1.0)
+}
+
+fn bin_label(lo: i32, hi: i32) -> String {
+    if lo == hi {
+        lo.to_string()
+    } else {
+        format!("{lo}-{hi}")
+    }
+}
+
+fn habit_quantile_ranges(
+    values: &HashMap<String, i64>,
+    start: CivilDate,
+    end: CivilDate,
+    is_bool: bool,
+) -> Vec<(i32, i32)> {
+    if is_bool {
+        return Vec::new();
+    }
+    let today = CivilDate::today();
+    let last = end.min_date(today);
+    let activity = values
+        .keys()
+        .filter_map(|date| parse_civil(date))
+        .min_by_key(|day| day.format());
+    quantile_ranges(values.iter().filter_map(|(date, value)| {
+        let day = parse_civil(date)?;
+        if day.format() < start.format()
+            || day.format() > last.format()
+            || heatmap_day_before_activity(day, activity)
+            || *value <= 0
+        {
+            None
+        } else {
+            Some(*value as i32)
+        }
+    }))
+}
+
+fn ticktick_quantile_ranges(
+    counts: &BTreeMap<String, usize>,
+    start: CivilDate,
+    end: CivilDate,
+) -> Vec<(i32, i32)> {
+    let today = CivilDate::today();
+    let last = end.min_date(today);
+    quantile_ranges(counts.iter().filter_map(|(date, count)| {
+        let day = parse_civil(date)?;
+        if day.format() < start.format() || day.format() > last.format() || *count == 0 {
+            None
+        } else {
+            Some(*count as i32)
+        }
+    }))
+}
+
+fn habit_legend(
+    values: &HashMap<String, i64>,
+    start: CivilDate,
+    end: CivilDate,
+    is_bool: bool,
+    ranges: &[(i32, i32)],
+    dark: bool,
+    p: &Palette,
+) -> impl IntoElement {
+    let today = CivilDate::today();
+    let last = end.min_date(today);
+    let activity = values
+        .keys()
+        .filter_map(|date| parse_civil(date))
+        .min_by_key(|day| day.format());
+    let mut saw_absent = false;
+    let mut saw_zero = false;
+    let mut saw_done = false;
+    let mut saw_negative = false;
+    let mut cursor = start;
+    while cursor.format() <= end.format() {
+        if cursor.format() > today.format()
+            || heatmap_day_before_activity(cursor, activity)
+            || !values.contains_key(&cursor.format())
+        {
+            saw_absent = true;
+        } else {
+            let value = values.get(&cursor.format()).copied().unwrap_or(0);
+            if value == 0 || (is_bool && value <= 0) {
+                saw_zero = true;
+            } else if is_bool {
+                saw_done = true;
+            } else if value < 0 {
+                saw_negative = true;
+            }
+        }
+        cursor = cursor.add_days(1);
+        if cursor.format() > last.format() && cursor.format() <= end.format() {
+            // Future days after today stay empty outlines on the current year.
+            saw_absent = true;
+            break;
+        }
+    }
+    let mut legend = h_flex().gap_3().flex_wrap();
+    if saw_absent {
+        legend = legend.child(chrome::legend_swatch(
+            "No data",
+            heatmap_empty(dark),
+            p.text_secondary,
+        ));
+    }
+    if is_bool {
+        if saw_zero {
+            legend = legend.child(chrome::legend_swatch(
+                "Not done",
+                heatmap_zero(),
+                p.text_secondary,
+            ));
+        }
+        if saw_done {
+            legend = legend.child(chrome::legend_swatch("Done", p.done, p.text_secondary));
+        }
+    } else {
+        if saw_zero {
+            legend = legend.child(chrome::legend_swatch("0", heatmap_zero(), p.text_secondary));
+        }
+        if saw_negative {
+            legend = legend.child(chrome::legend_swatch(
+                "Negative",
+                hexa(0xC4_9A_2A, 0.85),
+                p.text_secondary,
+            ));
+        }
+        for (index, (lo, hi)) in ranges.iter().enumerate() {
+            legend = legend.child(chrome::legend_swatch(
+                &bin_label(*lo, *hi),
+                accent_bin(index, ranges.len()),
+                p.text_secondary,
+            ));
+        }
+    }
+    legend
+}
+
+fn ticktick_legend(ranges: &[(i32, i32)], p: &Palette) -> impl IntoElement {
+    let mut legend = h_flex().gap_3().flex_wrap().child(chrome::legend_swatch(
+        "0",
+        heatmap_zero(),
+        p.text_secondary,
+    ));
+    for (index, (lo, hi)) in ranges.iter().enumerate() {
+        legend = legend.child(chrome::legend_swatch(
+            &bin_label(*lo, *hi),
+            accent_bin(index, ranges.len()),
+            p.text_secondary,
+        ));
+    }
+    legend
+}
+
+fn stroke_line(window: &mut Window, points: &[Point<Pixels>], color: Hsla, width: f32) {
+    let [first, rest @ ..] = points else {
+        return;
+    };
+    if rest.is_empty() {
+        return;
+    }
+    let mut builder = PathBuilder::stroke(px(width));
+    builder.move_to(*first);
+    for next in rest {
+        builder.line_to(*next);
+    }
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
+}
+
+fn timeline_chart(
+    title: &str,
+    bars: &[TimelineBar],
+    bar_label: &str,
+    line_label: &str,
+    percent_scale: bool,
+    twin_line: bool,
+    p: &Palette,
+) -> impl IntoElement {
+    let bar_peak = bars.iter().map(|bar| bar.value).fold(0.0_f64, f64::max);
+    let bar_max = if percent_scale {
+        let full = bars.iter().all(|bar| bar.value >= 99.99);
+        if full {
+            122.0
+        } else {
+            108.0
+        }
+    } else {
+        bar_peak.max(1.0)
+    } as f32;
+    let line_peak = bars
+        .iter()
+        .filter_map(|bar| bar.average)
+        .fold(0.0_f64, f64::max);
+    let line_max = if percent_scale {
+        bar_max
+    } else if twin_line {
+        (line_peak.max(1.0) as f32).max(1.0)
+    } else {
+        bar_max
+    };
+    let paint_line: Vec<Option<f32>> = bars
+        .iter()
+        .map(|bar| bar.average.map(|value| value as f32))
+        .collect();
+    let halo = p.tile_bg;
+    let line_color = p.accent;
+    let paint = canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let left = f32::from(bounds.origin.x);
+            let top = f32::from(bounds.origin.y);
+            let width = f32::from(bounds.size.width);
+            let height = f32::from(bounds.size.height);
+            let count = paint_line.len().max(1) as f32;
+            let slot = width / count;
+            let points: Vec<_> = paint_line
+                .iter()
+                .enumerate()
+                .filter_map(|(index, value)| {
+                    value.map(|line| {
+                        point(
+                            px(left + slot * (index as f32 + 0.5)),
+                            px(top + height * (1.0 - (line / line_max).clamp(0.0, 1.0))),
+                        )
+                    })
+                })
+                .collect();
+            stroke_line(window, &points, halo, 3.6);
+            stroke_line(window, &points, line_color, 2.0);
+        },
+    )
+    .absolute()
+    .inset_0();
+    let mut columns = h_flex().w_full().h_full().flex_1().items_stretch().gap_1();
+    for (index, bar) in bars.iter().enumerate() {
+        let share = ((bar.value as f32 / bar_max).clamp(0.0, 1.0)).max(0.02);
+        let tip = bar.tip.clone();
+        columns = columns.child(
+            v_flex()
+                .id(SharedString::from(format!("hab-bar-{index}")))
+                .flex_1()
+                .h_full()
+                .items_center()
+                .justify_end()
+                .gap_1()
+                .child(
+                    div()
+                        .w_full()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .items_end()
+                        .child(div().w_full().h(relative(share)).rounded_sm().bg(p.accent)),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text_secondary)
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(bar.label.clone()),
+                )
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+        );
+    }
+    let _ = (percent_scale, twin_line);
+    v_flex()
+        .w_full()
+        .flex_1()
+        .min_h(px(260.))
+        .gap_2()
+        .child(div().text_sm().child(title.to_string()))
+        .child(
+            h_flex()
+                .gap_3()
+                .child(chrome::legend_swatch(bar_label, p.accent, p.text_secondary))
+                .child(chrome::legend_swatch(
+                    line_label,
+                    p.accent,
+                    p.text_secondary,
+                )),
+        )
+        .child(
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .w_full()
+                .flex_1()
+                .min_h(px(220.))
+                .child(columns)
+                .child(paint),
+        )
+}
+
 fn month_bars(title: &str, items: &[(String, f64)], p: &Palette) -> impl IntoElement {
     let max_v = items
         .iter()
         .map(|(_, value)| *value)
         .fold(1.0_f64, f64::max);
-    let mut bars = h_flex().w_full().h(px(220.)).items_end().gap_2();
+    let mut bars = h_flex()
+        .w_full()
+        .flex_1()
+        .min_h(px(220.))
+        .items_end()
+        .gap_2();
     for (label, value) in items {
-        let height = ((*value / max_v) * 180.0).max(2.0) as f32;
+        let share = ((*value / max_v) as f32).clamp(0.0, 1.0).max(0.02);
         bars = bars.child(
             v_flex()
                 .flex_1()
+                .h_full()
                 .items_center()
+                .justify_end()
                 .gap_1()
-                .child(div().w_full().h(px(height)).rounded_sm().bg(p.accent))
+                .child(
+                    div()
+                        .w_full()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .items_end()
+                        .child(div().w_full().h(relative(share)).rounded_sm().bg(p.accent)),
+                )
                 .child(
                     div()
                         .text_xs()
@@ -4280,6 +4852,9 @@ fn month_bars(title: &str, items: &[(String, f64)], p: &Palette) -> impl IntoEle
         );
     }
     v_flex()
+        .w_full()
+        .flex_1()
+        .min_h(px(260.))
         .gap_2()
         .child(div().text_sm().child(title.to_string()))
         .child(bars)
@@ -4289,34 +4864,36 @@ fn ticktick_heatmap(
     counts: &BTreeMap<String, usize>,
     start: CivilDate,
     end: CivilDate,
-    p: &Palette,
+    ranges: &[(i32, i32)],
     dark: bool,
+    p: &Palette,
     selected: Option<String>,
     cx: &mut Context<HabitsView>,
 ) -> impl IntoElement {
     let counts = counts.clone();
+    let ranges = ranges.to_vec();
     let today = CivilDate::today();
-    let empty = if dark {
-        hexa(0x2D_33_3B, 1.0)
-    } else {
-        hexa(0xEB_ED_F0, 1.0)
-    };
-    let max = counts.values().copied().max().unwrap_or(1).max(1) as f32;
+    let activity = counts
+        .keys()
+        .filter_map(|date| parse_civil(date))
+        .min_by_key(|day| day.format());
+    let empty = heatmap_empty(dark);
+    let zero = heatmap_zero();
     let view = cx.entity();
     chrome::contribution_heatmap_ex(
         start,
         end,
         |day| chrome::weekday_sun0(day, weekday_mon0),
         move |day| {
-            if day.format() > today.format() {
+            if day.format() > today.format() || heatmap_day_before_activity(day, activity) {
                 return (empty, true);
             }
             let count = counts.get(&day.format()).copied().unwrap_or(0);
             if count == 0 {
-                (empty, true)
+                (zero, false)
             } else {
-                let alpha = (0.28 + (count as f32 / max) * 0.72).min(0.95);
-                (hexa(0x3A_78_BC, alpha), false)
+                let index = bin_index(count as i32, &ranges).unwrap_or(0);
+                (accent_bin(index, ranges.len()), false)
             }
         },
         p.text_secondary,
@@ -4409,7 +4986,11 @@ pub fn open_habits_window(
 mod tests {
     use std::collections::HashMap;
 
-    use super::{absent_dates_in_month, parse_habit_emoji_response};
+    use super::{
+        absent_dates_in_month, bin_label, fmt_count, habit_timeline_bars,
+        parse_habit_emoji_response, period_bounds, py_round, quantile_ranges,
+        ticktick_timeline_bars, ChartPeriod,
+    };
     use crate::soft_calendar::CivilDate;
 
     #[test]
@@ -4426,5 +5007,62 @@ mod tests {
     #[test]
     fn habit_emoji_parser_takes_first_emoji() {
         assert_eq!(parse_habit_emoji_response("Try 🏃 today"), "🏃");
+    }
+
+    #[test]
+    fn last_365_starts_365_days_before_today() {
+        let (start, end) = period_bounds(ChartPeriod::Last365, None);
+        assert_eq!(start, end.add_days(-365));
+    }
+
+    #[test]
+    fn all_period_starts_at_the_oldest_year() {
+        let (start, _) = period_bounds(ChartPeriod::All, Some(2016));
+        assert_eq!(start, CivilDate::new(2016, 1, 1));
+    }
+
+    #[test]
+    fn fmt_count_uses_space_thousands() {
+        assert_eq!(fmt_count(358), "358");
+        assert_eq!(fmt_count(5701), "5 701");
+    }
+
+    #[test]
+    fn quantile_ranges_match_python_bins() {
+        assert!(quantile_ranges([0, 0, 0]).is_empty());
+        assert_eq!(quantile_ranges([4, 4, 0]), vec![(4, 4)]);
+        let ranges = quantile_ranges([1, 18, 19, 41, 42, 68, 72, 145]);
+        assert_eq!(bin_label(ranges[0].0, ranges[0].1), "1-18");
+        assert_eq!(ranges.last().copied(), Some((72, 145)));
+        assert_eq!(py_round(37, 2), 18);
+        assert_eq!(py_round(39, 2), 20);
+    }
+
+    #[test]
+    fn habit_timeline_skips_weeks_without_records() {
+        let mut values = HashMap::new();
+        values.insert("2026-12-21".to_string(), 1);
+        let bars = habit_timeline_bars(
+            &values,
+            CivilDate::new(2026, 12, 14),
+            CivilDate::new(2026, 12, 26),
+            true,
+        );
+        assert_eq!(bars.len(), 1);
+        assert_eq!(bars[0].value, 100.0);
+    }
+
+    #[test]
+    fn ticktick_week_average_is_tasks_per_day() {
+        let mut counts = std::collections::BTreeMap::new();
+        counts.insert("2026-12-21".to_string(), 7);
+        let bars = ticktick_timeline_bars(
+            &counts,
+            CivilDate::new(2026, 12, 21),
+            CivilDate::new(2026, 12, 26),
+        );
+        assert_eq!(bars.len(), 1);
+        assert_eq!(bars[0].value, 7.0);
+        assert_eq!(bars[0].average, Some(7.0 / 6.0));
     }
 }

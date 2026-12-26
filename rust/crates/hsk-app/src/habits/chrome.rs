@@ -529,6 +529,15 @@ pub fn contribution_heatmap_ex(
     h_flex().gap_1().items_start().child(gutter).child(months)
 }
 
+/// Color swatch and caption used by heatmap and timeline legends.
+pub fn legend_swatch(label: &str, fill: Hsla, muted: Hsla) -> impl IntoElement {
+    h_flex()
+        .gap_1()
+        .items_center()
+        .child(div().size(px(12.)).rounded_sm().bg(fill))
+        .child(div().text_xs().text_color(muted).child(label.to_string()))
+}
+
 /// Compact metric used on Charts and TickTick.
 pub fn metric_chip(label: &str, value: &str, muted: Hsla, text: Hsla) -> impl IntoElement {
     v_flex()
