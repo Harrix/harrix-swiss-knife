@@ -49,7 +49,7 @@ pub fn lucide_icon(name: &str) -> Option<LucideIcon> {
         "house" => LucideIcon::House,
         "laptop" => LucideIcon::Laptop,
         "scale" => LucideIcon::Scale,
-        "circle-help" => LucideIcon::Tags,
+        "circle-help" => LucideIcon::CircleQuestionMark,
         "user" => LucideIcon::User,
         "dog" => LucideIcon::Dog,
         "credit-card" => LucideIcon::CreditCard,

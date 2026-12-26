@@ -11,7 +11,6 @@ mod bg_jobs;
 mod caption_chrome;
 mod catalog;
 mod cell_edit;
-mod charts;
 mod clipboard_image;
 mod commands_window;
 mod config;

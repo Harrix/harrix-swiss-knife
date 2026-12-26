@@ -187,7 +187,7 @@ impl PictureList {
         image.is_some()
     }
 
-    fn add_png(&mut self, png: &[u8], cx: &mut Context<Self>) {
+    pub fn add_png(&mut self, png: &[u8], cx: &mut Context<Self>) {
         let folder = crate::images::optimize::temp_folder("hsk_picture");
         let path = folder.join("image.png");
         let saved = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&path, png));

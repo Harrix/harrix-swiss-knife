@@ -205,7 +205,7 @@ fn layout_swap_map() -> &'static HashMap<char, char> {
 }
 
 /// EN↔RU QWERTY layout swap (same idea as Python `swap_keyboard_layout`).
-fn swap_keyboard_layout(text: &str) -> String {
+pub fn swap_keyboard_layout(text: &str) -> String {
     let map = layout_swap_map();
     text.chars()
         .map(|ch| {

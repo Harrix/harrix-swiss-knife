@@ -69,6 +69,15 @@ impl CivilDate {
         civil_from_days(days_from_civil(self) + delta)
     }
 
+    /// Days since 1970-01-01, for differences and positions on a time axis.
+    pub fn day_number(self) -> i32 {
+        days_from_civil(self)
+    }
+
+    pub fn from_day_number(days: i32) -> Self {
+        civil_from_days(days)
+    }
+
     pub fn add_months(self, delta: i32) -> Self {
         let mut month0 = self.month as i32 - 1 + delta;
         let year = self.year + month0.div_euclid(12);

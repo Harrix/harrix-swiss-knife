@@ -74,7 +74,7 @@ pub fn update_missing_rates(db: &FinanceDb) -> Result<String> {
         Ok(format!("Exchange rates updated: {added} rows"))
     } else {
         Ok(format!(
-            "Exchange rates updated: {added} rows; missing {}",
+            "Exchange rates updated: {added} rows; no quotes for {} dates",
             unresolved.len()
         ))
     }
@@ -111,7 +111,8 @@ fn download_rates(code: &str, saved: Option<&str>, dates: &[String]) -> Result<D
             if !rates.is_empty() {
                 return Ok(Download {
                     rates,
-                    ticker: Some(ticker),
+                    // A saved ticker is read as is, so an inverted one is not saved.
+                    ticker: (!invert).then_some(ticker),
                 });
             }
         }
@@ -125,7 +126,7 @@ fn download_rates(code: &str, saved: Option<&str>, dates: &[String]) -> Result<D
 fn ticker_candidates(code: &str) -> Vec<(String, bool)> {
     vec![
         (format!("{code}USD=X"), false),
-        (format!("{code}=X"), false),
+        (format!("{code}=X"), true),
         (format!("USD{code}=X"), true),
     ]
 }

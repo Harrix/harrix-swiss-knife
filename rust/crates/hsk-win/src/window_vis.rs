@@ -868,6 +868,14 @@ pub fn ensure_dialog_owner() {
     if visible_enabled_owner(active) {
         return;
     }
+    // A form over a dialog belongs to that dialog, not to another main window.
+    if hwnd_is_our_gpui(active)
+        && unsafe { IsWindowVisible(active).as_bool() && IsWindowEnabled(active).as_bool() }
+        && hwnd_is_modal_dialog(active)
+        && main_window_behind(active).is_some()
+    {
+        return;
+    }
     if let Some(hwnd) = preferred_dialog_owner(None) {
         unsafe {
             let _ = SetActiveWindow(hwnd);
@@ -901,10 +909,8 @@ fn latest_modal_dialog() -> Option<HWND> {
     found
 }
 
-fn resolve_modal_owner(dialog: HWND) -> Option<HWND> {
-    // The new dialog is active itself, so the window it came from is known only here.
-    // A dialog opened from another dialog belongs to the main window behind both:
-    // Windows closes an owned window together with its owner.
+/// Main window that `dialog` was opened from, directly or through other dialogs.
+fn main_window_behind(dialog: HWND) -> Option<HWND> {
     let mut current = dialog;
     while let Ok(owner) = unsafe { GetWindow(current, GW_OWNER) } {
         if visible_app_owner(owner) {
@@ -914,6 +920,16 @@ fn resolve_modal_owner(dialog: HWND) -> Option<HWND> {
             break;
         }
         current = owner;
+    }
+    None
+}
+
+fn resolve_modal_owner(dialog: HWND) -> Option<HWND> {
+    // The new dialog is active itself, so the window it came from is known only here.
+    // A dialog opened from another dialog belongs to the main window behind both:
+    // Windows closes an owned window together with its owner.
+    if let Some(owner) = main_window_behind(dialog) {
+        return Some(owner);
     }
     preferred_dialog_owner(Some(dialog)).or_else(|| {
         let mut found = None;

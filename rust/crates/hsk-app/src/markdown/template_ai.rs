@@ -102,6 +102,26 @@ pub fn request(
 pub struct Source {
     pub text: String,
     pub images: Vec<PathBuf>,
+    /// The user wants to type the result instead of asking AI.
+    pub manual: bool,
+}
+
+/// Texts of the window that collects a [`Source`].
+#[derive(Clone, Copy)]
+pub struct SourceTexts {
+    pub title: &'static str,
+    pub description: &'static str,
+    pub placeholder: &'static str,
+    /// Label of the button that skips AI.
+    pub manual: Option<&'static str>,
+}
+
+/// Pictures that are in the window from the start.
+pub enum StartImages {
+    None,
+    Clipboard,
+    Files(Vec<PathBuf>),
+    Png(Vec<u8>),
 }
 
 /// Bytes with a MIME type, as the AI module expects them.
@@ -111,6 +131,7 @@ pub fn read_image(path: &Path) -> Result<ImagePart, String> {
 }
 
 struct SourceView {
+    texts: SourceTexts,
     text: Entity<TextareaState>,
     pictures: Entity<PictureList>,
     focus: FocusHandle,
@@ -152,7 +173,7 @@ impl SourceView {
             }))
             .bg(crate::dialog_chrome::fill(cx))
             .child(crate::dialog_chrome::title_bar(
-                format!("{TITLE} - Harrix Swiss Knife"),
+                format!("{} - Harrix Swiss Knife", self.texts.title),
                 window,
                 cx,
             ))
@@ -167,7 +188,7 @@ impl SourceView {
                             .flex_shrink_0()
                             .text_sm()
                             .text_color(main_text(dark))
-                            .child(DESCRIPTION),
+                            .child(self.texts.description),
                     )
                     .child(
                         div().flex_shrink_0().w_full().h(px(140.)).child(
@@ -190,6 +211,16 @@ impl SourceView {
                                     .label("Cancel")
                                     .on_click(|_, window, _| window.remove_window()),
                             )
+                            .children(self.texts.manual.map(|label| {
+                                Button::new("ai-source-manual")
+                                    .icon(LucideIcon::Pencil)
+                                    .label(label)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let mut source = this.source(cx);
+                                        source.manual = true;
+                                        finish(&this.tx, source, window);
+                                    }))
+                            }))
                             .child(
                                 Button::new("ai-source-send")
                                     .primary()
@@ -209,6 +240,7 @@ impl SourceView {
         Source {
             text: self.text.read(cx).value().trim().to_string(),
             images: self.pictures.read(cx).paths(),
+            manual: false,
         }
     }
 }
@@ -220,22 +252,51 @@ pub fn ask_source(
     start: PathBuf,
     then: impl FnOnce(&mut App, Source) + 'static,
 ) {
+    let texts = SourceTexts {
+        title: TITLE,
+        description: DESCRIPTION,
+        placeholder: "Optional notes, copied titles, URLs…",
+        manual: None,
+    };
+    ask_source_with(cx, dark, start, texts, StartImages::None, then);
+}
+
+/// Same window with other texts and pictures that are already there.
+pub fn ask_source_with(
+    cx: &mut App,
+    dark: bool,
+    start: PathBuf,
+    texts: SourceTexts,
+    images: StartImages,
+    then: impl FnOnce(&mut App, Source) + 'static,
+) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog_with(cx, dark, TITLE, 720., 620., move |focus, window, cx| {
-        let text = cx.new(|cx| {
-            TextareaState::new(window, cx).placeholder("Optional notes, copied titles, URLs…")
-        });
+    let build = move |focus, window: &mut Window, cx: &mut Context<SourceView>| {
+        let text = cx.new(|cx| TextareaState::new(window, cx).placeholder(texts.placeholder));
         text.read(cx).focus_handle(cx).focus(window, cx);
-        let pictures = cx.new(|_| PictureList::new(start, false, ZoneSize::Fill));
+        let pictures = cx.new(|cx| {
+            let mut list = PictureList::new(start, false, ZoneSize::Fill);
+            match images {
+                StartImages::None => {}
+                StartImages::Clipboard => {
+                    list.paste(cx);
+                }
+                StartImages::Files(paths) => list.add(paths, cx),
+                StartImages::Png(png) => list.add_png(&png, cx),
+            }
+            list
+        });
         cx.observe(&pictures, |_, _, cx| cx.notify()).detach();
         cx.observe(&text, |_, _, cx| cx.notify()).detach();
         SourceView {
+            texts,
             text,
             pictures,
             focus,
             tx,
         }
-    });
+    };
+    open_dialog_with(cx, dark, texts.title, 720., 620., build);
     wait_result(cx, rx, |cx, source| {
         if let Some(source) = source {
             then(cx, source);

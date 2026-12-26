@@ -109,3 +109,9 @@ pub fn format_comma_amount(value: f64) -> String {
         formatted
     }
 }
+
+/// Rounded value with comma thousands and no decimals.
+pub fn format_comma_whole(value: f64) -> String {
+    let text = format_comma_amount(value.round());
+    text.trim_end_matches(".00").to_string()
+}

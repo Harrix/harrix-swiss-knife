@@ -50,6 +50,8 @@ pub fn suggest_descriptions(query: &str, descriptions: &[String]) -> Vec<String>
     if needle.is_empty() {
         return Vec::new();
     }
+    // The text may be typed in the other keyboard layout.
+    let swapped = crate::catalog::swap_keyboard_layout(&needle);
     let mut starts = Vec::new();
     let mut contains = Vec::new();
     for description in descriptions {
@@ -57,9 +59,9 @@ pub fn suggest_descriptions(query: &str, descriptions: &[String]) -> Vec<String>
         if hay == needle {
             continue;
         }
-        if hay.starts_with(&needle) {
+        if hay.starts_with(&needle) || hay.starts_with(&swapped) {
             starts.push(description.clone());
-        } else if hay.contains(&needle) {
+        } else if hay.contains(&needle) || hay.contains(&swapped) {
             contains.push(description.clone());
         }
         if starts.len() + contains.len() >= 8 {
