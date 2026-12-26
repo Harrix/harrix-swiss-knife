@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
@@ -92,17 +92,19 @@ impl LucideResultView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let copy = self.body.read(cx).value().to_string();
-        let log = v_flex().flex_1().min_h_0().min_w_0().child(
-            Textarea::new(&self.body)
-                .h_full()
-                .bg(crate::field_chrome::field_fill(cx)),
-        );
+        let log = v_flex()
+            .flex_1()
+            .h_full()
+            .min_h_0()
+            .min_w_0()
+            .child(crate::text_result::fill_textarea(&self.body, cx));
         let panes = if self.sections.is_empty() {
             log.into_any_element()
         } else {
             h_flex()
                 .flex_1()
                 .min_h_0()
+                .items_stretch()
                 .gap_3()
                 .child(log)
                 .child(self.thumbnail_panel(cx))

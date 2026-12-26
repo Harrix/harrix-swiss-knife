@@ -9,7 +9,7 @@ use std::sync::mpsc::Sender;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -882,37 +882,15 @@ impl ResultView {
             h_flex()
                 .flex_1()
                 .min_h_0()
+                .items_stretch()
                 .gap_2()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .gap_1()
-                        .child(div().text_sm().child("Before"))
-                        .child(
-                            Textarea::new(before)
-                                .h_full()
-                                .bg(crate::field_chrome::field_fill(cx)),
-                        ),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .gap_1()
-                        .child(div().text_sm().child("After"))
-                        .child(
-                            Textarea::new(&self.after)
-                                .h_full()
-                                .bg(crate::field_chrome::field_fill(cx)),
-                        ),
-                )
+                .child(text_diff_pane("Before", before, cx))
+                .child(text_diff_pane("After", &self.after, cx))
         } else {
-            v_flex().flex_1().min_h_0().child(
-                Textarea::new(&self.after)
-                    .h_full()
-                    .bg(crate::field_chrome::field_fill(cx)),
-            )
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .child(crate::text_result::fill_textarea(&self.after, cx))
         };
         v_flex()
             .size_full()
@@ -930,9 +908,9 @@ impl ResultView {
                     .gap_2()
                     .child(panes)
                     .when(!self.extra.is_empty(), |el| {
-                        el.child(div().text_sm().child(self.extra.clone()))
+                        el.child(div().flex_shrink_0().text_sm().child(self.extra.clone()))
                     })
-                    .child(footer),
+                    .child(footer.flex_shrink_0()),
             )
     }
 }
@@ -992,6 +970,21 @@ fn show_result(
         let _ = cx.update(|cx| then(cx, action, current));
     })
     .detach();
+}
+
+fn text_diff_pane(
+    label: &'static str,
+    state: &Entity<TextareaState>,
+    cx: &App,
+) -> impl IntoElement {
+    v_flex()
+        .flex_1()
+        .h_full()
+        .min_h_0()
+        .min_w_0()
+        .gap_1()
+        .child(div().flex_shrink_0().text_sm().child(label))
+        .child(crate::text_result::fill_textarea(state, cx))
 }
 
 fn collapse_to_single_line(text: &str) -> String {

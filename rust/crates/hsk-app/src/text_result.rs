@@ -56,31 +56,10 @@ impl ResultView {
             h_flex()
                 .flex_1()
                 .min_h_0()
+                .items_stretch()
                 .gap_2()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .gap_1()
-                        .child(div().text_sm().child("Original"))
-                        .child(
-                            Textarea::new(&self.body)
-                                .h_full()
-                                .bg(crate::field_chrome::field_fill(cx)),
-                        ),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .gap_1()
-                        .child(div().text_sm().child("Translation"))
-                        .child(
-                            Textarea::new(translated)
-                                .h_full()
-                                .bg(crate::field_chrome::field_fill(cx)),
-                        ),
-                )
+                .child(result_pane("Original", &self.body, cx))
+                .child(result_pane("Translation", translated, cx))
                 .into_any_element()
         } else {
             v_flex()
@@ -97,11 +76,7 @@ impl ResultView {
                             .child(view),
                     )
                 })
-                .child(
-                    Textarea::new(&self.body)
-                        .h_full()
-                        .bg(crate::field_chrome::field_fill(cx)),
-                )
+                .child(fill_textarea(&self.body, cx))
                 .into_any_element()
         };
         v_flex()
@@ -120,10 +95,11 @@ impl ResultView {
                     .gap_2()
                     .child(panes)
                     .when(!self.extra.is_empty(), |el| {
-                        el.child(div().text_sm().child(self.extra.clone()))
+                        el.child(div().flex_shrink_0().text_sm().child(self.extra.clone()))
                     })
                     .child(
                         h_flex()
+                            .flex_shrink_0()
                             .gap_2()
                             .justify_end()
                             .when(multiline, |row| {
@@ -239,6 +215,27 @@ impl ResultView {
             )
             .into_any_element()
     }
+}
+
+/// Stretch a result textarea to the remaining pane height.
+pub(crate) fn fill_textarea(state: &Entity<TextareaState>, cx: &App) -> impl IntoElement {
+    div().flex_1().min_h_0().w_full().min_w_0().child(
+        Textarea::new(state)
+            .h_full()
+            .w_full()
+            .bg(crate::field_chrome::field_fill(cx)),
+    )
+}
+
+fn result_pane(label: &'static str, state: &Entity<TextareaState>, cx: &App) -> impl IntoElement {
+    v_flex()
+        .flex_1()
+        .h_full()
+        .min_h_0()
+        .min_w_0()
+        .gap_1()
+        .child(div().flex_shrink_0().text_sm().child(label))
+        .child(fill_textarea(state, cx))
 }
 
 fn collapse_to_single_line(text: &str) -> String {
@@ -475,13 +472,9 @@ impl PromptView {
                     .min_h_0()
                     .p_3()
                     .gap_2()
+                    .child(fill_textarea(&self.body, cx))
                     .child(
-                        Textarea::new(&self.body)
-                            .h_full()
-                            .bg(crate::field_chrome::field_fill(cx)),
-                    )
-                    .child(
-                        h_flex().gap_2().child(
+                        h_flex().flex_shrink_0().gap_2().child(
                             Button::new("prompt-ok")
                                 .primary()
                                 .icon(LucideIcon::CircleCheck)
@@ -601,11 +594,7 @@ impl ReviewPromptView {
                     .p_3()
                     .gap_2()
                     .child(div().text_sm().child(self.label.clone()))
-                    .child(
-                        Textarea::new(&self.body)
-                            .h_full()
-                            .bg(crate::field_chrome::field_fill(cx)),
-                    )
+                    .child(fill_textarea(&self.body, cx))
                     .when_some(self.notice.as_ref(), |el, notice| {
                         let button = notice.replacement.clone().map(|(label, text)| {
                             Button::new("review-replace")
@@ -641,6 +630,7 @@ impl ReviewPromptView {
                     })
                     .child(
                         h_flex()
+                            .flex_shrink_0()
                             .gap_2()
                             .justify_end()
                             .child(
