@@ -26,6 +26,9 @@ const COMPACT_BUTTON_ICON: f32 = 10.0;
 const BUTTON_GAP: f32 = 4.0;
 const COMPACT_BUTTON_MARGIN: f32 = 4.0;
 const BUTTON_MARGIN: f32 = 8.0;
+const MESSAGE_SIZE: f32 = 18.0;
+/// Height of a message line: the default line height of gpui is 1.618 of the font size.
+const MESSAGE_LINE: f32 = 29.2;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -214,7 +217,7 @@ fn open_toast(
     let id = ToastId(NEXT_ID.fetch_add(1, Ordering::SeqCst));
     let title = toast_title(id);
     let width = if pinned { COMPACT_W } else { EXPANDED_W };
-    let height = toast_height(kind, pinned, false);
+    let height = toast_height(kind, pinned, false, message_lines(cx, message));
     let view = cx.new(|cx| ToastView {
         id,
         title: title.clone(),
@@ -462,7 +465,7 @@ impl Render for ToastView {
                     .overflow_hidden()
                     .text_color(gpui_kit::white())
                     .font_weight(FontWeight::BOLD)
-                    .text_size(px(if pinned { 12. } else { 18. }))
+                    .text_size(px(if pinned { 12. } else { MESSAGE_SIZE }))
                     .child(body),
             )
             .child(
@@ -629,6 +632,8 @@ fn toggle_pin(cx: &mut App, id: ToastId) {
     let pinned = !view.read(cx).pinned;
     let kind = view.read(cx).kind;
     let has_detail = !view.read(cx).detail.is_empty();
+    let message = view.read(cx).message.clone();
+    let lines = message_lines(cx, &message);
     let _ = view.update(cx, |view, cx| {
         view.pinned = pinned;
         cx.notify();
@@ -637,7 +642,7 @@ fn toggle_pin(cx: &mut App, id: ToastId) {
         entry.pinned = pinned;
         entry.user_moved = false;
         entry.width = if pinned { COMPACT_W } else { EXPANDED_W };
-        entry.height = toast_height(kind, pinned, has_detail);
+        entry.height = toast_height(kind, pinned, has_detail, lines);
     }
     restack(cx);
     if let Some(entry) = hub(cx).toasts.iter().find(|toast| toast.id == id) {
@@ -726,7 +731,29 @@ fn schedule_toast_clip(cx: &mut App, handle: AnyWindowHandle, title: String) {
     clip_toast_window(&title);
 }
 
-fn toast_height(kind: ToastKind, pinned: bool, has_detail: bool) -> f32 {
+/// Number of lines of the message in an expanded toast.
+fn message_lines(cx: &App, message: &str) -> usize {
+    let buttons = BUTTON_MARGIN + 2.0 * BUTTON_SIDE + BUTTON_GAP + 12.0;
+    let width = px(EXPANDED_W - 40.0 - buttons);
+    let mut font = gpui_kit::font(crate::fonts::UI_FONT_FAMILY);
+    font.weight = FontWeight::BOLD;
+    let mut wrapper = cx.text_system().line_wrapper(font, px(MESSAGE_SIZE));
+    message
+        .split('\n')
+        .map(|line| {
+            wrapper
+                .wrap_line(
+                    &[LineFragment::text(line)],
+                    width,
+                    IndentAdjustment::NoIndent,
+                )
+                .count()
+                + 1
+        })
+        .sum()
+}
+
+fn toast_height(kind: ToastKind, pinned: bool, has_detail: bool, lines: usize) -> f32 {
     let base = match (kind, pinned) {
         (ToastKind::Simple, true) => 44.0,
         (ToastKind::Simple, false) => 84.0,
@@ -735,11 +762,14 @@ fn toast_height(kind: ToastKind, pinned: bool, has_detail: bool) -> f32 {
         (ToastKind::Progress, true) => 86.0,
         (ToastKind::Progress, false) => 150.0,
     };
-    if has_detail {
-        base + 18.0
+    // The base has room for two lines in a simple toast and for one line in the others.
+    let room = if kind == ToastKind::Simple { 2 } else { 1 };
+    let extra = if pinned {
+        0.0
     } else {
-        base
-    }
+        lines.saturating_sub(room) as f32 * MESSAGE_LINE
+    };
+    base + extra + if has_detail { 18.0 } else { 0.0 }
 }
 
 fn format_elapsed(seconds: u64) -> String {
@@ -813,4 +843,24 @@ fn view_for(cx: &App, id: ToastId) -> Option<Entity<ToastView>> {
         .iter()
         .find(|toast| toast.id == id)
         .map(|toast| toast.view.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{toast_height, ToastKind, MESSAGE_LINE};
+
+    #[test]
+    fn toast_grows_with_the_message() {
+        let height = |kind, pinned, lines| toast_height(kind, pinned, false, lines);
+        let one = height(ToastKind::Countdown, false, 1);
+        assert_eq!(height(ToastKind::Countdown, false, 2), one + MESSAGE_LINE);
+        assert_eq!(
+            height(ToastKind::Simple, false, 2),
+            height(ToastKind::Simple, false, 1)
+        );
+        assert_eq!(
+            height(ToastKind::Progress, true, 3),
+            height(ToastKind::Progress, true, 1)
+        );
+    }
 }

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
+use harrix_rslib::md_check::MdChecker;
 
 use crate::dev::dialogs::{self, CheckItem, DialogResult};
 
@@ -18,7 +19,7 @@ pub fn prompt_rules(cx: &mut App, dark: bool, folder: PathBuf) {
         checked: false,
         disabled: false,
     }];
-    let rules = harrix_rslib::md_check::MdChecker::rules();
+    let rules = MdChecker::rules();
     items.extend(rules.iter().map(|(id, description)| CheckItem {
         label: format!("{id}: {description}"),
         checked: true,
@@ -45,23 +46,28 @@ pub fn prompt_rules(cx: &mut App, dark: bool, folder: PathBuf) {
                 return;
             }
             show_bg(cx, dark, "Check MD in …", move || {
-                check_folder(&folder, &selected, include_g_md)
+                let checker = MdChecker::new(Some(&folder));
+                let mut files = checker.find_markdown_files(&folder, None);
+                files.retain(|file| include_g_md || !is_g_md(file));
+                check_files(&checker, &folder, &files, &selected).0
             });
         },
     );
 }
 
-fn check_folder(folder: &Path, selected: &HashSet<String>, include_g_md: bool) -> String {
-    let checker = harrix_rslib::md_check::MdChecker::new(Some(folder));
+/// Check `files` of `folder` with the `selected` rules: the report and the number of errors.
+pub(crate) fn check_files(
+    checker: &MdChecker,
+    folder: &Path,
+    files: &[PathBuf],
+    selected: &HashSet<String>,
+) -> (String, usize) {
     let mut errors_dict = BTreeMap::new();
-    for md_file in checker.find_markdown_files(folder, None) {
+    for md_file in files {
         if crate::job_cancel::cancelled() {
             break;
         }
-        if !include_g_md && is_g_md(&md_file) {
-            continue;
-        }
-        let errors = checker.check(&md_file, Some(selected), None);
+        let errors = checker.check(md_file, Some(selected), None);
         if !errors.is_empty() {
             errors_dict.insert(md_file.to_string_lossy().into_owned(), errors);
         }
@@ -75,7 +81,8 @@ fn check_folder(folder: &Path, selected: &HashSet<String>, include_g_md: bool) -
         })
         .collect();
     if all_errors.is_empty() {
-        return format!("✅ There are no errors in {}.", folder.display());
+        let text = format!("✅ There are no errors in {}.", folder.display());
+        return (text, 0);
     }
     let mut lines = Vec::new();
     for (index, error) in all_errors.iter().enumerate() {
@@ -107,7 +114,7 @@ fn check_folder(folder: &Path, selected: &HashSet<String>, include_g_md: bool) -
             folder.display()
         ));
     }
-    lines.join("\n")
+    (lines.join("\n"), all_errors.len())
 }
 
 fn absolutize_checker_error(error: &str, file_path: &str) -> String {

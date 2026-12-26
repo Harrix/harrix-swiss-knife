@@ -46,6 +46,7 @@ mod ipc;
 mod job_cancel;
 mod maintenance;
 mod markdown;
+mod name_prompt;
 mod native_actions;
 mod native_catalog;
 mod native_prefs;

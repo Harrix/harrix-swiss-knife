@@ -64,6 +64,37 @@ opt-level = 3
 [profile.dev.package.crc32fast]
 opt-level = 3
 
+# Checks of a whole project read thousands of files with regular expressions.
+[profile.dev.package.harrix-rslib]
+opt-level = 3
+
+[profile.dev.package.regex]
+opt-level = 3
+
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.regex-syntax]
+opt-level = 3
+
+[profile.dev.package.aho-corasick]
+opt-level = 3
+
+[profile.dev.package.memchr]
+opt-level = 3
+
+[profile.dev.package.rustpython-parser]
+opt-level = 3
+
+[profile.dev.package.rustpython-ast]
+opt-level = 3
+
+[profile.dev.package.markdown-it]
+opt-level = 3
+
+[profile.dev.package.fancy-regex]
+opt-level = 3
+
 # Layout and painting of large tables stutter without optimization.
 [profile.dev.package.gpui]
 opt-level = 3

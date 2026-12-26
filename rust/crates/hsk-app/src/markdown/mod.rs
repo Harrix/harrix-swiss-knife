@@ -1,7 +1,7 @@
 //! Native Markdown tray actions — Python `actions/markdown` parity.
 
 pub(crate) mod beautify;
-mod check;
+pub(crate) mod check;
 mod combo_field;
 mod commit_offer;
 mod date_field;

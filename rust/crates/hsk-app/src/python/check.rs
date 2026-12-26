@@ -4,108 +4,152 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use harrix_rslib::md_check::MdChecker;
 use serde_json::Value;
 
-use super::proc::{self, CmdOut};
+use super::changed::{self, relative};
+use super::proc;
+use crate::markdown::beautify::resolve;
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(600);
-
-fn show_path(path: &Path) -> String {
-    let text = path.display().to_string();
-    text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
-}
 const DOCSTRING_HEADERS: &[&str] = &["Args:", "Raises:", "Returns:", "Yields:"];
 const DOCSTRING_SECTION_ERROR: &str = "HSKPYDOC001";
 const DOCSTRING_LIST_INDENT_ERROR: &str = "HSKPYDOC002";
 
-/// Harrix PY check, optionally limited to Git working-tree Python files.
-pub fn harrix_check_python_mode(folder: &Path, only_changed: bool) -> (String, usize) {
-    let py_files = if only_changed {
-        match super::changed::changed_files(folder, "py") {
-            Some(files) => files,
-            None => iter_python_files(folder),
-        }
-    } else {
-        iter_python_files(folder)
+/// Harrix PY check of a project, or only of its changed files.
+pub fn harrix_check_python(folder: &Path, only_changed: bool) -> String {
+    if !only_changed {
+        return harrix_check(folder, None).0;
+    }
+    let folder = resolve(folder);
+    let Some(files) = changed::changed_files(&folder) else {
+        let (text, _) = harrix_check(&folder, None);
+        return format!("⚪ Only changed files: not a Git repository; checking all files\n{text}");
     };
-    let checker = harrix_rslib::py_check::PyChecker::new(Some(folder));
+    let files = changed::with_ext(&files, "py");
+    if files.is_empty() {
+        return "✅ Only changed files: no changed Python files; nothing to do".into();
+    }
+    let mut lines = Vec::new();
+    list_files(&mut lines, &folder, &files, "Python file(s)");
+    lines.push(harrix_check(&folder, Some(&files)).0);
+    lines.join("\n")
+}
+
+/// Harrix rules for all Python files of `folder` or for `files`: report and error count.
+fn harrix_check(folder: &Path, files: Option<&[PathBuf]>) -> (String, usize) {
+    let checker = harrix_rslib::py_check::PyChecker::new(None);
     let mut errors = Vec::new();
-    if only_changed && py_files.is_empty() && super::changed::changed_files(folder, "py").is_some()
-    {
-        return (
-            "⚪ `--only-changed`: no dirty .py; Harrix python check skipped".into(),
-            0,
-        );
-    }
-    if only_changed {
-        for path in &py_files {
-            errors.extend(checker.check(path, None, None));
+    let py_files = match files {
+        Some(files) => {
+            for path in files {
+                errors.extend(checker.check(path, None, None));
+            }
+            files.to_vec()
         }
-    } else {
-        errors.extend(harrix_rslib::file::check_func(
-            folder,
-            ".py",
-            |path| Ok(checker.check(path, None, None)),
-            false,
-        ));
-    }
+        None => {
+            errors.extend(harrix_rslib::file::check_func(
+                folder,
+                ".py",
+                |path| Ok(checker.check(path, None, None)),
+                false,
+            ));
+            iter_python_files(folder)
+        }
+    };
     for py_file in &py_files {
         errors.extend(check_docstring_section_blank_line_before_list(py_file));
     }
     let mut lines =
         vec!["🔵 Starting docstring Markdown check (incl. private, locations in .py)".into()];
-    errors.extend(harrix_rslib::py::check_python_docstring_markdown_errors(
-        folder, true, false,
-    ));
-    let body = format_harrix_errors(folder, &errors);
-    if !body.is_empty() {
-        lines.push(body);
-    }
+    errors.extend(match files {
+        Some(files) => {
+            harrix_rslib::py::check_python_files_docstring_markdown_errors(folder, files, true)
+        }
+        None => harrix_rslib::py::check_python_docstring_markdown_errors(folder, true, false),
+    });
+    lines.push(format_harrix_errors(folder, &errors));
     (lines.join("\n"), errors.len())
 }
 
+/// What the checks of one project look at. `None` means everything.
+#[derive(Default)]
+struct Scope {
+    py: Option<Vec<PathBuf>>,
+    md: Option<Vec<PathBuf>>,
+    pytest: Option<Vec<PathBuf>>,
+}
+
+impl Scope {
+    /// Scope of the changed files. Says in `lines` what will be checked.
+    fn only_changed(project: &Path, lines: &mut Vec<String>) -> Self {
+        let Some(files) = changed::changed_files(project) else {
+            lines.push("⚪ Only changed files: not a Git repository; running full checks".into());
+            return Self::default();
+        };
+        let py_files = changed::with_ext(&files, "py");
+        let mut md_files = changed::with_ext(&files, "md");
+        md_files.retain(|path| {
+            path.strip_prefix(project)
+                .is_ok_and(|rel| !harrix_rslib::file::should_ignore_path(rel, None, true))
+        });
+        let pytest = if changed::force_full_pytest(&files) {
+            None
+        } else {
+            Some(changed::pytest_paths(project, &py_files))
+        };
+        let py = if changed::force_full_tools(&files) {
+            lines.push("🔵 Only changed files: config changed, full ty, ruff and Harrix PY".into());
+            None
+        } else {
+            list_files(lines, project, &py_files, "Python file(s)");
+            Some(py_files)
+        };
+        match &pytest {
+            None => lines.push("🔵 Only changed files: pytest config changed, full suite".into()),
+            Some(paths) => list_files(lines, project, paths, "pytest path(s)"),
+        }
+        list_files(lines, project, &md_files, "Markdown file(s)");
+        Self {
+            py,
+            md: Some(md_files),
+            pytest,
+        }
+    }
+}
+
+fn list_files(lines: &mut Vec<String>, folder: &Path, files: &[PathBuf], what: &str) {
+    lines.push(format!("🔵 Only changed files: {} {what}", files.len()));
+    lines.extend(
+        files
+            .iter()
+            .map(|path| format!("  • {}", relative(folder, path))),
+    );
+}
+
 /// Full project check, optionally limited to changed files.
-pub fn check_python_project_mode(folder: &Path, only_changed: bool) -> String {
-    let mut lines = Vec::new();
-    let project_path = folder
-        .canonicalize()
-        .unwrap_or_else(|_| folder.to_path_buf());
-    if !project_path.is_dir() {
-        return format!("❌ Not a directory: {}", show_path(&project_path));
+pub fn check_python_project(folder: &Path, only_changed: bool) -> String {
+    let project = resolve(folder);
+    if !project.is_dir() {
+        return format!("❌ Not a directory: {}", project.display());
     }
-    lines.push(format!(
-        "\n=== {} ({}) ===",
-        project_path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("project"),
-        show_path(&project_path)
-    ));
-    if only_changed {
-        lines.push("🔵 incremental (`--only-changed`)".into());
-    }
-    let failures = check_single_python_project(&project_path, &mut lines, only_changed);
-    if failures.is_empty() {
-        lines.push(format!(
-            "\n✅ All checks passed for {}.",
-            project_path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("project")
-        ));
+    let name = project_name(&project);
+    let mut lines = vec![format!("=== {name} ({}) ===", project.display())];
+    let scope = if only_changed {
+        Scope::only_changed(&project, &mut lines)
     } else {
-        lines.push(format!(
-            "\n❌ Checks failed for {}: {}",
-            project_path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("project"),
-            failures.join(", ")
-        ));
-    }
+        Scope::default()
+    };
+    let failures = check_single_project(&project, &scope, &mut lines);
+    lines.push(if failures.is_empty() {
+        format!("\n✅ All checks passed for {name}.")
+    } else {
+        format!("\n❌ Checks failed for {name}: {}", failures.join(", "))
+    });
     lines.join("\n")
 }
 
+/// Full checks of every project from `paths_python_projects`.
 pub fn check_python_projects(root: &Path) -> String {
     let config = crate::config::load_app_config(root).unwrap_or(Value::Null);
     let mut lines = Vec::new();
@@ -116,286 +160,144 @@ pub fn check_python_projects(root: &Path) -> String {
         save_py_check_all_passed(root, false);
         return "❌ config \"paths_python_projects\" must be a list.".into();
     };
-    let mut project_paths = Vec::new();
-    for entry in raw {
-        let Some(text) = entry.as_str() else {
-            continue;
-        };
-        let path = PathBuf::from(text);
-        match path.canonicalize() {
-            Ok(resolved) if resolved.is_dir() => project_paths.push(resolved),
-            Ok(resolved) => lines.push(format!(
-                "⚠️ Skip (not a directory): {}",
-                show_path(&resolved)
-            )),
-            Err(_) => lines.push(format!("⚠️ Could not resolve path: {text}")),
+    let mut projects = Vec::new();
+    for path in raw.iter().filter_map(Value::as_str) {
+        // Collected by components: a missing folder keeps the slashes of the config otherwise.
+        let path = resolve(&Path::new(path).components().collect::<PathBuf>());
+        if path.is_dir() {
+            projects.push(path);
+        } else {
+            lines.push(format!("⚠️ Skip (not a directory): {}", path.display()));
         }
     }
-    if project_paths.is_empty() {
+    if projects.is_empty() {
         save_py_check_all_passed(root, false);
         lines.push("❌ No valid project paths in paths_python_projects.".into());
         return lines.join("\n");
     }
 
-    let mut failed_projects: Vec<(String, Vec<String>)> = Vec::new();
-    for project_path in &project_paths {
-        lines.push(format!(
-            "\n=== {} ({}) ===",
-            project_path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("project"),
-            show_path(project_path)
-        ));
-        let failures = check_single_python_project(project_path, &mut lines, false);
+    let mut failed = Vec::new();
+    for project in &projects {
+        let name = project_name(project);
+        lines.push(format!("\n=== {name} ({}) ===", project.display()));
+        let failures = check_single_project(project, &Scope::default(), &mut lines);
+        // A cancelled run says nothing about the projects.
+        if crate::job_cancel::cancelled() {
+            return lines.join("\n");
+        }
         if !failures.is_empty() {
-            failed_projects.push((
-                project_path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("project")
-                    .to_string(),
-                failures,
-            ));
+            failed.push(format!("- {name}: {}", failures.join(", ")));
         }
     }
-    let passed_count = project_paths.len() - failed_projects.len();
-    let total_count = project_paths.len();
-    let all_passed = failed_projects.is_empty();
-    save_py_check_all_passed(root, all_passed);
-    if all_passed {
+    save_py_check_all_passed(root, failed.is_empty());
+    if failed.is_empty() {
+        let total = projects.len();
         lines.push(format!(
-            "\n✅ All projects passed all checks ({passed_count}/{total_count})."
+            "\n✅ All projects passed all checks ({total}/{total})."
         ));
     } else {
         lines.push(format!(
             "\n❌ Checks failed in {} project(s):",
-            failed_projects.len()
+            failed.len()
         ));
-        for (name, failures) in failed_projects {
-            lines.push(format!("- {name}: {}", failures.join(", ")));
-        }
+        lines.extend(failed);
     }
     lines.join("\n")
 }
 
-fn check_single_python_project(
-    project_path: &Path,
-    lines: &mut Vec<String>,
-    only_changed: bool,
-) -> Vec<String> {
-    let project_name = project_path
+fn project_name(project: &Path) -> String {
+    project
         .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("project");
+        .map_or_else(|| "project".into(), |name| name.to_string_lossy().into())
+}
+
+/// Run ty, ruff, pytest and both Harrix checks. Returns the names of the failed ones.
+fn check_single_project(project: &Path, scope: &Scope, lines: &mut Vec<String>) -> Vec<String> {
+    let name = project_name(project);
     let mut failures = Vec::new();
-    let py_files = if only_changed {
-        super::changed::changed_files(project_path, "py")
-    } else {
-        None
-    };
-    if only_changed && py_files.is_none() {
-        lines.push("⚪ `--only-changed`: not a Git repository; running full checks".into());
-    }
-    let force_tools =
-        only_changed && py_files.is_some() && super::changed::force_full_tools(project_path);
-    let force_pytest =
-        only_changed && py_files.is_some() && super::changed::force_full_pytest(project_path);
-    let scoped = only_changed && py_files.is_some() && !force_tools;
     for (tool, args) in [("ty", "check"), ("ruff", "check"), ("pytest", "")] {
+        if crate::job_cancel::cancelled() {
+            return failures;
+        }
         let label = format!("{tool} {args}").trim().to_string();
         let mut module_args: Vec<String> = args.split_whitespace().map(ToOwned::to_owned).collect();
-        if scoped {
-            let files = py_files.as_deref().unwrap_or(&[]);
-            if tool == "pytest" {
-                if !force_pytest {
-                    let tests = super::changed::pytest_paths(project_path, files);
-                    if tests.is_empty() {
-                        lines.push(format!(
-                            "⚪ [{project_name}] {label}: skipped (`--only-changed`, no matching pytest paths)"
-                        ));
-                        continue;
-                    }
-                    module_args
-                        .extend(tests.iter().map(|path| path.to_string_lossy().into_owned()));
-                }
-            } else if files.is_empty() {
-                lines.push(format!(
-                    "⚪ [{project_name}] {label}: skipped (`--only-changed`, no dirty .py)"
-                ));
+        let files = if tool == "pytest" {
+            &scope.pytest
+        } else {
+            &scope.py
+        };
+        if let Some(files) = files {
+            if files.is_empty() {
+                lines.push(format!("⚪ [{name}] {label}: skipped (nothing to check)"));
                 continue;
-            } else {
-                module_args.extend(files.iter().map(|path| path.to_string_lossy().into_owned()));
             }
+            module_args.extend(files.iter().map(|path| relative(project, path)));
         }
-        lines.push(format!("🔵 [{project_name}] {label}"));
-        let extra_env = if tool == "pytest" {
-            vec![
+        lines.push(format!("🔵 [{name}] {label}"));
+        let extra_env: &[(&str, &str)] = if tool == "pytest" {
+            &[
                 ("QT_QPA_PLATFORM", "offscreen:size=1920x1080"),
                 ("HSK_MUTE_SOUNDS", "1"),
             ]
         } else {
-            Vec::new()
+            &[]
         };
-        let result =
-            proc::run_venv_module(project_path, tool, &module_args, &extra_env, CHECK_TIMEOUT);
-        append_tool_output(lines, &result);
-        if result.ok {
-            lines.push(format!("✅ {label} passed"));
-        } else {
-            lines.push(format!("❌ {label} failed"));
-            failures.push(label);
+        let result = proc::run_venv_module(project, tool, &module_args, extra_env, CHECK_TIMEOUT);
+        if !result.text.trim().is_empty() {
+            lines.push(result.text);
         }
+        verdict(lines, &mut failures, &label, result.ok);
+    }
+    if crate::job_cancel::cancelled() {
+        return failures;
     }
 
-    lines.push(format!("🔵 [{project_name}] Harrix python check"));
-    let (py_text, py_errors) = harrix_check_python_mode(project_path, only_changed && !force_tools);
-    if !py_text.trim().is_empty() {
-        lines.push(py_text);
-    }
-    if py_errors == 0 {
-        lines.push("✅ Harrix python check passed".into());
+    let label = "Harrix python check";
+    if scope.py.as_ref().is_some_and(Vec::is_empty) {
+        lines.push(format!("⚪ [{name}] {label}: skipped (nothing to check)"));
     } else {
-        lines.push("❌ Harrix python check failed".into());
-        failures.push("Harrix python check".into());
+        lines.push(format!("🔵 [{name}] {label}"));
+        let (text, errors) = harrix_check(project, scope.py.as_deref());
+        lines.push(text);
+        verdict(lines, &mut failures, label, errors == 0);
     }
 
-    lines.push(format!("🔵 [{project_name}] Harrix markdown check"));
-    let (md_text, md_errors) = markdown_check_mode(project_path, only_changed);
-    if !md_text.trim().is_empty() {
-        lines.push(md_text);
-    }
-    if md_errors == 0 {
-        lines.push("✅ Harrix markdown check passed".into());
+    let label = "Harrix markdown check";
+    if scope.md.as_ref().is_some_and(Vec::is_empty) {
+        lines.push(format!("⚪ [{name}] {label}: skipped (nothing to check)"));
     } else {
-        lines.push("❌ Harrix markdown check failed".into());
-        failures.push("Harrix markdown check".into());
+        lines.push(format!("🔵 [{name}] {label}"));
+        let checker = MdChecker::new(Some(project));
+        let files = scope
+            .md
+            .clone()
+            .unwrap_or_else(|| checker.find_markdown_files(project, None));
+        let (text, errors) =
+            crate::markdown::check::check_files(&checker, project, &files, &checker.all_rules);
+        lines.push(text);
+        verdict(lines, &mut failures, label, errors == 0);
     }
     failures
 }
 
-fn markdown_check_mode(project_path: &Path, only_changed: bool) -> (String, usize) {
-    let checker = harrix_rslib::md_check::MdChecker::new(Some(project_path));
-    let mut md_files = if only_changed {
-        match super::changed::changed_files(project_path, "md") {
-            Some(files) if files.is_empty() => {
-                return (
-                    "⚪ `--only-changed`: no dirty .md; Harrix markdown check skipped".into(),
-                    0,
-                );
-            }
-            Some(files) => files,
-            None => checker.find_markdown_files(project_path, None),
-        }
+fn verdict(lines: &mut Vec<String>, failures: &mut Vec<String>, label: &str, passed: bool) {
+    if passed {
+        lines.push(format!("✅ {label} passed"));
     } else {
-        checker.find_markdown_files(project_path, None)
-    };
-    md_files.sort();
-    let mut all_errors = Vec::new();
-    for md_file in md_files {
-        let file_path = show_path(&md_file);
-        for error in checker.check(&md_file, Some(&checker.all_rules), None) {
-            all_errors.push(absolutize_md_error(&error, &file_path));
-        }
+        lines.push(format!("❌ {label} failed"));
+        failures.push(label.to_string());
     }
-    if all_errors.is_empty() {
-        return (String::new(), 0);
-    }
-    let mut lines = Vec::new();
-    for (index, error) in all_errors.iter().enumerate() {
-        if index > 0 {
-            lines.push(String::new());
-        }
-        lines.push(error.clone());
-    }
-    lines.push(String::new());
-    lines.push(format!("🔢 Count errors = {}", all_errors.len()));
-    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    for error in &all_errors {
-        if let Some(description) = md_error_type_description(error) {
-            *counts.entry(description).or_insert(0) += 1;
-        }
-    }
-    let mut sorted: Vec<(String, usize)> = counts.into_iter().collect();
-    sorted.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let stats = sorted
-        .iter()
-        .map(|(desc, count)| format!("  {count}: {desc}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    lines.push(format!("📊 Stats by error type:\n{stats}"));
-    (lines.join("\n"), all_errors.len())
-}
-
-fn absolutize_md_error(error: &str, file_path: &str) -> String {
-    let Some((location, rest)) = split_md_error(error) else {
-        return error.to_string();
-    };
-    format!("{file_path}{}: {rest}", line_col_suffix(location))
-}
-
-fn md_error_type_description(error: &str) -> Option<String> {
-    let (_location, rest) = split_md_error(error)?;
-    let mut parts = rest.splitn(2, ' ');
-    let code = parts.next().unwrap_or("").trim();
-    if code.is_empty() {
-        return None;
-    }
-    let message = parts.next().unwrap_or("").trim();
-    if message.is_empty() {
-        return Some(code.to_string());
-    }
-    let summary = message.split(": ").next().unwrap_or(message).trim();
-    if summary.is_empty() {
-        Some(code.to_string())
-    } else {
-        Some(format!("{code} {summary}"))
-    }
-}
-
-fn split_md_error(error: &str) -> Option<(&str, &str)> {
-    let (location, rest) = error.split_once(": ")?;
-    if rest.is_empty() {
-        None
-    } else {
-        Some((location, rest))
-    }
-}
-
-fn line_col_suffix(location: &str) -> String {
-    let parts: Vec<&str> = location.split(':').collect();
-    if parts.is_empty() {
-        return String::new();
-    }
-    if parts[parts.len() - 1].chars().all(|ch| ch.is_ascii_digit()) {
-        if parts.len() >= 2 && parts[parts.len() - 2].chars().all(|ch| ch.is_ascii_digit()) {
-            return format!(":{}:{}", parts[parts.len() - 2], parts[parts.len() - 1]);
-        }
-        return format!(":{}", parts[parts.len() - 1]);
-    }
-    String::new()
 }
 
 fn format_harrix_errors(folder: &Path, errors: &[String]) -> String {
     if errors.is_empty() {
-        return format!("✅ There are no errors in {}.", show_path(folder));
+        return format!("✅ There are no errors in {}.", folder.display());
     }
-    let mut lines = Vec::new();
-    for (index, error) in errors.iter().enumerate() {
-        if index > 0 {
-            lines.push(String::new());
-        }
-        lines.push(error.clone());
-    }
-    lines.push(String::new());
-    lines.push(format!("🔢 Count errors = {}", errors.len()));
-    lines.join("\n")
-}
-
-fn append_tool_output(lines: &mut Vec<String>, result: &CmdOut) {
-    if !result.text.trim().is_empty() {
-        lines.push(result.text.clone());
-    }
+    format!(
+        "{}\n\n🔢 Count errors = {}",
+        errors.join("\n\n"),
+        errors.len()
+    )
 }
 
 fn save_py_check_all_passed(root: &Path, all_passed: bool) {
@@ -409,11 +311,9 @@ fn save_py_check_all_passed(root: &Path, all_passed: bool) {
 }
 
 fn iter_python_files(folder: &Path) -> Vec<PathBuf> {
-    let Ok(folder_resolved) = folder.canonicalize() else {
-        return Vec::new();
-    };
+    let folder = resolve(folder);
     let mut out = Vec::new();
-    collect_py(&folder_resolved, &folder_resolved, &mut out);
+    collect_py(&folder, &folder, &mut out);
     out
 }
 
@@ -454,7 +354,7 @@ fn check_docstring_section_blank_line_before_list(path: &Path) -> Vec<String> {
         Err(err) => {
             return vec![format!(
                 "{}:1:1: {DOCSTRING_SECTION_ERROR}\n  Cannot read file: {err}",
-                show_path(path)
+                path.display()
             )];
         }
     };
@@ -508,7 +408,7 @@ fn check_docstring_section_blank_line_before_list(path: &Path) -> Vec<String> {
             if j == i + 1 && lines[j].trim_start().starts_with("- ") {
                 errors.push(format!(
                     "{}:{}:1: {DOCSTRING_SECTION_ERROR}\n  Missing blank line after '{header}' before list",
-                    show_path(path),
+                    path.display(),
                     block_start + i + 1
                 ));
             }
@@ -543,7 +443,7 @@ fn check_docstring_section_blank_line_before_list(path: &Path) -> Vec<String> {
                     } else {
                         errors.push(format!(
                             "{}:{}:1: {DOCSTRING_LIST_INDENT_ERROR}\n  Unexpected list indentation in '{header}' section",
-                            show_path(path),
+                            path.display(),
                             block_start + k + 1
                         ));
                         prev_list_indent = Some(item_indent);

@@ -292,19 +292,42 @@ pub(crate) fn pick_listed_folder(
     start: PathBuf,
     then: impl FnOnce(&mut App, PathBuf) + 'static,
 ) {
-    dialog_parts::open_list(
+    pick_listed_folder_with(cx, dark, folders, start, None, |cx, folder, _| {
+        then(cx, folder);
+    });
+}
+
+/// Same with a checkbox under the folders. `then` also gets its state.
+pub(crate) fn pick_listed_folder_with(
+    cx: &mut App,
+    dark: bool,
+    folders: Vec<String>,
+    start: PathBuf,
+    check: Option<&'static str>,
+    then: impl FnOnce(&mut App, PathBuf, bool) + 'static,
+) {
+    dialog_parts::open_list_with(
         cx,
         dark,
         dialog_parts::SELECT_FOLDER,
         "Folders",
         dialog_parts::folder_choices(&folders),
         0,
-        move |cx, index| match index {
+        check,
+        move |cx, answer| match answer {
             None => {}
-            Some(0) => path_picker::pick_folder(cx, "Select folder", start, then),
-            Some(index) => {
+            Some((0, checked)) => {
+                path_picker::pick_folder(cx, "Select folder", start, move |cx, folder| {
+                    then(cx, folder, checked);
+                });
+            }
+            Some((index, checked)) => {
                 if let Some(folder) = folders.get(index - 1) {
-                    then(cx, crate::icons_catalog::plain_path(Path::new(folder)));
+                    then(
+                        cx,
+                        crate::icons_catalog::plain_path(Path::new(folder)),
+                        checked,
+                    );
                 }
             }
         },

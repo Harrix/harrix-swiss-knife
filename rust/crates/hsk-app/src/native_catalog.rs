@@ -239,6 +239,9 @@ struct ParsedAction {
     quick_launcher: bool,
     explicit_description: String,
     source: PathBuf,
+    /// Attributes assigned in the class body itself.
+    own: Vec<&'static str>,
+    bases: Vec<String>,
 }
 
 /// Tray menu matching Python `MainMenuBase`: alphabetical submenus, separators
@@ -423,6 +426,7 @@ fn build_item(
         id: id.to_string(),
         title: display.clone(),
         title_plain: plain,
+        title_markdown: parsed.title,
         description,
         icon: parsed.icon,
         icon_svg: svg_path,
@@ -462,7 +466,45 @@ fn index_action_sources(project_root: &Path) -> HashMap<String, ParsedAction> {
     let mut map = HashMap::new();
     let root = project_root.join("src/harrix_swiss_knife/actions");
     walk_py(&root, &mut map);
-    map
+    inherit_attributes(&map)
+}
+
+/// Fill the attributes a class does not assign from its base classes, as Python does.
+fn inherit_attributes(classes: &HashMap<String, ParsedAction>) -> HashMap<String, ParsedAction> {
+    classes
+        .iter()
+        .map(|(name, parsed)| {
+            let mut parsed = parsed.clone();
+            let mut queue: Vec<String> = parsed.bases.iter().rev().cloned().collect();
+            let mut seen = vec![name.clone()];
+            while let Some(base_name) = queue.pop() {
+                let Some(base) = classes.get(&base_name) else {
+                    continue;
+                };
+                if seen.contains(&base_name) {
+                    continue;
+                }
+                for key in &base.own {
+                    if parsed.own.contains(key) {
+                        continue;
+                    }
+                    match *key {
+                        "icon" => parsed.icon = base.icon.clone(),
+                        "icon_svg" => parsed.icon_svg = base.icon_svg.clone(),
+                        "cli_hint" => parsed.cli_hint = base.cli_hint.clone(),
+                        "bold_title" => parsed.bold_title = base.bold_title,
+                        "cli_available" => parsed.cli_available = base.cli_available,
+                        "quick_launcher" => parsed.quick_launcher = base.quick_launcher,
+                        _ => continue,
+                    }
+                    parsed.own.push(key);
+                }
+                queue.extend(base.bases.iter().rev().cloned());
+                seen.push(base_name);
+            }
+            (name.clone(), parsed)
+        })
+        .collect()
 }
 
 fn walk_py(dir: &Path, map: &mut HashMap<String, ParsedAction>) {
@@ -505,26 +547,45 @@ fn parse_actions(text: &str, path: &Path) -> Vec<(String, ParsedAction)> {
 }
 
 fn class_name(line: &str) -> Option<String> {
-    let trimmed = line.trim_start();
-    if !trimmed.starts_with("class On") {
-        return None;
-    }
-    let rest = trimmed.trim_start_matches("class ");
+    // Base classes such as `ConvertAvifActionBase` give their attributes to the actions.
+    let rest = line.trim_start().strip_prefix("class ")?;
     let name: String = rest
         .chars()
         .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
         .collect();
-    if name.starts_with("On") {
+    if name.starts_with("On") || (line.starts_with("class ") && !name.is_empty()) {
         Some(name)
     } else {
         None
     }
 }
 
+/// Names between the parentheses of a class statement, which may span several lines.
+fn base_names(lines: &[&str]) -> Vec<String> {
+    let mut head = String::new();
+    for line in lines {
+        head.push_str(line);
+        if line.trim_end().ends_with(':') {
+            break;
+        }
+    }
+    let Some((_, rest)) = head.split_once('(') else {
+        return Vec::new();
+    };
+    rest.split(')')
+        .next()
+        .unwrap_or("")
+        .split(',')
+        .map(|name| name.trim().rsplit('.').next().unwrap_or("").to_string())
+        .filter(|name| !name.is_empty() && !name.contains('='))
+        .collect()
+}
+
 fn parse_class(lines: &[&str], start: usize, path: &Path) -> (ParsedAction, usize) {
     let mut parsed = ParsedAction {
         source: path.to_path_buf(),
         title: String::new(),
+        bases: base_names(&lines[start..]),
         ..ParsedAction::default()
     };
     let mut i = start + 1;
@@ -573,18 +634,24 @@ fn parse_class(lines: &[&str], start: usize, path: &Path) -> (ParsedAction, usiz
                 parsed.title = value;
             } else if let Some(value) = attr_str(trimmed, "icon") {
                 parsed.icon = value;
+                parsed.own.push("icon");
             } else if let Some(value) = attr_str(trimmed, "icon_svg") {
                 parsed.icon_svg = value;
+                parsed.own.push("icon_svg");
             } else if let Some(value) = attr_str(trimmed, "cli_hint") {
                 parsed.cli_hint = value;
+                parsed.own.push("cli_hint");
             } else if let Some(value) = attr_str(trimmed, "description") {
                 parsed.explicit_description = value;
-            } else if attr_bool(trimmed, "bold_title") == Some(true) {
-                parsed.bold_title = true;
-            } else if attr_bool(trimmed, "cli_available") == Some(true) {
-                parsed.cli_available = true;
-            } else if attr_bool(trimmed, "quick_launcher") == Some(true) {
-                parsed.quick_launcher = true;
+            } else if let Some(value) = attr_bool(trimmed, "bold_title") {
+                parsed.bold_title = value;
+                parsed.own.push("bold_title");
+            } else if let Some(value) = attr_bool(trimmed, "cli_available") {
+                parsed.cli_available = value;
+                parsed.own.push("cli_available");
+            } else if let Some(value) = attr_bool(trimmed, "quick_launcher") {
+                parsed.quick_launcher = value;
+                parsed.own.push("quick_launcher");
             }
         }
         i += 1;
@@ -849,6 +916,23 @@ mod tests {
             .position(|item| item.title == "VS Code")
             .expect("VS Code");
         assert!(menu.get(vscode + 1).is_some_and(|item| item.separator));
+    }
+
+    #[test]
+    fn actions_inherit_attributes_of_base_classes() {
+        let catalog = load(&project_root());
+        let item = |id: &str| {
+            let found = catalog.items.iter().find(|item| item.id == id);
+            found.expect("action").clone()
+        };
+        assert!(item("OnOptimizeResize").bold_title);
+        assert!(!item("OnConvertAvifToJpg").icon.is_empty());
+        assert!(!item("OnConvertAvifToJpg").bold_title);
+        assert_eq!(
+            item("OnOpenConfigJson").title_markdown,
+            "Open `config.json`"
+        );
+        assert_eq!(item("OnOpenConfigJson").plain_title(), "Open config.json");
     }
 
     #[test]

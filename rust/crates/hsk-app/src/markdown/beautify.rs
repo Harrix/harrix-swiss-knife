@@ -305,7 +305,7 @@ fn generate_summaries_under(root: &Path, folder: &Path) -> String {
 }
 
 /// Full path without the `\\?\` prefix that `canonicalize` adds on Windows.
-fn resolve(path: &Path) -> PathBuf {
+pub(crate) fn resolve(path: &Path) -> PathBuf {
     path.canonicalize()
         .map(|path| plain_path(&path))
         .unwrap_or_else(|_| path.to_path_buf())

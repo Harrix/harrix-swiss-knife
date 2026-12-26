@@ -70,6 +70,7 @@ impl ExtractView {
             .child(
                 h_flex()
                     .gap_2()
+                    .justify_end()
                     .child(
                         Button::new("extract-cancel")
                             .icon(LucideIcon::X)

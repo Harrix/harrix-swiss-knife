@@ -1,7 +1,9 @@
-//! Git working-tree files for `--only-changed` Python checks and formatters.
+//! Git working-tree files for the "Only changed files" mode, as `--only-changed` in Python.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
+use crate::files::hidden_command;
+use crate::markdown::beautify::resolve;
 
 const FULL_TOOL_NAMES: &[&str] = &[
     "pyproject.toml",
@@ -14,36 +16,50 @@ const FULL_TOOL_NAMES: &[&str] = &[
     "tox.ini",
 ];
 
-/// Changed files under `folder`, or `None` when the folder is outside Git.
-pub fn changed_files(folder: &Path, suffix: &str) -> Option<Vec<PathBuf>> {
-    let root = git_root(folder)?;
-    let mut out = Vec::new();
-    for path in porcelain_files(&root) {
-        if path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case(suffix.trim_start_matches('.')))
-            && path.starts_with(folder)
-        {
-            out.push(path);
-        }
-    }
-    out.sort_by(|a, b| {
-        a.to_string_lossy()
-            .to_lowercase()
-            .cmp(&b.to_string_lossy().to_lowercase())
-    });
-    Some(out)
+/// Changed, added and untracked files under `folder`, or `None` outside Git.
+pub fn changed_files(folder: &Path) -> Option<Vec<PathBuf>> {
+    let folder = resolve(folder);
+    let root = git(&folder, &["rev-parse", "--show-toplevel"])?;
+    let root = resolve(Path::new(root.trim()));
+    let status = git(
+        &root,
+        &[
+            "status",
+            "--porcelain",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+        ],
+    )
+    .unwrap_or_default();
+    let mut files: Vec<PathBuf> = porcelain_paths(&status)
+        .map(|path| root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR)))
+        .filter(|path| path.starts_with(&folder) && path.is_file())
+        .collect();
+    files.sort_by_cached_key(|path| path.to_string_lossy().to_lowercase());
+    Some(files)
 }
 
-/// True when a dirty config file forces a full ty/ruff/Harrix pass.
-pub fn force_full_tools(folder: &Path) -> bool {
-    dirty_names(folder, FULL_TOOL_NAMES)
+/// Files of `files` with the extension `ext`, without a dot.
+pub fn with_ext(files: &[PathBuf], ext: &str) -> Vec<PathBuf> {
+    files
+        .iter()
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|found| found.eq_ignore_ascii_case(ext))
+        })
+        .cloned()
+        .collect()
 }
 
-/// True when pytest config or conftest changed.
-pub fn force_full_pytest(folder: &Path) -> bool {
-    dirty_names(folder, FULL_TOOL_NAMES) || dirty_names(folder, &["conftest.py"])
+/// Whether a changed config file forces ty, ruff and Harrix PY on the whole project.
+pub fn force_full_tools(files: &[PathBuf]) -> bool {
+    has_name(files, FULL_TOOL_NAMES)
+}
+
+/// Whether a changed config file or `conftest.py` forces the whole test suite.
+pub fn force_full_pytest(files: &[PathBuf]) -> bool {
+    force_full_tools(files) || has_name(files, &["conftest.py"])
 }
 
 /// Pytest files related to the changed Python files.
@@ -68,82 +84,49 @@ pub fn pytest_paths(folder: &Path, py_files: &[PathBuf]) -> Vec<PathBuf> {
             selected.push(path.clone());
             continue;
         }
-        if !tests.is_dir() {
-            continue;
-        }
         collect_named(&tests, &format!("test_{stem}.py"), &mut selected);
     }
-    selected.sort();
+    selected.sort_by_cached_key(|path| path.to_string_lossy().to_lowercase());
     selected.dedup();
     selected
 }
 
-fn dirty_names(folder: &Path, names: &[&str]) -> bool {
-    let Some(root) = git_root(folder) else {
-        return false;
-    };
-    porcelain_files(&root).into_iter().any(|path| {
-        path.starts_with(folder)
-            && path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| names.iter().any(|wanted| name.eq_ignore_ascii_case(wanted)))
+/// Path relative to `folder` with `/`, as Python prints it.
+pub fn relative(folder: &Path, path: &Path) -> String {
+    path.strip_prefix(folder)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+fn has_name(files: &[PathBuf], names: &[&str]) -> bool {
+    files.iter().any(|path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| names.iter().any(|wanted| name.eq_ignore_ascii_case(wanted)))
     })
 }
 
-fn git_root(path: &Path) -> Option<PathBuf> {
-    let output = Command::new("git")
-        .args([
-            "-C",
-            &path.to_string_lossy(),
-            "rev-parse",
-            "--show-toplevel",
-        ])
+/// Output of `git -C folder args`, or `None` when the command fails.
+fn git(folder: &Path, args: &[&str]) -> Option<String> {
+    let output = hidden_command("git")
+        .arg("-C")
+        .arg(folder)
+        .args(args)
         .output()
         .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let root = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if root.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(root))
-    }
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn porcelain_files(repo: &Path) -> Vec<PathBuf> {
-    let output = Command::new("git")
-        .args([
-            "-C",
-            &repo.to_string_lossy(),
-            "-c",
-            "core.quotepath=false",
-            "status",
-            "--porcelain",
-            "--untracked-files=all",
-            "--no-renames",
-        ])
-        .output();
-    let Ok(output) = output else {
-        return Vec::new();
-    };
-    if !output.status.success() {
-        return Vec::new();
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let mut out = Vec::new();
-    for line in text.lines() {
-        if line.len() < 4 || line.as_bytes().get(2) != Some(&b' ') {
-            continue;
-        }
-        let rel = line[3..].trim().trim_matches('"');
-        let path = repo.join(rel);
-        if path.is_file() && !out.contains(&path) {
-            out.push(path);
-        }
-    }
-    out
+/// Paths of `git status --porcelain -z`: `XY path` records that end with NUL.
+fn porcelain_paths(status: &str) -> impl Iterator<Item = &str> {
+    status
+        .split('\0')
+        .filter(|record| record.as_bytes().get(2) == Some(&b' '))
+        .filter_map(|record| record.get(3..))
 }
 
 fn collect_named(folder: &Path, name: &str, out: &mut Vec<PathBuf>) {
@@ -162,12 +145,30 @@ fn collect_named(folder: &Path, name: &str, out: &mut Vec<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use super::changed_files;
+    use super::{changed_files, force_full_pytest, force_full_tools, porcelain_paths, with_ext};
+    use std::path::PathBuf;
 
     #[test]
     fn missing_git_folder_is_none() {
         let dir = std::env::temp_dir().join("hsk-only-changed-missing");
         let _ = std::fs::create_dir_all(&dir);
-        assert!(changed_files(&dir, "py").is_none());
+        assert!(changed_files(&dir).is_none());
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn records_keep_spaces_and_cyrillic() {
+        let status = " M src/a b.py\0?? tests/тест.py\0";
+        let paths: Vec<&str> = porcelain_paths(status).collect();
+        assert_eq!(paths, ["src/a b.py", "tests/тест.py"]);
+    }
+
+    #[test]
+    fn config_files_widen_the_check() {
+        let files = [PathBuf::from("p/tests/conftest.py")];
+        assert!(!force_full_tools(&files));
+        assert!(force_full_pytest(&files));
+        assert_eq!(with_ext(&files, "PY").len(), 1);
+        assert!(force_full_tools(&[PathBuf::from("p/PyProject.toml")]));
     }
 }

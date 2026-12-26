@@ -47,7 +47,6 @@ pub fn create_notebook(root: &Path, folder: &Path, name: &str) -> String {
 pub fn publish_library(library_path: &Path, token: &str) -> String {
     let mut lines = Vec::new();
     let version_out = run_tool(library_path, "uv", &["version", "--bump", "minor"], &[]);
-    lines.push(version_out.text.clone());
     let new_version = version_out
         .text
         .split(" => ")
@@ -57,6 +56,7 @@ pub fn publish_library(library_path: &Path, token: &str) -> String {
         .trim()
         .to_string();
     if new_version.is_empty() {
+        lines.push(version_out.text);
         lines.push("❌ Could not read bumped version.".into());
         return lines.join("\n");
     }
@@ -67,16 +67,15 @@ pub fn publish_library(library_path: &Path, token: &str) -> String {
         let _ = std::fs::remove_dir_all(&dist_dir);
     }
     lines.push(run_tool(library_path, "uv", &["build"], &[]).text);
-    let publish = run_tool(
-        library_path,
-        "uv",
-        &["publish"],
-        &[("UV_PUBLISH_TOKEN", token)],
+    lines.push(
+        run_tool(
+            library_path,
+            "uv",
+            &["publish"],
+            &[("UV_PUBLISH_TOKEN", token)],
+        )
+        .text,
     );
-    if !publish.ok {
-        lines.push(format!("❌ Command failed ({}): uv publish", publish.code));
-    }
-    lines.push(publish.text);
     lines.push(
         run_tool(
             library_path,

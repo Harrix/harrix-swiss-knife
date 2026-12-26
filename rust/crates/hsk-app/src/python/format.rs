@@ -1,11 +1,12 @@
 //! Format / sort / docs for Python projects — Python `OnSortRuffFmt*` parity.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
 
-use super::proc;
+use super::{changed, proc};
+use crate::markdown::beautify::resolve;
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(300);
 const CLI_SUFFIX: &str = " ꟲᴸᴵ";
@@ -22,24 +23,31 @@ pub fn format_and_sort(
             folder.display()
         );
     }
+    let project = resolve(folder);
     let mut lines = Vec::new();
     let changed = if only_changed {
-        super::changed::changed_files(folder, "py")
+        let changed = changed::changed_files(&project).map(|files| changed::with_ext(&files, "py"));
+        match &changed {
+            None => lines.push(
+                "⚪ Only changed files: not a Git repository; processing all Python files".into(),
+            ),
+            Some(files) if files.is_empty() => {
+                return "✅ Only changed files: no changed Python files; nothing to do".into();
+            }
+            Some(files) => {
+                lines.push(format!(
+                    "🔵 Only changed files: {} Python file(s)",
+                    files.len()
+                ));
+                for path in files {
+                    lines.push(format!("  • {}", changed::relative(&project, path)));
+                }
+            }
+        }
+        changed
     } else {
         None
     };
-    if only_changed && changed.is_none() {
-        lines.push("⚪ `--only-changed`: not a Git repository; processing all Python files".into());
-    }
-    if let Some(files) = &changed {
-        if files.is_empty() {
-            return "✅ `--only-changed`: no changed Python files; nothing to do".into();
-        }
-        lines.push(format!(
-            "🔵 `--only-changed`: {} Python file(s)",
-            files.len()
-        ));
-    }
     let ruff_targets = match &changed {
         Some(files) => files
             .iter()
@@ -57,88 +65,126 @@ pub fn format_and_sort(
     lines.push(run_venv_ruff(folder, &["format"], &ruff_targets));
 
     lines.push("🔵 Sort Python code elements".into());
-    if let Some(files) = &changed {
-        for path in files {
-            lines.push(harrix_rslib::py::sort_py_code(path, false).into());
-        }
-    } else {
-        lines.push(harrix_rslib::file::apply_func(
-            folder,
-            ".py",
-            |path| Ok(harrix_rslib::py::sort_py_code(path, false).into()),
-            None,
-            None,
-            false,
-        ));
-    }
+    lines.push(apply(folder, changed.as_deref(), |path| {
+        harrix_rslib::py::sort_py_code(path, false)
+    }));
 
     lines.push("🔵 Format Markdown in Python docstrings".into());
     let formatter = harrix_rslib::py::PyDocstringFormatter::default();
-    if let Some(files) = &changed {
-        for path in files {
-            lines.push(formatter.format_file(path));
-        }
-    } else {
-        lines.push(formatter.format_folder(folder));
-    }
+    lines.push(apply(folder, changed.as_deref(), |path| {
+        formatter.format_file(path)
+    }));
 
     lines.push("🔵 Format with Ruff after docstring updates".into());
     lines.push(run_venv_ruff(folder, &["format"], &ruff_targets));
 
-    if folder.canonicalize().ok() == root.canonicalize().ok() {
+    if project == resolve(root) {
         lines.push("🔵 Update README List of commands".into());
         lines.push(update_readme_list_of_commands(root));
     }
 
     if include_docs {
         let config = crate::config::load_app_config(root).unwrap_or(Value::Null);
-        let github_user = config
-            .get("github_user")
-            .and_then(Value::as_str)
-            .unwrap_or("Harrix");
-        let folder_name = folder
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("project");
-        let domain = format!("https://github.com/{github_user}/{folder_name}");
         let beginning = config
             .get("beginning_of_md_docs")
             .and_then(Value::as_str)
             .unwrap_or("");
-        let beginning_docs =
-            apply_personal_data_to_beginning(beginning, config.get("personal_data"));
-        lines.push("🔵 Generate Markdown documentation".into());
+        let beginning = apply_personal_data_to_beginning(beginning, config.get("personal_data"));
         if let Some(files) = &changed {
-            for path in files {
-                lines.push(harrix_rslib::py::generate_md_docs(
-                    folder,
-                    &beginning_docs,
-                    &domain,
-                    false,
-                    Some(path.as_path()),
-                    true,
-                    true,
-                ));
-            }
+            lines.push("🔵 Generate Markdown documentation (changed files only)".into());
+            lines.push(docs_for_files(&project, files, &beginning));
         } else {
+            let github_user = config
+                .get("github_user")
+                .and_then(Value::as_str)
+                .unwrap_or("Harrix");
+            let folder_name = project
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("project");
+            let domain = format!("https://github.com/{github_user}/{folder_name}");
+            lines.push("🔵 Generate Markdown documentation".into());
             lines.push(harrix_rslib::py::generate_md_docs(
-                folder,
-                &beginning_docs,
-                &domain,
-                false,
-                None,
-                true,
-                true,
+                folder, &beginning, &domain, false, None, true, true,
+            ));
+            lines.push("🔵 Format markdown files".into());
+            lines.push(crate::markdown::beautify::beautify_markdown_common(
+                root, folder, false, false,
             ));
         }
-        lines.push("🔵 Format markdown files".into());
-        lines.push(crate::markdown::beautify::beautify_markdown_common(
-            root, folder, false, false,
-        ));
     }
 
     lines.push("🔵 Remove empty folders".into());
     lines.push(harrix_rslib::file::remove_empty_folders(folder, None, true));
+    lines.join("\n")
+}
+
+/// Run `func` on `files`, or on every Python file of `folder`, and join what it says.
+fn apply(folder: &Path, files: Option<&[PathBuf]>, func: impl Fn(&Path) -> String) -> String {
+    let Some(files) = files else {
+        return harrix_rslib::file::apply_func(
+            folder,
+            ".py",
+            |path| Ok(func(path).into()),
+            None,
+            None,
+            false,
+        );
+    };
+    let lines: Vec<String> = files
+        .iter()
+        .map(|path| func(path).trim().to_string())
+        .filter(|text| !text.is_empty() && text != "File is not changed.")
+        .collect();
+    if lines.is_empty() {
+        format!("ℹ️ {} file(s) left unchanged.", files.len())
+    } else {
+        lines.join("\n")
+    }
+}
+
+/// Rewrite `.g.md` of the changed sources. The rest of `docs` stays.
+fn docs_for_files(project: &Path, files: &[PathBuf], beginning: &str) -> String {
+    let src = project.join("src");
+    let docs = project.join("docs");
+    let header = beginning.trim_end_matches('\n');
+    let mut lines = Vec::new();
+    for file in files {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        if !file.starts_with(&src) {
+            lines.push(format!("⚪ Skip docs for {name} (outside src/)"));
+            continue;
+        }
+        let relative = harrix_rslib::py::docs_g_md_relative_path(file, &src);
+        // The generator panics on a file with a syntax error.
+        let body = std::panic::catch_unwind(|| {
+            harrix_rslib::py::generate_md_docs_content(file, false, None, Some(&relative))
+        });
+        let Ok(body) = body else {
+            lines.push(format!("⚠️ Skip docs for {name}: cannot parse the file"));
+            continue;
+        };
+        if body.trim().is_empty() {
+            lines.push(format!("⚪ Skip docs for {name} (empty / no public API)"));
+            continue;
+        }
+        let text = if header.is_empty() {
+            body
+        } else {
+            format!("{header}\n\n{}", body.trim_start())
+        };
+        let text = harrix_rslib::md::generate_toc_with_links_content(&text);
+        let text = harrix_rslib::md::generate_image_captions_content(&text);
+        let target = docs.join(&relative);
+        let written = target
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&target, text.replace("\r\n", "\n")));
+        lines.push(match written {
+            Ok(()) => format!("✅ Docs updated: {}", changed::relative(project, &target)),
+            Err(err) => format!("❌ Cannot write {}: {err}", target.display()),
+        });
+    }
     lines.join("\n")
 }
 
@@ -273,7 +319,7 @@ fn sorted_group_items<'a>(
     for id in ids {
         if *id == "-" {
             current.sort_by(|a: &&crate::catalog::CatalogItem, b| {
-                a.plain_title().cmp(b.plain_title())
+                a.title_markdown.cmp(&b.title_markdown)
             });
             out.append(&mut current);
             continue;
@@ -282,13 +328,13 @@ fn sorted_group_items<'a>(
             current.push(*item);
         }
     }
-    current.sort_by(|a, b| a.plain_title().cmp(b.plain_title()));
+    current.sort_by(|a, b| a.title_markdown.cmp(&b.title_markdown));
     out.append(&mut current);
     out
 }
 
 fn action_line(item: &crate::catalog::CatalogItem, level: usize) -> String {
-    let mut title = item.plain_title().to_string();
+    let mut title = item.title_markdown.clone();
     if item.bold_title {
         title = format!("★ {title}");
     }

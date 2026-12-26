@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::Icon;
@@ -32,8 +33,11 @@ struct ListView {
     prompt: String,
     items: Vec<ChoiceItem>,
     selected: usize,
+    /// Label of the checkbox under the list, when there is one.
+    check: Option<&'static str>,
+    checked: bool,
     focus: FocusHandle,
-    tx: Sender<usize>,
+    tx: Sender<(usize, bool)>,
 }
 
 impl Render for ListView {
@@ -61,7 +65,7 @@ impl ListView {
                 cx.listener(move |this, event: &ClickEvent, window, cx| {
                     this.selected = index;
                     if event.click_count() >= 2 {
-                        finish(&this.tx, index, window);
+                        finish(&this.tx, (index, this.checked), window);
                     } else {
                         cx.notify();
                     }
@@ -69,7 +73,7 @@ impl ListView {
             ));
         }
         let on_key = cx.listener(|this, key: &DialogKey, window, cx| match key {
-            DialogKey::Accept => finish(&this.tx, this.selected, window),
+            DialogKey::Accept => finish(&this.tx, (this.selected, this.checked), window),
             DialogKey::Cancel => window.remove_window(),
             DialogKey::Move(step) => {
                 this.selected = step_index(this.selected, *step, this.items.len());
@@ -85,7 +89,20 @@ impl ListView {
                 .gap_2()
                 .child(div().text_sm().child(self.prompt.clone()))
                 .child(list_frame(list, dark, cx).flex_1())
-                .child(footer(self.tx.clone(), self.selected)),
+                .when_some(self.check, |el, label| {
+                    el.child(
+                        h_flex().flex_shrink_0().child(
+                            Checkbox::new("choice-check")
+                                .label(label)
+                                .checked(self.checked)
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.checked = *checked;
+                                    cx.notify();
+                                })),
+                        ),
+                    )
+                })
+                .child(footer(self.tx.clone(), (self.selected, self.checked))),
             520.,
             &self.focus,
             on_key,
@@ -328,6 +345,32 @@ pub fn open_list(
     selected: usize,
     then: impl FnOnce(&mut App, Option<usize>) + 'static,
 ) {
+    open_list_with(
+        cx,
+        dark,
+        title,
+        prompt,
+        items,
+        selected,
+        None,
+        |cx, answer| {
+            then(cx, answer.map(|(index, _)| index));
+        },
+    );
+}
+
+/// Same with a checkbox under the list, off at first. `then` gets the row and the checkbox.
+#[allow(clippy::too_many_arguments)]
+pub fn open_list_with(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    prompt: &str,
+    items: Vec<ChoiceItem>,
+    selected: usize,
+    check: Option<&'static str>,
+    then: impl FnOnce(&mut App, Option<(usize, bool)>) + 'static,
+) {
     let (tx, rx) = std::sync::mpsc::channel();
     open_dialog(cx, dark, title, 720., 420., {
         let title = title.to_string();
@@ -337,6 +380,8 @@ pub fn open_list(
             prompt,
             items,
             selected,
+            check,
+            checked: false,
             focus,
             tx,
         }

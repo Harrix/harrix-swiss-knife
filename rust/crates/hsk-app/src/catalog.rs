@@ -13,6 +13,9 @@ pub struct CatalogItem {
     pub title: String,
     #[serde(default)]
     pub title_plain: String,
+    /// Title with Markdown backticks, for README.
+    #[serde(default)]
+    pub title_markdown: String,
     pub description: String,
     pub icon: String,
     #[serde(default)]
@@ -224,6 +227,7 @@ mod tests {
             id: id.into(),
             title: title.into(),
             title_plain: String::new(),
+            title_markdown: String::new(),
             description: String::new(),
             icon: "⭐".into(),
             icon_svg: String::new(),
