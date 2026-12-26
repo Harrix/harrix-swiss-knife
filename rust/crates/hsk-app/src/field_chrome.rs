@@ -32,6 +32,8 @@ const IDLE_BOTTOM: u32 = 0x8A_8A_8A;
 const IDLE_BOTTOM_DARK: u32 = 0xA0_A0_A0;
 /// Python `LUCIDE_COLOR_RED` for the line-edit clear glyph.
 const CLEAR_RED: u32 = 0xCC_58_4C;
+/// Hover of solid danger buttons, `BUTTON_DANGER_HOVER` in Python.
+const DANGER_HOVER: u32 = 0xAD_40_3B;
 /// Python `_LINE_EDIT_CLEAR_ICON_SIZE`.
 const CLEAR_ICON_PX: f32 = 14.;
 /// Python Fluent `ICON_SIZE` for the leading search glyph.
@@ -101,6 +103,11 @@ pub fn apply_to_theme(cx: &mut App) {
         theme.button_primary_hover = button_hover;
         theme.button_primary_active = button_active;
         theme.button_primary_foreground = on_fill;
+        let danger_hover = hexa(DANGER_HOVER, 1.0);
+        theme.button_danger = hexa(CLEAR_RED, 1.0);
+        theme.button_danger_hover = danger_hover;
+        theme.button_danger_active = danger_hover;
+        theme.button_danger_foreground = on_fill;
     });
     // GPUI resets DWM dark mode from the OS theme when a window opens. Keep
     // Mica on the app Fluent theme, matching Python `set_window_dark_mode`.

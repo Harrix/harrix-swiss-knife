@@ -468,12 +468,15 @@ struct PromptOptions {
     label: String,
     notice: Option<ReviewNotice>,
     read_only: bool,
+    /// Text aligned by spaces needs a font with equal widths.
+    mono: bool,
     cancel: bool,
     /// Caption of the Copy button, or no such button.
     copy: Option<&'static str>,
     /// Folder for the Open folder button.
     folder: Option<std::path::PathBuf>,
-    accept: (&'static str, LucideIcon),
+    /// Caption and icon of the main button. A report has only Close.
+    accept: Option<(&'static str, LucideIcon)>,
 }
 
 impl Default for PromptOptions {
@@ -482,10 +485,11 @@ impl Default for PromptOptions {
             label: String::new(),
             notice: None,
             read_only: false,
+            mono: false,
             cancel: true,
             copy: None,
             folder: None,
-            accept: ("OK", LucideIcon::CircleCheck),
+            accept: Some(("OK", LucideIcon::CircleCheck)),
         }
     }
 }
@@ -519,14 +523,26 @@ impl PromptView {
     ) -> impl IntoElement {
         let tx_ok = self.tx.clone();
         let options = &self.options;
-        let (accept, accept_icon) = options.accept;
-        let editor = div().flex_1().min_h_0().w_full().min_w_0().child(
-            Textarea::new(&self.body)
-                .readonly(options.read_only)
-                .h_full()
-                .w_full()
-                .bg(crate::field_chrome::field_fill(cx)),
-        );
+        let dismiss = if options.accept.is_some() {
+            "Cancel"
+        } else {
+            "Close"
+        };
+        let editor = div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .min_w_0()
+            .when(options.mono, |el| {
+                el.font_family(crate::fonts::MONO_FONT_FAMILY)
+            })
+            .child(
+                Textarea::new(&self.body)
+                    .readonly(options.read_only)
+                    .h_full()
+                    .w_full()
+                    .bg(crate::field_chrome::field_fill(cx)),
+            );
         v_flex()
             .size_full()
             .bg(crate::dialog_chrome::fill(cx))
@@ -588,7 +604,7 @@ impl PromptView {
                                 row.child(
                                     Button::new("prompt-cancel")
                                         .icon(LucideIcon::X)
-                                        .label("Cancel")
+                                        .label(dismiss)
                                         .on_click(|_, window, _| window.remove_window()),
                                 )
                             })
@@ -614,17 +630,19 @@ impl PromptView {
                                         }),
                                 )
                             })
-                            .child(
-                                Button::new("prompt-ok")
-                                    .primary()
-                                    .icon(accept_icon)
-                                    .label(accept)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let text = this.body.read(cx).value().to_string();
-                                        let _ = tx_ok.send(text);
-                                        window.remove_window();
-                                    })),
-                            ),
+                            .when_some(options.accept, |row, (label, icon)| {
+                                row.child(
+                                    Button::new("prompt-ok")
+                                        .primary()
+                                        .icon(icon)
+                                        .label(label)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            let text = this.body.read(cx).value().to_string();
+                                            let _ = tx_ok.send(text);
+                                            window.remove_window();
+                                        })),
+                                )
+                            }),
                     ),
             )
     }
@@ -898,10 +916,23 @@ pub fn show_apply_report(
         read_only: true,
         copy: Some("Copy to Clipboard"),
         folder,
-        accept: ("Apply", LucideIcon::Save),
+        accept: Some(("Apply", LucideIcon::Save)),
         ..Default::default()
     };
     open_prompt(cx, dark, title, text, options, |cx, _| then(cx));
+}
+
+/// Show a long report with Close and Copy (Python `information_scrollable`).
+pub fn show_report(cx: &mut App, dark: bool, title: &str, text: &str) {
+    let options = PromptOptions {
+        read_only: true,
+        mono: has_aligned_table(text),
+        copy: Some("Copy"),
+        accept: None,
+        ..Default::default()
+    };
+    let title = format!("{title} - Harrix Swiss Knife");
+    open_prompt(cx, dark, &title, text, options, |_, _| {});
 }
 
 fn open_prompt(

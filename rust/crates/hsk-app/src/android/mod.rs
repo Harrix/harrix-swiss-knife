@@ -1,13 +1,13 @@
 //! Native Android tray actions — Python `actions/android` parity.
 
-mod adb;
-mod backup;
+pub(crate) mod adb;
+pub(crate) mod backup;
 mod devices;
 pub(crate) mod dialogs;
 mod gradle;
 pub(crate) mod proc;
 mod quest;
-mod saves;
+pub(crate) mod saves;
 mod setup;
 
 use std::collections::HashMap;
@@ -23,9 +23,10 @@ use adb::{
 };
 use devices::{format_adb_device_label, read_adb_device_display_name};
 use dialogs::{BuildChoice, DialogResult};
+pub(crate) use gradle::ANDROID_SDK_SETUP_HINT;
 use gradle::{
     find_built_apk, find_built_apks, is_android_project, resolve_android_home, resolve_java_home,
-    run_gradle, ANDROID_SDK_SETUP_HINT, GRADLE_DAEMON_CONNECT_HINT,
+    run_gradle, GRADLE_DAEMON_CONNECT_HINT,
 };
 
 const FORMAT_TITLE: &str = "Format Android code in …";

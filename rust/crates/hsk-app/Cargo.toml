@@ -29,6 +29,7 @@ ureq = { version = "3", features = ["json"] }
 regex = "1"
 sha2 = "0.10"
 idna = "1"
+unicode-normalization = "0.1"
 percent-encoding = "2"
 rustls = "0.23"
 rustls-native-certs = "0.8"

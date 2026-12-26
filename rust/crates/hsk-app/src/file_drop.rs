@@ -178,6 +178,7 @@ impl FileDropView {
             start: self.start.clone(),
             multiple: true,
             filters: self.filters,
+            from_dialog: true,
             ..Default::default()
         };
         let view = cx.weak_entity();

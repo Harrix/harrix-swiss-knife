@@ -338,7 +338,17 @@ pub fn folder_stamp() -> String {
 }
 
 pub fn iso_now() -> String {
-    let (year, month, day, hour, minute, second) = local_parts();
+    iso_text(local_parts())
+}
+
+/// Local ISO text of a file time, in seconds.
+pub fn iso_from_time(time: std::time::SystemTime) -> String {
+    iso_text(local_time(time))
+}
+
+/// Local date and time parts as ISO text with the UTC offset.
+pub fn iso_text(parts: (u16, u16, u16, u16, u16, u16)) -> String {
+    let (year, month, day, hour, minute, second) = parts;
     let offset = tz_offset_minutes();
     let sign = if offset >= 0 { '+' } else { '-' };
     let abs = offset.unsigned_abs();

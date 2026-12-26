@@ -1,6 +1,6 @@
 //! GPUI Habit tracker — Python `apps/habits` parity.
 
-mod chrome;
+pub(crate) mod chrome;
 mod comments;
 mod db;
 mod ops;

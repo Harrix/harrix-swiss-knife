@@ -63,6 +63,7 @@ pub struct PictureList {
     start: PathBuf,
     single: bool,
     size: ZoneSize,
+    hint: Option<&'static str>,
 }
 
 impl EventEmitter<PictureEvent> for PictureList {}
@@ -74,7 +75,14 @@ impl PictureList {
             start,
             single,
             size,
+            hint: None,
         }
+    }
+
+    /// Text of the empty zone.
+    pub fn hint(mut self, hint: &'static str) -> Self {
+        self.hint = Some(hint);
+        self
     }
 
     pub fn pictures(&self) -> &[Picture] {
@@ -197,6 +205,7 @@ impl PictureList {
             start: self.start.clone(),
             multiple: !self.single,
             filters: FILTERS,
+            from_dialog: true,
             ..Default::default()
         };
         let view = cx.weak_entity();
@@ -304,11 +313,11 @@ impl PictureList {
                     div()
                         .text_sm()
                         .text_color(muted_text(dark))
-                        .child(if self.single {
+                        .child(self.hint.unwrap_or(if self.single {
                             "Drag and drop an image here, or paste (Ctrl+V)"
                         } else {
                             "Drag and drop images here, or paste (Ctrl+V)"
-                        }),
+                        })),
                 )
             })
             .when(!empty, |el| {

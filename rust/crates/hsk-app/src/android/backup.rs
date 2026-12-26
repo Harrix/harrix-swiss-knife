@@ -45,12 +45,17 @@ fn path_backups_from_mapping(data: &Value) -> Option<PathBuf> {
         .map(str::trim)
         .filter(|text| !text.is_empty())
     {
-        return Some(PathBuf::from(raw));
+        return Some(windows_path(raw));
     }
     data.get("musicbee")
         .and_then(|block| block.get("backup_dir"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|text| !text.is_empty())
-        .map(PathBuf::from)
+        .map(windows_path)
+}
+
+/// Config paths have forward slashes. Python `Path` shows them with backslashes.
+fn windows_path(raw: &str) -> PathBuf {
+    Path::new(raw).components().collect()
 }

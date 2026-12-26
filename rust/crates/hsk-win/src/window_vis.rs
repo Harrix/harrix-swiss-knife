@@ -4,7 +4,7 @@
 //! and Vector Icons stay independent.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::LazyLock;
 use std::thread;
 use std::time::Duration;
@@ -32,14 +32,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, DestroyWindow, EnumWindows, GetClassNameW,
-    GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
+    GetClientRect, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowRect,
     GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, ShowWindow,
-    GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
-    SW_RESTORE, SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
+    GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HWND_NOTOPMOST, HWND_TOPMOST,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
+    WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
 };
+
+/// Main window that was blocked last by a dialog or a request toast.
+static LAST_OWNER: AtomicIsize = AtomicIsize::new(0);
 
 static DISABLED_OWNERS: LazyLock<Mutex<HashMap<isize, u32>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -367,20 +371,30 @@ fn activate_gpui_window_once(title: &str) -> bool {
     gpui_hwnd_for_title(title).is_some_and(activate_hwnd)
 }
 
-/// Bring the app window that owns dialogs back to the foreground.
+/// Bring the owner of a system picker back to the foreground.
 ///
-/// A system picker runs on another thread. When it closes, Windows may activate
-/// a window of another program, and the next dialog would open behind it. A picker
-/// opened from a dialog returns to that dialog, because its owner is disabled.
-pub fn activate_dialog_owner() -> bool {
-    preferred_dialog_owner(None)
-        .or_else(latest_modal_dialog)
-        .is_some_and(activate_hwnd)
+/// The picker runs on another thread. When it closes, Windows may activate
+/// a window of another program, and the next dialog would open behind it.
+pub fn activate_picker_owner(owner_bits: isize) -> bool {
+    let hwnd = HWND(owner_bits as *mut _);
+    hwnd_is_our_gpui(hwnd) && activate_hwnd(hwnd)
 }
 
-/// HWND of the open modal dialog, the owner for a picker started from it.
-pub fn modal_dialog_hwnd() -> Option<isize> {
-    latest_modal_dialog().map(|hwnd| hwnd.0 as isize)
+/// HWND of the window a system picker belongs to, and whether it takes input now.
+///
+/// A picker started from an open dialog belongs to that dialog. After a question the
+/// dialog is still closing for a moment: then its owner is the right window, although
+/// it is disabled until the dialog is gone.
+pub fn picker_owner_hwnd(from_dialog: bool) -> Option<(isize, bool)> {
+    let hwnd = match latest_modal_dialog() {
+        Some(dialog) if from_dialog => dialog,
+        Some(dialog) => unsafe { GetWindow(dialog, GW_OWNER) }
+            .ok()
+            .filter(|owner| hwnd_is_our_gpui(*owner))?,
+        None => HWND(dialog_owner_hwnd()? as *mut _),
+    };
+    let enabled = unsafe { IsWindowEnabled(hwnd) }.as_bool();
+    Some((hwnd.0 as isize, enabled))
 }
 
 fn activate_hwnd(hwnd: HWND) -> bool {
@@ -813,6 +827,11 @@ fn preferred_dialog_owner(exclude: Option<HWND>) -> Option<HWND> {
     if !skip(active) && visible_enabled_owner(active) {
         return Some(active);
     }
+    // A toast had the focus: go on in the window that waited for it.
+    let last = HWND(LAST_OWNER.load(Ordering::Relaxed) as *mut _);
+    if !skip(last) && visible_enabled_owner(last) {
+        return Some(last);
+    }
     first_visible_owner().filter(|hwnd| !skip(*hwnd))
 }
 
@@ -883,6 +902,19 @@ fn latest_modal_dialog() -> Option<HWND> {
 }
 
 fn resolve_modal_owner(dialog: HWND) -> Option<HWND> {
+    // The new dialog is active itself, so the window it came from is known only here.
+    // A dialog opened from another dialog belongs to the main window behind both:
+    // Windows closes an owned window together with its owner.
+    let mut current = dialog;
+    while let Ok(owner) = unsafe { GetWindow(current, GW_OWNER) } {
+        if visible_app_owner(owner) {
+            return Some(owner);
+        }
+        if !hwnd_is_our_gpui(owner) {
+            break;
+        }
+        current = owner;
+    }
     preferred_dialog_owner(Some(dialog)).or_else(|| {
         let mut found = None;
         each_gpui_hwnd(|hwnd| {
@@ -919,6 +951,7 @@ pub fn unblock_dialog_owner(owner_bits: isize, title: &str) {
 }
 
 fn retain_disabled_owner(owner_bits: isize) {
+    LAST_OWNER.store(owner_bits, Ordering::Relaxed);
     let mut counts = DISABLED_OWNERS.lock();
     let count = counts.entry(owner_bits).or_insert(0);
     *count += 1;

@@ -20,6 +20,8 @@ pub struct PathRequest {
     pub pick_folder: bool,
     pub multiple: bool,
     pub filters: Filters,
+    /// The request comes from an open dialog, not from the window behind it.
+    pub from_dialog: bool,
 }
 
 /// Show the picker, then pass on the chosen paths. The list is empty on cancel.
@@ -30,18 +32,17 @@ pub fn ask_paths(
 ) {
     cx.spawn(async move |cx| {
         // The dialog that led here keeps its owner disabled for a moment after closing.
-        let mut owner = None;
+        let mut found = None;
         for _ in 0..10 {
-            owner = cx.update(|_| hsk_win::window_vis::dialog_owner_hwnd());
-            if owner.is_some() {
+            found = cx.update(|_| hsk_win::window_vis::picker_owner_hwnd(request.from_dialog));
+            if found.is_some_and(|(_, enabled)| enabled) {
                 break;
             }
             cx.background_executor()
                 .timer(Duration::from_millis(20))
                 .await;
         }
-        // All owners are disabled when the picker starts from an open dialog.
-        let owner = owner.or_else(|| cx.update(|_| hsk_win::window_vis::modal_dialog_hwnd()));
+        let owner = found.map(|(owner, _)| owner);
         let paths = cx
             .background_executor()
             .spawn(async move {
@@ -57,7 +58,9 @@ pub fn ask_paths(
             })
             .await;
         let _ = cx.update(|cx| {
-            let _ = hsk_win::window_vis::activate_dialog_owner();
+            if let Some(owner) = owner {
+                let _ = hsk_win::window_vis::activate_picker_owner(owner);
+            }
             then(cx, paths);
         });
     })

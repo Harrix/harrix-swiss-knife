@@ -408,16 +408,20 @@ fn format_progress_report(player_data_path: &Path) -> String {
     lines.join("\n")
 }
 
-struct LevelClear {
-    display_name: String,
-    difficulty: i32,
-    characteristic: String,
-    rank_name: String,
-    full_combo: bool,
-    high_score: i32,
+/// One played chart from `PlayerData.dat`.
+pub(crate) struct LevelClear {
+    pub level_id: String,
+    pub display_name: String,
+    pub difficulty: i32,
+    pub characteristic: String,
+    pub max_rank: i32,
+    pub rank_name: String,
+    pub full_combo: bool,
+    pub high_score: i32,
+    pub play_count: i32,
 }
 
-fn load_level_clears(path: &Path) -> (Vec<LevelClear>, String) {
+pub(crate) fn load_level_clears(path: &Path) -> (Vec<LevelClear>, String) {
     let Ok(raw) = std::fs::read_to_string(path) else {
         return (Vec::new(), "Could not read PlayerData.dat".into());
     };
@@ -513,16 +517,19 @@ fn parse_stat(entry: &Value) -> Option<LevelClear> {
     };
     let max_rank = entry.get("maxRank").and_then(Value::as_i64).unwrap_or(0) as i32;
     let rank_name = RANK_NAMES
-        .get(max_rank as usize)
+        .get(usize::try_from(max_rank).unwrap_or(usize::MAX))
         .map(|name| (*name).to_string())
         .unwrap_or_else(|| format!("?{max_rank}"));
     Some(LevelClear {
         display_name: display_level_name(&level_id),
+        level_id,
         difficulty,
         characteristic,
+        max_rank,
         rank_name,
         full_combo,
         high_score,
+        play_count: play_count as i32,
     })
 }
 
@@ -573,7 +580,7 @@ fn fail(mode: &str, source: &str, message: String) -> TransferResult {
     }
 }
 
-fn local_stamp() -> String {
+pub(crate) fn local_stamp() -> String {
     #[cfg(windows)]
     {
         let local = win_local_time();

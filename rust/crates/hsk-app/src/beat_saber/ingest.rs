@@ -1,192 +1,200 @@
-//! Beat Saber save ingest, backups, catalog seed, covers, and place screenshots.
+//! Beat Saber save ingest and catalog seed — Python `beat_saber_saves/ingest.py`.
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension as _};
 use serde_json::Value;
 
-use super::db::{
-    covers_root, pack_cover_path, safe_cover_stem, song_cover_path, song_cover_stats, BeatSaberDb,
-};
+use crate::android::adb::adb_pull;
+use crate::android::backup::beat_saber_backup_root;
+use crate::android::saves::{load_level_clears, local_stamp, quest_remote_files_dir, LevelClear};
+use crate::vscode_actions::editors::{iso_from_time, iso_now};
 
-const RANK_NAMES: [&str; 8] = ["E", "D", "C", "B", "A", "S", "SS", "SSS"];
-const SAVE_FILE_NAMES: [&str; 5] = [
-    "PlayerData.dat",
-    "LocalLeaderboards.dat",
-    "LocalDailyLeaderboards.dat",
-    "AvatarData.dat",
-    "settings.cfg",
-];
+const STANDARD_DIFFICULTIES: [i32; 5] = [0, 1, 2, 3, 4];
+const CUSTOM_LEVEL_PREFIX: &str = "custom_level_";
+const PLAYER_DATA: &str = "PlayerData.dat";
 
+/// Outcome of one ingest or seed operation.
+#[derive(Clone, Debug, Default)]
 pub struct IngestResult {
     pub ok: bool,
     pub message: String,
+    pub lines: Vec<String>,
 }
 
-struct LevelClear {
-    level_id: String,
-    display_name: String,
-    difficulty: i32,
-    characteristic: String,
-    max_rank: i32,
-    rank_name: String,
-    full_combo: bool,
-    high_score: i32,
-    play_count: i32,
-}
-
-pub fn pc_saves_dir() -> PathBuf {
-    dirs_home()
-        .join("AppData")
-        .join("LocalLow")
-        .join("Hyperbolic Magnetism")
-        .join("Beat Saber")
-}
-
-pub fn backup_root(config: &Value) -> PathBuf {
-    let root = config
-        .get("path_backups")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::var_os("LOCALAPPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir)
-                .join("HarrixSwissKnife")
-                .join("Backups")
-        });
-    let dest = root.join("BeatSaber");
-    let _ = fs::create_dir_all(&dest);
-    dest
-}
-
-pub fn seed_official_catalog(project_root: &Path, db_path: &Path) -> IngestResult {
-    let path = project_root
-        .join("src")
-        .join("harrix_swiss_knife")
-        .join("beat_saber_saves")
-        .join("data")
-        .join("official_songs.json");
-    let Ok(raw) = fs::read_to_string(&path) else {
-        return IngestResult {
+impl IngestResult {
+    fn fail(message: impl Into<String>) -> Self {
+        Self {
             ok: false,
-            message: format!("Official catalog missing: {}", path.display()),
-        };
+            message: message.into(),
+            lines: Vec::new(),
+        }
+    }
+
+    fn done(message: impl Into<String>) -> Self {
+        Self {
+            ok: true,
+            message: message.into(),
+            lines: Vec::new(),
+        }
+    }
+}
+
+/// One song of the bundled catalog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogSong {
+    pub level_id: String,
+    pub title: String,
+    pub pack: String,
+}
+
+/// What to store with one sync: where the clears come from and when.
+pub struct SyncInfo<'a> {
+    pub source: &'a str,
+    pub note: String,
+    pub backup_path: Option<String>,
+    pub observed_at: Option<String>,
+}
+
+pub fn data_file(project_root: &Path, name: &str) -> PathBuf {
+    project_root
+        .join("src/harrix_swiss_knife/beat_saber_saves/data")
+        .join(name)
+}
+
+/// Official songs of the bundled catalog.
+pub fn load_official_songs(project_root: &Path) -> Vec<CatalogSong> {
+    let Ok(raw) = fs::read_to_string(data_file(project_root, "official_songs.json")) else {
+        return Vec::new();
     };
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&raw) else {
-        return IngestResult {
-            ok: false,
-            message: "Official catalog is empty.".into(),
-        };
+        return Vec::new();
     };
-    let Ok(mut conn) = Connection::open(db_path) else {
-        return IngestResult {
-            ok: false,
-            message: "Could not open Beat Saber database.".into(),
-        };
-    };
-    // One SQLite transaction, as Python seed_official_catalog does.
-    let Ok(tx) = conn.transaction() else {
-        return IngestResult {
-            ok: false,
-            message: "Could not start catalog update.".into(),
-        };
-    };
-    let mut songs = 0;
-    let mut modes = 0;
-    for item in items {
-        let level_id = item
-            .get("level_id")
+    let text = |item: &Value, key: &str| {
+        item.get(key)
             .and_then(Value::as_str)
             .unwrap_or("")
-            .trim();
-        if level_id.is_empty() || level_id.starts_with("custom_level_") {
-            continue;
-        }
-        let title = item
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or(level_id)
-            .trim();
-        let pack = item
-            .get("pack")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        upsert_song(&tx, level_id, title, pack, 1);
-        songs += 1;
-        modes += ensure_standard_modes(&tx, level_id);
+            .trim()
+            .to_string()
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let level_id = text(item, "level_id");
+            if level_id.is_empty() || level_id.starts_with(CUSTOM_LEVEL_PREFIX) {
+                return None;
+            }
+            let title = text(item, "title");
+            Some(CatalogSong {
+                title: if title.is_empty() {
+                    level_id.clone()
+                } else {
+                    title
+                },
+                pack: text(item, "pack"),
+                level_id,
+            })
+        })
+        .collect()
+}
+
+/// Upsert official songs and their Standard Easy — Expert+ modes.
+pub fn seed_official_catalog(project_root: &Path, db_path: &Path) -> IngestResult {
+    let songs = load_official_songs(project_root);
+    if songs.is_empty() {
+        return IngestResult::fail("Official catalog is empty.");
     }
-    if tx.commit().is_err() {
-        return IngestResult {
-            ok: false,
-            message: "Could not save official catalog.".into(),
-        };
-    }
-    IngestResult {
-        ok: true,
-        message: format!("Catalog: {songs} songs, {modes} Standard modes ensured."),
+    match seed_songs(db_path, &songs) {
+        Ok(modes) => IngestResult::done(format!(
+            "Catalog: {} songs, {modes} Standard modes ensured.",
+            songs.len()
+        )),
+        Err(err) => IngestResult::fail(format!("Could not update song catalog: {err}")),
     }
 }
 
+fn seed_songs(db_path: &Path, songs: &[CatalogSong]) -> rusqlite::Result<usize> {
+    let mut conn = Connection::open(db_path)?;
+    let tx = conn.transaction()?;
+    let mut modes = 0;
+    for song in songs {
+        tx.execute(
+            "INSERT INTO songs (level_id, title, pack, is_official) VALUES (?1, ?2, ?3, 1)
+             ON CONFLICT(level_id) DO UPDATE SET
+                title = excluded.title, pack = excluded.pack, is_official = 1",
+            params![song.level_id, song.title, song.pack],
+        )?;
+        modes += ensure_standard_modes(&tx, &song.level_id)?;
+    }
+    tx.commit()?;
+    Ok(modes)
+}
+
+/// Parse `PlayerData.dat` and store its clears for one source (`pc`, `quest` or `zip`).
 pub fn ingest_player_data(
     project_root: &Path,
     db_path: &Path,
     player_path: &Path,
-    source: &str,
-    note: &str,
-    backup_path: Option<&str>,
-    observed_at: Option<&str>,
+    info: &SyncInfo,
+    seed_catalog: bool,
 ) -> IngestResult {
-    let seed = seed_official_catalog(project_root, db_path);
-    if !seed.ok {
-        return seed;
+    if seed_catalog {
+        let _ = seed_official_catalog(project_root, db_path);
     }
     let (clears, error) = load_level_clears(player_path);
     if !error.is_empty() {
-        return IngestResult {
-            ok: false,
-            message: error,
-        };
+        return IngestResult::fail(error);
     }
-    let observed = observed_at.map(str::to_string).unwrap_or_else(iso_now);
-    let Ok(conn) = Connection::open(db_path) else {
-        return IngestResult {
-            ok: false,
-            message: "Could not open Beat Saber database.".into(),
-        };
-    };
-    let catalog = catalog_map(project_root);
-    let sync_run_id = insert_sync_run(&conn, source, &observed, backup_path, note);
+    match store_clears(project_root, db_path, &clears, info) {
+        Ok((inserted, updated)) => IngestResult::done(format!(
+            "Ingested {} clears from `{}` (+{inserted} / ~{updated}, history {}).",
+            clears.len(),
+            info.source,
+            inserted + updated
+        )),
+        Err(err) => IngestResult::fail(format!("Could not save clears: {err}")),
+    }
+}
+
+/// Write one sync in one transaction. Returns inserted and updated charts.
+fn store_clears(
+    project_root: &Path,
+    db_path: &Path,
+    clears: &[LevelClear],
+    info: &SyncInfo,
+) -> rusqlite::Result<(usize, usize)> {
+    let observed = info.observed_at.clone().unwrap_or_else(iso_now);
+    let catalog: HashMap<String, CatalogSong> = load_official_songs(project_root)
+        .into_iter()
+        .map(|song| (song.level_id.clone(), song))
+        .collect();
+    let mut conn = Connection::open(db_path)?;
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO sync_runs (source, observed_at, backup_path, note) VALUES (?1, ?2, ?3, ?4)",
+        params![info.source, observed, info.backup_path, info.note],
+    )?;
+    let sync_run_id = tx.last_insert_rowid();
     let mut inserted = 0;
     let mut updated = 0;
-    let mut history = 0;
-    for clear in &clears {
-        if clear.level_id.starts_with("custom_level_") {
-            upsert_song(&conn, &clear.level_id, &clear.display_name, "Custom", 0);
+    for clear in clears {
+        if clear.level_id.starts_with(CUSTOM_LEVEL_PREFIX) {
+            upsert_song(&tx, &clear.level_id, &clear.display_name, "Custom", 0)?;
         } else {
-            let (title, pack) = catalog
-                .get(&clear.level_id)
-                .cloned()
-                .unwrap_or_else(|| (clear.display_name.clone(), "Unassigned".into()));
-            upsert_song(
-                &conn,
-                &clear.level_id,
-                if title.is_empty() {
-                    &clear.display_name
-                } else {
-                    &title
-                },
-                if pack.is_empty() { "Unassigned" } else { &pack },
-                1,
-            );
-            ensure_standard_modes(&conn, &clear.level_id);
+            let known = catalog.get(&clear.level_id);
+            let title = known.map_or(clear.display_name.as_str(), |song| song.title.as_str());
+            let pack = known
+                .map(|song| song.pack.as_str())
+                .filter(|pack| !pack.is_empty())
+                .unwrap_or("Unassigned");
+            upsert_song(&tx, &clear.level_id, title, pack, 1)?;
+            ensure_standard_modes(&tx, &clear.level_id)?;
         }
-        let previous: Option<(i32, i32, i32, i32)> = conn
+        let previous: Option<(i32, bool, i32, i32)> = tx
             .query_row(
                 "SELECT max_rank, full_combo, high_score, play_count FROM clears_current
                  WHERE level_id = ?1 AND characteristic = ?2 AND difficulty = ?3 AND source = ?4",
@@ -194,841 +202,487 @@ pub fn ingest_player_data(
                     clear.level_id,
                     clear.characteristic,
                     clear.difficulty,
-                    source
+                    info.source
                 ],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
-            .ok();
-        let changed = previous.is_none_or(|prev| {
-            prev.0 != clear.max_rank
-                || (prev.1 != 0) != clear.full_combo
-                || prev.2 != clear.high_score
-                || prev.3 != clear.play_count
-        });
-        if !changed {
+            .optional()?;
+        let now = (
+            clear.max_rank,
+            clear.full_combo,
+            clear.high_score,
+            clear.play_count,
+        );
+        // An unchanged clear keeps its sync run, so the "new" badge marks real changes only.
+        if previous == Some(now) {
             continue;
         }
-        let _ = conn.execute(
-            "INSERT INTO clears_history (
-                level_id, characteristic, difficulty, source,
-                max_rank, rank_name, full_combo, high_score, play_count,
-                observed_at, sync_run_id
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            params![
-                clear.level_id,
-                clear.characteristic,
-                clear.difficulty,
-                source,
-                clear.max_rank,
-                clear.rank_name,
-                i32::from(clear.full_combo),
-                clear.high_score,
-                clear.play_count,
-                observed,
-                sync_run_id
-            ],
-        );
-        history += 1;
-        let _ = conn.execute(
-            "INSERT INTO clears_current (
-                level_id, characteristic, difficulty, source,
-                max_rank, rank_name, full_combo, high_score, play_count,
-                observed_at, sync_run_id
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-             ON CONFLICT(level_id, characteristic, difficulty, source) DO UPDATE SET
-                max_rank = excluded.max_rank,
-                rank_name = excluded.rank_name,
-                full_combo = excluded.full_combo,
-                high_score = excluded.high_score,
-                play_count = excluded.play_count,
-                observed_at = excluded.observed_at,
-                sync_run_id = excluded.sync_run_id",
-            params![
-                clear.level_id,
-                clear.characteristic,
-                clear.difficulty,
-                source,
-                clear.max_rank,
-                clear.rank_name,
-                i32::from(clear.full_combo),
-                clear.high_score,
-                clear.play_count,
-                observed,
-                sync_run_id
-            ],
-        );
+        for (table, tail) in [
+            ("clears_history", ""),
+            (
+                "clears_current",
+                " ON CONFLICT(level_id, characteristic, difficulty, source) DO UPDATE SET
+                    max_rank = excluded.max_rank,
+                    rank_name = excluded.rank_name,
+                    full_combo = excluded.full_combo,
+                    high_score = excluded.high_score,
+                    play_count = excluded.play_count,
+                    observed_at = excluded.observed_at,
+                    sync_run_id = excluded.sync_run_id",
+            ),
+        ] {
+            tx.execute(
+                &format!(
+                    "INSERT INTO {table} (
+                        level_id, characteristic, difficulty, source,
+                        max_rank, rank_name, full_combo, high_score, play_count,
+                        observed_at, sync_run_id
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11){tail}"
+                ),
+                params![
+                    clear.level_id,
+                    clear.characteristic,
+                    clear.difficulty,
+                    info.source,
+                    clear.max_rank,
+                    clear.rank_name,
+                    clear.full_combo,
+                    clear.high_score,
+                    clear.play_count,
+                    observed,
+                    sync_run_id
+                ],
+            )?;
+        }
         if previous.is_none() {
             inserted += 1;
         } else {
             updated += 1;
         }
     }
-    IngestResult {
-        ok: true,
-        message: format!(
-            "Ingested {} clears from `{source}` (+{inserted} / ~{updated}, history {history}).",
-            clears.len()
-        ),
-    }
+    tx.commit()?;
+    Ok((inserted, updated))
 }
 
-pub fn ingest_backup_folder(project_root: &Path, db_path: &Path, folder: &Path) -> IngestResult {
+/// Ingest every `beat-saber-*.zip` of a folder, oldest first.
+pub fn ingest_backup_folder(
+    project_root: &Path,
+    db_path: &Path,
+    folder: &Path,
+    seed_catalog: bool,
+) -> IngestResult {
     if !folder.is_dir() {
-        return IngestResult {
-            ok: false,
-            message: format!("Backup folder not found: `{}`", folder.display()),
-        };
+        return IngestResult::fail(format!("Backup folder not found: `{}`", folder.display()));
     }
     let mut zips: Vec<PathBuf> = fs::read_dir(folder)
-        .ok()
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("beat-saber-") && name.ends_with(".zip"))
+            let name = file_name(path).to_lowercase();
+            name.starts_with("beat-saber-") && name.ends_with(".zip")
         })
         .collect();
     zips.sort_by_key(|path| fs::metadata(path).and_then(|meta| meta.modified()).ok());
     if zips.is_empty() {
-        return IngestResult {
-            ok: false,
-            message: format!("No beat-saber-*.zip in `{}`", folder.display()),
-        };
+        return IngestResult::fail(format!("No beat-saber-*.zip in `{}`", folder.display()));
     }
-    let _ = seed_official_catalog(project_root, db_path);
-    let mut lines = Vec::new();
-    let mut ok = true;
+    if seed_catalog {
+        let _ = seed_official_catalog(project_root, db_path);
+    }
+    let mut total = IngestResult::done(format!("Imported {} backup ZIP(s).", zips.len()));
     for zip in &zips {
-        let one = ingest_backup_zip(project_root, db_path, zip);
-        lines.push(format!(
-            "{}: {}",
-            zip.file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("zip"),
-            one.message
-        ));
-        if !one.ok {
-            ok = false;
-        }
+        let one = ingest_backup_zip(project_root, db_path, zip, None, false);
+        total
+            .lines
+            .push(format!("{}: {}", file_name(zip), one.message));
+        total.ok &= one.ok;
     }
-    IngestResult {
-        ok,
-        message: format!(
-            "Imported {} backup ZIP(s).\n{}",
-            zips.len(),
-            lines.join("\n")
-        ),
-    }
+    total
 }
 
-pub fn ingest_backup_zip(project_root: &Path, db_path: &Path, zip_path: &Path) -> IngestResult {
-    let Some(bytes) = extract_zip_member(zip_path, "PlayerData.dat") else {
-        return IngestResult {
-            ok: false,
-            message: format!("No PlayerData.dat in `{}`", zip_path.display()),
-        };
-    };
-    let source = zip_source(zip_path).unwrap_or_else(|| "zip".into());
-    let tmp = std::env::temp_dir().join(format!("hsk-bs-ingest-{}.dat", stamp()));
-    if fs::write(&tmp, bytes).is_err() {
-        return IngestResult {
-            ok: false,
-            message: "Could not stage PlayerData.dat.".into(),
-        };
-    }
-    let observed = file_mtime_iso(zip_path);
-    let result = ingest_player_data(
-        project_root,
-        db_path,
-        &tmp,
-        &source,
-        &format!(
-            "from {}",
-            zip_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("zip")
-        ),
-        Some(&zip_path.display().to_string()),
-        Some(&observed),
-    );
-    let _ = fs::remove_file(&tmp);
-    result
-}
-
-pub fn export_pc_saves(project_root: &Path, db_path: &Path, config: &Value) -> IngestResult {
-    let folder = pc_saves_dir();
-    if !folder.join("PlayerData.dat").is_file() {
-        return IngestResult {
-            ok: false,
-            message: format!("PlayerData.dat not found: {}", folder.display()),
-        };
-    }
-    let zip_path = backup_root(config).join(format!("beat-saber-{}.zip", stamp_compact()));
-    let files: Vec<PathBuf> = SAVE_FILE_NAMES
-        .iter()
-        .map(|name| folder.join(name))
-        .filter(|path| path.is_file())
-        .collect();
-    if let Err(err) = write_zip(&zip_path, &files) {
-        return IngestResult {
-            ok: false,
-            message: err,
-        };
-    }
-    let ingest = ingest_player_data(
-        project_root,
-        db_path,
-        &folder.join("PlayerData.dat"),
-        "pc",
-        "export from PC",
-        Some(&zip_path.display().to_string()),
-        None,
-    );
-    IngestResult {
-        ok: ingest.ok,
-        message: format!("Wrote {}\n{}", zip_path.display(), ingest.message),
-    }
-}
-
-pub fn import_pc_saves(zip_path: &Path) -> IngestResult {
-    let dest = pc_saves_dir();
-    let _ = fs::create_dir_all(&dest);
-    let tmp = std::env::temp_dir().join(format!("hsk-bs-import-{}", stamp()));
-    let _ = fs::create_dir_all(&tmp);
-    if !extract_zip(zip_path, &tmp) {
-        return IngestResult {
-            ok: false,
-            message: format!("Could not read ZIP: {}", zip_path.display()),
-        };
-    }
-    let mut written = Vec::new();
-    for name in SAVE_FILE_NAMES {
-        if let Some(src) = find_named(&tmp, name) {
-            let target = dest.join(name);
-            if fs::copy(&src, &target).is_ok() {
-                written.push(name.to_string());
-            }
-        }
-    }
-    let _ = fs::remove_dir_all(&tmp);
-    if written.is_empty() {
-        return IngestResult {
-            ok: false,
-            message: "ZIP contains no Beat Saber save files.".into(),
-        };
-    }
-    IngestResult {
-        ok: true,
-        message: format!("Imported {} file(s) to PC.", written.len()),
-    }
-}
-
-pub fn resolve_adb() -> Option<PathBuf> {
-    if let Ok(home) = std::env::var("ANDROID_HOME").or_else(|_| std::env::var("ANDROID_SDK_ROOT")) {
-        let candidate = PathBuf::from(home).join("platform-tools").join("adb.exe");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    let local = dirs_home()
-        .join("AppData")
-        .join("Local")
-        .join("Android")
-        .join("Sdk")
-        .join("platform-tools")
-        .join("adb.exe");
-    if local.is_file() {
-        return Some(local);
-    }
-    let output = harrix_rslib::dev::run_command(&["where", "adb"], false, None, None, None);
-    output.lines().find_map(|line| {
-        let path = PathBuf::from(line.trim().trim_matches('"'));
-        path.is_file().then_some(path)
-    })
-}
-
-pub fn adb_devices(adb: &Path) -> Vec<String> {
-    let output = harrix_rslib::dev::run_command(
-        &[adb.to_str().unwrap_or("adb"), "devices"],
-        false,
-        None,
-        None,
-        None,
-    );
-    output
-        .lines()
-        .skip(1)
-        .filter_map(|line| {
-            let mut parts = line.split_whitespace();
-            let serial = parts.next()?;
-            let state = parts.next()?;
-            (state == "device").then(|| serial.to_string())
-        })
-        .collect()
-}
-
-pub fn sync_quest(project_root: &Path, db_path: &Path, adb: &Path, serial: &str) -> IngestResult {
-    let remote = "/sdcard/Android/data/com.beatgames.beatsaber/files/PlayerData.dat";
-    let tmp = std::env::temp_dir().join(format!("hsk-bs-quest-{}.dat", stamp()));
-    let output = harrix_rslib::dev::run_command(
-        &[
-            adb.to_str().unwrap_or("adb"),
-            "-s",
-            serial,
-            "pull",
-            remote,
-            tmp.to_str().unwrap_or("PlayerData.dat"),
-        ],
-        false,
-        None,
-        None,
-        None,
-    );
-    if !tmp.is_file() {
-        return IngestResult {
-            ok: false,
-            message: format!("adb pull failed.\n{output}"),
-        };
-    }
-    let result = ingest_player_data(
-        project_root,
-        db_path,
-        &tmp,
-        "quest",
-        &format!("sync from Quest {serial}"),
-        None,
-        None,
-    );
-    let _ = fs::remove_file(tmp);
-    result
-}
-
-pub fn export_quest_saves(adb: &Path, serial: &str, config: &Value) -> IngestResult {
-    let tmp = std::env::temp_dir().join(format!("hsk-bs-quest-export-{}", stamp()));
-    let _ = fs::create_dir_all(&tmp);
-    let mut files = Vec::new();
-    for name in SAVE_FILE_NAMES {
-        let remote = format!("/sdcard/Android/data/com.beatgames.beatsaber/files/{name}");
-        let local = tmp.join(name);
-        let _ = harrix_rslib::dev::run_command(
-            &[
-                adb.to_str().unwrap_or("adb"),
-                "-s",
-                serial,
-                "pull",
-                &remote,
-                local.to_str().unwrap_or(name),
-            ],
-            false,
-            None,
-            None,
-            None,
-        );
-        if local.is_file() {
-            files.push(local);
-        }
-    }
-    if !tmp.join("PlayerData.dat").is_file() {
-        let _ = fs::remove_dir_all(&tmp);
-        return IngestResult {
-            ok: false,
-            message: "Quest PlayerData.dat was not pulled.".into(),
-        };
-    }
-    let zip_path = backup_root(config).join(format!("beat-saber-{}.zip", stamp_compact()));
-    let result = write_zip(&zip_path, &files);
-    let _ = fs::remove_dir_all(&tmp);
-    match result {
-        Ok(()) => IngestResult {
-            ok: true,
-            message: format!("Wrote {}", zip_path.display()),
-        },
-        Err(err) => IngestResult {
-            ok: false,
-            message: err,
-        },
-    }
-}
-
-pub fn backup_database(db_path: &Path, config: &Value) -> IngestResult {
-    let dest_dir = backup_root(config)
-        .join("db")
-        .join(format!("beat-saber-db-{}", stamp_compact()));
-    if fs::create_dir_all(&dest_dir).is_err() {
-        return IngestResult {
-            ok: false,
-            message: "Could not create backup folder.".into(),
-        };
-    }
-    let dest = dest_dir.join("beat_saber.db");
-    match fs::copy(db_path, &dest) {
-        Ok(_) => IngestResult {
-            ok: true,
-            message: format!("Copied database to:\n{}", dest.display()),
-        },
-        Err(err) => IngestResult {
-            ok: false,
-            message: err.to_string(),
-        },
-    }
-}
-
-/// Copy a local image into the dedicated pack-cover slot.
-pub fn set_pack_cover_from_file(db_path: &Path, pack: &str, source: &Path) -> bool {
-    if !source.is_file() {
-        return false;
-    }
-    let dest = pack_cover_path(db_path, pack);
-    if let Some(parent) = dest.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    fs::copy(source, &dest).is_ok()
-}
-
-/// Remove a dedicated pack cover so the album falls back to a song cover.
-pub fn clear_pack_cover(db_path: &Path, pack: &str) -> bool {
-    let dest = pack_cover_path(db_path, pack);
-    dest.is_file() && fs::remove_file(dest).is_ok()
-}
-
-pub fn has_dedicated_pack_cover(db_path: &Path, pack: &str) -> bool {
-    pack_cover_path(db_path, pack).is_file()
-}
-
-pub fn download_missing_covers(db: &BeatSaberDb) -> IngestResult {
-    let songs = db.official_catalog();
-    let _ = fs::create_dir_all(covers_root(&db.path).join("songs"));
-    for (level_id, _title, _pack) in songs {
-        let dest = song_cover_path(&db.path, &level_id);
-        if dest.is_file() {
-            continue;
-        }
-        if let Some(bytes) =
-            beatleader_cover_url(&level_id).and_then(|url| download_bytes(&url).ok())
-        {
-            if !bytes.is_empty() {
-                let _ = fs::write(&dest, bytes);
-            }
-        }
-    }
-    let (cached, total) = song_cover_stats(db);
-    IngestResult {
-        ok: true,
-        message: format!("Song covers: {cached}/{total}"),
-    }
-}
-
-pub fn archive_place_screenshot(
+/// Ingest `PlayerData.dat` from one backup ZIP.
+pub fn ingest_backup_zip(
     project_root: &Path,
     db_path: &Path,
-    source_path: &Path,
-    pack: &str,
-    title: &str,
-    source: &str,
-    difficulty: i32,
-    observed_at: &str,
-) -> Result<PathBuf, String> {
-    let root = covers_root(db_path).join("places");
-    fs::create_dir_all(&root).map_err(|err| err.to_string())?;
-    let diff = match difficulty {
-        0 => "Easy",
-        1 => "Normal",
-        2 => "Hard",
-        3 => "Expert",
-        4 => "ExPlus",
-        _ => "Diff",
+    zip_path: &Path,
+    source_override: Option<&str>,
+    seed_catalog: bool,
+) -> IngestResult {
+    if !zip_path.is_file() {
+        return IngestResult::fail(format!("ZIP not found: `{}`", zip_path.display()));
+    }
+    let (payload, manifest_source) = match read_backup(zip_path) {
+        Ok(found) => found,
+        Err(err) => return IngestResult::fail(format!("Could not read ZIP: {err}")),
     };
-    let stamp = observed_at
-        .chars()
-        .filter(|ch| ch.is_ascii_digit())
-        .take(14)
-        .collect::<String>();
-    let name = format!(
-        "{}__{}__{}__{}__{}.avif",
-        safe_cover_stem(if pack.is_empty() { "NoPack" } else { pack }),
-        safe_cover_stem(if title.is_empty() {
-            "UnknownSong"
-        } else {
-            title
-        }),
-        safe_cover_stem(source),
-        diff,
-        if stamp.is_empty() {
-            "unknown".into()
-        } else {
-            stamp
-        }
+    let Some(payload) = payload else {
+        return IngestResult::fail(format!("No PlayerData.dat in `{}`", file_name(zip_path)));
+    };
+    let source = source_override
+        .map(str::to_string)
+        .or(manifest_source)
+        .unwrap_or_else(|| "zip".into());
+    let folder = temp_folder("ingest");
+    let player = folder.join(PLAYER_DATA);
+    if let Err(err) = fs::create_dir_all(&folder).and_then(|()| fs::write(&player, payload)) {
+        return IngestResult::fail(format!("Could not read ZIP: {err}"));
+    }
+    let observed = fs::metadata(zip_path)
+        .and_then(|meta| meta.modified())
+        .map(iso_from_time)
+        .unwrap_or_else(|_| iso_now());
+    let result = ingest_player_data(
+        project_root,
+        db_path,
+        &player,
+        &SyncInfo {
+            source: &source,
+            note: format!("from {}", file_name(zip_path)),
+            backup_path: Some(zip_path.display().to_string()),
+            observed_at: Some(observed),
+        },
+        seed_catalog,
     );
-    let dest = unique_path(&root, &name);
-    let rslib_root = harrix_rslib::dev::get_project_root_from(project_root);
-    harrix_rslib::img::optimize_image_with_tools(source_path, &dest, &rslib_root, true, None)
+    let _ = fs::remove_dir_all(&folder);
+    result
+}
+
+/// `PlayerData.dat` bytes and the source from `manifest.json`.
+fn read_backup(zip_path: &Path) -> Result<(Option<Vec<u8>>, Option<String>), String> {
+    let file = fs::File::open(zip_path).map_err(|err| err.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|err| err.to_string())?;
+    let names: Vec<String> = archive
+        .file_names()
+        .flatten()
+        .map(|name| name.into_owned())
+        .collect();
+    let source = read_member(&mut archive, "manifest.json")
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|manifest| Some(manifest.get("source")?.as_str()?.trim().to_lowercase()))
+        .filter(|source| matches!(source.as_str(), "pc" | "quest" | "zip"));
+    let member = ["saves/PlayerData.dat", PLAYER_DATA, "./PlayerData.dat"]
+        .into_iter()
+        .find(|name| names.iter().any(|item| item == name))
+        .map(str::to_string)
+        .or_else(|| {
+            names
+                .iter()
+                .find(|name| name.rsplit(['/', '\\']).next() == Some(PLAYER_DATA))
+                .cloned()
+        });
+    let payload = match member {
+        Some(member) => Some(read_member(&mut archive, &member)?),
+        None => None,
+    };
+    Ok((payload, source))
+}
+
+fn read_member(archive: &mut zip::ZipArchive<fs::File>, name: &str) -> Result<Vec<u8>, String> {
+    let mut entry = archive.by_name(name).map_err(|err| err.to_string())?;
+    let mut bytes = Vec::new();
+    entry
+        .read_to_end(&mut bytes)
         .map_err(|err| err.to_string())?;
-    if dest.is_file() {
-        Ok(dest)
+    Ok(bytes)
+}
+
+/// Pull `PlayerData.dat` from the headset and store its clears.
+///
+/// An `Err` is the adb output of a failed pull.
+pub fn sync_quest(
+    project_root: &Path,
+    db_path: &Path,
+    adb: &Path,
+    serial: &str,
+) -> Result<IngestResult, String> {
+    let folder = temp_folder("sync");
+    fs::create_dir_all(&folder).map_err(|err| err.to_string())?;
+    let local = folder.join(PLAYER_DATA);
+    let remote = format!("{}/{PLAYER_DATA}", quest_remote_files_dir());
+    let pulled = adb_pull(adb, serial, &remote, &local);
+    let result = if pulled.ok && local.is_file() {
+        Ok(ingest_player_data(
+            project_root,
+            db_path,
+            &local,
+            &SyncInfo {
+                source: "quest",
+                note: format!("sync from Quest {serial}"),
+                backup_path: None,
+                observed_at: None,
+            },
+            true,
+        ))
     } else {
-        Err(format!("Could not write AVIF `{}`", dest.display()))
-    }
+        Err(pulled.text())
+    };
+    let _ = fs::remove_dir_all(&folder);
+    result
 }
 
-fn load_level_clears(path: &Path) -> (Vec<LevelClear>, String) {
-    let Ok(raw) = fs::read_to_string(path) else {
-        return (Vec::new(), "Could not read PlayerData.dat".into());
-    };
-    let Ok(data) = serde_json::from_str::<Value>(&raw) else {
-        return (Vec::new(), "PlayerData.dat is not JSON".into());
-    };
-    let Some(players) = data.get("localPlayers").and_then(Value::as_array) else {
-        return (Vec::new(), "`localPlayers` missing or empty".into());
-    };
-    let Some(player) = players.first() else {
-        return (Vec::new(), "`localPlayers` missing or empty".into());
-    };
-    let Some(stats) = player.get("levelsStatsData").and_then(Value::as_array) else {
-        return (Vec::new(), "`levelsStatsData` missing".into());
-    };
-    let mut clears = Vec::new();
-    for entry in stats {
-        if let Some(clear) = parse_stat(entry) {
-            clears.push(clear);
-        }
-    }
-    (clears, String::new())
+/// Copy the tracker database into the backup folder. Returns the copy.
+pub fn backup_database(project_root: &Path, db_path: &Path) -> Result<PathBuf, String> {
+    let folder = beat_saber_backup_root(project_root)
+        .join("db")
+        .join(format!("beat-saber-db-{}", local_stamp()));
+    fs::create_dir_all(&folder).map_err(|err| err.to_string())?;
+    let dest = folder.join("beat_saber.db");
+    fs::copy(db_path, &dest).map_err(|err| err.to_string())?;
+    Ok(dest)
 }
 
-fn parse_stat(entry: &Value) -> Option<LevelClear> {
-    let play_count = entry.get("playCount").and_then(Value::as_i64).unwrap_or(0) as i32;
-    let high_score = entry.get("highScore").and_then(Value::as_i64).unwrap_or(0) as i32;
-    let full_combo = entry
-        .get("fullCombo")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let valid_score = entry
-        .get("validScore")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if play_count <= 0 && !valid_score && high_score <= 0 && !full_combo {
-        return None;
-    }
-    if !valid_score && high_score <= 0 && !full_combo {
-        return None;
-    }
-    let level_id = entry
-        .get("levelId")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if level_id.is_empty() {
-        return None;
-    }
-    let difficulty = entry.get("difficulty").and_then(Value::as_i64).unwrap_or(0) as i32;
-    let characteristic = entry
-        .get("beatmapCharacteristicName")
-        .and_then(Value::as_str)
-        .unwrap_or("Standard")
-        .trim();
-    let characteristic = if characteristic.is_empty() {
-        "Standard".into()
-    } else {
-        characteristic.to_string()
-    };
-    let max_rank = entry.get("maxRank").and_then(Value::as_i64).unwrap_or(0) as i32;
-    let rank_name = RANK_NAMES
-        .get(max_rank as usize)
-        .map(|name| (*name).to_string())
-        .unwrap_or_else(|| format!("?{max_rank}"));
-    Some(LevelClear {
-        display_name: display_level_name(&level_id),
-        level_id,
-        difficulty,
-        characteristic,
-        max_rank,
-        rank_name,
-        full_combo,
-        high_score,
-        play_count,
-    })
-}
-
-fn display_level_name(level_id: &str) -> String {
-    if let Some(digest) = level_id.strip_prefix("custom_level_") {
-        let preview: String = digest.chars().take(8).collect();
-        return format!("Custom ({preview})");
-    }
-    level_id.replace('_', " ")
-}
-
-fn upsert_song(conn: &Connection, level_id: &str, title: &str, pack: &str, is_official: i32) {
+fn upsert_song(
+    conn: &Connection,
+    level_id: &str,
+    title: &str,
+    pack: &str,
+    is_official: i32,
+) -> rusqlite::Result<()> {
     let existing: Option<(String, String, i32)> = conn
         .query_row(
             "SELECT title, pack, is_official FROM songs WHERE level_id = ?1",
             [level_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
-        .ok();
-    if existing.is_none() {
-        let _ = conn.execute(
+        .optional()?;
+    let Some((old_title, old_pack, old_official)) = existing else {
+        conn.execute(
             "INSERT INTO songs (level_id, title, pack, is_official) VALUES (?1, ?2, ?3, ?4)",
             params![level_id, title, pack, is_official],
-        );
-        return;
-    }
-    let (old_title, old_pack, old_official) = existing.unwrap();
-    let weak =
-        old_pack.is_empty() || old_pack == "Official (from saves)" || old_pack == "Unassigned";
-    let new_title = if old_official != 0 && !weak {
-        old_title
-    } else {
-        title.to_string()
+        )?;
+        return Ok(());
     };
-    let new_pack = if old_official != 0 && !weak {
-        old_pack
+    // A song from the seeded catalog keeps its title and pack.
+    let weak = matches!(
+        old_pack.as_str(),
+        "" | "Official (from saves)" | "Unassigned"
+    );
+    let keep = old_official != 0 && !weak;
+    let (new_title, new_pack) = if keep {
+        (old_title.as_str(), old_pack.as_str())
     } else {
-        pack.to_string()
+        (title, pack)
     };
     let new_official = old_official.max(is_official);
-    let _ = conn.execute(
+    if (new_title, new_pack, new_official) == (old_title.as_str(), old_pack.as_str(), old_official)
+    {
+        return Ok(());
+    }
+    conn.execute(
         "UPDATE songs SET title = ?1, pack = ?2, is_official = ?3 WHERE level_id = ?4",
         params![new_title, new_pack, new_official, level_id],
-    );
+    )?;
+    Ok(())
 }
 
-fn ensure_standard_modes(conn: &Connection, level_id: &str) -> i32 {
+fn ensure_standard_modes(conn: &Connection, level_id: &str) -> rusqlite::Result<usize> {
     let mut count = 0;
-    for difficulty in 0..5 {
-        if conn
-            .execute(
-                "INSERT OR IGNORE INTO song_modes (level_id, characteristic, difficulty) VALUES (?1, 'Standard', ?2)",
-                params![level_id, difficulty],
+    for difficulty in STANDARD_DIFFICULTIES {
+        count += conn.execute(
+            "INSERT OR IGNORE INTO song_modes (level_id, characteristic, difficulty)
+             VALUES (?1, 'Standard', ?2)",
+            params![level_id, difficulty],
+        )?;
+    }
+    Ok(count)
+}
+
+pub fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn temp_folder(kind: &str) -> PathBuf {
+    let stamp = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |span| span.as_nanos());
+    std::env::temp_dir().join(format!("hsk-bs-{kind}-{stamp}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+
+    use super::*;
+
+    struct Sandbox {
+        root: PathBuf,
+        db: PathBuf,
+    }
+
+    impl Sandbox {
+        fn new(name: &str) -> Self {
+            let root = temp_folder(name);
+            let data = root.join("src/harrix_swiss_knife/beat_saber_saves/data");
+            fs::create_dir_all(&data).unwrap();
+            fs::write(
+                data.join("official_songs.json"),
+                r#"[{"level_id":"BeatSaber","title":"Beat Saber","pack":"Original Soundtrack 1"}]"#,
             )
-            .unwrap_or(0)
-            > 0
-        {
-            count += 1;
+            .unwrap();
+            let db = root.join("beat_saber.db");
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch(include_str!(
+                "../../../../../src/harrix_swiss_knife/apps/beat_saber/recover.sql"
+            ))
+            .unwrap();
+            Self { root, db }
         }
-    }
-    count
-}
 
-fn insert_sync_run(
-    conn: &Connection,
-    source: &str,
-    observed_at: &str,
-    backup_path: Option<&str>,
-    note: &str,
-) -> i64 {
-    let _ = conn.execute(
-        "INSERT INTO sync_runs (source, observed_at, backup_path, note) VALUES (?1, ?2, ?3, ?4)",
-        params![source, observed_at, backup_path, note],
-    );
-    conn.last_insert_rowid()
-}
+        fn player(&self, score: i32) -> String {
+            format!(
+                r#"{{"localPlayers":[{{"levelsStatsData":[
+                    {{"levelId":"BeatSaber","difficulty":3,"beatmapCharacteristicName":"Standard",
+                      "highScore":{score},"maxRank":6,"fullCombo":true,"validScore":true,"playCount":4}},
+                    {{"levelId":"NewSongName","difficulty":1,"beatmapCharacteristicName":"OneSaber",
+                      "highScore":10,"maxRank":2,"fullCombo":false,"validScore":true,"playCount":1}},
+                    {{"levelId":"custom_level_0123456789AB","difficulty":4,
+                      "highScore":5,"maxRank":1,"fullCombo":false,"validScore":true,"playCount":1}}
+                ]}}]}}"#
+            )
+        }
 
-fn catalog_map(project_root: &Path) -> HashMap<String, (String, String)> {
-    let path =
-        project_root.join("src/harrix_swiss_knife/beat_saber_saves/data/official_songs.json");
-    let Ok(raw) = fs::read_to_string(path) else {
-        return HashMap::new();
-    };
-    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&raw) else {
-        return HashMap::new();
-    };
-    items
-        .into_iter()
-        .filter_map(|item| {
-            let level_id = item.get("level_id")?.as_str()?.to_string();
-            let title = item
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let pack = item
-                .get("pack")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            Some((level_id, (title, pack)))
-        })
-        .collect()
-}
-
-fn extract_zip(zip_path: &Path, dest: &Path) -> bool {
-    let _ = fs::create_dir_all(dest);
-    let status = std::process::Command::new("tar")
-        .args([
-            "-xf",
-            &zip_path.display().to_string(),
-            "-C",
-            &dest.display().to_string(),
-        ])
-        .status();
-    status.map(|code| code.success()).unwrap_or(false)
-}
-
-fn extract_zip_member(zip_path: &Path, file_name: &str) -> Option<Vec<u8>> {
-    let tmp = std::env::temp_dir().join(format!("hsk-bs-zip-{}", stamp()));
-    if !extract_zip(zip_path, &tmp) {
-        return None;
-    }
-    let found = find_named(&tmp, file_name).and_then(|path| fs::read(path).ok());
-    let _ = fs::remove_dir_all(&tmp);
-    found
-}
-
-fn find_named(root: &Path, file_name: &str) -> Option<PathBuf> {
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.file_name().and_then(|name| name.to_str()) == Some(file_name) {
-                return Some(path);
+        fn zip(&self, name: &str, manifest: Option<&str>) -> PathBuf {
+            let path = self.root.join(name);
+            let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file("saves/PlayerData.dat", options).unwrap();
+            zip.write_all(self.player(900).as_bytes()).unwrap();
+            if let Some(manifest) = manifest {
+                zip.start_file("manifest.json", options).unwrap();
+                zip.write_all(manifest.as_bytes()).unwrap();
             }
+            zip.finish().unwrap();
+            path
+        }
+
+        fn text(&self, sql: &str) -> String {
+            Connection::open(&self.db)
+                .unwrap()
+                .query_row(sql, [], |row| row.get(0))
+                .unwrap()
+        }
+
+        fn count(&self, sql: &str) -> i64 {
+            Connection::open(&self.db)
+                .unwrap()
+                .query_row(sql, [], |row| row.get(0))
+                .unwrap()
         }
     }
-    None
-}
 
-fn write_zip(zip_path: &Path, files: &[PathBuf]) -> Result<(), String> {
-    if let Some(parent) = zip_path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let stage = std::env::temp_dir().join(format!("hsk-bs-zipout-{}", stamp()));
-    let saves = stage.join("saves");
-    fs::create_dir_all(&saves).map_err(|err| err.to_string())?;
-    for file in files {
-        if let Some(name) = file.file_name() {
-            let _ = fs::copy(file, saves.join(name));
+    impl Drop for Sandbox {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
         }
     }
-    let status = std::process::Command::new("tar")
-        .current_dir(&stage)
-        .args(["-a", "-cf", &zip_path.display().to_string(), "saves"])
-        .status()
-        .map_err(|err| err.to_string())?;
-    let _ = fs::remove_dir_all(&stage);
-    if status.success() && zip_path.is_file() {
-        Ok(())
-    } else {
-        Err("Could not write ZIP.".into())
-    }
-}
 
-fn zip_source(zip_path: &Path) -> Option<String> {
-    let bytes = extract_zip_member(zip_path, "manifest.json")?;
-    let value: Value = serde_json::from_slice(&bytes).ok()?;
-    let source = value.get("source")?.as_str()?.trim().to_lowercase();
-    matches!(source.as_str(), "pc" | "quest" | "zip").then_some(source)
-}
-
-fn beatleader_cover_url(level_id: &str) -> Option<String> {
-    for suffix in ["71", "31", "51", "91", "11"] {
-        let url = format!("https://api.beatleader.com/leaderboard/{level_id}{suffix}");
-        let Ok(mut response) = ureq::get(&url)
-            .header("User-Agent", "HarrixSwissKnife/1.0 (Beat Saber tracker)")
-            .header("Accept", "application/json")
-            .config()
-            .timeout_global(Some(std::time::Duration::from_secs(6)))
-            .build()
-            .call()
-        else {
-            continue;
-        };
-        let Ok(text) = response.body_mut().read_to_string() else {
-            continue;
-        };
-        let Ok(payload) = serde_json::from_str::<Value>(&text) else {
-            continue;
-        };
-        let cover = payload
-            .get("song")
-            .and_then(|song| {
-                song.get("coverImage")
-                    .or_else(|| song.get("fullCoverImage"))
-            })
-            .and_then(Value::as_str);
-        if let Some(cover) = cover.filter(|url| url.starts_with("http")) {
-            return Some(cover.to_string());
+    fn info(source: &str) -> SyncInfo<'_> {
+        SyncInfo {
+            source,
+            note: "test".into(),
+            backup_path: None,
+            observed_at: None,
         }
     }
-    None
-}
 
-fn download_bytes(url: &str) -> Result<Vec<u8>, String> {
-    let mut response = ureq::get(url)
-        .header("User-Agent", "HarrixSwissKnife/1.0 (Beat Saber tracker)")
-        .config()
-        .timeout_global(Some(std::time::Duration::from_secs(12)))
-        .build()
-        .call()
-        .map_err(|err| err.to_string())?;
-    response
-        .body_mut()
-        .read_to_vec()
-        .map_err(|err| err.to_string())
-}
-
-fn unique_path(folder: &Path, name: &str) -> PathBuf {
-    let candidate = folder.join(name);
-    if !candidate.exists() {
-        return candidate;
+    #[test]
+    fn a_sync_stores_changes_only_and_iso_dates() {
+        let sandbox = Sandbox::new("changes");
+        let player = sandbox.root.join(PLAYER_DATA);
+        fs::write(&player, sandbox.player(900)).unwrap();
+        let first = ingest_player_data(&sandbox.root, &sandbox.db, &player, &info("pc"), true);
+        assert_eq!(
+            first.message,
+            "Ingested 3 clears from `pc` (+3 / ~0, history 3)."
+        );
+        fs::write(&player, sandbox.player(950)).unwrap();
+        let second = ingest_player_data(&sandbox.root, &sandbox.db, &player, &info("pc"), true);
+        assert_eq!(
+            second.message,
+            "Ingested 3 clears from `pc` (+0 / ~1, history 1)."
+        );
+        let observed = sandbox.text("SELECT observed_at FROM clears_history ORDER BY _id LIMIT 1");
+        assert_eq!(observed.as_bytes()[10], b'T');
+        assert_eq!(observed.len(), "2026-01-01T00:00:00+03:00".len());
     }
-    let path = Path::new(name);
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("shot");
-    let suffix = path.extension().and_then(|s| s.to_str()).unwrap_or("avif");
-    let mut index = 2;
-    loop {
-        let other = folder.join(format!("{stem}-{index}.{suffix}"));
-        if !other.exists() {
-            return other;
-        }
-        index += 1;
+
+    #[test]
+    fn songs_outside_the_catalog_get_readable_names() {
+        let sandbox = Sandbox::new("names");
+        let player = sandbox.root.join(PLAYER_DATA);
+        fs::write(&player, sandbox.player(900)).unwrap();
+        let _ = ingest_player_data(&sandbox.root, &sandbox.db, &player, &info("pc"), true);
+        assert_eq!(
+            sandbox.text("SELECT title || '|' || pack FROM songs WHERE level_id = 'NewSongName'"),
+            "New Song Name|Unassigned"
+        );
+        assert_eq!(
+            sandbox.text("SELECT title || '|' || pack FROM songs WHERE is_official = 0"),
+            "Custom (01234567…)|Custom"
+        );
     }
-}
 
-fn dirs_home() -> PathBuf {
-    std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-}
+    #[test]
+    fn seed_overwrites_an_old_title_and_pack() {
+        let sandbox = Sandbox::new("seed");
+        Connection::open(&sandbox.db)
+            .unwrap()
+            .execute(
+                "INSERT INTO songs (level_id, title, pack) VALUES ('BeatSaber', 'Old', 'Old pack')",
+                [],
+            )
+            .unwrap();
+        let result = seed_official_catalog(&sandbox.root, &sandbox.db);
+        assert_eq!(
+            result.message,
+            "Catalog: 1 songs, 5 Standard modes ensured."
+        );
+        assert_eq!(
+            sandbox.text("SELECT title || '|' || pack FROM songs"),
+            "Beat Saber|Original Soundtrack 1"
+        );
+    }
 
-fn stamp() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0)
-}
+    #[test]
+    fn backup_source_comes_from_the_manifest_unless_overridden() {
+        let sandbox = Sandbox::new("zip");
+        let zip = sandbox.zip("beat-saber-1.zip", Some(r#"{"source":"quest"}"#));
+        assert!(ingest_backup_zip(&sandbox.root, &sandbox.db, &zip, None, true).ok);
+        assert_eq!(
+            sandbox.count("SELECT COUNT(*) FROM clears_current WHERE source = 'quest'"),
+            3
+        );
+        assert!(ingest_backup_zip(&sandbox.root, &sandbox.db, &zip, Some("pc"), true).ok);
+        assert_eq!(
+            sandbox.count("SELECT COUNT(*) FROM clears_current WHERE source = 'pc'"),
+            3
+        );
+        assert_eq!(
+            sandbox.text("SELECT note FROM sync_runs LIMIT 1"),
+            "from beat-saber-1.zip"
+        );
+    }
 
-fn stamp_compact() -> String {
-    // Local-ish compact stamp from unix seconds; good enough for unique backup names.
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    format!("{secs}")
-}
-
-fn iso_now() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    format!("{secs}")
-}
-
-fn file_mtime_iso(path: &Path) -> String {
-    fs::metadata(path)
-        .and_then(|meta| meta.modified())
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs().to_string())
-        .unwrap_or_else(iso_now)
+    #[test]
+    fn a_folder_reports_every_zip() {
+        let sandbox = Sandbox::new("folder");
+        sandbox.zip("beat-saber-1.zip", None);
+        fs::write(sandbox.root.join("beat-saber-2.zip"), b"not a zip").unwrap();
+        let result = ingest_backup_folder(&sandbox.root, &sandbox.db, &sandbox.root, true);
+        assert!(!result.ok);
+        assert_eq!(result.message, "Imported 2 backup ZIP(s).");
+        assert!(result
+            .lines
+            .iter()
+            .any(|line| line.starts_with("beat-saber-1.zip: Ingested 3 clears from `zip`")));
+        assert!(result
+            .lines
+            .iter()
+            .any(|line| line.starts_with("beat-saber-2.zip: Could not read ZIP:")));
+    }
 }

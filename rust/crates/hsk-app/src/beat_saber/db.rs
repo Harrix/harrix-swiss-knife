@@ -102,6 +102,7 @@ pub struct SourceClear {
 
 #[derive(Clone)]
 pub struct ChartProgress {
+    pub characteristic: String,
     pub label: String,
     pub difficulty: i32,
     pub pc: Option<SourceClear>,
@@ -142,6 +143,33 @@ pub struct ClearGoalReport {
     pub by_characteristic: Vec<(String, [SourceStat; 3])>,
 }
 
+/// One sync snapshot of a chart.
+#[derive(Clone)]
+pub struct ClearSnapshot {
+    pub characteristic: String,
+    pub difficulty: i32,
+    pub source: String,
+    pub rank_name: String,
+    pub full_combo: bool,
+    pub high_score: i64,
+    pub play_count: i64,
+    pub observed_at: String,
+}
+
+/// One leaderboard place from a screenshot.
+#[derive(Clone)]
+pub struct PlaceSnapshot {
+    pub characteristic: String,
+    pub difficulty: i32,
+    pub source: String,
+    pub place: i64,
+    pub score: i64,
+    pub observed_at: String,
+    pub screenshot_relpath: String,
+    pub parse_mode: String,
+}
+
+#[derive(Clone)]
 pub struct BeatSaberDb {
     pub path: PathBuf,
     pub new_clear_sync_window: i64,
@@ -405,6 +433,7 @@ impl BeatSaberDb {
                             .cloned();
                         ChartProgress {
                             label: chart_label(&characteristic, difficulty),
+                            characteristic,
                             difficulty,
                             pc,
                             quest,
@@ -510,6 +539,7 @@ impl BeatSaberDb {
                     .cloned();
                 ChartProgress {
                     label: chart_label(&characteristic, difficulty),
+                    characteristic,
                     difficulty,
                     pc,
                     quest,
@@ -519,68 +549,83 @@ impl BeatSaberDb {
         Some((title, pack, charts))
     }
 
-    /// Recent clear-history lines for one song, newest first.
-    pub fn song_clear_history(&self, level_id: &str) -> Vec<String> {
-        let Ok(conn) = self.conn() else {
-            return Vec::new();
+    /// Every sync snapshot of a song, newest first.
+    pub fn song_clear_history(&self, level_id: &str) -> Vec<ClearSnapshot> {
+        let read = || -> rusqlite::Result<Vec<ClearSnapshot>> {
+            let conn = self.conn()?;
+            let mut stmt = conn.prepare(
+                "SELECT characteristic, difficulty, source, rank_name, full_combo,
+                        high_score, play_count, observed_at
+                 FROM clears_history WHERE level_id = ?1
+                 ORDER BY observed_at DESC, _id DESC",
+            )?;
+            let rows = stmt.query_map([level_id], |row| {
+                Ok(ClearSnapshot {
+                    characteristic: row.get(0)?,
+                    difficulty: row.get(1)?,
+                    source: row.get(2)?,
+                    rank_name: row.get(3)?,
+                    full_combo: row.get(4)?,
+                    high_score: row.get(5)?,
+                    play_count: row.get(6)?,
+                    observed_at: row.get(7)?,
+                })
+            })?;
+            rows.collect()
         };
-        conn.prepare(
-            "SELECT characteristic, difficulty, source, rank_name, full_combo, high_score, observed_at
-             FROM clears_history WHERE level_id = ?1
-             ORDER BY observed_at DESC, _id DESC LIMIT 40",
-        )
-        .ok()
-        .and_then(|mut stmt| {
-            stmt.query_map([level_id], |row| {
-                let characteristic: String = row.get(0)?;
-                let difficulty: i32 = row.get(1)?;
-                let source: String = row.get(2)?;
-                let rank: String = row.get(3)?;
-                let full_combo: i32 = row.get(4)?;
-                let score: i32 = row.get(5)?;
-                let observed: String = row.get(6)?;
-                let combo = if full_combo != 0 { " FC" } else { "" };
-                Ok(format!(
-                    "{observed} · {source} · {} · {rank}{combo} · {score}",
-                    chart_label(&characteristic, difficulty)
-                ))
-            })
-            .ok()
-            .map(|rows| rows.flatten().collect())
-        })
-        .unwrap_or_default()
+        read().unwrap_or_default()
     }
 
-    /// Recent leaderboard places for one song, newest first.
-    pub fn song_place_history(&self, level_id: &str) -> Vec<String> {
-        let Ok(conn) = self.conn() else {
-            return Vec::new();
-        };
-        conn.prepare(
-            "SELECT characteristic, difficulty, source, place, score, observed_at
-             FROM leaderboard_places WHERE level_id = ?1
-             ORDER BY observed_at DESC, _id DESC LIMIT 40",
+    /// Every leaderboard place of a song, newest first.
+    pub fn song_place_history(&self, level_id: &str) -> Vec<PlaceSnapshot> {
+        self.places(
+            "level_id = ?1 ORDER BY observed_at DESC, _id DESC",
+            &[&level_id],
         )
-        .ok()
-        .and_then(|mut stmt| {
-            stmt.query_map([level_id], |row| {
-                let characteristic: String = row.get(0)?;
-                let difficulty: i32 = row.get(1)?;
-                let source: String = row.get(2)?;
-                let place: i64 = row.get(3)?;
-                let score: i64 = row.get(4)?;
-                let observed: String = row.get(5)?;
-                Ok(format!(
-                    "{observed} · {source} · {} · #{place} · {score}",
-                    chart_label(&characteristic, difficulty)
-                ))
-            })
-            .ok()
-            .map(|rows| rows.flatten().collect())
-        })
-        .unwrap_or_default()
     }
 
+    /// Saved place with the same chart, place and score. The date does not matter.
+    pub fn find_duplicate_place(
+        &self,
+        level_id: &str,
+        characteristic: &str,
+        difficulty: i32,
+        place: i64,
+        score: i64,
+    ) -> Option<PlaceSnapshot> {
+        self.places(
+            "level_id = ?1 AND characteristic = ?2 AND difficulty = ?3 AND place = ?4 AND score = ?5
+             ORDER BY observed_at DESC, _id DESC LIMIT 1",
+            &[&level_id, &characteristic, &difficulty, &place, &score],
+        )
+        .into_iter()
+        .next()
+    }
+
+    fn places(&self, filter: &str, values: &[&dyn rusqlite::ToSql]) -> Vec<PlaceSnapshot> {
+        let read = || -> rusqlite::Result<Vec<PlaceSnapshot>> {
+            let conn = self.conn()?;
+            let mut stmt = conn.prepare(&format!(
+                "SELECT characteristic, difficulty, source, place, score, observed_at,
+                        screenshot_relpath, parse_mode
+                 FROM leaderboard_places WHERE {filter}"
+            ))?;
+            let rows = stmt.query_map(values, |row| {
+                Ok(PlaceSnapshot {
+                    characteristic: row.get(0)?,
+                    difficulty: row.get(1)?,
+                    source: row.get(2)?,
+                    place: row.get(3)?,
+                    score: row.get(4)?,
+                    observed_at: row.get(5)?,
+                    screenshot_relpath: row.get(6)?,
+                    parse_mode: row.get(7)?,
+                })
+            })?;
+            rows.collect()
+        };
+        read().unwrap_or_default()
+    }
     /// True when no sync has completed yet, so backups can seed an empty tracker.
     pub fn needs_first_run_seed(&self) -> bool {
         let Ok(conn) = self.conn() else {
@@ -891,7 +936,10 @@ impl BeatSaberDb {
                             title,
                             pack,
                             source,
-                            characteristic_display(&characteristic),
+                            match characteristic_display(&characteristic) {
+                                mode if mode.is_empty() => characteristic,
+                                mode => mode,
+                            },
                             difficulty_name(difficulty),
                             rank_name,
                             if full_combo != 0 {
@@ -1374,13 +1422,7 @@ impl BeatSaberDb {
 
     pub fn insert_place(
         &self,
-        level_id: &str,
-        characteristic: &str,
-        difficulty: i32,
-        source: &str,
-        place: i32,
-        score: i32,
-        observed_at: &str,
+        place: &super::places::ParsedPlace,
         screenshot_relpath: &str,
     ) -> rusqlite::Result<i64> {
         let conn = self.conn()?;
@@ -1388,21 +1430,21 @@ impl BeatSaberDb {
             "INSERT INTO leaderboard_places (
                 level_id, characteristic, difficulty, source, place, score,
                 observed_at, screenshot_relpath, parse_mode
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'ai')",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
-                level_id,
-                characteristic,
-                difficulty,
-                source,
-                place,
-                score,
-                observed_at,
-                screenshot_relpath
+                place.level_id,
+                place.characteristic,
+                place.difficulty,
+                place.source,
+                place.place,
+                place.score,
+                place.observed_at,
+                screenshot_relpath,
+                place.parse_mode
             ],
         )?;
         Ok(conn.last_insert_rowid())
     }
-
     pub fn seen_place_names(&self) -> HashSet<String> {
         let Ok(conn) = self.conn() else {
             return HashSet::new();
@@ -1417,22 +1459,20 @@ impl BeatSaberDb {
             .unwrap_or_default()
     }
 
-    pub fn mark_place_seen(
-        &self,
-        remote_name: &str,
-        remote_size: i64,
-        imported_at: &str,
-        place_id: Option<i64>,
-    ) {
+    /// Do not offer this headset screenshot again.
+    pub fn mark_place_seen(&self, remote_name: &str, place_id: Option<i64>) {
+        if remote_name.is_empty() {
+            return;
+        }
         if let Ok(conn) = self.conn() {
             let _ = conn.execute(
                 "INSERT INTO place_screenshot_seen (remote_name, remote_size, imported_at, place_id)
-                 VALUES (?1, ?2, ?3, ?4)
+                 VALUES (?1, 0, ?2, ?3)
                  ON CONFLICT(remote_name) DO UPDATE SET
                     remote_size = excluded.remote_size,
                     imported_at = excluded.imported_at,
                     place_id = excluded.place_id",
-                params![remote_name, remote_size, imported_at, place_id],
+                params![remote_name, crate::vscode_actions::editors::iso_now(), place_id],
             );
         }
     }
@@ -1472,7 +1512,86 @@ pub fn resolve_db_path(config: &Value) -> PathBuf {
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("D:/Dropbox/Databases/beat_saber.db"))
+        .unwrap_or_else(|| {
+            // Next to the habits database, else in the usual Dropbox folder.
+            config
+                .get("sqlite_habits")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .map(|habits| Path::new(habits).with_file_name("beat_saber.db"))
+                .unwrap_or_else(|| {
+                    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default())
+                        .join("Dropbox/Databases/beat_saber.db")
+                })
+        })
+}
+
+/// Create the database when it is missing and add tables of later versions.
+pub fn prepare_database(project_root: &Path, path: &Path) -> rusqlite::Result<()> {
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let conn = Connection::open(path)?;
+    let exists = |name: &str| -> rusqlite::Result<bool> {
+        conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [name],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(|count| count > 0)
+    };
+    if !exists("songs")? {
+        let recover = project_root.join("src/harrix_swiss_knife/apps/beat_saber/recover.sql");
+        return match std::fs::read_to_string(recover) {
+            Ok(sql) => conn.execute_batch(&sql),
+            Err(_) => Ok(()),
+        };
+    }
+    if conn.prepare("SELECT cover_url FROM songs LIMIT 1").is_err() {
+        conn.execute(
+            "ALTER TABLE songs ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS leaderboard_places (
+            _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+            level_id TEXT NOT NULL,
+            characteristic TEXT NOT NULL DEFAULT 'Standard',
+            difficulty INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            place INTEGER NOT NULL,
+            score INTEGER NOT NULL DEFAULT 0,
+            observed_at TEXT NOT NULL,
+            screenshot_relpath TEXT NOT NULL DEFAULT '',
+            parse_mode TEXT NOT NULL DEFAULT 'ai'
+        );
+        CREATE TABLE IF NOT EXISTS place_screenshot_seen (
+            remote_name TEXT NOT NULL PRIMARY KEY,
+            remote_size INTEGER NOT NULL DEFAULT 0,
+            imported_at TEXT NOT NULL,
+            place_id INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_leaderboard_places_chart
+            ON leaderboard_places (level_id, characteristic, difficulty, source, observed_at);",
+    )?;
+    if exists("clears_current")? && exists("clears_history")? {
+        // Old syncs stamped every clear with the latest run. "New" badges need the last real change.
+        const LAST_RUN: &str = "SELECT h.sync_run_id FROM clears_history AS h
+             WHERE h.level_id = clears_current.level_id
+               AND h.characteristic = clears_current.characteristic
+               AND h.difficulty = clears_current.difficulty
+               AND h.source = clears_current.source
+             ORDER BY h._id DESC LIMIT 1";
+        conn.execute(
+            &format!(
+                "UPDATE clears_current SET sync_run_id = ({LAST_RUN})
+                 WHERE EXISTS ({LAST_RUN}) AND sync_run_id IS NOT ({LAST_RUN})"
+            ),
+            [],
+        )?;
+    }
+    Ok(())
 }
 
 pub fn clear_goal_from_config(config: &Value) -> String {
@@ -1539,17 +1658,18 @@ pub fn covers_root(db_path: &Path) -> PathBuf {
 }
 
 pub fn safe_cover_stem(value: &str) -> String {
-    let cleaned: String = value
-        .trim()
-        .chars()
-        .map(|ch| {
-            if ch.is_alphanumeric() || ch == '.' || ch == '-' || ch == '_' {
-                ch
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    // A run of other characters gives one `_`, so names are the same as in the Python app.
+    let mut cleaned = String::new();
+    let mut in_run = false;
+    for ch in value.trim().chars() {
+        let keep = ch.is_alphanumeric() || matches!(ch, '.' | '-' | '_');
+        if keep {
+            cleaned.push(ch);
+        } else if !in_run {
+            cleaned.push('_');
+        }
+        in_run = !keep;
+    }
     let trimmed = cleaned.trim_matches(|ch| ch == '.' || ch == '_');
     let stem = if trimmed.is_empty() {
         "unknown"
@@ -1602,20 +1722,6 @@ pub fn song_cover_stats(db: &BeatSaberDb) -> (usize, usize) {
     (cached, total)
 }
 
-/// Official songs still missing a cached cover file (title, pack).
-pub fn list_songs_without_covers(db: &BeatSaberDb) -> Vec<(String, String)> {
-    db.official_catalog()
-        .into_iter()
-        .filter_map(|(level_id, title, pack)| {
-            if song_cover_path(&db.path, &level_id).is_file() {
-                None
-            } else {
-                Some((title, pack))
-            }
-        })
-        .collect()
-}
-
 pub fn resolve_place_screenshot(db_path: &Path, relpath: &str) -> Option<PathBuf> {
     let rel = relpath.trim();
     if rel.is_empty() {
@@ -1659,13 +1765,14 @@ pub fn source_summary(state: Option<&SourceClear>) -> String {
         state.rank_name.clone()
     };
     if state.high_score > 0 {
-        format!("{result} · {}", format_score(state.high_score))
+        format!("{result} · {}", group_digits(i64::from(state.high_score)))
     } else {
         result
     }
 }
 
-fn format_score(score: i32) -> String {
+/// `1234567` as `1,234,567`.
+pub fn group_digits(score: i64) -> String {
     let digits = score.to_string();
     let mut out = String::new();
     for (index, ch) in digits.chars().enumerate() {
@@ -1924,7 +2031,7 @@ fn compare_verdict(pc: Option<(&str, i32, i32)>, quest: Option<(&str, i32, i32)>
     }
 }
 
-fn format_observed_at(value: &str) -> String {
+pub fn format_observed_at(value: &str) -> String {
     let text = value.trim();
     if text.len() >= 16 && text.as_bytes().get(4) == Some(&b'-') {
         let year = &text[0..4];
@@ -2044,7 +2151,42 @@ fn song_stats(
 
 #[cfg(test)]
 mod tests {
-    use super::clear_status_kind;
+    use super::{clear_status_kind, group_digits, prepare_database, safe_cover_stem};
+
+    #[test]
+    fn a_run_of_signs_gives_one_underscore() {
+        assert_eq!(safe_cover_stem("Panic! At The Disco"), "Panic_At_The_Disco");
+        assert_eq!(safe_cover_stem(" *** "), "unknown");
+        assert_eq!(group_digits(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn an_old_database_gets_new_tables_and_right_sync_runs() {
+        let path = std::env::temp_dir().join(format!("hsk-bs-schema-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE songs (level_id TEXT);
+             CREATE TABLE clears_current (level_id, characteristic, difficulty, source, sync_run_id);
+             CREATE TABLE clears_history (_id INTEGER PRIMARY KEY, level_id, characteristic, difficulty, source, sync_run_id);
+             INSERT INTO clears_current VALUES ('A', 'Standard', 1, 'pc', 9);
+             INSERT INTO clears_history VALUES (1, 'A', 'Standard', 1, 'pc', 2), (2, 'A', 'Standard', 1, 'pc', 5);",
+        )
+        .unwrap();
+        prepare_database(std::path::Path::new("."), &path).unwrap();
+        let run: i64 = conn
+            .query_row("SELECT sync_run_id FROM clears_current", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(run, 5);
+        conn.execute_batch(
+            "SELECT cover_url FROM songs; SELECT parse_mode FROM leaderboard_places; SELECT remote_name FROM place_screenshot_seen;",
+        )
+        .unwrap();
+        drop(conn);
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn screenshot_requirement_keeps_a_clear_short() {

@@ -3481,6 +3481,7 @@ dependencies = [
  "sha2 0.10.9",
  "smallvec",
  "thiserror 2.0.21",
+ "unicode-normalization",
  "ureq",
  "webpki-roots",
  "windows 0.61.3",

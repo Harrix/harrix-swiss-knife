@@ -244,8 +244,7 @@ pub fn copy_tables(cx: &mut App, tables: &[Table]) {
 }
 
 fn save_workbook(cx: &mut App, tables: Vec<Table>, folder: PathBuf, name: String) {
-    let owner =
-        hsk_win::window_vis::dialog_owner_hwnd().or_else(hsk_win::window_vis::modal_dialog_hwnd);
+    let owner = hsk_win::window_vis::picker_owner_hwnd(true).map(|(owner, _)| owner);
     cx.spawn(async move |cx| {
         let outcome = cx
             .background_executor()
