@@ -19,7 +19,7 @@ struct ResultView {
     translation: Option<Entity<TextareaState>>,
     extra: String,
     markdown: bool,
-    /// Log with a table aligned by spaces.
+    /// Log with a table aligned by spaces, or with a folder tree.
     mono: bool,
     folder: Option<std::path::PathBuf>,
     save_name: String,
@@ -90,6 +90,7 @@ impl ResultView {
         v_flex()
             .size_full()
             .bg(crate::dialog_chrome::fill(cx))
+            .on_key_down(close_on_escape)
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,
@@ -315,6 +316,14 @@ fn has_aligned_table(text: &str) -> bool {
     })
 }
 
+/// Whether `text` is a folder tree drawn with box characters.
+fn has_tree(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim_start_matches(['│', ' ', '\u{a0}']);
+        line.starts_with("├─") || line.starts_with("└─")
+    })
+}
+
 fn looks_like_markdown(text: &str) -> bool {
     text.lines().any(|line| {
         let trimmed = line.trim_start();
@@ -454,9 +463,44 @@ fn save_markdown(
     .detach();
 }
 
+/// Buttons and fields of a text window. The defaults are a plain editor with Cancel and OK.
+struct PromptOptions {
+    label: String,
+    notice: Option<ReviewNotice>,
+    read_only: bool,
+    cancel: bool,
+    /// Caption of the Copy button, or no such button.
+    copy: Option<&'static str>,
+    /// Folder for the Open folder button.
+    folder: Option<std::path::PathBuf>,
+    accept: (&'static str, LucideIcon),
+}
+
+impl Default for PromptOptions {
+    fn default() -> Self {
+        Self {
+            label: String::new(),
+            notice: None,
+            read_only: false,
+            cancel: true,
+            copy: None,
+            folder: None,
+            accept: ("OK", LucideIcon::CircleCheck),
+        }
+    }
+}
+
+/// The Tab key types a real tab, as wide as in Qt (about 80 px), so TAB-separated lines
+/// can be typed and read.
+const PROMPT_TAB: gpui_kit::component::input::TabSize = gpui_kit::component::input::TabSize {
+    tab_size: 24,
+    hard_tabs: true,
+};
+
 struct PromptView {
     title: String,
     body: Entity<TextareaState>,
+    options: PromptOptions,
     tx: std::sync::mpsc::Sender<String>,
 }
 
@@ -473,10 +517,20 @@ impl PromptView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let tx = self.tx.clone();
+        let tx_ok = self.tx.clone();
+        let options = &self.options;
+        let (accept, accept_icon) = options.accept;
+        let editor = div().flex_1().min_h_0().w_full().min_w_0().child(
+            Textarea::new(&self.body)
+                .readonly(options.read_only)
+                .h_full()
+                .w_full()
+                .bg(crate::field_chrome::field_fill(cx)),
+        );
         v_flex()
             .size_full()
             .bg(crate::dialog_chrome::fill(cx))
+            .on_key_down(close_on_escape)
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,
@@ -488,24 +542,106 @@ impl PromptView {
                     .min_h_0()
                     .p_3()
                     .gap_2()
-                    .child(fill_textarea(&self.body, cx))
-                    .child(
-                        h_flex().flex_shrink_0().gap_2().child(
-                            Button::new("prompt-ok")
-                                .primary()
-                                .icon(LucideIcon::CircleCheck)
-                                .label("OK")
+                    .when(!options.label.is_empty(), |el| {
+                        el.child(div().flex_shrink_0().text_sm().child(options.label.clone()))
+                    })
+                    .child(editor)
+                    .when_some(options.notice.as_ref(), |el, notice| {
+                        let button = notice.replacement.clone().map(|(label, text)| {
+                            Button::new("review-replace")
+                                .icon(LucideIcon::SpellCheck)
+                                .label(label)
                                 .on_click(cx.listener(move |this, _, window, cx| {
-                                    let text = this.body.read(cx).value().to_string();
-                                    let _ = tx.send(text);
-                                    window.remove_window();
-                                })),
-                        ),
+                                    this.body.update(cx, |input, cx| {
+                                        input.set_value(text.clone(), window, cx);
+                                    });
+                                    this.options.notice = None;
+                                    cx.notify();
+                                }))
+                        });
+                        el.child(
+                            h_flex()
+                                .flex_shrink_0()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    Icon::new(LucideIcon::TriangleAlert)
+                                        .with_size(px(16.))
+                                        .text_color(rgb(0xE6_8A_00)),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_sm()
+                                        .child(notice.text.clone()),
+                                )
+                                .children(button),
+                        )
+                    })
+                    .child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .gap_2()
+                            .justify_end()
+                            .when(options.cancel, |row| {
+                                row.child(
+                                    Button::new("prompt-cancel")
+                                        .icon(LucideIcon::X)
+                                        .label("Cancel")
+                                        .on_click(|_, window, _| window.remove_window()),
+                                )
+                            })
+                            .when_some(options.copy, |row, label| {
+                                row.child(
+                                    Button::new("prompt-copy")
+                                        .icon(LucideIcon::ClipboardCopy)
+                                        .label(label)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            let text = this.body.read(cx).value().to_string();
+                                            copy_with_toast(cx, text);
+                                        })),
+                                )
+                            })
+                            .when_some(options.folder.clone(), |row, folder| {
+                                row.child(
+                                    Button::new("prompt-folder")
+                                        .icon(LucideIcon::FolderOpen)
+                                        .label("Open folder")
+                                        .on_click(move |_, _, _| {
+                                            let _ =
+                                                harrix_rslib::file::open_file_or_folder(&folder);
+                                        }),
+                                )
+                            })
+                            .child(
+                                Button::new("prompt-ok")
+                                    .primary()
+                                    .icon(accept_icon)
+                                    .label(accept)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let text = this.body.read(cx).value().to_string();
+                                        let _ = tx_ok.send(text);
+                                        window.remove_window();
+                                    })),
+                            ),
                     ),
             )
     }
 }
 
+/// Esc closes a text window, as in every Qt dialog.
+pub(crate) fn close_on_escape(event: &KeyDownEvent, window: &mut Window, _: &mut App) {
+    if event.keystroke.key == "escape" {
+        window.remove_window();
+    }
+}
+
+/// Copy `text` and say so.
+pub(crate) fn copy_with_toast(cx: &mut App, text: String) {
+    cx.write_to_clipboard(ClipboardItem::new_string(text));
+    crate::toast::show(cx, "Copied to Clipboard", 1600, true);
+}
 struct LinePromptView {
     title: String,
     label: String,
@@ -528,6 +664,7 @@ impl LinePromptView {
     ) -> impl IntoElement {
         let tx_ok = self.tx.clone();
         let content = v_flex()
+            .on_key_down(close_on_escape)
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
                 window,
@@ -573,113 +710,6 @@ pub struct ReviewNotice {
     pub replacement: Option<(String, String)>,
 }
 
-struct ReviewPromptView {
-    title: String,
-    label: String,
-    body: Entity<TextareaState>,
-    notice: Option<ReviewNotice>,
-    tx: std::sync::mpsc::Sender<String>,
-}
-
-impl Render for ReviewPromptView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = self.render_identity_content(window, cx);
-        crate::identity_menu::attach(window, cx, content)
-    }
-}
-
-impl ReviewPromptView {
-    fn render_identity_content(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let tx_ok = self.tx.clone();
-        v_flex()
-            .size_full()
-            .bg(crate::dialog_chrome::fill(cx))
-            .child(crate::dialog_chrome::title_bar(
-                self.title.clone(),
-                window,
-                cx,
-            ))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .p_3()
-                    .gap_2()
-                    .child(div().text_sm().child(self.label.clone()))
-                    .child(fill_textarea(&self.body, cx))
-                    .when_some(self.notice.as_ref(), |el, notice| {
-                        let button = notice.replacement.clone().map(|(label, text)| {
-                            Button::new("review-replace")
-                                .icon(LucideIcon::SpellCheck)
-                                .label(label)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.body.update(cx, |input, cx| {
-                                        input.set_value(text.clone(), window, cx);
-                                    });
-                                    this.notice = None;
-                                    cx.notify();
-                                }))
-                        });
-                        el.child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    Icon::new(LucideIcon::TriangleAlert)
-                                        .with_size(px(16.))
-                                        .text_color(rgb(0xE6_8A_00)),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_sm()
-                                        .child(notice.text.clone()),
-                                )
-                                .children(button),
-                        )
-                    })
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .gap_2()
-                            .justify_end()
-                            .child(
-                                Button::new("review-cancel")
-                                    .icon(LucideIcon::X)
-                                    .label("Cancel")
-                                    .on_click(|_, window, _| window.remove_window()),
-                            )
-                            .child(
-                                Button::new("review-copy")
-                                    .icon(LucideIcon::ClipboardCopy)
-                                    .label("Copy")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let text = this.body.read(cx).value().to_string();
-                                        cx.write_to_clipboard(ClipboardItem::new_string(text));
-                                    })),
-                            )
-                            .child(
-                                Button::new("review-ok")
-                                    .primary()
-                                    .icon(LucideIcon::CircleCheck)
-                                    .label("OK")
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let text = this.body.read(cx).value().to_string();
-                                        let _ = tx_ok.send(text);
-                                        window.remove_window();
-                                    })),
-                            ),
-                    ),
-            )
-    }
-}
-
 fn apply_prompt_theme(dark: bool, cx: &mut App) {
     Theme::change(
         if dark {
@@ -719,11 +749,39 @@ pub fn prompt_line(
     initial: &str,
     then: impl FnOnce(&mut App, String) + 'static,
 ) {
+    open_line(cx, dark, title, label, initial, 420., then);
+}
+
+/// Same as [`prompt_line`], but wide enough for a sentence. Empty text counts as cancel.
+pub fn prompt_sentence(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    label: &str,
+    initial: &str,
+    then: impl FnOnce(&mut App, String) + 'static,
+) {
+    open_line(cx, dark, title, label, initial, 720., |cx, text| {
+        if !text.is_empty() {
+            then(cx, text);
+        }
+    });
+}
+
+fn open_line(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    label: &str,
+    initial: &str,
+    width: f32,
+    then: impl FnOnce(&mut App, String) + 'static,
+) {
     let (tx, rx) = std::sync::mpsc::channel();
     let title_owned = title.to_string();
     let label_owned = label.to_string();
     let initial = initial.to_string();
-    let bounds = Bounds::centered(None, size(px(420.), px(164.)), cx);
+    let bounds = Bounds::centered(None, size(px(width), px(164.)), cx);
     let window_title = title_owned.clone();
     let _ = gpui_kit::open_window(
         crate::dialog_chrome::window_options(bounds, window_title.clone()),
@@ -743,6 +801,10 @@ pub fn prompt_line(
             })
             .detach();
             input.read(cx).focus_handle(cx).focus(window, cx);
+            input.update(cx, |input, cx| {
+                let end = input.value().len();
+                input.set_selected_range(end..end, cx);
+            });
             cx.new(|_| LinePromptView {
                 title: title_owned,
                 label: label_owned,
@@ -766,29 +828,13 @@ pub fn prompt_review(
     notice: Option<ReviewNotice>,
     then: impl FnOnce(&mut App, String) + 'static,
 ) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let title_owned = title.to_string();
-    let label_owned = label.to_string();
-    let initial = initial.to_string();
-    let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);
-    let window_title = title_owned.clone();
-    let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title.clone()),
-        cx,
-        move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
-            apply_prompt_theme(dark, cx);
-            let body = cx.new(|cx| TextareaState::new(window, cx).default_value(initial.clone()));
-            cx.new(|_| ReviewPromptView {
-                title: title_owned,
-                label: label_owned,
-                body,
-                notice,
-                tx,
-            })
-        },
-    );
-    wait_for_prompt(cx, rx, then);
+    let options = PromptOptions {
+        label: label.to_string(),
+        notice,
+        copy: Some("Copy"),
+        ..Default::default()
+    };
+    open_prompt(cx, dark, title, initial, options, then);
 }
 
 /// Ask for multiline text, then run `then` with the submitted value.
@@ -799,46 +845,99 @@ pub fn prompt_text(
     initial: &str,
     then: impl FnOnce(&mut App, String) + 'static,
 ) {
+    open_prompt(cx, dark, title, initial, PromptOptions::default(), then);
+}
+
+/// Ask for multiline text with an explanation above it. Blank text counts as cancel.
+pub fn prompt_labeled(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    label: &str,
+    initial: &str,
+    then: impl FnOnce(&mut App, String) + 'static,
+) {
+    let options = PromptOptions {
+        label: label.to_string(),
+        ..Default::default()
+    };
+    open_prompt(cx, dark, title, initial, options, |cx, text| {
+        if !text.trim().is_empty() {
+            then(cx, text);
+        }
+    });
+}
+
+/// Explain what an action does, then run `then` on OK.
+pub fn show_instructions(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    text: &str,
+    then: impl FnOnce(&mut App) + 'static,
+) {
+    let options = PromptOptions {
+        read_only: true,
+        cancel: false,
+        copy: Some("Copy to Clipboard"),
+        ..Default::default()
+    };
+    open_prompt(cx, dark, title, text, options, |cx, _| then(cx));
+}
+
+/// Show what is about to be written, then run `then` on Apply.
+pub fn show_apply_report(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    text: &str,
+    folder: Option<std::path::PathBuf>,
+    then: impl FnOnce(&mut App) + 'static,
+) {
+    let options = PromptOptions {
+        read_only: true,
+        copy: Some("Copy to Clipboard"),
+        folder,
+        accept: ("Apply", LucideIcon::Save),
+        ..Default::default()
+    };
+    open_prompt(cx, dark, title, text, options, |cx, _| then(cx));
+}
+
+fn open_prompt(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    initial: &str,
+    options: PromptOptions,
+    then: impl FnOnce(&mut App, String) + 'static,
+) {
     let (tx, rx) = std::sync::mpsc::channel();
-    let title_owned = title.to_string();
+    let title = title.to_string();
     let initial = initial.to_string();
     let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);
-    let window_title = title_owned.clone();
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title.clone()),
+        crate::dialog_chrome::window_options(bounds, title.clone()),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
-            Theme::change(
-                if dark {
-                    ThemeMode::Dark
-                } else {
-                    ThemeMode::Light
-                },
-                None,
-                cx,
-            );
-            crate::fonts::apply_ui_font(cx);
-            let body = cx.new(|cx| TextareaState::new(window, cx).default_value(initial.clone()));
+            crate::dialog_chrome::apply_taskbar_chrome(window, &title);
+            apply_prompt_theme(dark, cx);
+            let body = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .tab_size(PROMPT_TAB)
+                    .default_value(initial)
+            });
+            body.read(cx).focus_handle(cx).focus(window, cx);
             cx.new(|_| PromptView {
-                title: title_owned,
+                title,
                 body,
+                options,
                 tx,
             })
         },
     );
-    cx.spawn(async move |cx| {
-        let received = cx
-            .background_executor()
-            .spawn(async move { rx.recv() })
-            .await;
-        if let Ok(text) = received {
-            let _ = cx.update(|cx| then(cx, text));
-        }
-    })
-    .detach();
+    wait_for_prompt(cx, rx, then);
 }
-
 /// Show `text` in a result window and copy it to the clipboard.
 pub fn show_text(cx: &mut App, dark: bool, title: &str, text: &str) {
     show_result(cx, dark, title, text, None);
@@ -910,12 +1009,13 @@ fn show_result_with(
     cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
     crate::toast::show(cx, "Copied to Clipboard", 1600, true);
     let title = title.to_string();
-    let body_text = text.to_string();
+    // A lone `\r` would draw the next text over the line. Qt shows it as a line break.
+    let body_text = text.replace("\r\n", "\n").replace('\r', "\n");
     let translation_text = translation.filter(|item| !item.trim().is_empty());
     // Only AI text is Markdown. Logs may have `* What went wrong` lines and stay plain.
     let is_log = root.is_none();
     let markdown = !is_log && translation_text.is_none() && looks_like_markdown(text);
-    let mono = is_log && has_aligned_table(text);
+    let mono = is_log && (has_aligned_table(text) || has_tree(text));
     let width = if translation_text.is_some() {
         1100.
     } else {
@@ -943,6 +1043,7 @@ fn show_result_with(
             );
             crate::fonts::apply_ui_font(cx);
             let body = cx.new(|cx| TextareaState::new(window, cx).default_value(body_text.clone()));
+            body.read(cx).focus_handle(cx).focus(window, cx);
             if is_log {
                 // The outcome is on the last lines. The offset is clamped after layout.
                 body.update(cx, |input, cx| input.set_scroll_y_f64(LOG_END, cx));
@@ -969,7 +1070,13 @@ fn show_result_with(
 
 #[cfg(test)]
 mod tests {
-    use super::has_aligned_table;
+    use super::{has_aligned_table, has_tree};
+
+    #[test]
+    fn folder_tree_is_found() {
+        assert!(has_tree("├─ a\n│  └─ b.txt"));
+        assert!(!has_tree("a/b.txt\nc - d"));
+    }
 
     #[test]
     fn dash_ruler_marks_aligned_table() {

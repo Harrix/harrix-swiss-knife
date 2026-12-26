@@ -63,26 +63,18 @@ fn prompt_folder_checks(
             disabled: false,
         })
         .collect();
-    dialogs::open_checks(
-        cx,
-        dark,
-        title,
-        prompt,
-        items,
-        Vec::new(),
-        move |cx, result| {
-            let DialogResult::Checks(flags) = result else {
-                return;
-            };
-            let selected: Vec<PathBuf> = folders
-                .into_iter()
-                .zip(flags)
-                .filter(|(_, checked)| *checked)
-                .map(|(path, _)| path)
-                .collect();
-            then(cx, selected);
-        },
-    );
+    dialogs::open_checks(cx, dark, title, prompt, items, move |cx, result| {
+        let DialogResult::Checks(flags) = result else {
+            return;
+        };
+        let selected: Vec<PathBuf> = folders
+            .into_iter()
+            .zip(flags)
+            .filter(|(_, checked)| *checked)
+            .map(|(path, _)| path)
+            .collect();
+        then(cx, selected);
+    });
 }
 
 fn run_selected(cx: &mut App, root: PathBuf, dark: bool, selected: Vec<PathBuf>, with_g: bool) {

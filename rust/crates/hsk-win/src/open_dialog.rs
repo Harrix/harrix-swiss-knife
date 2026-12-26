@@ -12,8 +12,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM,
-    FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+    FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_ALLOWMULTISELECT,
+    FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
 
 use crate::save_dialog::Filter;
@@ -26,16 +26,18 @@ pub struct OpenRequest<'a> {
     pub folder: Option<&'a Path>,
     /// Pick a folder instead of a file.
     pub pick_folder: bool,
+    /// Allow several files.
+    pub multiple: bool,
     pub filters: &'a [Filter<'a>],
 }
 
-/// Ask for one existing file or folder. Returns `None` on cancel.
+/// Ask for existing files or a folder. Returns nothing on cancel.
 ///
 /// Blocks until the dialog closes, so call it from a background thread.
-pub fn ask_open_path(request: &OpenRequest<'_>) -> Option<PathBuf> {
+pub fn ask_open_paths(request: &OpenRequest<'_>) -> Vec<PathBuf> {
     unsafe {
         let started = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-        let result = show(request);
+        let result = show(request).unwrap_or_default();
         if started {
             CoUninitialize();
         }
@@ -43,12 +45,15 @@ pub fn ask_open_path(request: &OpenRequest<'_>) -> Option<PathBuf> {
     }
 }
 
-unsafe fn show(request: &OpenRequest<'_>) -> Option<PathBuf> {
+unsafe fn show(request: &OpenRequest<'_>) -> Option<Vec<PathBuf>> {
     let dialog: IFileOpenDialog =
         CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
     let mut options = dialog.GetOptions().ok()? | FOS_FORCEFILESYSTEM;
     if request.pick_folder {
         options |= FOS_PICKFOLDERS;
+    }
+    if request.multiple {
+        options |= FOS_ALLOWMULTISELECT;
     }
     dialog.SetOptions(options).ok()?;
     let _ = dialog.SetTitle(&HSTRING::from(request.title));
@@ -76,12 +81,17 @@ unsafe fn show(request: &OpenRequest<'_>) -> Option<PathBuf> {
     }
     let owner = request.owner.map(|raw| HWND(raw as *mut _));
     dialog.Show(owner).ok()?;
-    let name = dialog
-        .GetResult()
-        .ok()?
-        .GetDisplayName(SIGDN_FILESYSPATH)
-        .ok()?;
-    let path = name.to_string().ok().map(PathBuf::from);
-    CoTaskMemFree(Some(name.0 as *const _));
-    path
+    let items = dialog.GetResults().ok()?;
+    let count = items.GetCount().ok()?;
+    let mut paths = Vec::new();
+    for index in 0..count {
+        let name = items
+            .GetItemAt(index)
+            .ok()?
+            .GetDisplayName(SIGDN_FILESYSPATH)
+            .ok()?;
+        paths.extend(name.to_string().ok().map(PathBuf::from));
+        CoTaskMemFree(Some(name.0 as *const _));
+    }
+    Some(paths)
 }

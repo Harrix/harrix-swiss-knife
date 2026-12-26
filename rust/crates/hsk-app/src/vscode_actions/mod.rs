@@ -166,7 +166,6 @@ fn pick_install_editors(cx: &mut App, root: PathBuf, dark: bool, sync_log: Strin
         "Update/install Harrix Notes Explorer extension for VS Code…",
         "Install or update Harrix Notes Explorer (HSK) for which editors?",
         items,
-        Vec::new(),
         move |cx, result| {
             let DialogResult::Checks(flags) = result else {
                 return;
@@ -223,7 +222,6 @@ fn start_save_commands(cx: &mut App, dark: bool) {
         "Sync Saved Commands between editors…",
         "Union global Saved Commands across which editors? Close those editors before Apply.",
         items,
-        Vec::new(),
         move |cx, result| {
             let DialogResult::Checks(flags) = result else {
                 return;
@@ -358,7 +356,6 @@ fn start_backup(cx: &mut App, dark: bool) {
                 .display()
         ),
         items,
-        Vec::new(),
         move |cx, result| {
             let DialogResult::Checks(flags) = result else {
                 return;

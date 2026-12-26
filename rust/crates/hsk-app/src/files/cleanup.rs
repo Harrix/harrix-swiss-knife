@@ -1,13 +1,17 @@
 //! Discover and clean reclaimable temporary locations.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::*;
 
-use crate::dev::dialogs::{self, CheckItem, DialogResult};
+use crate::dev::dialogs::{self, CheckItem, ChecksExtra, DialogResult};
 
 use super::{local_app_data, show_bg, show_now};
 
+const TITLE: &str = "Clean temporary files";
 const HSK_KEEP: &str = "speech_to_text";
 const TEMP_RESERVED: [&str; 3] = ["action_output", "images", "optimized_images"];
 
@@ -32,7 +36,20 @@ impl CleanupTarget {
 }
 
 pub fn run_action(cx: &mut App, root: PathBuf, dark: bool) {
-    let (cancel, toast) = crate::toast::begin_countdown(cx, "Scanning cleanup targets…");
+    crate::bg_jobs::begin();
+    let found = Arc::new(AtomicI64::new(0));
+    let (cancel, toast) = crate::toast::begin_countdown(cx, &scan_message(0));
+    let shown = Arc::downgrade(&found);
+    cx.spawn(async move |cx| {
+        // The scan owns the counter, so the updates stop together with it.
+        while let Some(total) = shown.upgrade().map(|found| found.load(Ordering::Relaxed)) {
+            let _ = cx.update(|cx| crate::toast::set_message(cx, toast, &scan_message(total)));
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+        }
+    })
+    .detach();
     let root_scan = root.clone();
     cx.spawn(async move |cx| {
         let job_cancel = cancel.clone();
@@ -40,7 +57,7 @@ pub fn run_action(cx: &mut App, root: PathBuf, dark: bool) {
             .background_executor()
             .spawn(async move {
                 crate::job_cancel::install(&job_cancel);
-                let targets = discover_targets(&root_scan);
+                let targets = discover_targets(&root_scan, &found);
                 crate::job_cancel::clear();
                 targets
             })
@@ -48,23 +65,27 @@ pub fn run_action(cx: &mut App, root: PathBuf, dark: bool) {
         let _ = cx.update(|cx| {
             crate::toast::close(cx, toast);
             if cancel.is_cancelled() {
-                crate::toast::show(cx, "Cancelled", 1800, true);
+                crate::bg_jobs::show_cancelled(cx);
                 return;
             }
             after_scan(cx, root, dark, targets);
         });
+        crate::bg_jobs::end();
     })
     .detach();
 }
 
+fn scan_message(total: i64) -> String {
+    format!(
+        "Scanning cleanup targets…\nFound (all): {}",
+        harrix_rslib::file::format_byte_size(total)
+    )
+}
+
 fn after_scan(cx: &mut App, root: PathBuf, dark: bool, targets: Vec<CleanupTarget>) {
     if targets.is_empty() {
-        show_now(
-            cx,
-            dark,
-            "Clean temporary files",
-            "Nothing to clean (no reclaimable locations found).".into(),
-        );
+        let text = "Nothing to clean (no reclaimable locations found).";
+        show_now(cx, dark, TITLE, text.into());
         return;
     }
     let items: Vec<CheckItem> = targets
@@ -75,13 +96,17 @@ fn after_scan(cx: &mut App, root: PathBuf, dark: bool, targets: Vec<CleanupTarge
             disabled: false,
         })
         .collect();
-    dialogs::open_checks(
+    let extra = ChecksExtra {
+        sizes: targets.iter().map(|target| target.size_bytes).collect(),
+        ..Default::default()
+    };
+    dialogs::open_checks_with(
         cx,
         dark,
-        "Clean temporary files",
+        TITLE,
         "Choose locations to clean. Sizes are approximate; locked files may remain.",
         items,
-        Vec::new(),
+        extra,
         move |cx, result| {
             let DialogResult::Checks(flags) = result else {
                 return;
@@ -92,38 +117,58 @@ fn after_scan(cx: &mut App, root: PathBuf, dark: bool, targets: Vec<CleanupTarge
                 .filter(|(_, checked)| **checked)
                 .map(|(target, _)| target.clone())
                 .collect();
-            if selected.is_empty() {
-                return;
+            if !selected.is_empty() {
+                confirm(cx, root, dark, scan_log(&targets), selected);
             }
-            let selected_bytes: i64 = selected.iter().map(|target| target.size_bytes).sum();
-            let mut warning = String::new();
-            if selected.iter().any(|target| target.id == "windows_old") {
-                warning = "\n\nWarning: Windows.old will be permanently deleted.".into();
-            }
-            let message = format!(
-                "Delete {} location(s) and free about {}?{warning}",
-                selected.len(),
-                harrix_rslib::file::format_byte_size(selected_bytes)
-            );
-            let root = root.clone();
-            dialogs::open_yes_no(
-                cx,
-                dark,
-                "Clean temporary files",
-                &message,
-                move |cx, result| {
-                    if matches!(result, DialogResult::Yes) {
-                        show_bg(cx, dark, "Clean temporary files", move || {
-                            run_cleanup(&root, &selected)
-                        });
-                    }
-                },
-            );
         },
     );
 }
 
-fn discover_targets(root: &Path) -> Vec<CleanupTarget> {
+fn confirm(
+    cx: &mut App,
+    root: PathBuf,
+    dark: bool,
+    scan_log: String,
+    selected: Vec<CleanupTarget>,
+) {
+    let selected_bytes: i64 = selected.iter().map(|target| target.size_bytes).sum();
+    let warning = if selected.iter().any(|target| target.id == "windows_old") {
+        "\n\nWarning: Windows.old will be permanently deleted."
+    } else {
+        ""
+    };
+    let message = format!(
+        "Delete {} location(s) and free about {}?{warning}",
+        selected.len(),
+        harrix_rslib::file::format_byte_size(selected_bytes)
+    );
+    let buttons = crate::dialog_parts::YES_NO;
+    crate::dialog_parts::open_question(cx, dark, TITLE, &message, buttons, move |cx, yes| {
+        if yes {
+            show_bg(cx, dark, TITLE, move || {
+                format!("{scan_log}\n{}", run_cleanup(&root, &selected))
+            });
+        }
+    });
+}
+
+/// What the scan found, with a running total, for the final log.
+fn scan_log(targets: &[CleanupTarget]) -> String {
+    let mut lines = vec!["🔵 Scanning cleanup targets…".to_string()];
+    let mut total = 0;
+    for target in targets {
+        total += target.size_bytes;
+        lines.push(format!(
+            "Found `{}`: {} (total {})",
+            target.title,
+            harrix_rslib::file::format_byte_size(target.size_bytes),
+            harrix_rslib::file::format_byte_size(total)
+        ));
+    }
+    lines.join("\n")
+}
+
+fn discover_targets(root: &Path, found_bytes: &AtomicI64) -> Vec<CleanupTarget> {
     let mut found = Vec::new();
     for spec in candidate_specs(root) {
         if crate::job_cancel::cancelled() {
@@ -133,6 +178,7 @@ fn discover_targets(root: &Path) -> Vec<CleanupTarget> {
         if size <= 0 {
             continue;
         }
+        found_bytes.fetch_add(size, Ordering::Relaxed);
         found.push(CleanupTarget {
             id: spec.id.into(),
             title: spec.title.into(),
@@ -143,7 +189,6 @@ fn discover_targets(root: &Path) -> Vec<CleanupTarget> {
     }
     found
 }
-
 struct CandidateSpec {
     id: &'static str,
     title: &'static str,
@@ -342,6 +387,9 @@ fn run_cleanup(root: &Path, targets: &[CleanupTarget]) -> String {
     let mut errors = Vec::new();
     let expected: i64 = targets.iter().map(|target| target.size_bytes).sum();
     for target in targets {
+        if crate::job_cancel::cancelled() {
+            break;
+        }
         lines.push(format!(
             "Cleaning `{}` ({})…",
             target.title,
@@ -419,28 +467,15 @@ fn clean_target(root: &Path, id: &str) -> Result<Vec<String>, String> {
     }
 }
 
+/// Size of a file or of a whole folder. Links and junctions are not followed.
 fn folder_size(path: &Path) -> i64 {
-    if crate::job_cancel::cancelled() {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
         return 0;
-    }
-    if !path.exists() {
-        return 0;
-    }
-    if path.is_file() {
-        return path.metadata().map(|meta| meta.len() as i64).unwrap_or(0);
+    };
+    if meta.is_file() {
+        return meta.len() as i64;
     }
     let mut total = 0i64;
-    let walker = walkdir_files(path);
-    for file in walker {
-        if let Ok(meta) = file.metadata() {
-            total += meta.len() as i64;
-        }
-    }
-    total
-}
-
-fn walkdir_files(path: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
     let mut stack = vec![path.to_path_buf()];
     while let Some(current) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&current) else {
@@ -448,19 +483,20 @@ fn walkdir_files(path: &Path) -> Vec<PathBuf> {
         };
         for entry in entries.flatten() {
             if crate::job_cancel::cancelled() {
-                return files;
+                return total;
             }
-            let child = entry.path();
-            if child.is_dir() {
-                stack.push(child);
-            } else if child.is_file() {
-                files.push(child);
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else if meta.is_file() {
+                total += meta.len() as i64;
             }
         }
     }
-    files
+    total
 }
-
 fn hsk_local_reclaimable_size(root: &Path) -> i64 {
     if !root.is_dir() {
         return 0;
@@ -487,12 +523,28 @@ fn clear_directory_contents(directory: &Path, keep: &[&str]) {
         if keep.iter().any(|item| *item == name) {
             continue;
         }
-        let path = entry.path();
-        if path.is_dir() {
-            let _ = std::fs::remove_dir_all(&path);
-        } else {
-            let _ = std::fs::remove_file(&path);
+        remove_what_is_free(&entry.path());
+    }
+}
+
+/// Delete a file or a folder tree and leave what is locked.
+///
+/// `remove_dir_all` stops at the first locked file, so the rest would stay as well.
+/// A link or a junction is deleted itself, not the files behind it.
+fn remove_what_is_free(path: &Path) {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.is_dir() {
+        for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
+            if crate::job_cancel::cancelled() {
+                return;
+            }
+            remove_what_is_free(&entry.path());
         }
+        let _ = std::fs::remove_dir(path);
+    } else if std::fs::remove_file(path).is_err() && meta.is_symlink() {
+        let _ = std::fs::remove_dir(path);
     }
 }
 
@@ -533,7 +585,7 @@ fn clear_temp_folder(root: &Path) -> Vec<String> {
                 continue;
             }
             if path.is_dir() {
-                let _ = std::fs::remove_dir_all(&path);
+                remove_what_is_free(&path);
                 lines.push(format!("Removed folder `{}`.", path.display()));
             } else {
                 let _ = std::fs::remove_file(&path);
@@ -665,5 +717,61 @@ fn empty_recycle_bin() -> Result<Vec<String>, String> {
         Ok(vec![
             "Recycle Bin cleanup is only supported on Windows.".into()
         ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clear_directory_contents, folder_size};
+
+    #[test]
+    fn locked_file_stays_and_the_rest_is_deleted() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let root = std::env::temp_dir().join(format!("hsk-clean-{}", std::process::id()));
+        let inner = root.join("a").join("b");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::create_dir_all(root.join("keep")).unwrap();
+        for name in ["1.txt", "2.txt", "3.txt"] {
+            std::fs::write(inner.join(name), "1234").unwrap();
+        }
+        assert_eq!(folder_size(&root), 12);
+        let locked = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(inner.join("2.txt"))
+            .unwrap();
+        clear_directory_contents(&root, &["keep"]);
+        assert!(inner.join("2.txt").exists());
+        assert!(!inner.join("1.txt").exists());
+        assert!(!inner.join("3.txt").exists());
+        drop(locked);
+        clear_directory_contents(&root, &["keep"]);
+        assert!(!root.join("a").exists());
+        assert!(root.join("keep").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn junction_target_is_left_alone() {
+        let root = std::env::temp_dir().join(format!("hsk-junction-{}", std::process::id()));
+        let outside = root.join("outside");
+        let cleaned = root.join("cleaned");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::create_dir_all(&cleaned).unwrap();
+        std::fs::write(outside.join("file.txt"), "1234").unwrap();
+        let link = cleaned.join("link");
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&outside)
+            .output()
+            .unwrap()
+            .status;
+        assert!(status.success());
+        assert_eq!(folder_size(&cleaned), 0);
+        clear_directory_contents(&cleaned, &[]);
+        assert!(!link.exists());
+        assert!(outside.join("file.txt").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

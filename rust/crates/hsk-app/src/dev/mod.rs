@@ -582,13 +582,17 @@ fn start_build_install(cx: &mut App, root: PathBuf, dark: bool) {
                 .collect(),
         ),
     ];
-    dialogs::open_checks(
+    let extra = dialogs::ChecksExtra {
+        presets,
+        ..Default::default()
+    };
+    dialogs::open_checks_with(
         cx,
         dark,
         "Build installer EXEs",
         &prompt,
         items,
-        presets,
+        extra,
         move |cx, result| {
             let DialogResult::Checks(flags) = result else {
                 show_now(cx, dark, "Build installer EXEs", "Cancelled.".into());

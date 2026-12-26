@@ -1,30 +1,46 @@
-//! GPUI dialogs for Dev tray actions.
+//! GPUI dialogs for Dev tray actions and most other catalog actions.
 
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::component::scroll::{ScrollableElement as _, Scrollbar};
+use gpui_kit::component::theme::Theme;
 use gpui_kit::component::Disableable as _;
-use gpui_kit::component::Icon;
 
+pub use crate::dialog_parts::ChoiceItem;
+use crate::dialog_parts::{
+    self, dialog_shell, finish, footer, list_frame, open_dialog, scroll_list, wait_result,
+    DialogKey,
+};
 use crate::identity_menu::{div, h_flex, v_flex};
+use crate::path_picker::{self, PathRequest};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-#[derive(Clone)]
-pub struct ChoiceItem {
-    pub label: String,
-    pub description: String,
-}
+/// Height of one check box row. Rows are equal, so only the visible ones are drawn.
+const CHECK_ROW_HEIGHT: f32 = 28.;
+/// Tallest list of check boxes before it starts to scroll.
+const CHECK_LIST_HEIGHT: f32 = 520.;
 
 #[derive(Clone)]
 pub struct CheckItem {
     pub label: String,
     pub checked: bool,
     pub disabled: bool,
+}
+
+/// Optional parts of the check box dialog.
+#[derive(Default)]
+pub struct ChecksExtra {
+    /// Bytes per row. A line below the list sums the checked rows.
+    pub sizes: Vec<i64>,
+    /// Labels are file paths and may be checked by extension.
+    pub by_extension: bool,
+    /// Buttons that check only the listed labels.
+    pub presets: Vec<(String, Vec<String>)>,
 }
 
 #[derive(Clone)]
@@ -37,126 +53,13 @@ pub enum DialogResult {
     Dual { first: Vec<bool>, second: Vec<bool> },
 }
 
-struct ListView {
-    title: String,
-    prompt: String,
-    items: Vec<ChoiceItem>,
-    selected: usize,
-    tx: Sender<DialogResult>,
-}
-
-impl Render for ListView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = self.render_identity_content(window, cx);
-        crate::identity_menu::attach(window, cx, content)
-    }
-}
-
-impl ListView {
-    fn render_identity_content(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let mut list = v_flex()
-            .id("dev-choice-list")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scrollbar()
-            .gap_1();
-        for (index, item) in self.items.iter().enumerate() {
-            let selected = index == self.selected;
-            let label = if item.description.is_empty() {
-                item.label.clone()
-            } else {
-                format!("{}\n{}", item.label, item.description)
-            };
-            list = list.child(select_row(
-                format!("dev-choice-{index}"),
-                &label,
-                selected,
-                Theme::global(cx).is_dark(),
-                cx.listener(move |this, _, _, cx| {
-                    this.selected = index;
-                    cx.notify();
-                }),
-            ));
-        }
-        dialog_shell(
-            &self.title,
-            v_flex()
-                .w_full()
-                .min_h_0()
-                .p_3()
-                .gap_2()
-                .child(div().text_sm().child(self.prompt.clone()))
-                .child(list)
-                .child(footer(self.tx.clone(), DialogResult::Choice(self.selected))),
-            520.,
-            window,
-            cx,
-        )
-    }
-}
-
-struct YesNoView {
-    title: String,
-    message: String,
-    tx: Sender<DialogResult>,
-}
-
-impl Render for YesNoView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = self.render_identity_content(window, cx);
-        crate::identity_menu::attach(window, cx, content)
-    }
-}
-
-impl YesNoView {
-    fn render_identity_content(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let tx_no = self.tx.clone();
-        let tx_yes = self.tx.clone();
-        dialog_shell(
-            &self.title,
-            v_flex()
-                .w_full()
-                .min_h_0()
-                .p_3()
-                .gap_3()
-                .child(div().text_sm().child(self.message.clone()))
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("dev-no")
-                                .icon(LucideIcon::X)
-                                .label("No")
-                                .on_click(move |_, window, _| {
-                                    let _ = tx_no.send(DialogResult::No);
-                                    window.remove_window();
-                                }),
-                        )
-                        .child(primary_ok("Yes", move |window| {
-                            let _ = tx_yes.send(DialogResult::Yes);
-                            window.remove_window();
-                        })),
-                ),
-            720.,
-            window,
-            cx,
-        )
-    }
-}
-
 struct ChecksView {
     title: String,
     prompt: String,
     items: Vec<CheckItem>,
-    presets: Vec<(String, Vec<String>)>,
+    extra: ChecksExtra,
+    scroll: UniformListScrollHandle,
+    focus: FocusHandle,
     tx: Sender<DialogResult>,
 }
 
@@ -173,75 +76,72 @@ impl ChecksView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let mut body = v_flex()
-            .id("dev-checks")
+        let dark = Theme::global(cx).is_dark();
+        let rows = uniform_list(
+            "checks-list",
+            self.items.len(),
+            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                range.map(|index| this.row(index, cx)).collect()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .size_full();
+        let height = (self.items.len() as f32 * CHECK_ROW_HEIGHT).min(CHECK_LIST_HEIGHT);
+        let list = div()
+            .relative()
             .flex_1()
             .min_h_0()
-            .overflow_y_scrollbar()
-            .gap_1();
-        for (index, item) in self.items.iter().enumerate() {
-            let checked = item.checked;
-            let disabled = item.disabled;
-            body = body.child(
-                Checkbox::new(format!("dev-check-{index}"))
-                    .label(item.label.clone())
-                    .checked(checked)
-                    .disabled(disabled)
-                    .on_click(cx.listener(move |this, checked, _, cx| {
-                        if let Some(row) = this.items.get_mut(index) {
-                            if !row.disabled {
-                                row.checked = *checked;
-                            }
-                        }
-                        cx.notify();
-                    })),
-            );
-        }
+            .child(rows)
+            .child(Scrollbar::vertical(&self.scroll));
         let select_row = h_flex()
+            .flex_shrink_0()
             .gap_2()
             .child(
-                Button::new("dev-select-all")
-                    .icon(LucideIcon::ListChecks)
+                Button::new("checks-select-all")
+                    .icon(LucideIcon::SquareCheck)
                     .label("Select All")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        for item in &mut this.items {
-                            if !item.disabled {
-                                item.checked = true;
-                            }
-                        }
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.set_all(true, cx))),
             )
             .child(
-                Button::new("dev-deselect-all")
-                    .icon(LucideIcon::ListX)
+                Button::new("checks-deselect-all")
+                    .icon(LucideIcon::Square)
                     .label("Deselect All")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        for item in &mut this.items {
-                            if !item.disabled {
-                                item.checked = false;
-                            }
-                        }
-                        cx.notify();
-                    })),
-            );
-        let mut preset_row = h_flex().gap_2();
-        for (index, (label, labels)) in self.presets.iter().enumerate() {
-            let labels = labels.clone();
-            preset_row = preset_row.child(
-                Button::new(format!("dev-preset-{index}"))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_all(false, cx))),
+            )
+            .when(self.extra.by_extension, |row| {
+                row.child(
+                    Button::new("checks-by-extension")
+                        .icon(LucideIcon::Puzzle)
+                        .label("Select by extension…")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.ask_extensions(dark, cx);
+                        })),
+                )
+            });
+        let presets = self
+            .extra
+            .presets
+            .iter()
+            .enumerate()
+            .map(|(index, (label, labels))| {
+                let labels = labels.clone();
+                Button::new(("checks-preset", index))
                     .icon(LucideIcon::ListChecks)
                     .label(label.clone())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         for item in &mut this.items {
-                            item.checked =
-                                !item.disabled && labels.iter().any(|name| name == &item.label);
+                            item.checked = !item.disabled && labels.contains(&item.label);
                         }
                         cx.notify();
-                    })),
-            );
-        }
-        let flags: Vec<bool> = self.items.iter().map(|item| item.checked).collect();
+                    }))
+            })
+            .collect::<Vec<_>>();
+        let select_row = select_row.children(presets);
+        let on_key = cx.listener(|this, key: &DialogKey, window, _| match key {
+            DialogKey::Accept => finish(&this.tx, this.answer(), window),
+            DialogKey::Cancel => window.remove_window(),
+            DialogKey::Move(_) => {}
+        });
         dialog_shell(
             &self.title,
             v_flex()
@@ -249,18 +149,264 @@ impl ChecksView {
                 .min_h_0()
                 .p_3()
                 .gap_2()
-                .child(div().text_sm().child(self.prompt.clone()))
+                .child(div().flex_shrink_0().text_sm().child(self.prompt.clone()))
+                .child(
+                    v_flex()
+                        // The frame adds a border and padding of 5 px on both sides.
+                        .h(px(height + 10.))
+                        .flex_shrink(1.)
+                        .min_h_0()
+                        .p_1()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(if dark {
+                            rgb(0x3A_3A_3A)
+                        } else {
+                            rgb(0xDB_DB_DB)
+                        })
+                        .bg(crate::field_chrome::field_fill(cx))
+                        .child(list),
+                )
                 .child(select_row)
-                .when(!self.presets.is_empty(), |el| el.child(preset_row))
-                .child(body)
-                .child(footer(self.tx.clone(), DialogResult::Checks(flags))),
-            640.,
+                .when(!self.extra.sizes.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_sm()
+                            .font_weight(FontWeight::BOLD)
+                            .child(size_summary(&self.items, &self.extra.sizes)),
+                    )
+                })
+                .child(footer(self.tx.clone(), self.answer())),
+            720.,
+            &self.focus,
+            on_key,
             window,
             cx,
         )
     }
+
+    fn row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(item) = self.items.get(index) else {
+            return div().into_any_element();
+        };
+        h_flex()
+            .id(("check-row", index))
+            .h(px(CHECK_ROW_HEIGHT))
+            .w_full()
+            .px_2()
+            .truncate()
+            .child(
+                Checkbox::new(("check", index))
+                    .label(item.label.clone())
+                    .checked(item.checked)
+                    .disabled(item.disabled)
+                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                        if let Some(row) = this.items.get_mut(index) {
+                            row.checked = *checked && !row.disabled;
+                        }
+                        cx.notify();
+                    })),
+            )
+            .into_any_element()
+    }
+
+    fn answer(&self) -> DialogResult {
+        DialogResult::Checks(self.items.iter().map(|item| item.checked).collect())
+    }
+
+    fn set_all(&mut self, checked: bool, cx: &mut Context<Self>) {
+        for item in &mut self.items {
+            if !item.disabled {
+                item.checked = checked;
+            }
+        }
+        cx.notify();
+    }
+
+    fn ask_extensions(&mut self, dark: bool, cx: &mut Context<Self>) {
+        let rows = extension_rows(&self.items);
+        if rows.is_empty() {
+            return;
+        }
+        let checks = cx.weak_entity();
+        open_dialog(cx, dark, "Select extensions", 720., 420., move |focus| {
+            ExtensionsView {
+                rows,
+                checks,
+                focus,
+            }
+        });
+    }
 }
 
+/// Files with one extension in the check box dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ExtensionRow {
+    /// Lowercase with a dot, or empty.
+    extension: String,
+    count: usize,
+    /// `None` is the mixed state: these rows stay as they are.
+    checked: Option<bool>,
+}
+
+struct ExtensionsView {
+    rows: Vec<ExtensionRow>,
+    checks: WeakEntity<ChecksView>,
+    focus: FocusHandle,
+}
+
+impl Render for ExtensionsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.render_identity_content(window, cx);
+        crate::identity_menu::attach(window, cx, content)
+    }
+}
+
+impl ExtensionsView {
+    fn render_identity_content(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let dark = Theme::global(cx).is_dark();
+        let mut list = scroll_list("extensions-list");
+        for (index, row) in self.rows.iter().enumerate() {
+            let name = if row.extension.is_empty() {
+                "(no extension)"
+            } else {
+                &row.extension
+            };
+            list = list.child(
+                div().flex_shrink_0().px_2().py_1().child(
+                    Checkbox::new(("extension", index))
+                        .label(format!("{name} ({})", row.count))
+                        .checked(row.checked == Some(true))
+                        .indeterminate(row.checked.is_none())
+                        .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                            if let Some(row) = this.rows.get_mut(index) {
+                                row.checked = next_state(row.checked);
+                            }
+                            cx.notify();
+                        })),
+                ),
+            );
+        }
+        let on_key = cx.listener(|this, key: &DialogKey, window, cx| match key {
+            DialogKey::Accept => this.apply(window, cx),
+            DialogKey::Cancel => window.remove_window(),
+            DialogKey::Move(_) => {}
+        });
+        dialog_shell(
+            "Select extensions",
+            v_flex()
+                .w_full()
+                .min_h_0()
+                .p_3()
+                .gap_2()
+                .child(div().flex_shrink_0().text_sm().child(
+                    "Choose extension states: checked = select all, unchecked = deselect all, mixed = keep.",
+                ))
+                .child(list_frame(list, dark, cx).flex_1())
+                .child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .child(
+                            Button::new("extensions-cancel")
+                                .icon(LucideIcon::X)
+                                .label("Cancel")
+                                .on_click(|_, window, _| window.remove_window()),
+                        )
+                        .child(dialog_parts::primary_ok_with("OK", cx.listener(
+                            |this, _: &ClickEvent, window, cx| this.apply(window, cx),
+                        ))),
+                ),
+            520.,
+            &self.focus,
+            on_key,
+            window,
+            cx,
+        )
+    }
+
+    fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rows = std::mem::take(&mut self.rows);
+        let _ = self.checks.update(cx, |checks, cx| {
+            apply_extensions(&mut checks.items, &rows);
+            cx.notify();
+        });
+        window.remove_window();
+    }
+}
+
+/// State after a click, in the order of a three-state Qt check box.
+fn next_state(checked: Option<bool>) -> Option<bool> {
+    match checked {
+        Some(false) => None,
+        None => Some(true),
+        Some(true) => Some(false),
+    }
+}
+
+fn extension_of(label: &str) -> String {
+    Path::new(label)
+        .extension()
+        .map(|ext| format!(".{}", ext.to_string_lossy().to_lowercase()))
+        .unwrap_or_default()
+}
+
+/// Extensions of the listed files, the most frequent first.
+fn extension_rows(items: &[CheckItem]) -> Vec<ExtensionRow> {
+    let mut counts: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
+    for item in items {
+        let entry = counts.entry(extension_of(&item.label)).or_default();
+        entry.0 += 1;
+        entry.1 += usize::from(item.checked);
+    }
+    let mut rows: Vec<ExtensionRow> = counts
+        .into_iter()
+        .map(|(extension, (count, checked))| ExtensionRow {
+            extension,
+            count,
+            checked: match checked {
+                0 => Some(false),
+                all if all == count => Some(true),
+                _ => None,
+            },
+        })
+        .collect();
+    // The map is sorted by extension, and the sort is stable.
+    rows.sort_by_key(|row| std::cmp::Reverse(row.count));
+    rows
+}
+
+fn apply_extensions(items: &mut [CheckItem], rows: &[ExtensionRow]) {
+    for item in items.iter_mut().filter(|item| !item.disabled) {
+        let extension = extension_of(&item.label);
+        let state = rows
+            .iter()
+            .find(|row| row.extension == extension)
+            .and_then(|row| row.checked);
+        if let Some(checked) = state {
+            item.checked = checked;
+        }
+    }
+}
+
+fn size_summary(items: &[CheckItem], sizes: &[i64]) -> String {
+    let selected: i64 = items
+        .iter()
+        .zip(sizes)
+        .filter(|(item, _)| item.checked)
+        .map(|(_, size)| size)
+        .sum();
+    format!(
+        "Selected: {}  ·  Total available: {}",
+        harrix_rslib::file::format_byte_size(selected),
+        harrix_rslib::file::format_byte_size(sizes.iter().sum())
+    )
+}
 struct DualView {
     title: String,
     first_title: String,
@@ -269,6 +415,7 @@ struct DualView {
     second_label: String,
     first: Vec<CheckItem>,
     second: Vec<CheckItem>,
+    focus: FocusHandle,
     tx: Sender<DialogResult>,
 }
 
@@ -280,6 +427,13 @@ impl Render for DualView {
 }
 
 impl DualView {
+    fn answer(&self) -> DialogResult {
+        DialogResult::Dual {
+            first: self.first.iter().map(|item| item.checked).collect(),
+            second: self.second.iter().map(|item| item.checked).collect(),
+        }
+    }
+
     fn render_identity_content(
         &mut self,
         window: &mut Window,
@@ -287,10 +441,13 @@ impl DualView {
     ) -> impl IntoElement {
         let first = checkbox_column("dev-dual-a", &self.first, true, cx);
         let second = checkbox_column("dev-dual-b", &self.second, false, cx);
-        let payload = DialogResult::Dual {
-            first: self.first.iter().map(|item| item.checked).collect(),
-            second: self.second.iter().map(|item| item.checked).collect(),
-        };
+        let payload = self.answer();
+        let on_key = cx.listener(|this, key: &DialogKey, window, _| match key {
+            DialogKey::Accept => finish(&this.tx, this.answer(), window),
+            DialogKey::Cancel => window.remove_window(),
+            DialogKey::Move(_) => {}
+        });
+
         dialog_shell(
             &self.title,
             v_flex()
@@ -335,6 +492,8 @@ impl DualView {
                 )
                 .child(footer(self.tx.clone(), payload)),
             620.,
+            &self.focus,
+            on_key,
             window,
             cx,
         )
@@ -377,122 +536,6 @@ fn checkbox_column(
     col
 }
 
-fn select_row(
-    id: String,
-    label: &str,
-    selected: bool,
-    dark: bool,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    div()
-        .id(SharedString::from(id))
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .text_sm()
-        .text_color(if dark {
-            rgb(0xF3_F3_F3)
-        } else {
-            rgb(0x1A_1A_1A)
-        })
-        .when(selected, |el| {
-            el.bg(if dark {
-                rgb(0x2A_3F_55)
-            } else {
-                rgb(0xEA_F1_F8)
-            })
-            .border_1()
-            .border_color(rgb(0x3A_78_BC))
-        })
-        .when(!selected, |el| {
-            el.hover(|style| {
-                style.bg(if dark {
-                    rgb(0x2A_2A_2A)
-                } else {
-                    rgb(0xF3_F7_FB)
-                })
-            })
-        })
-        .cursor_pointer()
-        .on_click(on_click)
-        .child(label.to_string())
-}
-
-fn dialog_shell(
-    title: &str,
-    body: impl IntoElement,
-    max_height: f32,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement {
-    let content = v_flex()
-        .child(crate::dialog_chrome::title_bar(
-            format!("{title} - Harrix Swiss Knife"),
-            window,
-            cx,
-        ))
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(body),
-        );
-    crate::dialog_chrome::fit_height(content, max_height, window, cx)
-}
-
-fn footer(tx: Sender<DialogResult>, accept: DialogResult) -> impl IntoElement {
-    let tx_cancel = tx.clone();
-    h_flex()
-        .flex_shrink_0()
-        .gap_2()
-        .child(
-            Button::new("dev-cancel")
-                .icon(LucideIcon::X)
-                .label("Cancel")
-                .on_click(move |_, window, _| {
-                    let _ = tx_cancel.send(DialogResult::Cancel);
-                    window.remove_window();
-                }),
-        )
-        .child(primary_ok("OK", move |window| {
-            let payload = match &accept {
-                DialogResult::Choice(index) => DialogResult::Choice(*index),
-                DialogResult::Checks(flags) => DialogResult::Checks(flags.clone()),
-                DialogResult::Dual { first, second } => DialogResult::Dual {
-                    first: first.clone(),
-                    second: second.clone(),
-                },
-                DialogResult::Yes => DialogResult::Yes,
-                DialogResult::No => DialogResult::No,
-                DialogResult::Cancel => DialogResult::Cancel,
-            };
-            let _ = tx.send(payload);
-            window.remove_window();
-        }))
-}
-
-fn primary_ok(label: &'static str, on_click: impl Fn(&mut Window) + 'static) -> impl IntoElement {
-    div()
-        .id(SharedString::from(format!("dev-ok-{label}")))
-        .h(px(32.))
-        .px_3()
-        .flex()
-        .items_center()
-        .gap_1()
-        .rounded_md()
-        .bg(rgb(0x3A_78_BC))
-        .text_sm()
-        .text_color(rgb(0xFF_FF_FF))
-        .cursor_pointer()
-        .hover(|style| style.bg(crate::field_chrome::primary_button_hover()))
-        .on_click(move |_, window, _| on_click(window))
-        .child(Icon::new(LucideIcon::CircleCheck).text_color(rgb(0xFF_FF_FF)))
-        .child(label)
-}
-
 pub fn open_choice(
     cx: &mut App,
     dark: bool,
@@ -501,19 +544,9 @@ pub fn open_choice(
     items: Vec<ChoiceItem>,
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, title, 720., 520., {
-        let title = title.to_string();
-        let prompt = prompt.to_string();
-        move |_window, _cx| ListView {
-            title,
-            prompt,
-            items,
-            selected: 0,
-            tx,
-        }
+    dialog_parts::open_list(cx, dark, title, prompt, items, 0, |cx, index| {
+        then(cx, index.map_or(DialogResult::Cancel, DialogResult::Choice));
     });
-    wait_result(cx, rx, then);
 }
 
 pub fn open_yes_no(
@@ -523,13 +556,15 @@ pub fn open_yes_no(
     message: &str,
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
-    let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, title, 640., 140., {
-        let title = title.to_string();
-        let message = message.to_string();
-        move |_window, _cx| YesNoView { title, message, tx }
+    let buttons = dialog_parts::YES_NO;
+    dialog_parts::open_question(cx, dark, title, message, buttons, |cx, yes| {
+        let result = if yes {
+            DialogResult::Yes
+        } else {
+            DialogResult::No
+        };
+        then(cx, result);
     });
-    wait_result(cx, rx, then);
 }
 
 pub fn open_checks(
@@ -538,22 +573,37 @@ pub fn open_checks(
     title: &str,
     prompt: &str,
     items: Vec<CheckItem>,
-    presets: Vec<(String, Vec<String>)>,
+    then: impl FnOnce(&mut App, DialogResult) + 'static,
+) {
+    open_checks_with(cx, dark, title, prompt, items, ChecksExtra::default(), then);
+}
+
+pub fn open_checks_with(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    prompt: &str,
+    items: Vec<CheckItem>,
+    extra: ChecksExtra,
     then: impl FnOnce(&mut App, DialogResult) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
-    open_dialog(cx, dark, title, 820., 640., {
+    open_dialog(cx, dark, title, 1024., 640., {
         let title = title.to_string();
         let prompt = prompt.to_string();
-        move |_window, _cx| ChecksView {
+        move |focus| ChecksView {
             title,
             prompt,
             items,
-            presets,
+            extra,
+            scroll: UniformListScrollHandle::new(),
+            focus,
             tx,
         }
     });
-    wait_result(cx, rx, then);
+    wait_result(cx, rx, |cx, result| {
+        then(cx, result.unwrap_or(DialogResult::Cancel));
+    });
 }
 
 pub fn open_dual(
@@ -575,7 +625,7 @@ pub fn open_dual(
         let first_label = first_label.to_string();
         let second_title = second_title.to_string();
         let second_label = second_label.to_string();
-        move |_window, _cx| DualView {
+        move |focus| DualView {
             title,
             first_title,
             first_label,
@@ -583,117 +633,101 @@ pub fn open_dual(
             second_label,
             first,
             second,
+            focus,
             tx,
         }
     });
-    wait_result(cx, rx, then);
-}
-
-fn open_dialog<V: Render>(
-    cx: &mut App,
-    dark: bool,
-    title: &str,
-    width: f32,
-    height: f32,
-    build: impl FnOnce(&mut Window, &mut App) -> V + 'static,
-) {
-    let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
-    let window_title = format!("{title} - Harrix Swiss Knife");
-    let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title.clone()),
-        cx,
-        move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
-            Theme::change(
-                if dark {
-                    ThemeMode::Dark
-                } else {
-                    ThemeMode::Light
-                },
-                None,
-                cx,
-            );
-            crate::fonts::apply_ui_font(cx);
-            cx.new(|cx| build(window, cx))
-        },
-    );
-}
-
-fn wait_result(
-    cx: &mut App,
-    rx: std::sync::mpsc::Receiver<DialogResult>,
-    then: impl FnOnce(&mut App, DialogResult) + 'static,
-) {
-    cx.spawn(async move |cx| {
-        let received = cx
-            .background_executor()
-            .spawn(async move { rx.recv() })
-            .await;
-        let result = received.unwrap_or(DialogResult::Cancel);
-        let _ = cx.update(|cx| then(cx, result));
-    })
-    .detach();
+    wait_result(cx, rx, |cx, result| {
+        then(cx, result.unwrap_or(DialogResult::Cancel));
+    });
 }
 
 pub fn pick_folder(
     cx: &mut App,
     prompt: &str,
-    then: impl FnOnce(&mut App, Option<std::path::PathBuf>) + 'static,
+    then: impl FnOnce(&mut App, Option<PathBuf>) + 'static,
 ) {
-    let rx = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: Some(prompt.to_string().into()),
-    });
-    cx.spawn(async move |cx| {
-        let path = match rx.await {
-            Ok(Ok(Some(paths))) => paths.into_iter().next(),
-            _ => None,
-        };
-        let _ = cx.update(|cx| then(cx, path));
-    })
-    .detach();
+    let request = PathRequest {
+        title: prompt.to_string(),
+        pick_folder: true,
+        ..Default::default()
+    };
+    path_picker::ask_path(cx, request, then);
 }
 
-pub fn pick_files(
-    cx: &mut App,
-    prompt: &str,
-    then: impl FnOnce(&mut App, Vec<std::path::PathBuf>) + 'static,
-) {
-    let rx = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
+pub fn pick_files(cx: &mut App, prompt: &str, then: impl FnOnce(&mut App, Vec<PathBuf>) + 'static) {
+    let request = PathRequest {
+        title: prompt.to_string(),
         multiple: true,
-        prompt: Some(prompt.to_string().into()),
-    });
-    cx.spawn(async move |cx| {
-        let paths = match rx.await {
-            Ok(Ok(Some(paths))) => paths,
-            _ => Vec::new(),
-        };
-        let _ = cx.update(|cx| then(cx, paths));
-    })
-    .detach();
+        ..Default::default()
+    };
+    path_picker::ask_paths(cx, request, then);
 }
 
 pub fn pick_file(
     cx: &mut App,
     prompt: &str,
-    then: impl FnOnce(&mut App, Option<std::path::PathBuf>) + 'static,
+    then: impl FnOnce(&mut App, Option<PathBuf>) + 'static,
 ) {
-    let rx = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: false,
-        multiple: false,
-        prompt: Some(prompt.to_string().into()),
-    });
-    cx.spawn(async move |cx| {
-        let path = match rx.await {
-            Ok(Ok(Some(paths))) => paths.into_iter().next(),
-            _ => None,
-        };
-        let _ = cx.update(|cx| then(cx, path));
-    })
-    .detach();
+    let request = PathRequest {
+        title: prompt.to_string(),
+        ..Default::default()
+    };
+    path_picker::ask_path(cx, request, then);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_extensions, extension_rows, next_state, size_summary, CheckItem};
+
+    fn items() -> Vec<CheckItem> {
+        [
+            ("D:/a/one.py", true),
+            ("D:/a/two.PY", false),
+            ("D:/a/.env", true),
+            ("D:/a/note.md", false),
+        ]
+        .into_iter()
+        .map(|(label, checked)| CheckItem {
+            label: label.into(),
+            checked,
+            disabled: false,
+        })
+        .collect()
+    }
+
+    #[test]
+    fn extensions_are_grouped_by_count() {
+        let rows = extension_rows(&items());
+        let names: Vec<_> = rows
+            .iter()
+            .map(|row| (row.extension.as_str(), row.count, row.checked))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                (".py", 2, None),
+                ("", 1, Some(true)),
+                (".md", 1, Some(false))
+            ]
+        );
+    }
+
+    #[test]
+    fn mixed_extension_keeps_its_rows() {
+        let mut list = items();
+        let mut rows = extension_rows(&list);
+        rows[2].checked = Some(true);
+        apply_extensions(&mut list, &rows);
+        let checked: Vec<_> = list.iter().map(|item| item.checked).collect();
+        assert_eq!(checked, [true, false, true, true]);
+        assert_eq!(next_state(None), Some(true));
+    }
+
+    #[test]
+    fn summary_counts_checked_rows() {
+        let text = size_summary(&items(), &[1024, 1, 1024, 2048]);
+        assert!(text.starts_with("Selected: 2"), "{text}");
+        assert!(text.contains("Total available: 4"), "{text}");
+    }
 }

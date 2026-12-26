@@ -98,6 +98,15 @@ pub fn desktop_dir() -> Option<PathBuf> {
     }
 }
 
+/// Local time for a file or folder name: `2026-12-31_23-59-59`.
+pub fn local_stamp() -> String {
+    let now = unsafe { GetLocalTime() };
+    format!(
+        "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond
+    )
+}
+
 /// Local calendar date: year, month, day.
 pub fn local_date() -> (u16, u16, u16) {
     let now = unsafe { GetLocalTime() };

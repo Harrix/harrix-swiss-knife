@@ -152,6 +152,17 @@ pub fn set_progress(cx: &mut App, id: ToastId, done: u32, total: u32, detail: &s
     });
 }
 
+/// Replace the text of an open toast. Keep the number of lines, the window does not grow.
+pub fn set_message(cx: &mut App, id: ToastId, message: &str) {
+    let Some(view) = view_for(cx, id) else {
+        return;
+    };
+    let _ = view.update(cx, |view, cx| {
+        view.message = message.to_string();
+        cx.notify();
+    });
+}
+
 /// Start a cancellable countdown toast and return its cancel token.
 pub fn begin_countdown(cx: &mut App, message: &str) -> (Token, ToastId) {
     let cancel = Token::new();

@@ -8,105 +8,74 @@ use gpui_kit::*;
 use md5::{Digest, Md5};
 use serde_json::{json, Map, Value};
 
-use crate::dev::dialogs::{self, DialogResult};
-
 use super::{load_config, local_app_data, process_running, resolve_backup_dir, show_now};
 
+const TITLE: &str = "Sync Chrome and Yandex bookmarks";
 const ROOT_KEYS: [&str; 3] = ["bookmark_bar", "other", "synced"];
 const REPORT_LIMIT: usize = 40;
 const BULK_SOURCES: usize = 2;
 const BULK_URLS: usize = 5;
 
 pub fn run_action(cx: &mut App, root: PathBuf, dark: bool) {
-    cx.spawn(async move |cx| {
-        let result = cx
-            .background_executor()
-            .spawn(async move { build_plan(&root) })
-            .await;
-        let _ = cx.update(|cx| after_plan(cx, dark, result));
-    })
-    .detach();
+    crate::bg_jobs::run_bg(
+        cx,
+        dark,
+        TITLE,
+        move || build_plan(&root),
+        move |cx, result| after_plan(cx, dark, result),
+    );
 }
 
 fn after_plan(cx: &mut App, dark: bool, result: Result<SyncPlan, String>) {
     let plan = match result {
         Ok(plan) => plan,
         Err(err) => {
-            show_now(
-                cx,
-                dark,
-                "Sync Chrome and Yandex bookmarks",
-                format!("❌ {err}"),
-            );
+            show_now(cx, dark, TITLE, format!("❌ {err}"));
             return;
         }
     };
     let report = format_report(&plan, false);
     if !plan.has_writes() {
         let _ = persist_snapshot(&plan);
-        show_now(cx, dark, "Sync Chrome and Yandex bookmarks", report);
+        show_now(cx, dark, TITLE, report);
         return;
     }
-    crate::text_result::show_text(cx, dark, "Sync Chrome and Yandex bookmarks", &report);
-    let plan_for_apply = plan.clone();
-    dialogs::open_yes_no(
-        cx,
-        dark,
-        "Sync Chrome and Yandex bookmarks",
-        "Apply bookmark writes to both browsers? Cancel closes without writing.",
-        move |cx, result| {
-            if !matches!(result, DialogResult::Yes) {
-                return;
-            }
-            wait_browsers_then_apply(cx, dark, plan_for_apply.clone());
-        },
-    );
+    crate::text_result::show_apply_report(cx, dark, TITLE, &report, None, move |cx| {
+        wait_browsers_then_apply(cx, dark, plan);
+    });
 }
 
 fn wait_browsers_then_apply(cx: &mut App, dark: bool, plan: SyncPlan) {
     let running = running_browsers();
     if running.is_empty() {
-        apply_and_show(cx, dark, plan);
+        crate::bg_jobs::show_result_bg(cx, dark, TITLE, move || apply_and_report(plan));
         return;
     }
-    let names = running.join(", ");
-    dialogs::open_yes_no(
+    let message = format!(
+        "Close {}, then click OK to continue sync.\n\nCancel aborts without writing.",
+        running.join(", ")
+    );
+    let buttons = crate::dialog_parts::OK_CANCEL;
+    crate::dialog_parts::open_question(
         cx,
         dark,
         "Close browsers",
-        &format!(
-            "Close {names}, then click OK to continue sync.\n\nCancel aborts without writing."
-        ),
-        move |cx, result| {
-            if matches!(result, DialogResult::Yes) {
+        &message,
+        buttons,
+        move |cx, ok| {
+            if ok {
                 wait_browsers_then_apply(cx, dark, plan);
             }
         },
     );
 }
 
-fn apply_and_show(cx: &mut App, dark: bool, mut plan: SyncPlan) {
+fn apply_and_report(mut plan: SyncPlan) -> (String, Option<PathBuf>) {
     match apply_plan(&mut plan) {
-        Ok(_) => crate::text_result::show_result(
-            cx,
-            dark,
-            "Sync Chrome and Yandex bookmarks",
-            &format_report(&plan, true),
-            plan.backup_path.as_ref().and_then(|path| {
-                path.parent()
-                    .map(Path::to_path_buf)
-                    .or_else(|| Some(path.clone()))
-            }),
-        ),
-        Err(err) => show_now(
-            cx,
-            dark,
-            "Sync Chrome and Yandex bookmarks",
-            format!("❌ {err}"),
-        ),
+        Ok(_) => (format_report(&plan, true), plan.backup_path),
+        Err(err) => (format!("❌ {err}"), None),
     }
 }
-
 #[derive(Clone)]
 struct BookmarkEntry {
     url: String,
@@ -147,6 +116,7 @@ struct SnapshotState {
 
 #[derive(Clone)]
 struct SyncPlan {
+    root: PathBuf,
     chrome_path: PathBuf,
     yandex_path: PathBuf,
     snapshot_file: PathBuf,
@@ -283,8 +253,8 @@ fn build_plan(root: &Path) -> Result<SyncPlan, String> {
         &reorder_in_chrome,
         &reorder_in_yandex,
     );
-    let _ = root;
     Ok(SyncPlan {
+        root: root.to_path_buf(),
         chrome_path: chrome,
         yandex_path: yandex,
         snapshot_file: snap,
@@ -1738,11 +1708,10 @@ fn chrono_like_now() -> String {
 }
 
 fn create_backup(plan: &SyncPlan) -> Result<PathBuf, String> {
-    let root = resolve_backup_dir(
-        &harrix_rslib::dev::get_project_root(),
-        &load_config(&harrix_rslib::dev::get_project_root()),
-    );
-    let dest = root.join("browser_bookmarks").join(local_stamp());
+    let backups = resolve_backup_dir(&plan.root, &load_config(&plan.root));
+    let dest = backups
+        .join("browser_bookmarks")
+        .join(hsk_win::save_dialog::local_stamp());
     std::fs::create_dir_all(&dest).map_err(|err| err.to_string())?;
     copy_side(&plan.chrome_path, &dest.join("chrome"))?;
     copy_side(&plan.yandex_path, &dest.join("yandex"))?;
@@ -1759,20 +1728,6 @@ fn copy_side(source: &Path, dest_dir: &Path) -> Result<(), String> {
         std::fs::copy(&sibling, dest_dir.join("Bookmarks.bak")).map_err(|err| err.to_string())?;
     }
     Ok(())
-}
-
-fn local_stamp() -> String {
-    let output = std::process::Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-Command",
-            "Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'",
-        ])
-        .output();
-    match output {
-        Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
-        Err(_) => "backup".into(),
-    }
 }
 
 fn chrome_path() -> PathBuf {

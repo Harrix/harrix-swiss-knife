@@ -1,20 +1,17 @@
 //! Folder and clipboard File operations that call `harrix-rslib`.
 
-use std::collections::HashMap;
-use std::path::Path;
-use std::process::Command;
-
-use gpui_kit::*;
 use serde_json::Value;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
-use super::{cfg_list, load_config, show_now};
+use super::{cfg_list, hidden_command, load_config};
 
 pub fn close_adobe() -> String {
     if !cfg!(windows) {
         return "❌ Windows only.".into();
     }
     let script = "Get-CimInstance Win32_Process | Where-Object { ($_.ExecutablePath -and ($_.ExecutablePath -match '(?i)[/\\\\]Adobe[/\\\\]')) -or ($_.Name -match '(?i)^Adobe') -or ($_.Name -match '(?i)Creative Cloud') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Output ('Stopped PID ' + $_.ProcessId + ' (' + $_.Name + ')') }";
-    match Command::new("powershell")
+    match hidden_command("powershell")
         .args([
             "-NoProfile",
             "-ExecutionPolicy",
@@ -65,21 +62,40 @@ pub fn lock_disks(root: &Path) -> String {
 }
 
 pub fn check_featured(folder: &Path) -> String {
-    match harrix_rslib::file::check_featured_image(folder) {
-        Ok((_, text)) => text,
-        Err(err) => format!("❌ {err}"),
+    featured_report(folder).unwrap_or_else(|err| format!("❌ {}: {err}", folder.display()))
+}
+
+/// Child folders of `folder` without a `featured-image.*` file. Files next to them are ignored.
+fn featured_report(folder: &Path) -> std::io::Result<String> {
+    let mut lines = Vec::new();
+    for child in std::fs::read_dir(folder)? {
+        let child = child?.path();
+        if !child.is_dir() {
+            continue;
+        }
+        let has_image = std::fs::read_dir(&child)?.flatten().any(|entry| {
+            entry.path().is_file()
+                && entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("featured-image")
+        });
+        if !has_image {
+            lines.push(format!("❌ {} without featured-image", child.display()));
+        }
     }
+    if lines.is_empty() {
+        lines.push(format!("✅ All correct in {}", folder.display()));
+    }
+    Ok(lines.join("\n"))
 }
 
 pub fn check_featured_in_folders(root: &Path) -> String {
-    let mut lines = Vec::new();
-    for path in cfg_list(root, "paths_with_featured_image") {
-        match harrix_rslib::file::check_featured_image(&path) {
-            Ok((_, text)) => lines.push(text),
-            Err(err) => lines.push(format!("❌ {path}: {err}")),
-        }
-    }
-    lines.join("\n")
+    cfg_list(root, "paths_with_featured_image")
+        .iter()
+        .map(|path| check_featured(Path::new(path)))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub fn extract_zips(folder: &Path) -> String {
@@ -118,11 +134,11 @@ pub fn list_current_folder(folder: &Path) -> String {
     items.sort_by(|left, right| {
         (!left.is_dir()).cmp(&(!right.is_dir())).then_with(|| {
             left.file_name()
-                .map(|name| name.to_string_lossy().to_ascii_lowercase())
+                .map(|name| name.to_string_lossy().to_lowercase())
                 .cmp(
                     &right
                         .file_name()
-                        .map(|name| name.to_string_lossy().to_ascii_lowercase()),
+                        .map(|name| name.to_string_lossy().to_lowercase()),
                 )
         })
     });
@@ -189,6 +205,32 @@ pub fn rename_books(folder: &Path, fb2: bool, epub: bool, pdf: bool) -> String {
     lines.join("\n")
 }
 
+pub fn remove_empty_folders(folder: &Path) -> String {
+    format!(
+        "🔵 Starting empty folder cleanup for path: {}\n{}",
+        folder.display(),
+        harrix_rslib::file::remove_empty_folders(folder, None, true)
+    )
+}
+
+pub fn rename_dates(folder: &Path) -> String {
+    format!(
+        "🔵 Starting date rename for path: {}\n{}",
+        folder.display(),
+        harrix_rslib::file::rename_files_date_dd_mm_yyyy_to_yyyy_mm_dd(folder)
+    )
+}
+
+pub fn rename_by_mapping(folder: &Path, mapping: &HashMap<String, String>) -> String {
+    let count = mapping.len();
+    format!(
+        "✅ Parsed {count} file mappings\n🔵 Starting file renaming for path: {}\n\
+🔵 Renaming {count} file mappings\n{}",
+        folder.display(),
+        harrix_rslib::file::rename_files_by_mapping(folder, mapping)
+    )
+}
+
 pub fn rename_largest(folder: &Path) -> String {
     match harrix_rslib::file::rename_largest_images_to_featured(folder) {
         Ok(text) => text,
@@ -226,8 +268,10 @@ pub fn parse_mapping(text: &str) -> Result<HashMap<String, String>, String> {
     Ok(mapping)
 }
 
-pub fn find_git_repos(root: &Path) -> Vec<std::path::PathBuf> {
+/// `root` itself if it is a repository, else its immediate child repositories.
+pub fn find_git_repos(root: &Path) -> Vec<PathBuf> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root = crate::icons_catalog::plain_path(&root);
     if !root.is_dir() {
         return Vec::new();
     }
@@ -240,8 +284,8 @@ pub fn find_git_repos(root: &Path) -> Vec<std::path::PathBuf> {
     };
     children.sort_by(|left, right| {
         file_name(left)
-            .to_ascii_lowercase()
-            .cmp(&file_name(right).to_ascii_lowercase())
+            .to_lowercase()
+            .cmp(&file_name(right).to_lowercase())
     });
     children
         .into_iter()
@@ -249,18 +293,17 @@ pub fn find_git_repos(root: &Path) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-pub fn discard_git(folder: &Path) -> String {
-    let repos = find_git_repos(folder);
-    if repos.is_empty() {
-        return format!("❌ No git repositories found in {}", folder.display());
-    }
+pub fn discard_git(folder: &Path, repos: &[PathBuf]) -> String {
     let mut lines = vec![format!(
         "🔵 Found {} git repository(ies) under {} (discard)",
         repos.len(),
         folder.display()
     )];
     for repo in repos {
-        discard_one_repo(&repo, &mut lines);
+        if crate::job_cancel::cancelled() {
+            break;
+        }
+        discard_one_repo(repo, &mut lines);
     }
     lines.join("\n")
 }
@@ -303,7 +346,7 @@ fn git_stdout(cwd: &Path, args: &[&str]) -> String {
 }
 
 fn git_run(cwd: &Path, args: &[&str]) -> std::process::Output {
-    Command::new("git")
+    hidden_command("git")
         .args(args)
         .current_dir(cwd)
         .output()
@@ -323,86 +366,51 @@ fn git_err(out: &std::process::Output) -> String {
     }
 }
 
-pub fn flip_slashes_action(cx: &mut App, dark: bool) {
-    let initial = clipboard_text(cx);
-    crate::text_result::prompt_text(cx, dark, "Flip slashes", &initial, move |cx, text| {
-        let converted = flip_slashes(&text);
-        show_now(cx, dark, "Flip slashes", converted);
-    });
-}
-
-pub fn flip_slashes(text: &str) -> String {
-    let mut protected = Vec::new();
-    let mut converted = String::new();
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        if chars.get(i) == Some(&'\\')
-            && chars.get(i + 1) == Some(&'\\')
-            && chars.get(i + 2) == Some(&':')
-        {
-            protected.push("\\\\:".to_string());
-            converted.push_str(&format!("\u{e000}{}\u{e000}", protected.len() - 1));
-            i += 3;
-            continue;
-        }
-        if let Some(scheme) = protocol_at(&chars, i) {
-            protected.push(scheme.clone());
-            converted.push_str(&format!("\u{e000}{}\u{e000}", protected.len() - 1));
-            i += scheme.chars().count();
-            continue;
-        }
-        converted.push(chars[i]);
-        i += 1;
-    }
-    converted = converted.replace("\\\\", "\u{e001}");
-    converted = converted
-        .replace('/', "\u{e002}")
-        .replace('\\', "/")
-        .replace('\u{e002}', "\\");
-    converted = converted.replace('\u{e001}', "\\");
-    for (index, original) in protected.iter().enumerate() {
-        converted = converted.replace(&format!("\u{e000}{index}\u{e000}"), original);
-    }
-    converted
-}
-
-fn protocol_at(chars: &[char], start: usize) -> Option<String> {
-    if !chars.get(start)?.is_ascii_alphabetic() {
-        return None;
-    }
-    let mut i = start + 1;
-    while i < chars.len()
-        && (chars[i].is_ascii_alphanumeric() || matches!(chars[i], '+' | '.' | '-'))
-    {
-        i += 1;
-    }
-    if chars.get(i) != Some(&':') {
-        return None;
-    }
-    if chars.get(i + 1) == Some(&'/') && chars.get(i + 2) == Some(&'/') {
-        return Some(chars[start..i + 3].iter().collect());
-    }
-    if chars.get(i + 1) == Some(&'\\') && chars.get(i + 2) == Some(&'\\') {
-        return Some(chars[start..i + 3].iter().collect());
-    }
-    None
-}
-
-fn clipboard_text(cx: &App) -> String {
-    let Some(item) = cx.read_from_clipboard() else {
-        return String::new();
-    };
-    for entry in item.entries() {
-        if let gpui_kit::ClipboardEntry::String(text) = entry {
-            return text.text().to_string();
-        }
-    }
-    String::new()
-}
-
 fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{check_featured, list_current_folder, parse_mapping};
+
+    #[test]
+    fn featured_check_ignores_files_next_to_folders() {
+        let root = std::env::temp_dir().join(format!("hsk-featured-{}", std::process::id()));
+        for name in ["good", "bad"] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+        }
+        std::fs::write(root.join("note.txt"), "x").unwrap();
+        std::fs::write(root.join("good").join("featured-image.jpg"), "x").unwrap();
+        let text = check_featured(&root);
+        let missing = check_featured(&root.join("nothing"));
+        let _ = std::fs::remove_dir_all(&root);
+        let bad = root.join("bad").display().to_string();
+        assert_eq!(text, format!("❌ {bad} without featured-image"));
+        assert!(missing.starts_with('❌'));
+    }
+
+    #[test]
+    fn mapping_needs_a_tab_and_both_names() {
+        let mapping = parse_mapping("a.txt\tb.txt\n\n c.txt\td.txt ").unwrap();
+        assert_eq!(mapping.len(), 2);
+        assert_eq!(mapping["c.txt"], "d.txt");
+        assert!(parse_mapping("a.txt b.txt").unwrap_err().contains("line 1"));
+        assert!(parse_mapping(" \n").unwrap_err().contains("No valid"));
+    }
+
+    #[test]
+    fn folders_go_first_and_case_is_ignored() {
+        let root = std::env::temp_dir().join(format!("hsk-list-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("zeta")).unwrap();
+        for name in ["Яма.txt", "арка.txt", "b.txt", "A.txt"] {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let text = list_current_folder(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        let names: Vec<_> = text.lines().skip(2).collect();
+        assert_eq!(names, ["zeta/", "A.txt", "b.txt", "арка.txt", "Яма.txt"]);
+    }
 }

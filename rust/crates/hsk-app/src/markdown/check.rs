@@ -138,7 +138,6 @@ pub fn prompt_rules(cx: &mut App, dark: bool, folder: PathBuf) {
         "Select Rules for Markdown Check",
         "Choose which rules to check:",
         items,
-        Vec::new(),
         move |cx, result| {
             let DialogResult::Checks(flags) = result else {
                 return;

@@ -3,180 +3,119 @@
 mod bookmarks;
 mod cleanup;
 mod combine;
+mod flip;
 mod git_msg;
 mod musicbee;
 mod ops;
 mod pdf;
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use gpui_kit::*;
 use serde_json::Value;
 
-use crate::dev::dialogs::{self, CheckItem, ChoiceItem, DialogResult};
+use crate::dev::dialogs::{self, CheckItem, DialogResult};
+use crate::dialog_parts;
+use crate::path_picker;
 
 /// Run one File operations catalog action. Returns `false` when `action_id` is not File.
 pub fn run(cx: &mut App, action_id: &str) -> bool {
     let Some(globals) = cx.try_global::<crate::AppGlobals>() else {
         return false;
     };
-    let root = harrix_rslib::dev::get_project_root_from(globals.project_root());
+    let root = crate::icons_catalog::plain_path(&harrix_rslib::dev::get_project_root_from(
+        globals.project_root(),
+    ));
     let dark = globals.dark();
     match action_id {
         "OnAllFilesToParentFolder" => {
-            pick_folder(cx, dark, "Select folder", move |cx, folder| {
-                show_bg(cx, dark, "Move and flatten files in …", move || {
-                    harrix_rslib::file::all_to_parent_folder(&folder)
-                });
+            folder_job(cx, dark, &root, "Move and flatten files in …", |folder| {
+                harrix_rslib::file::all_to_parent_folder(folder)
             });
-            true
         }
-        "OnCloseAllAdobe" => {
-            show_bg(cx, dark, "Close all Adobe apps", ops::close_adobe);
-            true
-        }
+        "OnCloseAllAdobe" => show_bg(cx, dark, "Close all Adobe apps", ops::close_adobe),
         "OnLockDisks" => {
-            show_bg(cx, dark, "Lock disks (BitLocker)", {
-                let root = root.clone();
-                move || ops::lock_disks(&root)
+            show_bg(cx, dark, "Lock disks (BitLocker)", move || {
+                ops::lock_disks(&root)
             });
-            true
         }
         "OnCheckFeaturedImage" => {
-            pick_folder(cx, dark, "Select folder", move |cx, folder| {
-                show_now(
-                    cx,
-                    dark,
-                    "Check featured_image in …",
-                    ops::check_featured(&folder),
-                );
-            });
-            true
+            folder_job(
+                cx,
+                dark,
+                &root,
+                "Check featured_image in …",
+                ops::check_featured,
+            );
         }
         "OnCheckFeaturedImageInFolders" => {
-            show_bg(cx, dark, "Check featured_image in all folders", {
-                let root = root.clone();
-                move || ops::check_featured_in_folders(&root)
+            show_bg(cx, dark, "Check featured_image in all folders", move || {
+                ops::check_featured_in_folders(&root)
             });
-            true
         }
-        "OnCheckMusicBeePlaylists" => {
-            musicbee::run_action(cx, root, dark);
-            true
-        }
-        "OnSyncChromeYandexBookmarks" => {
-            bookmarks::run_action(cx, root, dark);
-            true
-        }
-        "OnCleanTemporary" => {
-            cleanup::run_action(cx, root, dark);
-            true
-        }
+        "OnCheckMusicBeePlaylists" => musicbee::run_action(cx, root, dark),
+        "OnSyncChromeYandexBookmarks" => bookmarks::run_action(cx, root, dark),
+        "OnCleanTemporary" => cleanup::run_action(cx, root, dark),
         "OnExtractZipArchives" => {
-            pick_folder(
-                cx,
-                dark,
-                "Select folder with ZIP archives",
-                move |cx, folder| {
-                    show_bg(cx, dark, "Extract ZIP archives in …", move || {
-                        ops::extract_zips(&folder)
-                    });
-                },
-            );
-            true
-        }
-        "OnCombineForAI" => {
-            combine::run_action(cx, root, dark);
-            true
-        }
-        "OnFlipSlashes" => {
-            ops::flip_slashes_action(cx, dark);
-            true
-        }
-        "OnDiscardGitChanges" => {
-            pick_listed_folder(
-                cx,
-                dark,
-                cfg_list(&root, "paths_notes"),
-                move |cx, folder| {
-                    confirm_discard(cx, dark, folder);
-                },
-            );
-            true
-        }
-        "OnListFilesSimple" => {
-            pick_folder(cx, dark, "Select folder", move |cx, folder| {
-                show_bg(cx, dark, "List files in …", move || {
-                    ops::list_files(&folder, false)
+            let start = start_folder(&root, "path_3d");
+            let prompt = "Select folder with ZIP archives";
+            path_picker::pick_folder(cx, prompt, start, move |cx, folder| {
+                show_bg(cx, dark, "Extract ZIP archives in …", move || {
+                    ops::extract_zips(&folder)
                 });
             });
-            true
+        }
+        "OnCombineForAI" => combine::run_action(cx, root, dark),
+        "OnFlipSlashes" => flip::run_action(cx, dark),
+        "OnDiscardGitChanges" => {
+            let folders = cfg_list(&root, "paths_notes");
+            let start = start_folder(&root, "path_notes");
+            pick_listed_folder(cx, dark, folders, start, move |cx, folder| {
+                find_repos_to_discard(cx, dark, folder);
+            });
+        }
+        "OnListFilesSimple" => {
+            folder_job(cx, dark, &root, "List files in …", |folder| {
+                ops::list_files(folder, false)
+            });
         }
         "OnListFilesSimpleIgnoreHiddenFolders" => {
-            pick_folder(cx, dark, "Select folder", move |cx, folder| {
-                show_bg(
-                    cx,
-                    dark,
-                    "List files in … (ignore hidden folders)",
-                    move || ops::list_files(&folder, true),
-                );
+            let title = "List files in … (ignore hidden folders)";
+            folder_job(cx, dark, &root, title, |folder| {
+                ops::list_files(folder, true)
             });
-            true
         }
         "OnListFilesCurrentFolder" => {
-            pick_folder(cx, dark, "Select folder", move |cx, folder| {
-                show_now(
-                    cx,
-                    dark,
-                    "List files in … (only current folder)",
-                    ops::list_current_folder(&folder),
-                );
-            });
-            true
+            let title = "List files in … (only current folder)";
+            folder_job(cx, dark, &root, title, ops::list_current_folder);
         }
         "OnRemoveEmptyFolders" => {
-            pick_folder(
-                cx,
-                dark,
-                "Select folder to clean empty folders",
-                move |cx, folder| {
-                    show_bg(cx, dark, "Remove empty folders in …", move || {
-                        harrix_rslib::file::remove_empty_folders(&folder, None, true)
-                    });
-                },
-            );
-            true
+            let start = start_folder(&root, "path_3d");
+            let prompt = "Select folder to clean empty folders";
+            path_picker::pick_folder(cx, prompt, start, move |cx, folder| {
+                show_bg(cx, dark, "Remove empty folders in …", move || {
+                    ops::remove_empty_folders(&folder)
+                });
+            });
         }
         "OnRenameDateInFilenames" => {
-            preview_then(
+            const TITLE: &str = "Rename date in filenames DD.MM.YYYY → YYYY.MM.DD in …";
+            crate::text_result::show_instructions(
                 cx,
                 dark,
-                "Rename date in filenames DD.MM.YYYY → YYYY.MM.DD in …",
+                TITLE,
                 "Recursively renames files whose names contain a valid date in DD.MM.YYYY format.\n\
 Files without such a date or already using YYYY.MM.DD are left unchanged.\n\
 Skips rename when the target filename already exists.\n\n\
 Example:\n\n\
   CamScanner 31.07.2025 21.23_485.jpg\n\
 → CamScanner 2025.07.31 21.23_485.jpg",
-                move |cx| {
-                    pick_folder(cx, dark, "Select folder", move |cx, folder| {
-                        show_bg(
-                            cx,
-                            dark,
-                            "Rename date in filenames DD.MM.YYYY → YYYY.MM.DD in …",
-                            move || {
-                                harrix_rslib::file::rename_files_date_dd_mm_yyyy_to_yyyy_mm_dd(
-                                    &folder,
-                                )
-                            },
-                        );
-                    });
-                },
+                move |cx| folder_job(cx, dark, &root, TITLE, ops::rename_dates),
             );
-            true
         }
         "OnRenameFb2EpubPdfFiles" => {
-            preview_then(
+            crate::text_result::show_instructions(
                 cx,
                 dark,
                 "Rename FB2, Epub, PDF files in …",
@@ -188,20 +127,16 @@ Example:\n\n\
   war_and_peace.fb2\n\
 → Tolstoy Leo - War and Peace - 1869.fb2",
                 move |cx| {
-                    pick_folder(
-                        cx,
-                        dark,
-                        "Select folder with FB2, Epub, PDF files",
-                        move |cx, folder| {
-                            choose_book_ops(cx, dark, folder);
-                        },
-                    );
+                    let start = start_folder(&root, "path_books");
+                    let prompt = "Select folder with FB2, Epub, PDF files";
+                    path_picker::pick_folder(cx, prompt, start, move |cx, folder| {
+                        choose_book_ops(cx, dark, folder);
+                    });
                 },
             );
-            true
         }
         "OnRenameFilesByMapping" => {
-            preview_then(
+            crate::text_result::show_instructions(
                 cx,
                 dark,
                 "Rename files by mapping in …",
@@ -213,170 +148,113 @@ Example:\n\n\
   old_file.txt → new_file.txt\n\
   config.json → settings.json",
                 move |cx| {
-                    pick_folder(
-                        cx,
-                        dark,
-                        "Select folder to rename files",
-                        move |cx, folder| {
-                            crate::text_result::prompt_text(
-                                cx,
-                                dark,
-                                "File Rename Mapping",
-                                "old_file.txt\tnew_file.txt\nconfig.json\tsettings.json",
-                                move |cx, text| match ops::parse_mapping(&text) {
-                                    Ok(mapping) => {
-                                        show_bg(
-                                            cx,
-                                            dark,
-                                            "Rename files by mapping in …",
-                                            move || {
-                                                harrix_rslib::file::rename_files_by_mapping(
-                                                    &folder, &mapping,
-                                                )
-                                            },
-                                        );
-                                    }
-                                    Err(err) => {
-                                        show_now(cx, dark, "Rename files by mapping in …", err)
-                                    }
-                                },
-                            );
-                        },
-                    );
+                    let start = start_folder(&root, "path_3d");
+                    let prompt = "Select folder to rename files";
+                    path_picker::pick_folder(cx, prompt, start, move |cx, folder| {
+                        ask_mapping(cx, dark, folder);
+                    });
                 },
             );
-            true
         }
-        "OnShrinkPdfBottomMargin" => {
-            pdf::run_action(cx, dark);
-            true
-        }
-        "OnGitCommitMessage" => {
-            git_msg::run_action(cx, root, dark);
-            true
-        }
-        "OnNameGitCommitWithAI" => {
-            git_msg::name_with_ai(cx, root, dark);
-            true
-        }
+        "OnShrinkPdfBottomMargin" => pdf::run_action(cx, &root, dark),
+        "OnGitCommitMessage" => git_msg::run_action(cx, root, dark),
+        "OnNameGitCommitWithAI" => git_msg::name_with_ai(cx, root, dark),
         "OnRenameLargestImagesToFeaturedImage" => {
-            preview_then(
+            const TITLE: &str = "Rename largest images to featured_image in …";
+            crate::text_result::show_instructions(
                 cx,
                 dark,
-                "Rename largest images to featured_image in …",
+                TITLE,
                 "In each subfolder, finds the largest image file and renames it to featured_image,\n\
 preserving the original extension. The main selected folder itself is not processed.\n\
 Existing featured_image files are not overwritten.\n\n\
 Example:\n\n\
   photos/vacation/IMG_1234.jpg  (largest in folder)\n\
 → photos/vacation/featured_image.jpg",
-                move |cx| {
-                    pick_folder(cx, dark, "Select folder", move |cx, folder| {
-                        show_now(
-                            cx,
-                            dark,
-                            "Rename largest images to featured_image in …",
-                            ops::rename_largest(&folder),
-                        );
-                    });
-                },
+                move |cx| folder_job(cx, dark, &root, TITLE, ops::rename_largest),
             );
-            true
         }
         "OnTreeViewFolder" => {
-            pick_folder(cx, dark, "Select folder", move |cx, folder| {
-                show_bg(cx, dark, "Tree view in …", move || {
-                    harrix_rslib::file::tree_view_folder(&folder, false)
-                });
+            folder_job(cx, dark, &root, "Tree view in …", |folder| {
+                harrix_rslib::file::tree_view_folder(folder, false)
             });
-            true
         }
         "OnTreeViewFolderIgnoreHiddenFolders" => {
-            pick_folder(cx, dark, "Select folder", move |cx, folder| {
-                show_bg(
-                    cx,
-                    dark,
-                    "Tree view in … (ignore hidden folders)",
-                    move || harrix_rslib::file::tree_view_folder(&folder, true),
-                );
+            let title = "Tree view in … (ignore hidden folders)";
+            folder_job(cx, dark, &root, title, |folder| {
+                harrix_rslib::file::tree_view_folder(folder, true)
             });
-            true
         }
-        _ => false,
+        _ => return false,
     }
+    true
 }
 
-fn confirm_discard(cx: &mut App, dark: bool, folder: PathBuf) {
-    let repos = ops::find_git_repos(&folder);
-    if repos.is_empty() {
-        show_now(
-            cx,
-            dark,
-            "Discard uncommitted Git changes in …",
-            format!("❌ No git repositories found in {}", folder.display()),
-        );
-        return;
-    }
-    let repo_list = repos
-        .iter()
-        .map(|repo| format!("  • {}", repo.display()))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let message = format!(
-        "This will permanently discard uncommitted changes in {} repository(ies):\n\n{repo_list}\n\n\
+/// Ask for a folder that opens in `path_3d`, run `job` on it, and show its text.
+fn folder_job(
+    cx: &mut App,
+    dark: bool,
+    root: &Path,
+    title: &'static str,
+    job: impl FnOnce(&Path) -> String + Send + 'static,
+) {
+    let start = start_folder(root, "path_3d");
+    path_picker::pick_folder(cx, "Select folder", start, move |cx, folder| {
+        show_bg(cx, dark, title, move || job(&folder));
+    });
+}
+
+fn find_repos_to_discard(cx: &mut App, dark: bool, folder: PathBuf) {
+    const TITLE: &str = "Discard uncommitted Git changes in …";
+    let search = {
+        let folder = folder.clone();
+        move || ops::find_git_repos(&folder)
+    };
+    crate::bg_jobs::run_bg(cx, dark, TITLE, search, move |cx, repos| {
+        if repos.is_empty() {
+            let text = format!("❌ No git repositories found in {}", folder.display());
+            show_now(cx, dark, TITLE, text);
+            return;
+        }
+        let repo_list = repos
+            .iter()
+            .map(|repo| format!("  • {}", repo.display()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let message = format!(
+            "This will permanently discard uncommitted changes in {} repository(ies):\n\n{repo_list}\n\n\
 Runs `git reset --hard HEAD` and `git clean -fd` in each.\n\nContinue?",
-        repos.len()
-    );
-    dialogs::open_yes_no(
-        cx,
-        dark,
-        "Discard uncommitted Git changes in …",
-        &message,
-        move |cx, result| {
-            if matches!(result, DialogResult::Yes) {
-                show_bg(
-                    cx,
-                    dark,
-                    "Discard uncommitted Git changes in …",
-                    move || ops::discard_git(&folder),
-                );
+            repos.len()
+        );
+        let buttons = dialog_parts::YES_NO;
+        dialog_parts::open_question(cx, dark, TITLE, &message, buttons, move |cx, yes| {
+            if yes {
+                // Only the repositories named in the question are touched.
+                show_bg(cx, dark, TITLE, move || ops::discard_git(&folder, &repos));
             }
-        },
-    );
+        });
+    });
 }
 
 fn choose_book_ops(cx: &mut App, dark: bool, folder: PathBuf) {
-    let items = vec![
-        CheckItem {
-            label: "📖 Rename FB2 files by metadata".into(),
+    let items = ["FB2", "Epub", "PDF"]
+        .map(|kind| CheckItem {
+            label: format!("📖 Rename {kind} files by metadata"),
             checked: true,
             disabled: false,
-        },
-        CheckItem {
-            label: "📖 Rename Epub files by metadata".into(),
-            checked: true,
-            disabled: false,
-        },
-        CheckItem {
-            label: "📖 Rename PDF files by metadata".into(),
-            checked: true,
-            disabled: false,
-        },
-    ];
+        })
+        .to_vec();
     dialogs::open_checks(
         cx,
         dark,
         "Select Operations",
         "Choose which operations to perform:",
         items,
-        Vec::new(),
         move |cx, result| {
             let DialogResult::Checks(flags) = result else {
                 return;
             };
-            let fb2 = flags.first().copied().unwrap_or(false);
-            let epub = flags.get(1).copied().unwrap_or(false);
-            let pdf = flags.get(2).copied().unwrap_or(false);
+            let [fb2, epub, pdf] = [0, 1, 2].map(|index| flags.get(index) == Some(&true));
             if !fb2 && !epub && !pdf {
                 return;
             }
@@ -387,68 +265,71 @@ fn choose_book_ops(cx: &mut App, dark: bool, folder: PathBuf) {
     );
 }
 
-fn preview_then(
-    cx: &mut App,
-    dark: bool,
-    title: &str,
-    text: &str,
-    then: impl FnOnce(&mut App) + 'static,
-) {
-    let title = title.to_string();
-    let text = text.to_string();
-    crate::text_result::prompt_text(cx, dark, &title, &text, move |cx, _| then(cx));
-}
-
-fn pick_listed_folder(
-    cx: &mut App,
-    dark: bool,
-    folders: Vec<String>,
-    then: impl FnOnce(&mut App, PathBuf) + 'static,
-) {
-    let mut items = vec![ChoiceItem {
-        label: "📁 Select folder …".into(),
-        description: String::new(),
-    }];
-    items.extend(folders.iter().map(|folder| ChoiceItem {
-        label: format!("📁 {folder}"),
-        description: String::new(),
-    }));
-    dialogs::open_choice(
+fn ask_mapping(cx: &mut App, dark: bool, folder: PathBuf) {
+    crate::text_result::prompt_labeled(
         cx,
         dark,
-        "📁 Select folder …",
-        "Folders",
-        items,
-        move |cx, result| {
-            let DialogResult::Choice(index) = result else {
-                return;
-            };
-            if index == 0 {
-                dialogs::pick_folder(cx, "Select folder", move |cx, path| {
-                    if let Some(path) = path {
-                        then(cx, path);
-                    }
-                });
-                return;
-            }
-            if let Some(folder) = folders.get(index - 1) {
-                then(cx, PathBuf::from(folder));
+        "File Rename Mapping",
+        "Enter file rename mapping (one per line):\nold_filename.ext<TAB>new_filename.ext",
+        "old_file.txt\tnew_file.txt\nconfig.json\tsettings.json",
+        move |cx, text| {
+            let title = "Rename files by mapping in …";
+            match ops::parse_mapping(&text) {
+                Ok(mapping) => show_bg(cx, dark, title, move || {
+                    ops::rename_by_mapping(&folder, &mapping)
+                }),
+                Err(err) => show_now(cx, dark, title, err),
             }
         },
     );
 }
 
-pub(crate) fn pick_folder(
+/// Choose a folder from the config list, or any other one that starts in `start`.
+fn pick_listed_folder(
     cx: &mut App,
-    _dark: bool,
-    prompt: &str,
+    dark: bool,
+    folders: Vec<String>,
+    start: PathBuf,
     then: impl FnOnce(&mut App, PathBuf) + 'static,
 ) {
-    dialogs::pick_folder(cx, prompt, move |cx, path| {
-        if let Some(path) = path {
-            then(cx, path);
-        }
-    });
+    dialog_parts::open_list(
+        cx,
+        dark,
+        dialog_parts::SELECT_FOLDER,
+        "Folders",
+        dialog_parts::folder_choices(&folders),
+        0,
+        move |cx, index| match index {
+            None => {}
+            Some(0) => path_picker::pick_folder(cx, "Select folder", start, then),
+            Some(index) => {
+                if let Some(folder) = folders.get(index - 1) {
+                    then(cx, crate::icons_catalog::plain_path(Path::new(folder)));
+                }
+            }
+        },
+    );
+}
+
+/// Folder from `config.json` where a picker opens.
+fn start_folder(root: &Path, key: &str) -> PathBuf {
+    load_config(root)
+        .get(key)
+        .and_then(Value::as_str)
+        .map(|path| crate::icons_catalog::plain_path(Path::new(path)))
+        .unwrap_or_default()
+}
+
+/// Console program without a console window.
+fn hidden_command(program: &str) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000);
+    }
+    command
 }
 
 pub(crate) fn show_now(cx: &mut App, dark: bool, title: &str, text: String) {
@@ -543,7 +424,7 @@ pub(crate) fn process_running(image_name: &str) -> bool {
     if !cfg!(windows) {
         return false;
     }
-    let output = std::process::Command::new("tasklist")
+    let output = hidden_command("tasklist")
         .args(["/FI", &format!("IMAGENAME eq {image_name}"), "/NH"])
         .output();
     match output {

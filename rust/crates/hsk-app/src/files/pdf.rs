@@ -8,8 +8,12 @@ use lopdf::{Document, Object};
 const DEFAULT_BOTTOM_MARGIN_CM: f64 = 4.0;
 const PT_PER_CM: f64 = 72.0 / 2.54;
 
-pub fn run_action(cx: &mut App, dark: bool) {
-    crate::dev::dialogs::pick_files(cx, "Select PDF", move |cx, paths| {
+pub fn run_action(cx: &mut App, root: &Path, dark: bool) {
+    const TITLE: &str = "PDF: shrink for bottom margin…";
+    const FILTERS: crate::path_picker::Filters =
+        &[("PDF files (*.pdf)", "*.pdf"), ("All files (*.*)", "*.*")];
+    let start = super::start_folder(root, "path_articles");
+    crate::file_drop::open(cx, dark, "Select PDF", start, FILTERS, move |cx, paths| {
         let pdfs: Vec<PathBuf> = paths
             .into_iter()
             .filter(|path| {
@@ -19,20 +23,12 @@ pub fn run_action(cx: &mut App, dark: bool) {
             })
             .collect();
         if pdfs.is_empty() {
-            super::show_now(
-                cx,
-                dark,
-                "PDF: shrink for bottom margin…",
-                "⚠️ No PDF files selected.".into(),
-            );
+            super::show_now(cx, dark, TITLE, "⚠️ No PDF files selected.".into());
             return;
         }
-        super::show_bg(cx, dark, "PDF: shrink for bottom margin…", move || {
-            shrink_many(&pdfs)
-        });
+        super::show_bg(cx, dark, TITLE, move || shrink_many(&pdfs));
     });
 }
-
 fn shrink_many(sources: &[PathBuf]) -> String {
     let mut lines = Vec::new();
     for source in sources {

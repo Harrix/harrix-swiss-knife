@@ -1043,35 +1043,34 @@ fn continue_saves(
         return;
     }
     let start = backup::beat_saber_backup_root(&root);
-    ask_path(
-        cx,
-        "Select Beat Saber backup ZIP",
+    let request = crate::path_picker::PathRequest {
+        title: "Select Beat Saber backup ZIP".into(),
         start,
-        false,
-        &[("ZIP archives", "*.zip")],
-        move |cx, zip| {
-            let Some(zip) = zip else {
+        filters: &[("ZIP archives", "*.zip")],
+        ..Default::default()
+    };
+    crate::path_picker::ask_path(cx, request, move |cx, zip| {
+        let Some(zip) = zip else {
+            show(cx, dark, SAVES_TITLE, "Cancelled.");
+            return;
+        };
+        let target = if source == "pc" {
+            format!("PC folder `{}`", saves::pc_saves_dir().display())
+        } else {
+            "Quest Beat Saber files".into()
+        };
+        let message = format!(
+            "Overwrite existing Beat Saber saves on {target} with `{}`?\n\nQuit Beat Saber first so files are not locked.",
+            zip.file_name().and_then(|name| name.to_str()).unwrap_or("backup.zip")
+        );
+        dialogs::open_yes_no(cx, dark, SAVES_TITLE, &message, move |cx, result| {
+            if !matches!(result, DialogResult::Yes) {
                 show(cx, dark, SAVES_TITLE, "Cancelled.");
                 return;
-            };
-            let target = if source == "pc" {
-                format!("PC folder `{}`", saves::pc_saves_dir().display())
-            } else {
-                "Quest Beat Saber files".into()
-            };
-            let message = format!(
-                "Overwrite existing Beat Saber saves on {target} with `{}`?\n\nQuit Beat Saber first so files are not locked.",
-                zip.file_name().and_then(|name| name.to_str()).unwrap_or("backup.zip")
-            );
-            dialogs::open_yes_no(cx, dark, SAVES_TITLE, &message, move |cx, result| {
-                if !matches!(result, DialogResult::Yes) {
-                    show(cx, dark, SAVES_TITLE, "Cancelled.");
-                    return;
-                }
-                run_saves_job(cx, dark, mode, source, zip, adb, serial);
-            });
-        },
-    );
+            }
+            run_saves_job(cx, dark, mode, source, zip, adb, serial);
+        });
+    });
 }
 
 fn run_saves_job(
@@ -1173,61 +1172,8 @@ fn persist_variant(root: &Path, release: bool) {
 }
 
 fn pick_folder(cx: &mut App, default_path: String, then: impl FnOnce(&mut App, PathBuf) + 'static) {
-    ask_path(
-        cx,
-        "📁 Select folder …",
-        PathBuf::from(default_path),
-        true,
-        &[],
-        move |cx, path| {
-            if let Some(path) = path {
-                then(cx, path);
-            }
-        },
-    );
+    crate::path_picker::pick_folder(cx, "📁 Select folder …", PathBuf::from(default_path), then);
 }
-
-/// Show the Windows picker in `start`, then pass on the path, or `None` on cancel.
-fn ask_path(
-    cx: &mut App,
-    title: &'static str,
-    start: PathBuf,
-    pick_folder: bool,
-    filters: &'static [(&'static str, &'static str)],
-    then: impl FnOnce(&mut App, Option<PathBuf>) + 'static,
-) {
-    cx.spawn(async move |cx| {
-        // The dialog that led here keeps its owner disabled for a moment after closing.
-        let mut owner = None;
-        for _ in 0..10 {
-            owner = cx.update(|_| hsk_win::window_vis::dialog_owner_hwnd());
-            if owner.is_some() {
-                break;
-            }
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(20))
-                .await;
-        }
-        let path = cx
-            .background_executor()
-            .spawn(async move {
-                hsk_win::open_dialog::ask_open_path(&hsk_win::open_dialog::OpenRequest {
-                    owner,
-                    title,
-                    folder: Some(&start),
-                    pick_folder,
-                    filters,
-                })
-            })
-            .await;
-        let _ = cx.update(|cx| {
-            let _ = hsk_win::window_vis::activate_dialog_owner();
-            then(cx, path);
-        });
-    })
-    .detach();
-}
-
 fn show(cx: &mut App, dark: bool, title: &str, text: &str) {
     crate::text_result::show_text(cx, dark, title, text);
 }

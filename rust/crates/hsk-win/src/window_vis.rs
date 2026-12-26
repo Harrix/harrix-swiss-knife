@@ -370,9 +370,17 @@ fn activate_gpui_window_once(title: &str) -> bool {
 /// Bring the app window that owns dialogs back to the foreground.
 ///
 /// A system picker runs on another thread. When it closes, Windows may activate
-/// a window of another program, and the next dialog would open behind it.
+/// a window of another program, and the next dialog would open behind it. A picker
+/// opened from a dialog returns to that dialog, because its owner is disabled.
 pub fn activate_dialog_owner() -> bool {
-    preferred_dialog_owner(None).is_some_and(activate_hwnd)
+    preferred_dialog_owner(None)
+        .or_else(latest_modal_dialog)
+        .is_some_and(activate_hwnd)
+}
+
+/// HWND of the open modal dialog, the owner for a picker started from it.
+pub fn modal_dialog_hwnd() -> Option<isize> {
+    latest_modal_dialog().map(|hwnd| hwnd.0 as isize)
 }
 
 fn activate_hwnd(hwnd: HWND) -> bool {

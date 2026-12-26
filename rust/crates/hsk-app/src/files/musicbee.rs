@@ -1,15 +1,14 @@
 //! MusicBee playlist remap, Stream rules, preview, and apply.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
 use serde_json::Value;
 
-use crate::dev::dialogs::{self, DialogResult};
-
 use super::{load_config, process_running, resolve_backup_dir, show_now};
 
+const TITLE: &str = "Check MusicBee playlists";
 const MAX_SHIFT: u32 = 35;
 const SONG_SEPARATOR: [u8; 4] = [0xff, 0xff, 0xff, 0xff];
 const REPORT_LIMIT: usize = 40;
@@ -20,71 +19,52 @@ pub fn run_action(cx: &mut App, root: PathBuf, dark: bool) {
     let settings = match load_settings(&root, &config) {
         Ok(settings) => settings,
         Err(err) => {
-            show_now(cx, dark, "Check MusicBee playlists", format!("❌ {err}"));
+            show_now(cx, dark, TITLE, format!("❌ {err}"));
             return;
         }
     };
-    cx.spawn(async move |cx| {
-        let result = cx
-            .background_executor()
-            .spawn(async move { run_check(&settings) })
-            .await;
-        let _ = cx.update(|cx| after_check(cx, dark, result));
-    })
-    .detach();
+    crate::bg_jobs::run_bg(
+        cx,
+        dark,
+        TITLE,
+        move || run_check(&settings),
+        move |cx, result| after_check(cx, dark, result),
+    );
 }
 
 fn after_check(cx: &mut App, dark: bool, result: Result<CheckPlan, String>) {
     let plan = match result {
         Ok(plan) => plan,
         Err(err) => {
-            show_now(cx, dark, "Check MusicBee playlists", format!("❌ {err}"));
+            show_now(cx, dark, TITLE, format!("❌ {err}"));
             return;
         }
     };
     let report = format_report(&plan, false, None);
+    let folder = Some(plan.backup_path.clone());
     if !plan.has_writes() {
-        show_now(cx, dark, "Check MusicBee playlists", report);
+        crate::text_result::show_result(cx, dark, TITLE, &report, folder);
         return;
     }
-    crate::text_result::show_text(cx, dark, "MusicBee playlists", &report);
-    dialogs::open_yes_no(
-        cx,
-        dark,
-        "MusicBee playlists",
-        "Apply library and static playlist writes? Cancel closes without writing.",
-        move |cx, result| {
-            if !matches!(result, DialogResult::Yes) {
-                return;
-            }
-            if process_running("MusicBee.exe") {
-                show_now(
-                    cx,
-                    dark,
-                    "Check MusicBee playlists",
-                    "Close MusicBee, then run Check MusicBee playlists again.".into(),
-                );
-                return;
-            }
-            match apply_plan(&plan) {
-                Ok(written) => {
-                    crate::text_result::show_result(
-                        cx,
-                        dark,
-                        "Check MusicBee playlists",
-                        &format_report(&plan, true, Some(&written)),
-                        plan.backup_path
-                            .parent()
-                            .map(Path::to_path_buf)
-                            .or_else(|| Some(plan.backup_path.clone())),
-                    );
-                }
-                Err(err) => show_now(cx, dark, "Check MusicBee playlists", format!("❌ {err}")),
-            }
-        },
-    );
+    let title = "MusicBee playlists";
+    crate::text_result::show_apply_report(cx, dark, title, &report, folder, move |cx| {
+        crate::bg_jobs::show_result_bg(cx, dark, TITLE, move || apply_and_report(&plan));
+    });
 }
 
+fn apply_and_report(plan: &CheckPlan) -> (String, Option<PathBuf>) {
+    if process_running("MusicBee.exe") {
+        let text = "Close MusicBee, then run Check MusicBee playlists again.";
+        return (text.into(), None);
+    }
+    match apply_plan(plan) {
+        Ok(written) => (
+            format_report(plan, true, Some(&written)),
+            Some(plan.backup_path.clone()),
+        ),
+        Err(err) => (format!("❌ {err}"), None),
+    }
+}
 struct Settings {
     library_dir: PathBuf,
     music_root: PathBuf,
@@ -128,7 +108,7 @@ fn load_settings(root: &Path, config: &Value) -> Result<Settings, String> {
     let audio_extensions = raw_ext
         .iter()
         .filter_map(Value::as_str)
-        .map(|item| item.to_ascii_lowercase())
+        .map(casefold)
         .filter(|item| !item.trim().is_empty())
         .collect();
     let rules = obj
@@ -152,7 +132,7 @@ fn required_path(obj: &serde_json::Map<String, Value>, key: &str) -> Result<Path
     if raw.is_empty() {
         Err(format!("musicbee.{key} is missing"))
     } else {
-        Ok(PathBuf::from(raw))
+        Ok(PathBuf::from(raw.replace('/', "\\")))
     }
 }
 
@@ -210,7 +190,7 @@ struct CheckPlan {
     warnings: Vec<String>,
     library: Option<MblLibrary>,
     library_changed: bool,
-    parsed_playlists: HashMap<String, MbpPlaylist>,
+    parsed_playlists: BTreeMap<String, MbpPlaylist>,
     unreadable: Vec<String>,
 }
 
@@ -224,7 +204,7 @@ fn run_check(settings: &Settings) -> Result<CheckPlan, String> {
     let backup_path = create_backup(&settings.library_dir, &settings.backup_dir)?;
     let index = index_audio(&settings.music_root, &settings.audio_extensions);
     let (playlists, unreadable) = load_playlists(&settings.playlists_dir());
-    let library = load_library(&settings.library_file());
+    let library = load_library(&settings.library_file())?;
     let matches = collect_matches(library.as_ref(), &playlists, &index);
     let remaps: Vec<PathMatch> = matches
         .iter()
@@ -465,7 +445,7 @@ fn apply_library_remaps(
 
 fn collect_matches(
     library: Option<&MblLibrary>,
-    playlists: &HashMap<String, MbpPlaylist>,
+    playlists: &BTreeMap<String, MbpPlaylist>,
     index: &FileIndex,
 ) -> Vec<PathMatch> {
     let mut seen = HashSet::new();
@@ -491,15 +471,15 @@ fn collect_matches(
     results
 }
 
-fn load_library(path: &Path) -> Option<MblLibrary> {
+fn load_library(path: &Path) -> Result<Option<MblLibrary>, String> {
     if !path.is_file() {
-        return None;
+        return Ok(None);
     }
-    parse_mbl(path).ok()
+    parse_mbl(path).map(Some)
 }
 
-fn load_playlists(dir: &Path) -> (HashMap<String, MbpPlaylist>, Vec<String>) {
-    let mut loaded = HashMap::new();
+fn load_playlists(dir: &Path) -> (BTreeMap<String, MbpPlaylist>, Vec<String>) {
+    let mut loaded = BTreeMap::new();
     let mut unreadable = Vec::new();
     if !dir.is_dir() {
         return (loaded, unreadable);
@@ -546,7 +526,7 @@ fn remap_tracks(tracks: &[String], remap_map: &HashMap<String, String>) -> Vec<S
 }
 
 fn create_backup(library_dir: &Path, backup_root: &Path) -> Result<PathBuf, String> {
-    let stamp = local_stamp();
+    let stamp = hsk_win::save_dialog::local_stamp();
     let destination = backup_root.join("MusicBee").join(stamp);
     std::fs::create_dir_all(&destination).map_err(|err| err.to_string())?;
     let playlists_dir = library_dir.join("Playlists");
@@ -615,20 +595,6 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn local_stamp() -> String {
-    let output = std::process::Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-Command",
-            "Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'",
-        ])
-        .output();
-    match output {
-        Ok(out) => String::from_utf8_lossy(&out.stdout).trim().to_string(),
-        Err(_) => "backup".into(),
-    }
-}
-
 struct IndexedFile {
     path: PathBuf,
     size: i64,
@@ -653,9 +619,9 @@ fn index_audio(root: &Path, extensions: &HashSet<String>) -> FileIndex {
         .iter()
         .map(|item| {
             if item.starts_with('.') {
-                item.to_ascii_lowercase()
+                casefold(item)
             } else {
-                format!(".{}", item.to_ascii_lowercase())
+                format!(".{}", casefold(item))
             }
         })
         .collect();
@@ -676,7 +642,7 @@ fn index_audio(root: &Path, extensions: &HashSet<String>) -> FileIndex {
             let suffix = path
                 .extension()
                 .and_then(|ext| ext.to_str())
-                .map(|ext| format!(".{}", ext.to_ascii_lowercase()))
+                .map(|ext| format!(".{}", casefold(ext)))
                 .unwrap_or_default();
             if !suffixes.contains(&suffix) {
                 continue;
@@ -685,7 +651,7 @@ fn index_audio(root: &Path, extensions: &HashSet<String>) -> FileIndex {
             let idx = index.files.len();
             let basename = path
                 .file_name()
-                .map(|name| name.to_string_lossy().to_ascii_lowercase())
+                .map(|name| casefold(&name.to_string_lossy()))
                 .unwrap_or_default();
             index.by_basename.entry(basename).or_default().push(idx);
             index
@@ -727,7 +693,7 @@ fn match_missing(original: &str, index: &FileIndex, file_size: Option<i64>) -> P
     }
     let basename = Path::new(original)
         .file_name()
-        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+        .map(|name| casefold(&name.to_string_lossy()))
         .unwrap_or_default();
     let mut hits: Vec<&IndexedFile> = index
         .by_basename
@@ -965,27 +931,9 @@ fn rebuild_remainder(
 fn matching_names(playlists: &HashMap<String, Vec<String>>, pattern: &str) -> Vec<String> {
     playlists
         .keys()
-        .filter(|name| fnmatch_simple(name, pattern))
+        .filter(|name| super::combine::fnmatch(name, pattern))
         .cloned()
         .collect()
-}
-
-fn fnmatch_simple(text: &str, pattern: &str) -> bool {
-    fnmatch_bytes(text.as_bytes(), pattern.as_bytes())
-}
-
-fn fnmatch_bytes(text: &[u8], pattern: &[u8]) -> bool {
-    if pattern.is_empty() {
-        return text.is_empty();
-    }
-    match pattern[0] {
-        b'*' => {
-            fnmatch_bytes(text, &pattern[1..])
-                || (!text.is_empty() && fnmatch_bytes(&text[1..], pattern))
-        }
-        b'?' => !text.is_empty() && fnmatch_bytes(&text[1..], &pattern[1..]),
-        ch => !text.is_empty() && text[0] == ch && fnmatch_bytes(&text[1..], &pattern[1..]),
-    }
 }
 
 fn dedupe(paths: Vec<String>) -> Vec<String> {
@@ -1017,7 +965,12 @@ fn normalize_key(path: &str) -> String {
     while text.ends_with('\\') && !text.ends_with(":\\") {
         text.pop();
     }
-    text.to_ascii_lowercase()
+    casefold(&text)
+}
+
+/// Lower case for comparison, like Python `str.casefold`: Cyrillic names count too.
+fn casefold(text: &str) -> String {
+    text.to_lowercase().replace('ß', "ss")
 }
 
 fn decode_text(raw: &[u8]) -> String {
@@ -1295,4 +1248,33 @@ fn skip_to_next_track(data: &[u8], offset: usize) -> Result<usize, String> {
         position += 1;
     }
     Ok(position)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{load_library, normalize_key, required_path};
+
+    #[test]
+    fn keys_ignore_the_case_of_cyrillic_names() {
+        assert_eq!(
+            normalize_key("D:/Музыка/ПЕСНЯ.mp3"),
+            normalize_key("d:\\музыка\\песня.MP3")
+        );
+    }
+
+    #[test]
+    fn configured_folders_use_backslashes() {
+        let config = serde_json::json!({ "music_root": "C:/Users/me/Music" });
+        let root = required_path(config.as_object().unwrap(), "music_root").unwrap();
+        assert_eq!(root.to_string_lossy(), "C:\\Users\\me\\Music");
+    }
+
+    #[test]
+    fn broken_library_is_an_error() {
+        let path = std::env::temp_dir().join(format!("hsk_mbl_{}.mbl", std::process::id()));
+        std::fs::write(&path, b"x").unwrap();
+        let result = load_library(&path);
+        let _ = std::fs::remove_file(&path);
+        assert!(result.is_err());
+    }
 }
