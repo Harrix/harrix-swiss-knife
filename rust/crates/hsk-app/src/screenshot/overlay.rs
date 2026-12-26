@@ -211,7 +211,7 @@ fn pane_title(index: usize) -> String {
 }
 
 /// Hidden frameless popup on `screen`; the caller strips its frame and shows it.
-fn popup_options(
+pub fn popup_options(
     title: &str,
     screen: &ScreenInfo,
     background: WindowBackgroundAppearance,
@@ -244,7 +244,7 @@ fn popup_options(
 }
 
 /// Place a popup in physical pixels and show it.
-fn place_popup(title: &str, x: i32, y: i32, width: i32, height: i32) {
+pub fn place_popup(title: &str, x: i32, y: i32, width: i32, height: i32) {
     // Crossing to a monitor with another DPI makes Windows suggest a rescaled
     // size, so the exact rectangle has to be set once more.
     for _ in 0..2 {

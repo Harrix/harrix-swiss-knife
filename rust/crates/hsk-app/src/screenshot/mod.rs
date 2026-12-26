@@ -7,10 +7,10 @@ mod dialogs;
 mod edit;
 mod export;
 mod footer;
-mod geometry;
+pub(crate) mod geometry;
 mod overlay;
 mod preview;
-mod raster;
+pub(crate) mod raster;
 mod settings;
 mod text_bar;
 
@@ -19,9 +19,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::*;
+pub(crate) use overlay::{handle_cursor, place_popup, popup_options};
 use overlay::{OverlayOptions, OverlayResult};
 use preview::{open_preview_window, PreviewView};
 use raster::ShotImage;
+pub(crate) use raster::{bgra_to_render_image, rgba_to_render_image};
 
 /// Time Windows needs to repaint the desktop after HSK windows hide or return.
 const HIDE_SETTLE: Duration = Duration::from_millis(200);
@@ -231,7 +233,7 @@ fn finish_session(cx: &mut App, shot: Option<(ShotImage, OverlayOptions)>) {
         }
         (Receiver::User, Some(shot)) => shot,
     };
-    copy_to_clipboard(cx, &image);
+    crate::clipboard_image::write_image(cx, &image);
     if options.ocr_translate {
         start_ocr_translate(cx, &image);
     } else if !options.clipboard_only {
@@ -242,15 +244,6 @@ fn finish_session(cx: &mut App, shot: Option<(ShotImage, OverlayOptions)>) {
     crate::toast::show(cx, message, 2000, true);
 }
 
-fn copy_to_clipboard(cx: &mut App, image: &ShotImage) {
-    if let Some(png) = raster::encode_png(image) {
-        cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
-            ImageFormat::Png,
-            png,
-        )));
-    }
-}
-
 fn start_ocr_translate(cx: &mut App, image: &ShotImage) {
     let Some(path) = write_temp_png(cx, image) else {
         return;
@@ -259,15 +252,7 @@ fn start_ocr_translate(cx: &mut App, image: &ShotImage) {
         return;
     };
     let (root, dark) = (globals.project_root(), globals.dark());
-    crate::image_actions::run(
-        cx,
-        root,
-        dark,
-        "OnScreenshotRegionTranslate",
-        path,
-        None,
-        false,
-    );
+    crate::image_actions::run(cx, root, dark, "OnScreenshotRegionTranslate", path, None);
 }
 
 fn show_preview(cx: &mut App, image: ShotImage) {

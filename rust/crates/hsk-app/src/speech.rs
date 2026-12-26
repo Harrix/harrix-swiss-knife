@@ -79,7 +79,7 @@ fn record_to(path: &Path, seconds: u64) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn mci(command: &str) -> Result<()> {
+pub(crate) fn mci(command: &str) -> Result<()> {
     use windows::core::HSTRING;
     use windows::Win32::Media::Multimedia::mciSendStringW;
     let cmd = HSTRING::from(command);
@@ -295,7 +295,7 @@ pub fn playback_mode() -> String {
 }
 
 #[cfg(windows)]
-fn mci_query(command: &str) -> Result<String> {
+pub(crate) fn mci_query(command: &str) -> Result<String> {
     use windows::core::HSTRING;
     use windows::Win32::Media::Multimedia::mciSendStringW;
     let cmd = HSTRING::from(command);

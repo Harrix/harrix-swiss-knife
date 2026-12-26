@@ -291,18 +291,17 @@ fn open_toast(
                 restack(cx);
                 place_toast(cx, &title, x, y, width, height);
                 let _ = hsk_win::show_gpui_window(&title);
+                if kind == ToastKind::Http {
+                    let owner = hsk_win::window_vis::block_dialog_owner();
+                    if let Some(entry) = hub_mut(cx).toasts.iter_mut().find(|toast| toast.id == id)
+                    {
+                        entry.modal_owner = owner;
+                    }
+                }
+                // After the owner: looking for it can activate the owner, and Esc must
+                // arrive here.
                 if cancellable && !pinned {
                     let _ = hsk_win::activate_gpui_window(&title);
-                }
-                if kind == ToastKind::Http {
-                    if let Some(owner) = hsk_win::window_vis::dialog_owner_hwnd() {
-                        let _ = hsk_win::window_vis::set_hwnd_enabled(owner, false);
-                        if let Some(entry) =
-                            hub_mut(cx).toasts.iter_mut().find(|toast| toast.id == id)
-                        {
-                            entry.modal_owner = Some(owner);
-                        }
-                    }
                 }
                 schedule_toast_clip(cx, handle, title.clone());
             });
@@ -599,6 +598,10 @@ fn dismiss(cx: &mut App, id: ToastId, window: Option<&mut Window>) {
                 (entry.handle, entry.modal_owner)
             })
     };
+    // Before the window goes, otherwise Windows activates another program.
+    if let Some(owner) = removed.as_ref().and_then(|(_, owner)| *owner) {
+        hsk_win::window_vis::unblock_dialog_owner(owner, &title);
+    }
     if let Some(window) = window {
         // `window.defer` already holds this HWND, so nested handle.update fails.
         window.remove_window();
@@ -607,16 +610,7 @@ fn dismiss(cx: &mut App, id: ToastId, window: Option<&mut Window>) {
         destroy_toast_window(cx, handle, &title);
     }
     let _ = hsk_win::hide_gpui_window(&title);
-    if let Some((_, modal_owner)) = removed {
-        if let Some(owner) = modal_owner {
-            let still_blocked = hub(cx)
-                .toasts
-                .iter()
-                .any(|toast| toast.modal_owner == Some(owner));
-            if !still_blocked {
-                let _ = hsk_win::window_vis::set_hwnd_enabled(owner, true);
-            }
-        }
+    if removed.is_some() {
         restack(cx);
     }
 }

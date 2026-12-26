@@ -1,257 +1,334 @@
 //! Rust replacements for screenshot AI / OCR / translate actions.
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use anyhow::{Context, Result};
+use gpui_kit::App;
 use serde_json::Value;
 
 use crate::ai::{self, ImagePart};
+use crate::image_table;
 use crate::ocr;
 use crate::text_result;
 
-/// Run a screenshot image action without the Python worker.
+/// Longest answer preview in the log.
+const PREVIEW_CHARS: usize = 120;
+
+/// Run an AI or OCR action on one picture, for example a screenshot.
 pub fn run(
-    cx: &mut gpui_kit::App,
+    cx: &mut App,
     project_root: PathBuf,
     dark: bool,
     action_id: &str,
     image_path: PathBuf,
     note: Option<String>,
-    ask_note: bool,
 ) {
-    run_paths(
-        cx,
-        project_root,
-        dark,
-        action_id,
-        vec![image_path],
-        note,
-        ask_note,
-    );
+    run_paths(cx, project_root, dark, action_id, vec![image_path], note);
 }
 
-/// Run an Images AI / OCR action on one or more files.
+/// Run an Images AI / OCR action on one or more files, one request per file.
 pub fn run_paths(
-    cx: &mut gpui_kit::App,
+    cx: &mut App,
     project_root: PathBuf,
     dark: bool,
     action_id: &str,
     image_paths: Vec<PathBuf>,
     note: Option<String>,
-    ask_note: bool,
 ) {
     if image_paths.is_empty() {
         return;
     }
-    let action = action_id.to_string();
-    let toast_label = if image_paths.len() > 1 {
-        format!("Recognizing {} images…", image_paths.len())
-    } else {
-        "Working with AI…".into()
+    let job = Job {
+        root: project_root,
+        dark,
+        action: action_id.to_string(),
+        paths: image_paths,
+        started: Instant::now(),
     };
-    let (cancel, toast) = crate::toast::begin_http(cx, &toast_label);
+    crate::bg_jobs::begin();
     cx.spawn(async move |cx| {
-        let root = project_root.clone();
-        let paths = image_paths.clone();
-        let action_for_job = action.clone();
-        let note_for_job = note.clone();
-        let job_cancel = cancel.clone();
-        let outcome = cx
-            .background_executor()
-            .spawn(async move {
-                crate::job_cancel::install(&job_cancel);
-                let outcome = execute_many(
-                    &root,
-                    &action_for_job,
-                    &paths,
-                    note_for_job.as_deref(),
-                    ask_note,
-                );
-                crate::job_cancel::clear();
-                outcome
-            })
-            .await;
-        let _ = cx.update(|cx| {
-            if crate::toast::finish_http(cx, toast, &cancel) {
+        let mut answers = Vec::new();
+        let total = job.paths.len();
+        for (index, path) in job.paths.iter().enumerate() {
+            let name = file_name(path);
+            crate::console::print_line(&format!("🔵 [{}/{total}] {name}", index + 1));
+            let toast_text = job.toast_text(index, &name);
+            let (cancel, toast) = cx.update(|cx| {
+                if job.is_local() {
+                    crate::toast::begin_countdown(cx, &toast_text)
+                } else {
+                    crate::toast::begin_http(cx, &toast_text)
+                }
+            });
+            let (root, action) = (job.root.clone(), job.action.clone());
+            let (path, note) = (path.clone(), note.clone());
+            let job_cancel = cancel.clone();
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::job_cancel::install(&job_cancel);
+                    let outcome = execute(&root, &action, &path, note.as_deref().unwrap_or(""));
+                    crate::job_cancel::clear();
+                    outcome
+                })
+                .await;
+            let cancelled = cx.update(|cx| crate::toast::finish_http(cx, toast, &cancel));
+            if cancelled {
+                crate::bg_jobs::mark_cancelled();
+                crate::bg_jobs::end();
                 return;
             }
             match outcome {
-                Ok((title, text)) if action == "OnRecognizeTableWithAI" => {
-                    let (folder, save_name) = markdown_save_target(&image_paths);
-                    let save_name = save_name.trim_end_matches(".md").to_string() + ".xlsx";
-                    if let Some(tables) = crate::table_result::parse_tables(&text) {
-                        crate::table_result::show_tables(
-                            cx, dark, &title, tables, folder, save_name,
-                        );
+                Ok(answer) => {
+                    crate::console::print_line(&format!("📝 {}", preview(&answer)));
+                    answers.push(answer);
+                }
+                Err(err) => {
+                    let title = if job.is_local() {
+                        "Recognize text"
                     } else {
-                        text_result::show_result(cx, dark, &title, &table_as_tsv(&text), folder);
-                    }
+                        "BotHub Error"
+                    };
+                    cx.update(|cx| text_result::show_text(cx, dark, title, &format!("{err:#}")));
+                    crate::bg_jobs::end();
+                    return;
                 }
-                Ok((title, text)) if action == "OnScreenshotRegionTranslate" => {
-                    let parts = parse_ocr_translate(&text, &ai::local_language_code(&project_root));
-                    let (folder, save_name) = markdown_save_target(&image_paths);
-                    text_result::show_ai_result(
-                        cx,
-                        project_root,
-                        dark,
-                        &title,
-                        &parts.original,
-                        parts.translation,
-                        folder,
-                        Some(save_name),
-                    );
-                }
-                Ok((title, text))
-                    if matches!(
-                        action.as_str(),
-                        "OnAskScreenshotWithAI"
-                            | "OnRecognizeTextWithAI"
-                            | "OnRecognizeTextWithOcr"
-                    ) =>
-                {
-                    let (folder, save_name) = markdown_save_target(&image_paths);
-                    text_result::show_ai_result(
-                        cx,
-                        project_root,
-                        dark,
-                        &title,
-                        &text,
-                        None,
-                        folder,
-                        Some(save_name),
-                    );
-                }
-                Ok((title, text)) => text_result::show_text(cx, dark, &title, &text),
-                Err(err) => text_result::show_text(cx, dark, "AI error", &format!("{err:#}")),
             }
-        });
+        }
+        cx.update(|cx| job.show(cx, answers));
+        crate::bg_jobs::end();
     })
     .detach();
 }
 
-fn execute_many(
-    project_root: &Path,
-    action_id: &str,
-    image_paths: &[PathBuf],
-    note: Option<&str>,
-    ask_note: bool,
-) -> Result<(String, String)> {
-    let mut sections = Vec::new();
-    for (index, path) in image_paths.iter().enumerate() {
-        let (_title, text) = execute(project_root, action_id, path, note, ask_note)?;
-        if image_paths.len() > 1 {
-            sections.push(format!(
-                "[{}/{}] {}\n{text}",
-                index + 1,
-                image_paths.len(),
-                path.display()
-            ));
-        } else {
-            sections.push(text);
-        }
-    }
-    let title = match action_id {
-        "OnAskScreenshotWithAI" => "Ask AI",
-        "OnRecognizeTextWithAI" | "OnRecognizeTextWithOcr" => "Recognize text",
-        "OnRecognizeTableWithAI" => "Recognize table",
-        "OnScreenshotRegionTranslate" => "OCR + translate",
-        other => other,
-    };
-    let joined = if matches!(
-        action_id,
-        "OnRecognizeTextWithAI" | "OnRecognizeTextWithOcr"
-    ) {
-        sections
-            .iter()
-            .map(|section| section.trim().to_string())
-            .collect::<Vec<_>>()
-            .join("\n\n---\n\n")
-    } else {
-        sections.join("\n\n")
-    };
-    Ok((title.into(), joined))
+/// Pictures of one action run.
+struct Job {
+    root: PathBuf,
+    dark: bool,
+    action: String,
+    paths: Vec<PathBuf>,
+    started: Instant,
 }
 
-fn execute(
-    project_root: &Path,
-    action_id: &str,
-    image_path: &Path,
-    note: Option<&str>,
-    ask_note: bool,
-) -> Result<(String, String)> {
-    let bytes =
-        std::fs::read(image_path).with_context(|| format!("read {}", image_path.display()))?;
-    let mime = mime_for(image_path);
-    let image: ImagePart = (bytes, mime);
-    match action_id {
+impl Job {
+    fn is_local(&self) -> bool {
+        self.action == "OnRecognizeTextWithOcr"
+    }
+
+    fn toast_text(&self, index: usize, name: &str) -> String {
+        let kind = match self.action.as_str() {
+            "OnScreenshotRegionTranslate" => return "OCR + translate…".into(),
+            "OnAskScreenshotWithAI" => "Ask AI",
+            "OnRecognizeTableWithAI" => "Table",
+            _ => "OCR",
+        };
+        format!("{kind} [{}/{}]: {name}…", index + 1, self.paths.len())
+    }
+
+    /// Window title with the time that the action took.
+    fn title(&self, name: &str) -> String {
+        let seconds = self.started.elapsed().as_secs();
+        format!("{name} — {:02}:{:02}", seconds / 60, seconds % 60)
+    }
+
+    fn show(self, cx: &mut App, answers: Vec<String>) {
+        let count = answers.len();
+        let done = match self.action.as_str() {
+            "OnRecognizeTableWithAI" => {
+                if !self.show_tables(cx, &answers) {
+                    return;
+                }
+                format!("✅ Recognized table in {count} image(s)")
+            }
+            "OnScreenshotRegionTranslate" => {
+                let code = ai::local_language_code(&self.root);
+                let parts = parse_ocr_translate(&answers.concat(), &code);
+                if parts.original.is_empty() && parts.translation.is_none() {
+                    crate::console::print_line("No text recognized");
+                    crate::action_log::finish();
+                    crate::toast::show(cx, "No text recognized", 2000, false);
+                    return;
+                }
+                let (title, done) = if parts.translation.is_some() {
+                    (
+                        "Recognized text + translation",
+                        "✅ Recognized and translated",
+                    )
+                } else {
+                    ("Recognized text", "✅ Recognized text")
+                };
+                let translation = parts.translation;
+                text_result::show_ai_result(
+                    cx,
+                    self.root,
+                    self.dark,
+                    title,
+                    &parts.original,
+                    translation,
+                    None,
+                    None,
+                );
+                done.into()
+            }
+            "OnAskScreenshotWithAI" => {
+                let title = self.title("Ask AI answer");
+                self.show_markdown(cx, &title, &answers.join("\n\n"));
+                format!("✅ Answer for {count} image(s)")
+            }
+            _ => {
+                let title = self.title("Result");
+                let sections: Vec<_> = answers
+                    .iter()
+                    .map(|answer| ocr_text_to_markdown(answer))
+                    .collect();
+                self.show_markdown(cx, &title, &sections.join("\n\n---\n\n"));
+                format!("✅ Recognized text in {count} image(s)")
+            }
+        };
+        crate::toast::show(cx, &done, 2000, true);
+    }
+
+    fn show_markdown(self, cx: &mut App, title: &str, text: &str) {
+        let (folder, name) = markdown_save_target(&self.paths);
+        let folder = Some(folder);
+        text_result::show_ai_result(
+            cx,
+            self.root,
+            self.dark,
+            title,
+            text,
+            None,
+            folder,
+            Some(name),
+        );
+    }
+
+    /// Returns `false` when no picture has a table.
+    fn show_tables(&self, cx: &mut App, answers: &[String]) -> bool {
+        let mut tables = Vec::new();
+        for answer in answers {
+            let found = image_table::parse_tables(answer);
+            if found.is_empty() {
+                let line = format!("⚠️ No table in response: {}", preview(answer));
+                crate::console::print_line(&line);
+            }
+            tables.extend(found);
+        }
+        if tables.is_empty() {
+            text_result::show_text(
+                cx,
+                self.dark,
+                "Recognize table (AI)",
+                "❌ No table recognized",
+            );
+            return false;
+        }
+        crate::table_result::copy_tables(cx, &tables);
+        crate::console::print_line("📋 Table copied to clipboard (paste into Excel)");
+        crate::action_log::finish();
+        let folder = parent(&self.paths[0]);
+        let name = image_table::workbook_name(&self.paths, &tables);
+        let title = self.title("Table");
+        crate::table_result::show_tables(cx, self.dark, &title, tables, folder, name);
+        true
+    }
+}
+
+/// Send one picture and return the raw answer.
+fn execute(root: &Path, action: &str, path: &Path, note: &str) -> Result<String> {
+    if action == "OnRecognizeTextWithOcr" {
+        return ocr::recognize_file(path);
+    }
+    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    let (prompt, model) = match action {
         "OnAskScreenshotWithAI" => {
-            let note = if ask_note {
-                note.unwrap_or("").to_string()
-            } else {
-                note.unwrap_or("").to_string()
+            let note = match note.trim() {
+                "" => "(none — answer based only on the screenshot)",
+                note => note,
             };
-            let note_text = if note.trim().is_empty() {
-                "(none — answer based only on the screenshot)"
-            } else {
-                note.trim()
-            };
-            let prompt = ai::build_prompt(project_root, "image_ask", &[("NOTE", note_text)])?;
-            let answer = ai::ask(project_root, &prompt, &[image], None)?;
-            Ok(("Ask AI".into(), answer))
+            (
+                ai::build_prompt(root, "image_ask", &[("NOTE", note)])?,
+                None,
+            )
         }
-        "OnRecognizeTextWithAI" => {
-            let prompt = ai::build_prompt(project_root, "image_ocr_to_markdown", &[])?;
-            let answer = ai::ask(project_root, &prompt, &[image], None)?;
-            Ok(("Recognize text".into(), ocr_text_to_markdown(&answer)))
-        }
-        "OnRecognizeTableWithAI" => {
-            let prompt = table_prompt(project_root)?;
-            let model = ai_table_model(project_root);
-            let answer = ai::ask(project_root, &prompt, &[image], model.as_deref())?;
-            Ok(("Recognize table".into(), answer))
-        }
-        "OnRecognizeTextWithOcr" => {
-            let text = ocr::recognize_file(image_path)?;
-            Ok(("OCR".into(), ocr_text_to_markdown(&text)))
-        }
+        "OnRecognizeTextWithAI" => (ai::build_prompt(root, "image_ocr_to_markdown", &[])?, None),
+        "OnRecognizeTableWithAI" => (table_prompt(root)?, ai_table_model(root)),
         "OnScreenshotRegionTranslate" => {
-            let code = ai::local_language_code(project_root);
-            let name = ai::local_language_name(&code);
-            let prompt = ai::build_prompt(
-                project_root,
-                "image_ocr_translate",
-                &[("LOCAL_LANGUAGE", name), ("LOCAL_LANGUAGE_CODE", &code)],
-            )?;
-            let answer = ai::ask(project_root, &prompt, &[image], None)?;
-            let parts = parse_ocr_translate(&answer, &code);
-            let text = match &parts.translation {
-                Some(translation) => format!("{}\n\n---\n\n{translation}", parts.original),
-                None => parts.original,
-            };
-            Ok(("OCR + translate".into(), text))
+            let code = ai::local_language_code(root);
+            let vars = [
+                ("LOCAL_LANGUAGE", ai::local_language_name(&code)),
+                ("LOCAL_LANGUAGE_CODE", code.as_str()),
+            ];
+            (ai::build_prompt(root, "image_ocr_translate", &vars)?, None)
         }
         other => anyhow::bail!("Unknown image action {other}"),
+    };
+    if let Some(model) = &model {
+        crate::console::print_line(&format!("🤖 Model: {model}"));
     }
+    // `ask` converts every picture to PNG of the allowed size.
+    let image: ImagePart = (bytes, String::new());
+    ai::ask(root, &prompt, &[image], model.as_deref())
 }
 
-fn markdown_save_target(paths: &[PathBuf]) -> (Option<PathBuf>, String) {
-    let folder = paths.first().and_then(|path| path.parent()).map(|parent| {
-        if parent.file_name().and_then(|name| name.to_str()) == Some("img") {
-            parent.parent().unwrap_or(parent).to_path_buf()
-        } else {
-            parent.to_path_buf()
-        }
-    });
-    let name = if paths.len() == 1 {
-        let stem = paths[0]
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .unwrap_or("ocr");
-        format!("{stem}.md")
-    } else {
-        "ocr-scans.md".into()
+fn preview(answer: &str) -> String {
+    let line = answer.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.is_empty() {
+        return "(empty)".into();
+    }
+    if line.chars().count() <= PREVIEW_CHARS {
+        return line;
+    }
+    line.chars().take(PREVIEW_CHARS - 3).collect::<String>() + "..."
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn parent(path: &Path) -> PathBuf {
+    path.parent().unwrap_or(path).to_path_buf()
+}
+
+/// Folder and name for the note: beside the pictures, but not inside their `img` folder.
+fn markdown_save_target(paths: &[PathBuf]) -> (PathBuf, String) {
+    let first = parent(&paths[0]);
+    let common = first
+        .ancestors()
+        .find(|folder| paths.iter().all(|path| path.starts_with(folder)))
+        .unwrap_or(&first);
+    let folder = match common.parent() {
+        Some(above) if common.file_name().is_some_and(|name| name == "img") => above,
+        _ => common,
     };
-    (folder, name)
+    let name = match paths {
+        [path] => {
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+            format!("{}.md", date_in_name(&stem).unwrap_or(&stem))
+        }
+        _ => "ocr-scans.md".into(),
+    };
+    (folder.to_path_buf(), name)
+}
+
+/// `YYYY-MM-DD` inside a file name.
+fn date_in_name(stem: &str) -> Option<&str> {
+    let is_date = |text: &str| {
+        text.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 4 | 7) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_digit()
+            }
+        })
+    };
+    (0..stem.len())
+        .filter_map(|start| stem.get(start..start + 10))
+        .find(|text| is_date(text))
 }
 
 pub(crate) fn ocr_text_to_markdown(text: &str) -> String {
@@ -265,25 +342,6 @@ pub(crate) fn ocr_text_to_markdown(text: &str) -> String {
     } else {
         paragraphs.join("\n\n")
     }
-}
-
-fn mime_for(path: &Path) -> String {
-    match path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        "bmp" => "image/bmp",
-        "tif" | "tiff" => "image/tiff",
-        "avif" => "image/avif",
-        _ => "image/png",
-    }
-    .into()
 }
 
 fn table_prompt(project_root: &Path) -> Result<String> {
@@ -300,53 +358,6 @@ fn ai_table_model(project_root: &Path) -> Option<String> {
             .and_then(Value::as_str)
             .map(ToOwned::to_owned)
     })
-}
-
-fn table_as_tsv(answer: &str) -> String {
-    let parsed: Result<Value, _> = serde_json::from_str(answer);
-    let Ok(value) = parsed else {
-        return answer.to_string();
-    };
-    let tables = value
-        .get("tables")
-        .and_then(Value::as_array)
-        .cloned()
-        .or_else(|| value.as_array().cloned())
-        .unwrap_or_default();
-    if tables.is_empty() {
-        return answer.to_string();
-    }
-    let mut out = String::new();
-    for (index, table) in tables.iter().enumerate() {
-        if index > 0 {
-            out.push_str("\n\n");
-        }
-        let rows = table
-            .get("rows")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for row in rows {
-            let cells = row.as_array().cloned().unwrap_or_default();
-            let line = cells
-                .iter()
-                .map(|cell| {
-                    cell.as_str()
-                        .map(ToOwned::to_owned)
-                        .or_else(|| {
-                            cell.get("text")
-                                .and_then(Value::as_str)
-                                .map(ToOwned::to_owned)
-                        })
-                        .unwrap_or_else(|| cell.to_string())
-                })
-                .collect::<Vec<_>>()
-                .join("\t");
-            out.push_str(&line);
-            out.push('\n');
-        }
-    }
-    out
 }
 
 pub(crate) struct OcrTranslateParts {
@@ -390,13 +401,17 @@ pub(crate) fn parse_ocr_translate(answer: &str, local_code: &str) -> OcrTranslat
         .unwrap_or(translation.is_empty() || language == local_code || translation == original);
     if original.is_empty() && translation.is_empty() {
         return OcrTranslateParts {
-            original: "_No text recognized._".into(),
+            original: String::new(),
             translation: None,
         };
     }
     if is_local || translation.is_empty() || translation == original {
         OcrTranslateParts {
-            original,
+            original: if original.is_empty() {
+                translation
+            } else {
+                original
+            },
             translation: None,
         }
     } else {
@@ -426,6 +441,31 @@ fn extract_json(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::{markdown_save_target, preview};
+    use std::path::PathBuf;
+
+    #[test]
+    fn note_is_saved_beside_the_pictures() {
+        let one = [PathBuf::from("d/2024/img/scan 2024-05-06.jpg")];
+        assert_eq!(
+            markdown_save_target(&one),
+            (PathBuf::from("d/2024"), "2024-05-06.md".into())
+        );
+        let two = [PathBuf::from("d/a/1.png"), PathBuf::from("d/b/2.png")];
+        assert_eq!(
+            markdown_save_target(&two),
+            (PathBuf::from("d"), "ocr-scans.md".into())
+        );
+        let plain = [PathBuf::from("d/страница 1.png")];
+        assert_eq!(markdown_save_target(&plain).1, "страница 1.md");
+    }
+
+    #[test]
+    fn long_answer_is_cut_in_the_log() {
+        assert_eq!(preview(" a\nb "), "a b");
+        assert_eq!(preview(&"я".repeat(200)).chars().count(), 120);
+    }
+
     #[test]
     fn parse_ocr_translate_keeps_local_text_only() {
         let parts = super::parse_ocr_translate(

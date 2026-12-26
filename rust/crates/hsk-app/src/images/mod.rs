@@ -9,12 +9,19 @@ use std::path::{Path, PathBuf};
 use gpui_kit::*;
 use serde_json::Value;
 
-use crate::dev::dialogs;
+use crate::files::{load_config, show_now, start_folder};
+use crate::path_picker::{self, Filters, PathRequest};
 
 use optimize::OptimizeOptions;
 
-const IMAGE_SUFFIXES: [&str; 9] = [
-    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif",
+const AVIF_FILTERS: Filters = &[("AVIF files", "*.avif"), ("All files", "*.*")];
+const MP4_FILTERS: Filters = &[("MP4 files", "*.mp4"), ("All files", "*.*")];
+const SINGLE_FILTERS: Filters = &[
+    (
+        "Image Files",
+        "*.jpg;*.jpeg;*.webp;*.png;*.svg;*.avif;*.mp4",
+    ),
+    ("All Files", "*.*"),
 ];
 
 /// Run one Images catalog action. Returns `false` when `action_id` is not Images.
@@ -26,17 +33,18 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
     let dark = globals.dark();
     match action_id {
         "OnOpenPhotosInViewer" => {
-            show_now(cx, dark, "Open photos in image viewer", open_photos(&root));
+            log_or_show(cx, dark, "Open photos in image viewer", open_photos(&root));
             true
         }
         "OnAskScreenshotWithAI"
         | "OnRecognizeTextWithOcr"
         | "OnRecognizeTextWithAI"
         | "OnRecognizeTableWithAI" => {
-            pick_images(cx, picker_title(action_id), {
-                let action = action_id.to_string();
+            let action = action_id.to_string();
+            let start = start_folder(&root, "path_articles");
+            crate::image_picker::open(cx, dark, picker_title(action_id), start, {
                 move |cx, paths| {
-                    crate::image_actions::run_paths(cx, root, dark, &action, paths, None, false);
+                    crate::image_actions::run_paths(cx, root, dark, &action, paths, None);
                 }
             });
             true
@@ -65,107 +73,75 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             true
         }
         "OnOptimizeResize" => {
-            crate::text_result::prompt_text(cx, dark, "Max size", "1024", move |cx, text| {
-                let Ok(max_size) = text.trim().parse::<i32>() else {
-                    show_now(
+            let label = "Input max image size in pixels";
+            crate::text_result::prompt_line(
+                cx,
+                dark,
+                "Max size",
+                label,
+                "1024",
+                move |cx, text| {
+                    let Some(max_size) = text.trim().parse().ok().filter(|size: &i32| *size > 0)
+                    else {
+                        show_now(
+                            cx,
+                            dark,
+                            "Resize and optimize images",
+                            format!("❌ Invalid max size: {text}"),
+                        );
+                        return;
+                    };
+                    start_temp_optimize(
                         cx,
+                        root,
                         dark,
                         "Resize and optimize images",
-                        format!("❌ Invalid max size: {text}"),
+                        OptimizeOptions {
+                            max_size: Some(max_size),
+                            ..OptimizeOptions::default()
+                        },
                     );
-                    return;
-                };
-                start_temp_optimize(
-                    cx,
-                    root,
-                    dark,
-                    "Resize and optimize images",
-                    OptimizeOptions {
-                        max_size: Some(max_size),
-                        ..OptimizeOptions::default()
-                    },
-                );
-            });
+                },
+            );
             true
         }
         "OnOptimizeDialogReplace" => {
-            dialogs::pick_folder(cx, "Select folder", move |cx, path| {
-                let Some(folder) = path else {
-                    return;
-                };
-                let root = root.clone();
-                crate::bg_jobs::show_result_bg(
-                    cx,
-                    dark,
-                    "Optimize images in … and replace",
-                    move || {
-                        let text = optimize::optimize_and_replace(&folder, &root);
-                        (text, Some(folder))
-                    },
-                );
+            let start = start_folder(&root, "path_articles");
+            path_picker::pick_folder(cx, "Select folder", start, move |cx, folder| {
+                start_optimize(cx, dark, "Optimize images in … and replace", move || {
+                    (optimize::optimize_and_replace(&folder, &root), folder)
+                });
             });
             true
         }
         "OnOptimizeSingleImage" => {
-            dialogs::pick_file(cx, "Select an Image File", move |cx, path| {
+            let request = PathRequest {
+                title: "Select an Image File".into(),
+                start: start_folder(&root, "path_articles"),
+                filters: SINGLE_FILTERS,
+                ..Default::default()
+            };
+            path_picker::ask_path(cx, request, move |cx, path| {
                 let Some(file) = path else {
                     return;
                 };
-                let root = root.clone();
-                crate::bg_jobs::show_result_bg(cx, dark, "Optimize one image in …", move || {
-                    let folder = file.parent().map(Path::to_path_buf);
-                    let text = optimize::optimize_single_image(&file, &root);
-                    (text, folder)
+                start_optimize(cx, dark, "Optimize one image in …", move || {
+                    let folder = file.parent().unwrap_or(&file).to_path_buf();
+                    (optimize::optimize_single_image(&file, &root), folder)
                 });
             });
             true
         }
-        "OnConvertAvifToJpg" | "OnConvertAvifToPng" => {
-            let jpeg = action_id == "OnConvertAvifToJpg";
-            let title = if jpeg {
-                "Convert AVIF to JPG"
-            } else {
-                "Convert AVIF to PNG"
-            };
-            dialogs::pick_files(cx, "Select AVIF", move |cx, paths| {
-                if paths.is_empty() {
-                    return;
-                }
-                let avifs: Vec<PathBuf> = paths
-                    .into_iter()
-                    .filter(|path| suffix(path) == ".avif")
-                    .collect();
-                if avifs.is_empty() {
-                    show_now(cx, dark, title, "⚠️ No AVIF files selected.".into());
-                    return;
-                }
-                show_bg(cx, dark, title, move || convert_avifs(&avifs, jpeg));
-            });
+        "OnConvertAvifToJpg" => {
+            pick_and_convert(cx, root, dark, Conversion::AvifToJpg);
+            true
+        }
+        "OnConvertAvifToPng" => {
+            pick_and_convert(cx, root, dark, Conversion::AvifToPng);
             true
         }
         "OnConvertMp4ToGif" => {
-            dialogs::pick_files(cx, "Select MP4", move |cx, paths| {
-                if paths.is_empty() {
-                    return;
-                }
-                let videos: Vec<PathBuf> = paths
-                    .into_iter()
-                    .filter(|path| suffix(path) == ".mp4")
-                    .collect();
-                if videos.is_empty() {
-                    show_now(
-                        cx,
-                        dark,
-                        "Convert MP4 to GIF",
-                        "⚠️ No MP4 files selected.".into(),
-                    );
-                    return;
-                }
-                let root = root.clone();
-                show_bg(cx, dark, "Convert MP4 to GIF", move || {
-                    convert_mp4s(&root, &videos)
-                });
-            });
+            pick_and_convert(cx, root, dark, Conversion::Mp4ToGif);
             true
         }
         "OnClearImages" => {
@@ -178,7 +154,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             true
         }
         "OnOpenImages" => {
-            show_now(
+            log_or_show(
                 cx,
                 dark,
                 "Open folder images",
@@ -187,7 +163,7 @@ pub fn run(cx: &mut App, action_id: &str) -> bool {
             true
         }
         "OnOpenOptimizedImages" => {
-            show_now(
+            log_or_show(
                 cx,
                 dark,
                 "Open folder optimized_images",
@@ -252,7 +228,7 @@ fn start_temp_optimize(
     title: &str,
     options: OptimizeOptions,
 ) {
-    crate::bg_jobs::show_result_bg(cx, dark, title, move || {
+    start_optimize(cx, dark, title, move || {
         let folder = root.join("temp").join("optimized_images");
         let text = optimize::optimize_images_in_folder(
             &root.join("temp").join("images"),
@@ -260,121 +236,169 @@ fn start_temp_optimize(
             &root,
             options,
         );
-        (text, Some(folder))
+        (text, folder)
     });
 }
 
-fn pick_images(cx: &mut App, prompt: &str, then: impl FnOnce(&mut App, Vec<PathBuf>) + 'static) {
-    dialogs::pick_files(cx, prompt, move |cx, paths| {
-        let images: Vec<PathBuf> = paths
-            .into_iter()
-            .filter(|path| IMAGE_SUFFIXES.contains(&suffix(path).as_str()))
-            .collect();
-        if images.is_empty() {
-            return;
+/// Run an optimize job in the background, then show its report and the result folder.
+fn start_optimize(
+    cx: &mut App,
+    dark: bool,
+    title: &str,
+    job: impl FnOnce() -> (String, PathBuf) + Send + 'static,
+) {
+    let result_title = title.to_string();
+    crate::bg_jobs::run_bg(cx, dark, title, job, move |cx, (text, folder)| {
+        crate::text_result::show_result(cx, dark, &result_title, &text, Some(folder));
+        crate::toast::show(cx, "Optimize completed", 2000, true);
+    });
+}
+
+/// Write the outcome to the log. Only a problem opens a window.
+fn log_or_show(cx: &mut App, dark: bool, title: &str, text: String) {
+    if text.starts_with('❌') {
+        return show_now(cx, dark, title, text);
+    }
+    crate::console::print_line(&text);
+    crate::action_log::finish();
+}
+
+/// File conversion that writes the result beside the source.
+#[derive(Clone, Copy)]
+enum Conversion {
+    AvifToJpg,
+    AvifToPng,
+    Mp4ToGif,
+}
+
+impl Conversion {
+    /// Source and target format names.
+    fn formats(self) -> (&'static str, &'static str) {
+        match self {
+            Self::AvifToJpg => ("AVIF", "JPG"),
+            Self::AvifToPng => ("AVIF", "PNG"),
+            Self::Mp4ToGif => ("MP4", "GIF"),
         }
-        then(cx, images);
+    }
+
+    fn convert(self, source: &Path, root: &Path) -> Result<PathBuf, String> {
+        match self {
+            Self::AvifToJpg => convert::convert_avif(source, true),
+            Self::AvifToPng => convert::convert_avif(source, false),
+            Self::Mp4ToGif => convert::convert_mp4_to_gif(source, root),
+        }
+    }
+}
+
+fn pick_and_convert(cx: &mut App, root: PathBuf, dark: bool, conversion: Conversion) {
+    let (from, to) = conversion.formats();
+    let title = format!("Convert {from} to {to}");
+    let filters = match conversion {
+        Conversion::Mp4ToGif => MP4_FILTERS,
+        _ => AVIF_FILTERS,
+    };
+    let start = start_folder(&root, "path_articles");
+    let picker_title = format!("Select {from}");
+    crate::file_drop::open(cx, dark, &picker_title, start, filters, move |cx, paths| {
+        let sources: Vec<PathBuf> = paths
+            .into_iter()
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case(from))
+            })
+            .collect();
+        if sources.is_empty() {
+            return show_now(cx, dark, &title, format!("⚠️ No {from} files selected."));
+        }
+        let result_title = title.clone();
+        let job = move || convert_files(&root, &sources, conversion);
+        crate::bg_jobs::run_bg(cx, dark, &title, job, move |cx, (text, outputs)| {
+            show_now(cx, dark, &result_title, text);
+            let saved = match outputs.as_slice() {
+                [] => return,
+                [output] => {
+                    let name = output.file_name().unwrap_or_default();
+                    format!("Saved {}", name.to_string_lossy())
+                }
+                _ => format!("Saved {} {to} files", outputs.len()),
+            };
+            crate::toast::show(cx, &saved, 2000, true);
+        });
     });
 }
 
-fn convert_avifs(sources: &[PathBuf], jpeg: bool) -> String {
+/// Convert every file. A broken one is reported and does not stop the others.
+fn convert_files(
+    root: &Path,
+    sources: &[PathBuf],
+    conversion: Conversion,
+) -> (String, Vec<PathBuf>) {
+    let (from, to) = conversion.formats();
     let mut lines = Vec::new();
+    let mut outputs = Vec::new();
     for source in sources {
+        if crate::job_cancel::cancelled() {
+            break;
+        }
         lines.push(format!(
-            "🔵 Converting AVIF to {}: {}",
-            if jpeg { "JPG" } else { "PNG" },
+            "🔵 Converting {from} to {to}: {}",
             source.display()
         ));
-        match convert::convert_avif(source, jpeg) {
-            Ok(output) => lines.push(format!("✅ Wrote {}", output.display())),
+        match conversion.convert(source, root) {
+            Ok(output) => {
+                lines.push(format!("✅ Wrote {}", output.display()));
+                outputs.push(output);
+            }
             Err(err) => lines.push(format!("❌ {err}")),
         }
     }
-    lines.join("\n")
-}
-
-fn convert_mp4s(root: &Path, sources: &[PathBuf]) -> String {
-    let mut lines = Vec::new();
-    for source in sources {
-        lines.push(format!("🔵 Converting MP4 to GIF: {}", source.display()));
-        match convert::convert_mp4_to_gif(source, root) {
-            Ok(output) => lines.push(format!("✅ Wrote {}", output.display())),
-            Err(err) => lines.push(format!("❌ {err}")),
-        }
-    }
-    lines.join("\n")
+    (lines.join("\n"), outputs)
 }
 
 fn optimize_clipboard(cx: &mut App, root: PathBuf, dark: bool, ask_name: bool) {
+    let title = "Optimize image from clipboard";
     let Some((bytes, mime)) = crate::clipboard_image::read_image(cx) else {
-        show_now(
-            cx,
-            dark,
-            "Optimize image from clipboard",
-            "❌ No image found in the clipboard".into(),
-        );
+        let message = "❌ No image found in the clipboard";
+        crate::console::print_line(message);
+        crate::action_log::finish();
+        crate::toast::show(cx, message, 2500, false);
         return;
     };
-    let png = match optimize::clipboard_bytes_to_png(&bytes, &mime) {
-        Ok(png) => png,
-        Err(err) => {
-            show_now(
-                cx,
-                dark,
-                "Optimize image from clipboard",
-                format!("❌ {err}"),
-            );
-            return;
-        }
-    };
-    let start = move |cx: &mut App, filename: String| {
-        let root = root.clone();
-        let png = png.clone();
-        cx.spawn(async move |cx| {
-            let job_root = root.clone();
-            let job_name = filename.clone();
-            let outcome = cx
-                .background_executor()
-                .spawn(async move { optimize::optimize_clipboard_png(&png, &job_name, &job_root) })
-                .await;
-            let _ = cx.update(|cx| match outcome {
-                Ok((report, output)) => {
-                    crate::text_result::show_text(
-                        cx,
-                        dark,
-                        "Optimize image from clipboard",
-                        &report,
-                    );
-                    // Result window copies the report text; put the optimized file back.
-                    let _ = crate::clipboard_image::write_file(cx, &output);
-                }
-                Err(err) => {
-                    crate::text_result::show_text(
-                        cx,
-                        dark,
-                        "Optimize image from clipboard",
-                        &format!("❌ {err}"),
-                    );
-                }
+    let start = move |cx: &mut App, name: String| {
+        let job = move || {
+            let png = optimize::clipboard_bytes_to_png(&bytes, &mime)?;
+            optimize::optimize_clipboard_png(&png, &name, &root)
+        };
+        crate::bg_jobs::run_bg(cx, dark, title, job, move |cx, outcome| {
+            let outcome = outcome.and_then(|(report, output)| {
+                crate::clipboard_image::write_file(cx, &output).map(|()| report)
             });
-        })
-        .detach();
-    };
-    if ask_name {
-        crate::text_result::prompt_text(cx, dark, "Image name", "image_01", move |cx, name| {
-            let trimmed = name.trim();
-            if trimmed.is_empty() {
-                return;
+            match outcome {
+                Ok(report) => {
+                    let message = "Image is optimized and copied to clipboard";
+                    let report = format!("{report}\n{message}.");
+                    crate::console::print_result(&report);
+                    crate::action_log::finish_with(&report);
+                    crate::toast::show(cx, message, 2500, true);
+                }
+                Err(err) => show_now(cx, dark, title, format!("❌ {err}")),
             }
-            start(cx, format!("{}.png", trimmed.replace(' ', "-")));
         });
-    } else {
-        start(cx, "image.png".into());
+    };
+    if !ask_name {
+        return start(cx, "image.png".into());
     }
+    let label = "Enter the name of the image (English, without spaces):";
+    crate::text_result::prompt_line(cx, dark, "Image name", label, "image_01", |cx, name| {
+        let name = name.trim().replace(' ', "-");
+        if !name.is_empty() {
+            start(cx, format!("{name}.png"));
+        }
+    });
 }
 
 fn open_photos(root: &Path) -> String {
-    let config = crate::config::load_app_config(root).unwrap_or(Value::Null);
+    let config = load_config(root);
     let viewer = config
         .get("path_image_viewer")
         .and_then(Value::as_str)
@@ -456,19 +480,4 @@ fn clear_dir_contents(path: &Path) {
             }
         }
     }
-}
-
-fn show_now(cx: &mut App, dark: bool, title: &str, text: String) {
-    crate::text_result::show_text(cx, dark, title, &text);
-}
-
-fn show_bg(cx: &mut App, dark: bool, title: &str, job: impl FnOnce() -> String + Send + 'static) {
-    crate::bg_jobs::show_text_bg(cx, dark, title, job);
-}
-
-fn suffix(path: &Path) -> String {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| format!(".{}", ext.to_ascii_lowercase()))
-        .unwrap_or_default()
 }

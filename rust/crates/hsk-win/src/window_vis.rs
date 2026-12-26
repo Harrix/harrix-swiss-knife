@@ -392,8 +392,12 @@ fn activate_hwnd(hwnd: HWND) -> bool {
         }
         let _ = AllowSetForegroundWindow(GetCurrentProcessId());
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+        // A toast or a capture overlay must stay on top after it is activated.
+        let stays_on_top = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
-        let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+        if !stays_on_top {
+            let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+        }
         let foreground = GetForegroundWindow();
         let current_thread = GetCurrentThreadId();
         let mut pid = 0u32;
@@ -890,6 +894,30 @@ fn resolve_modal_owner(dialog: HWND) -> Option<HWND> {
     })
 }
 
+/// Block the window that owns dialogs while a request toast is open.
+///
+/// Returns the owner for [`unblock_dialog_owner`]. The count is shared with modal
+/// dialogs, so a dialog that closes later does not enable the owner too early.
+pub fn block_dialog_owner() -> Option<isize> {
+    let owner = dialog_owner_hwnd()?;
+    retain_disabled_owner(owner);
+    Some(owner)
+}
+
+/// Enable the owner blocked by [`block_dialog_owner`].
+///
+/// The owner gets the focus only when the window `title` has it now, so a user
+/// who works in another program is not interrupted.
+pub fn unblock_dialog_owner(owner_bits: isize, title: &str) {
+    let focused =
+        gpui_hwnd_for_title(title).is_some_and(|hwnd| unsafe { GetForegroundWindow() } == hwnd);
+    if drop_disabled_owner(owner_bits) && focused {
+        unsafe {
+            let _ = SetForegroundWindow(HWND(owner_bits as *mut _));
+        }
+    }
+}
+
 fn retain_disabled_owner(owner_bits: isize) {
     let mut counts = DISABLED_OWNERS.lock();
     let count = counts.entry(owner_bits).or_insert(0);
@@ -899,17 +927,32 @@ fn retain_disabled_owner(owner_bits: isize) {
     }
 }
 
-fn release_disabled_owner(owner_bits: isize) {
+/// Enable the owner when nothing blocks it any more. Returns `true` in this case.
+fn drop_disabled_owner(owner_bits: isize) -> bool {
     let mut counts = DISABLED_OWNERS.lock();
-    let Some(count) = counts.get_mut(&owner_bits) else {
-        let _ = set_hwnd_enabled(owner_bits, true);
-        return;
-    };
-    *count = count.saturating_sub(1);
-    if *count == 0 {
+    if let Some(count) = counts.get_mut(&owner_bits) {
+        *count = count.saturating_sub(1);
+        if *count > 0 {
+            return false;
+        }
         counts.remove(&owner_bits);
-        drop(counts);
-        let _ = set_hwnd_enabled(owner_bits, true);
+    }
+    drop(counts);
+    let _ = set_hwnd_enabled(owner_bits, true);
+    true
+}
+
+fn release_disabled_owner(owner_bits: isize) {
+    if !drop_disabled_owner(owner_bits) {
+        return;
+    }
+    // The next window of the same action may be active already, for example a toast.
+    let foreground = unsafe { GetForegroundWindow() };
+    let next_is_active = hwnd_is_our_gpui(foreground)
+        && unsafe {
+            IsWindowVisible(foreground).as_bool() && IsWindowEnabled(foreground).as_bool()
+        };
+    if !next_is_active {
         unsafe {
             let _ = SetForegroundWindow(HWND(owner_bits as *mut _));
         }

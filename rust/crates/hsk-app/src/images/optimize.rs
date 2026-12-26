@@ -3,9 +3,13 @@
 use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView, RgbaImage};
 use std::collections::HashMap;
-use std::io::Cursor;
+use std::io::{Cursor, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Longest run of ffmpeg on one file, as in Python.
+const TOOL_TIMEOUT: Duration = Duration::from_secs(600);
 const TOOL_EXTENSIONS: [&str; 3] = [".gif", ".mp4", ".avif"];
 const RASTER_EXTENSIONS: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
 const OUTPUT_EXTENSION_ORDER: [&str; 8] = [
@@ -96,7 +100,18 @@ pub fn optimize_images_in_folder(
     project_root: &Path,
     options: OptimizeOptions,
 ) -> String {
+    optimize_folder(images_folder, output_folder, project_root, options).0
+}
+
+/// Report and `(source, output)` of every optimized image. Esc stops between files.
+fn optimize_folder(
+    images_folder: &Path,
+    output_folder: &Path,
+    project_root: &Path,
+    options: OptimizeOptions,
+) -> (String, Vec<(PathBuf, PathBuf)>) {
     let mut lines = Vec::new();
+    let mut outputs = Vec::new();
     let mut stats = SizeStats::new();
     if options.clear_output {
         if output_folder.exists() {
@@ -113,7 +128,7 @@ pub fn optimize_images_in_folder(
             "❌ Images folder not found: {}",
             images_folder.display()
         ));
-        return lines.join("\n");
+        return (lines.join("\n"), outputs);
     }
 
     let mut files: Vec<PathBuf> = std::fs::read_dir(images_folder)
@@ -128,6 +143,9 @@ pub fn optimize_images_in_folder(
     files.sort();
 
     for file in files {
+        if crate::job_cancel::cancelled() {
+            break;
+        }
         if is_canvas_numbered_image(&file) {
             lines.push(format!(
                 "⏭️ Skipped {} (canvas_NN image is not optimized).",
@@ -137,11 +155,11 @@ pub fn optimize_images_in_folder(
         }
         let before_size = file.metadata().map(|meta| meta.len() as i64).unwrap_or(0);
         match optimize_image_file(&file, output_folder, project_root, options) {
-            Ok(Some(message)) => {
+            Ok(Some((message, output))) => {
                 lines.push(message);
-                if let Some(output) = find_optimized_output(output_folder, &stem(&file)) {
-                    let after = output.metadata().map(|meta| meta.len() as i64).unwrap_or(0);
-                    stats.add(before_size, after);
+                if let Ok(meta) = output.metadata() {
+                    stats.add(before_size, meta.len() as i64);
+                    outputs.push((file, output));
                 }
             }
             Ok(None) => {}
@@ -159,38 +177,70 @@ pub fn optimize_images_in_folder(
     } else if stats.count > 0 {
         lines.push(stats.format_summary());
     }
-    lines.join("\n")
+    (lines.join("\n"), outputs)
 }
 
-/// Optimize a folder in place: write to `folder/temp`, replace files, remove temp.
+/// Optimize a folder in place. Only files that got an optimized version are replaced.
 pub fn optimize_and_replace(folder: &Path, project_root: &Path) -> String {
-    let output_folder = folder.join("temp");
-    let result = optimize_images_in_folder(
+    let output_folder = temp_folder("hsk_opt_replace");
+    let (mut report, outputs) = optimize_folder(
         folder,
         &output_folder,
         project_root,
         OptimizeOptions::default(),
     );
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file() {
-                let _ = std::fs::remove_file(&path);
-            }
-        }
-    }
-    if let Ok(entries) = std::fs::read_dir(&output_folder) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file() {
-                if let Some(name) = path.file_name() {
-                    let _ = std::fs::copy(&path, folder.join(name));
-                }
-            }
+    if !crate::job_cancel::cancelled() {
+        for problem in replace_originals(folder, &outputs) {
+            report.push('\n');
+            report.push_str(&problem);
         }
     }
     let _ = std::fs::remove_dir_all(&output_folder);
-    result
+    report
+}
+
+/// Copy optimized files over their sources. Returns lines about files left as they were.
+fn replace_originals(folder: &Path, outputs: &[(PathBuf, PathBuf)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (source, output) in outputs {
+        let name = file_name(source);
+        // `a.png` and `a.jpg` both become `a.avif`: one of them would be lost.
+        let shared = outputs.iter().filter(|(_, other)| other == output).count() > 1;
+        if shared {
+            problems.push(format!(
+                "⚠️ {name} is not replaced: another image has the same name without extension."
+            ));
+            continue;
+        }
+        let target = folder.join(file_name(output));
+        if let Err(err) = std::fs::copy(output, &target) {
+            problems.push(format!("❌ {name} is not replaced: {err}"));
+            continue;
+        }
+        if !same_name(&target, source) {
+            if let Err(err) = std::fs::remove_file(source) {
+                problems.push(format!("❌ Could not delete {name}: {err}"));
+            }
+        }
+    }
+    problems
+}
+
+/// Whether two files of one folder are the same file on Windows (`A.PNG` = `a.png`).
+fn same_name(left: &Path, right: &Path) -> bool {
+    file_name(left).to_lowercase() == file_name(right).to_lowercase()
+}
+
+/// Path of a temporary folder that does not exist yet.
+pub(crate) fn temp_folder(prefix: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "{prefix}_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ))
 }
 
 /// Optimize one file and replace it beside the source.
@@ -199,13 +249,7 @@ pub fn optimize_single_image(source: &Path, project_root: &Path) -> String {
         return format!("❌ No parent folder for {}", source.display());
     };
     let stem = stem(source);
-    let temp_root = std::env::temp_dir().join(format!(
-        "hsk_opt_single_{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
+    let temp_root = temp_folder("hsk_opt_single");
     let temp_input = temp_root.join("in");
     if std::fs::create_dir_all(&temp_input).is_err() {
         return "❌ Could not create a temporary folder.".into();
@@ -251,27 +295,19 @@ pub fn optimize_clipboard_png(
     let temp_filename = input_dir.join(filename);
     std::fs::write(&temp_filename, png_bytes).map_err(|err| err.to_string())?;
     let optimized_dir = project_root.join("temp").join("optimized_images");
-    let report = optimize_images_in_folder(
+    let (report, outputs) = optimize_folder(
         &input_dir,
         &optimized_dir,
         project_root,
         OptimizeOptions::default(),
     );
-    let stem = Path::new(filename)
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .unwrap_or("image");
-    let avif = optimized_dir.join(format!("{stem}.avif"));
-    let output = if avif.is_file() {
-        avif
-    } else {
-        optimized_dir.join(format!("{stem}.png"))
-    };
+    let output = outputs
+        .into_iter()
+        .next()
+        .map(|(_, output)| output)
+        .ok_or_else(|| report.clone())?;
     Ok((
-        format!(
-            "Image is saved as {}\n{report}\nImage is optimized and copied to clipboard.",
-            temp_filename.display()
-        ),
+        format!("Image is saved as {}\n{report}", temp_filename.display()),
         output,
     ))
 }
@@ -281,18 +317,12 @@ fn optimize_image_file(
     output_folder: &Path,
     project_root: &Path,
     options: OptimizeOptions,
-) -> Result<Option<String>, String> {
-    if is_canvas_numbered_image(source) {
-        return Ok(Some(format!(
-            "⏭️ Skipped {} (canvas_NN image is not optimized).",
-            file_name(source)
-        )));
-    }
+) -> Result<Option<(String, PathBuf)>, String> {
     let ext = extension(source);
     if ext == ".svg" {
         let dest = output_folder.join(file_name(source));
         return harrix_rslib::img::optimize_svg(source, Some(&dest))
-            .map(Some)
+            .map(|message| Some((message, dest)))
             .map_err(|err| err.to_string());
     }
     if TOOL_EXTENSIONS.contains(&ext.as_str()) {
@@ -308,15 +338,16 @@ fn optimize_image_file(
                 .map(|name| name.to_os_string())
                 .unwrap_or_default()
         };
+        let dest = output_folder.join(output_name);
         return harrix_rslib::img::optimize_image_with_tools(
             source,
-            output_folder.join(output_name),
+            &dest,
             project_root,
             options.quality,
             options.max_size,
         )
-        .map(Some)
-        .map_err(|err| err.to_string());
+        .map(|message| Some((message, dest)))
+        .map_err(|err| short_tool_error(&err.to_string()));
     }
     if RASTER_EXTENSIONS.contains(&ext.as_str()) {
         return optimize_raster_file(source, output_folder, project_root, options).map(Some);
@@ -329,7 +360,7 @@ fn optimize_raster_file(
     output_folder: &Path,
     project_root: &Path,
     options: OptimizeOptions,
-) -> Result<String, String> {
+) -> Result<(String, PathBuf), String> {
     std::fs::create_dir_all(output_folder).map_err(|err| err.to_string())?;
     let ext = extension(source);
     if ext == ".png" {
@@ -343,9 +374,9 @@ fn optimize_raster_file(
         let output_path = output_folder.join(format!("{}.png", stem(source)));
         std::fs::write(&output_path, encode_optimized_png(&image)?)
             .map_err(|err| err.to_string())?;
-        return Ok(format!(
-            "✅ File {} successfully optimized.",
-            file_name(source)
+        return Ok((
+            format!("✅ File {} successfully optimized.", file_name(source)),
+            output_path,
         ));
     }
     if ext == ".jpg" || ext == ".jpeg" || ext == ".webp" {
@@ -358,10 +389,7 @@ fn optimize_raster_file(
             options.max_size,
             "yuv420p",
         )?;
-        return Ok(format!(
-            "✅ File {} successfully converted to AVIF.",
-            file_name(source)
-        ));
+        return Ok((converted_message(source), output_path));
     }
     Err(format!(
         "File {} is not a supported raster format.",
@@ -374,7 +402,7 @@ fn process_png_compare(
     output_folder: &Path,
     project_root: &Path,
     options: OptimizeOptions,
-) -> Result<String, String> {
+) -> Result<(String, PathBuf), String> {
     std::fs::create_dir_all(output_folder).map_err(|err| err.to_string())?;
     let image = load_and_resize(source, options.max_size)?;
     let png_bytes = encode_optimized_png(&image)?;
@@ -389,13 +417,7 @@ fn process_png_compare(
         "AVIF"
     };
 
-    let temp_dir = std::env::temp_dir().join(format!(
-        "png_compare_{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
+    let temp_dir = temp_folder("png_compare");
     std::fs::create_dir_all(&temp_dir).map_err(|err| err.to_string())?;
     let temp_png = temp_dir.join("input.png");
     image.save(&temp_png).map_err(|err| err.to_string())?;
@@ -416,20 +438,22 @@ fn process_png_compare(
     let avif_size = avif_bytes.len();
     if png_size <= avif_size {
         std::fs::write(&output_png, &png_bytes).map_err(|err| err.to_string())?;
-        return Ok(format!(
+        let message = format!(
             "✅ File {} kept as PNG (smaller size): PNG {:.2} KB, {avif_label} {:.2} KB.",
             file_name(source),
             png_size as f64 / 1024.0,
             avif_size as f64 / 1024.0
-        ));
+        );
+        return Ok((message, output_png));
     }
     std::fs::write(&output_avif, &avif_bytes).map_err(|err| err.to_string())?;
-    Ok(format!(
+    let message = format!(
         "✅ File {} converted to {avif_label} (smaller size): PNG {:.2} KB, {avif_label} {:.2} KB.",
         file_name(source),
         png_size as f64 / 1024.0,
         avif_size as f64 / 1024.0
-    ))
+    );
+    Ok((message, output_avif))
 }
 
 fn process_png_to_avif(
@@ -437,17 +461,11 @@ fn process_png_to_avif(
     output_folder: &Path,
     project_root: &Path,
     options: OptimizeOptions,
-) -> Result<String, String> {
+) -> Result<(String, PathBuf), String> {
     std::fs::create_dir_all(output_folder).map_err(|err| err.to_string())?;
     let output_path = output_folder.join(format!("{}.avif", stem(source)));
     let image = load_and_resize(source, options.max_size)?;
-    let temp_dir = std::env::temp_dir().join(format!(
-        "png_to_avif_{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
+    let temp_dir = temp_folder("png_to_avif");
     std::fs::create_dir_all(&temp_dir).map_err(|err| err.to_string())?;
     let temp_png = temp_dir.join("input.png");
     image.save(&temp_png).map_err(|err| err.to_string())?;
@@ -461,10 +479,14 @@ fn process_png_to_avif(
     );
     let _ = std::fs::remove_dir_all(&temp_dir);
     result?;
-    Ok(format!(
+    Ok((converted_message(source), output_path))
+}
+
+fn converted_message(source: &Path) -> String {
+    format!(
         "✅ File {} successfully converted to AVIF.",
         file_name(source)
-    ))
+    )
 }
 
 fn convert_to_avif(
@@ -482,6 +504,7 @@ fn convert_to_avif(
     let crf = if quality { "18" } else { "28" };
     let mut args = vec![
         ffmpeg.to_string_lossy().into_owned(),
+        "-hide_banner".into(),
         "-i".into(),
         source.to_string_lossy().into_owned(),
         "-c:v".into(),
@@ -543,6 +566,8 @@ fn encode_optimized_png(image: &DynamicImage) -> Result<Vec<u8>, String> {
             encoder.set_trns(trns);
         }
         encoder.set_compression(png::Compression::High);
+        // Neighbor filters only spoil palette indexes.
+        encoder.set_filter(png::Filter::NoFilter);
         let mut writer = encoder.write_header().map_err(|err| err.to_string())?;
         writer
             .write_image_data(&indices)
@@ -551,124 +576,97 @@ fn encode_optimized_png(image: &DynamicImage) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Palette, index of every pixel, and alpha values when some color is transparent.
+///
+/// Works on distinct colors with their counts, so a photo takes a fraction of a second.
 fn quantize_rgba(image: &RgbaImage, max_colors: usize) -> (Vec<u8>, Vec<u8>, Option<Vec<u8>>) {
-    let pixels: Vec<[u8; 4]> = image.pixels().map(|pixel| pixel.0).collect();
-    let mut unique: HashMap<[u8; 4], usize> = HashMap::new();
-    for pixel in &pixels {
-        *unique.entry(*pixel).or_insert(0) += 1;
+    let mut counts: HashMap<[u8; 4], u32> = HashMap::new();
+    for pixel in image.pixels() {
+        *counts.entry(pixel.0).or_insert(0) += 1;
     }
-    let palette_pixels = if unique.len() <= max_colors {
-        unique.keys().copied().collect::<Vec<_>>()
+    let colors: Vec<([u8; 4], u32)> = counts.into_iter().collect();
+    let mut boxes = if colors.len() <= max_colors {
+        colors.into_iter().map(|color| vec![color]).collect()
     } else {
-        median_cut(pixels.clone(), max_colors)
+        median_cut(colors, max_colors)
     };
-    let mut palette = Vec::with_capacity(palette_pixels.len() * 3);
-    let mut alphas = Vec::with_capacity(palette_pixels.len());
-    let mut has_alpha = false;
-    for pixel in &palette_pixels {
-        palette.extend_from_slice(&pixel[..3]);
-        alphas.push(pixel[3]);
-        if pixel[3] != 255 {
-            has_alpha = true;
-        }
-    }
+    // Close colors get close indexes, which deflate packs much better.
+    boxes.sort_by_cached_key(|colors| {
+        let [r, g, b, a] = average_color(colors);
+        let light = u32::from(r) * 299 + u32::from(g) * 587 + u32::from(b) * 114;
+        (a, light, r, g)
+    });
+    let mut palette = Vec::with_capacity(boxes.len() * 3);
+    let mut alphas = Vec::with_capacity(boxes.len());
     let mut index_of: HashMap<[u8; 4], u8> = HashMap::new();
-    for (index, pixel) in palette_pixels.iter().enumerate() {
-        index_of.insert(*pixel, index as u8);
+    for (index, colors) in boxes.iter().enumerate() {
+        let [r, g, b, a] = average_color(colors);
+        palette.extend([r, g, b]);
+        alphas.push(a);
+        index_of.extend(colors.iter().map(|(color, _)| (*color, index as u8)));
     }
-    let indices = pixels
-        .iter()
-        .map(|pixel| {
-            if let Some(index) = index_of.get(pixel) {
-                *index
-            } else {
-                nearest_palette_index(*pixel, &palette_pixels)
-            }
-        })
-        .collect();
+    let indices = image.pixels().map(|pixel| index_of[&pixel.0]).collect();
+    let has_alpha = alphas.iter().any(|alpha| *alpha != 255);
     (palette, indices, has_alpha.then_some(alphas))
 }
 
-fn median_cut(mut pixels: Vec<[u8; 4]>, max_colors: usize) -> Vec<[u8; 4]> {
-    let mut buckets = vec![pixels.split_off(0)];
-    while buckets.len() < max_colors {
-        let Some((index, _)) = buckets
-            .iter()
-            .enumerate()
-            .filter(|(_, bucket)| bucket.len() > 1)
-            .max_by_key(|(_, bucket)| channel_range(bucket))
+/// Split colors into boxes at the median pixel of the widest channel.
+fn median_cut(colors: Vec<([u8; 4], u32)>, max_colors: usize) -> Vec<Vec<([u8; 4], u32)>> {
+    let first = widest_channel(&colors);
+    let mut boxes = vec![(first, colors)];
+    while boxes.len() < max_colors {
+        let Some(index) = (0..boxes.len())
+            .filter(|index| boxes[*index].1.len() > 1)
+            .max_by_key(|index| boxes[*index].0 .1)
         else {
             break;
         };
-        let mut bucket = buckets.swap_remove(index);
-        let channel = longest_channel(&bucket);
-        bucket.sort_by_key(|pixel| pixel[channel]);
-        let mid = bucket.len() / 2;
-        let right = bucket.split_off(mid);
-        buckets.push(bucket);
-        buckets.push(right);
+        let ((channel, _), mut left) = boxes.swap_remove(index);
+        left.sort_unstable_by_key(|(color, _)| (color[channel], *color));
+        let half = left.iter().map(|(_, count)| u64::from(*count)).sum::<u64>() / 2;
+        let mut seen = 0;
+        let cut = left
+            .iter()
+            .position(|(_, count)| {
+                seen += u64::from(*count);
+                seen > half
+            })
+            .unwrap_or(0)
+            .clamp(1, left.len() - 1);
+        let right = left.split_off(cut);
+        boxes.push((widest_channel(&left), left));
+        boxes.push((widest_channel(&right), right));
     }
-    buckets
-        .into_iter()
-        .filter(|bucket| !bucket.is_empty())
-        .map(|bucket| average_color(&bucket))
-        .collect()
+    boxes.into_iter().map(|(_, colors)| colors).collect()
 }
 
-fn channel_range(bucket: &[[u8; 4]]) -> u8 {
+/// Channel with the largest spread of values, and that spread.
+fn widest_channel(colors: &[([u8; 4], u32)]) -> (usize, u8) {
     let mut min = [255u8; 4];
     let mut max = [0u8; 4];
-    for pixel in bucket {
+    for (color, _) in colors {
         for i in 0..4 {
-            min[i] = min[i].min(pixel[i]);
-            max[i] = max[i].max(pixel[i]);
+            min[i] = min[i].min(color[i]);
+            max[i] = max[i].max(color[i]);
         }
     }
-    (0..4).map(|i| max[i] - min[i]).max().unwrap_or(0)
+    (0..4)
+        .map(|i| (i, max[i].saturating_sub(min[i])))
+        .max_by_key(|(_, range)| *range)
+        .unwrap_or((0, 0))
 }
 
-fn longest_channel(bucket: &[[u8; 4]]) -> usize {
-    let mut min = [255u8; 4];
-    let mut max = [0u8; 4];
-    for pixel in bucket {
-        for i in 0..4 {
-            min[i] = min[i].min(pixel[i]);
-            max[i] = max[i].max(pixel[i]);
-        }
-    }
-    (0..4).max_by_key(|i| max[*i] - min[*i]).unwrap_or(0)
-}
-
-fn average_color(bucket: &[[u8; 4]]) -> [u8; 4] {
+fn average_color(colors: &[([u8; 4], u32)]) -> [u8; 4] {
     let mut sums = [0u64; 4];
-    for pixel in bucket {
+    let mut total = 0u64;
+    for (color, count) in colors {
+        let count = u64::from(*count);
+        total += count;
         for i in 0..4 {
-            sums[i] += u64::from(pixel[i]);
+            sums[i] += u64::from(color[i]) * count;
         }
     }
-    let n = bucket.len() as u64;
-    [
-        (sums[0] / n) as u8,
-        (sums[1] / n) as u8,
-        (sums[2] / n) as u8,
-        (sums[3] / n) as u8,
-    ]
-}
-
-fn nearest_palette_index(pixel: [u8; 4], palette: &[[u8; 4]]) -> u8 {
-    palette
-        .iter()
-        .enumerate()
-        .min_by_key(|(_, candidate)| {
-            (0..4)
-                .map(|i| {
-                    let delta = i32::from(pixel[i]) - i32::from(candidate[i]);
-                    delta * delta
-                })
-                .sum::<i32>()
-        })
-        .map(|(index, _)| index as u8)
-        .unwrap_or(0)
+    sums.map(|sum| ((sum + total / 2) / total.max(1)) as u8)
 }
 
 fn is_flat_graphic(image: &DynamicImage) -> bool {
@@ -725,33 +723,65 @@ fn clear_dir_contents(path: &Path) {
     }
 }
 
+/// Run a console tool without a window. Esc and a 10 minute limit stop it.
 pub(crate) fn run_ffmpeg(args: &[String]) -> Result<(), String> {
-    if args.is_empty() {
+    let Some((program, rest)) = args.split_first() else {
         return Err("Command failed".into());
-    }
-    let mut cmd = Command::new(&args[0]);
-    if args.len() > 1 {
-        cmd.args(&args[1..]);
-    }
+    };
+    let mut cmd = Command::new(program);
+    cmd.args(rest)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
     hide_console(&mut cmd);
-    match cmd.output() {
-        Ok(output) if output.status.success() => Ok(()),
-        Ok(output) => {
-            let details = String::from_utf8_lossy(&output.stderr);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let text = if details.trim().is_empty() {
-                stdout.trim().to_string()
-            } else {
-                details.trim().to_string()
-            };
-            Err(if text.is_empty() {
-                format!("Command failed: {}", args.join(" "))
-            } else {
-                text
-            })
+    let mut child = cmd.spawn().map_err(|err| format!("{program}: {err}"))?;
+    let reader = child.stderr.take().map(|mut stream| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = stream.read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    });
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|err| err.to_string())? {
+            break Ok(status);
         }
-        Err(err) => Err(err.to_string()),
+        let stop = if crate::job_cancel::cancelled() {
+            "Command cancelled"
+        } else if started.elapsed() > TOOL_TIMEOUT {
+            "The tool did not finish in 10 minutes"
+        } else {
+            std::thread::sleep(Duration::from_millis(30));
+            continue;
+        };
+        let _ = child.kill();
+        let _ = child.wait();
+        break Err(stop.to_string());
+    };
+    let details = reader
+        .and_then(|reader| reader.join().ok())
+        .unwrap_or_default();
+    if status?.success() {
+        return Ok(());
     }
+    let details = short_tool_error(&details);
+    Err(if details.is_empty() {
+        format!("Command failed: {}", args.join(" "))
+    } else {
+        details
+    })
+}
+
+/// Last lines of a tool log. ffmpeg prints its build options and streams before the error.
+pub(crate) fn short_tool_error(text: &str) -> String {
+    const LINES: usize = 4;
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    lines[lines.len().saturating_sub(LINES)..].join("\n")
 }
 
 #[cfg(windows)]
@@ -788,7 +818,7 @@ pub fn clipboard_bytes_to_png(bytes: &[u8], mime: &str) -> Result<Vec<u8>, Strin
     if mime.contains("png") {
         return Ok(bytes.to_vec());
     }
-    let image = image::load_from_memory(bytes).map_err(|err| err.to_string())?;
+    let image = crate::image_decode::decode(bytes).map_err(|err| format!("{err:#}"))?;
     let mut out = Cursor::new(Vec::new());
     image
         .write_to(&mut out, image::ImageFormat::Png)
@@ -846,5 +876,70 @@ mod tests {
         );
         assert!(!output.join("canvas_01.png").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replace_keeps_files_without_optimized_version() {
+        let dir = temp_folder("hsk_replace_test");
+        let out = temp_folder("hsk_replace_test_out");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        for name in ["a.png", "notes.txt", "b.png", "b.jpg", "c.svg"] {
+            std::fs::write(dir.join(name), "old").unwrap();
+        }
+        for name in ["a.avif", "b.avif", "c.svg"] {
+            std::fs::write(out.join(name), "new").unwrap();
+        }
+        let outputs = [
+            (dir.join("a.png"), out.join("a.avif")),
+            (dir.join("b.jpg"), out.join("b.avif")),
+            (dir.join("b.png"), out.join("b.avif")),
+            (dir.join("c.svg"), out.join("c.svg")),
+        ];
+        let problems = replace_originals(&dir, &outputs);
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        let svg = std::fs::read_to_string(dir.join("c.svg")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&out);
+        assert_eq!(names, ["a.avif", "b.jpg", "b.png", "c.svg", "notes.txt"]);
+        assert_eq!(svg, "new");
+        assert_eq!(problems.len(), 2);
+    }
+
+    #[test]
+    fn few_colors_are_kept_exactly() {
+        let mut image = RgbaImage::from_pixel(4, 1, Rgba([255, 255, 255, 255]));
+        image.put_pixel(1, 0, Rgba([10, 20, 30, 128]));
+        let (palette, indices, alphas) = quantize_rgba(&image, 256);
+        let index = usize::from(indices[1]);
+        assert_eq!(palette[index * 3..index * 3 + 3], [10, 20, 30]);
+        assert_eq!(alphas.unwrap()[index], 128);
+    }
+
+    #[test]
+    fn many_colors_fit_the_palette() {
+        let image = RgbaImage::from_fn(64, 64, |x, y| {
+            Rgba([(x * 4) as u8, (y * 4) as u8, ((x + y) * 2) as u8, 255])
+        });
+        let (palette, indices, alphas) = quantize_rgba(&image, 256);
+        assert_eq!(palette.len(), 256 * 3);
+        assert!(alphas.is_none());
+        for (pixel, index) in image.pixels().zip(indices) {
+            let index = usize::from(index) * 3;
+            for channel in 0..3 {
+                assert!(pixel[channel].abs_diff(palette[index + channel]) < 40);
+            }
+        }
+    }
+
+    #[test]
+    fn tool_error_keeps_the_last_lines() {
+        let log = "ffmpeg version 1\n  built\n\n1\n2\n3\nError: bad\n";
+        assert_eq!(short_tool_error(log), "1\n2\n3\nError: bad");
     }
 }

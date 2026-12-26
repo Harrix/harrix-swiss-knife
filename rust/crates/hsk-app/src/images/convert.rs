@@ -61,7 +61,10 @@ pub fn convert_mp4_to_gif(source: &Path, project_root: &Path) -> Result<PathBuf,
 }
 
 fn decode_avif(source: &Path) -> Result<DynamicImage, String> {
-    image::open(source).map_err(|_| format!("Could not decode {}", source.display()))
+    std::fs::read(source)
+        .map_err(anyhow::Error::from)
+        .and_then(|bytes| crate::image_decode::decode(&bytes))
+        .map_err(|err| format!("Could not decode {}: {err:#}", file_name(source)))
 }
 
 fn flatten_jpeg(image: &DynamicImage) -> image::RgbImage {

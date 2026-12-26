@@ -1,25 +1,26 @@
-//! Result window for recognized tables: grid, copy for Excel, save workbook.
+//! Result window for recognized tables: colored grid, copy for Excel, save workbook.
+
+use std::path::PathBuf;
 
 use crate::identity_menu::{div, h_flex, v_flex};
+use crate::image_table::{self, Align, Placed, Table};
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-/// One extracted table. The first row is the header when there are at least two rows.
-#[derive(Clone, Debug)]
-pub struct ResultTable {
-    pub rows: Vec<Vec<String>>,
-}
+/// Average width of a character of the grid text.
+const CHAR_WIDTH: f32 = 7.6;
+const LINE_HEIGHT: f32 = 20.;
+const CELL_PADDING: f32 = 8.;
+const TITLE_HEIGHT: f32 = 30.;
 
 struct TableView {
     title: String,
-    tables: Vec<ResultTable>,
-    status: String,
-    dark: bool,
-    folder: Option<std::path::PathBuf>,
+    tables: Vec<Table>,
+    folder: PathBuf,
     save_name: String,
+    focus: FocusHandle,
 }
 
 impl Render for TableView {
@@ -35,62 +36,12 @@ impl TableView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tsv = tables_tsv(&self.tables);
-        let dark = self.dark;
-        let ink = if dark {
-            rgb(0xF3_F3_F3)
-        } else {
-            rgb(0x1A_1A_1A)
-        };
-        let mut body = v_flex().gap_3().p_3();
-        for (table_index, table) in self.tables.iter().enumerate() {
-            let (headers, rows) = split_header(table);
-            let mut grid = v_flex()
-                .border_1()
-                .border_color(if dark {
-                    rgb(0x3A_3A_3A)
-                } else {
-                    rgb(0xDB_DB_DB)
-                })
-                .rounded_md()
-                .overflow_hidden();
-            grid = grid.child(header_row(&headers, dark));
-            for (row_index, row) in rows.iter().enumerate() {
-                let mut cells: Vec<AnyElement> = Vec::new();
-                for cell in row {
-                    cells.push(
-                        div()
-                            .flex_1()
-                            .px_2()
-                            .py_1()
-                            .text_sm()
-                            .text_color(ink)
-                            .child(cell.clone())
-                            .into_any_element(),
-                    );
-                }
-                grid = grid.child(
-                    h_flex()
-                        .id(("table-row", table_index * 1000 + row_index))
-                        .w_full()
-                        .bg(if row_index % 2 == 0 {
-                            if dark {
-                                rgb(0x24_24_24)
-                            } else {
-                                rgb(0xFF_FF_FF)
-                            }
-                        } else if dark {
-                            rgb(0x2A_2A_2A)
-                        } else {
-                            rgb(0xF3_F7_FB)
-                        })
-                        .children(cells),
-                );
-            }
-            body = body.child(grid);
-        }
+        let grids: Vec<_> = self.tables.iter().map(table_grid).collect();
+        let folder = self.folder.clone();
         v_flex()
             .size_full()
+            .track_focus(&self.focus)
+            .on_key_down(crate::text_result::close_on_escape)
             .bg(crate::dialog_chrome::fill(cx))
             .child(crate::dialog_chrome::title_bar(
                 self.title.clone(),
@@ -98,85 +49,53 @@ impl TableView {
                 cx,
             ))
             .child(
-                div()
-                    .id("table-result-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(body),
+                div().flex_1().min_h_0().px_3().pt_3().child(
+                    div()
+                        .id("table-result-scroll")
+                        .size_full()
+                        .overflow_scroll()
+                        .child(v_flex().items_start().gap_4().children(grids)),
+                ),
             )
             .child(
                 h_flex()
+                    .flex_shrink_0()
                     .gap_2()
                     .justify_end()
                     .p_3()
-                    .when(!self.status.is_empty(), |el| {
-                        el.child(div().text_sm().child(self.status.clone()))
-                    })
                     .child(
                         Button::new("table-copy")
                             .icon(LucideIcon::ClipboardCopy)
                             .label("Copy")
                             .tooltip("Copy for Excel")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(tsv.clone()));
-                                this.status = "Copied".into();
-                                cx.notify();
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                copy_tables(cx, &this.tables);
+                                crate::toast::show(cx, "Copied to Clipboard", 1600, true);
                             })),
                     )
                     .child(
                         Button::new("table-save")
                             .icon(LucideIcon::Save)
-                            .label("Save")
+                            .label("Save Excel")
                             .tooltip("Save Excel")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                let (headers, rows) = this
-                                    .tables
-                                    .first()
-                                    .map(split_header)
-                                    .unwrap_or_else(|| (Vec::new(), Vec::new()));
-                                let start = this.folder.clone().unwrap_or_else(std::env::temp_dir);
-                                let suggested = if this.save_name.trim().is_empty() {
-                                    crate::table_export::suggested_name("table", true)
-                                } else {
-                                    this.save_name.clone()
-                                };
-                                crate::table_export::save_with_dialog(
+                                save_workbook(
                                     cx,
-                                    start,
-                                    suggested,
-                                    headers,
-                                    rows,
-                                    "Table".into(),
-                                    |cx, result| match result {
-                                        Ok(path) => {
-                                            crate::toast::show(
-                                                cx,
-                                                &format!("Saved: {}", path.display()),
-                                                1800,
-                                                true,
-                                            );
-                                        }
-                                        Err(err) => {
-                                            crate::toast::show(cx, &err, 2400, true);
-                                        }
-                                    },
+                                    this.tables.clone(),
+                                    this.folder.clone(),
+                                    this.save_name.clone(),
                                 );
-                                let _ = this;
                             })),
                     )
-                    .when_some(self.folder.clone(), |row, folder| {
-                        row.child(
-                            Button::new("table-folder")
-                                .icon(LucideIcon::FolderOpen)
-                                .label("Open folder")
-                                .tooltip("Open folder")
-                                .on_click(move |_, _, _| {
-                                    let _ =
-                                        std::process::Command::new("explorer").arg(&folder).spawn();
-                                }),
-                        )
-                    })
+                    .child(
+                        Button::new("table-folder")
+                            .icon(LucideIcon::FolderOpen)
+                            .label("Open folder")
+                            .tooltip("Open folder")
+                            .on_click(move |_, _, _| {
+                                let _ = harrix_rslib::file::open_file_or_folder(&folder);
+                            }),
+                    )
                     .child(
                         Button::new("table-ok")
                             .primary()
@@ -189,77 +108,189 @@ impl TableView {
     }
 }
 
-fn header_row(headers: &[String], dark: bool) -> impl IntoElement {
-    let ink = if dark {
-        rgb(0xF3_F3_F3)
+/// Table at its natural size. Merged cells need exact places, so nothing is flexible.
+fn table_grid(table: &Table) -> AnyElement {
+    let layout = image_table::layout(table);
+    let widths: Vec<f32> = layout
+        .widths
+        .iter()
+        .map(|width| (*width as f32 * CHAR_WIDTH).round() + CELL_PADDING * 2.)
+        .collect();
+    let mut heights = vec![LINE_HEIGHT + CELL_PADDING; layout.rows];
+    for item in &layout.cells {
+        let width: f32 = widths[item.column..item.column + item.colspan].iter().sum();
+        let rows = &mut heights[item.row..item.row + item.rowspan];
+        let missing = text_lines(&item.cell.text, width - CELL_PADDING * 2.) as f32 * LINE_HEIGHT
+            + CELL_PADDING
+            - rows.iter().sum::<f32>();
+        if missing > 0. {
+            rows[item.rowspan - 1] += missing;
+        }
+    }
+    let top = if table.title.is_empty() {
+        0.
     } else {
-        rgb(0x1A_1A_1A)
+        TITLE_HEIGHT
     };
-    let mut cells: Vec<AnyElement> = Vec::new();
-    for cell in headers {
-        cells.push(
+    let width: f32 = widths.iter().sum::<f32>() + 1.;
+    let height = top + heights.iter().sum::<f32>() + 1.;
+    let mut grid = div()
+        .relative()
+        .flex_shrink_0()
+        .w(px(width))
+        .h(px(height))
+        .text_sm();
+    if !table.title.is_empty() {
+        grid = grid.child(
             div()
-                .flex_1()
-                .px_2()
-                .py_1()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ink)
-                .child(cell.clone())
-                .into_any_element(),
+                .absolute()
+                .top_0()
+                .left_0()
+                .whitespace_nowrap()
+                .font_weight(FontWeight::BOLD)
+                .child(table.title.clone()),
         );
     }
-    h_flex()
-        .w_full()
-        .bg(if dark {
-            rgb(0x2A_2A_2A)
+    for item in &layout.cells {
+        let left = widths[..item.column].iter().sum::<f32>();
+        let y = top + heights[..item.row].iter().sum::<f32>();
+        let size = size(
+            px(widths[item.column..item.column + item.colspan]
+                .iter()
+                .sum::<f32>()
+                + 1.),
+            px(heights[item.row..item.row + item.rowspan]
+                .iter()
+                .sum::<f32>()
+                + 1.),
+        );
+        grid = grid.child(grid_cell(item, point(px(left), px(y)), size));
+    }
+    grid.into_any_element()
+}
+
+fn grid_cell(item: &Placed, at: Point<Pixels>, size: Size<Pixels>) -> impl IntoElement {
+    let cell = &item.cell;
+    let fill = cell.fill.as_deref().and_then(hex).unwrap_or(0xFF_FF_FF);
+    // Black or white, whichever is readable on the fill, also in the dark theme.
+    let ink = cell.color.as_deref().and_then(hex).unwrap_or({
+        let (r, g, b) = (fill >> 16, fill >> 8 & 0xFF, fill & 0xFF);
+        if r * 3 + g * 6 + b > 1280 {
+            0x1A_1A_1A
         } else {
-            rgb(0xF5_F5_F5)
+            0xFF_FF_FF
+        }
+    });
+    let text = div().w_full().min_w_0().child(cell.text.clone());
+    div()
+        .absolute()
+        .left(at.x)
+        .top(at.y)
+        .w(size.width)
+        .h(size.height)
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .px(px(CELL_PADDING))
+        .border_1()
+        .border_color(rgb(0xB0_B0_B0))
+        .bg(rgb(fill))
+        .text_color(rgb(ink))
+        .line_height(px(LINE_HEIGHT))
+        .font_weight(if cell.bold {
+            FontWeight::BOLD
+        } else {
+            FontWeight::NORMAL
         })
-        .children(cells)
+        .child(match cell.align {
+            Align::Left => text,
+            Align::Center => text.text_center(),
+            Align::Right => text.text_right(),
+        })
 }
 
-fn split_header(table: &ResultTable) -> (Vec<String>, Vec<Vec<String>>) {
-    if table.rows.len() >= 2 {
-        (table.rows[0].clone(), table.rows[1..].to_vec())
-    } else {
-        let width = table.rows.first().map(Vec::len).unwrap_or(0);
-        let headers = (1..=width).map(|index| format!("Column {index}")).collect();
-        (headers, table.rows.clone())
-    }
-}
-
-/// Tab-separated text Excel pastes as cells.
-pub fn tables_tsv(tables: &[ResultTable]) -> String {
-    let mut out = String::new();
-    for (index, table) in tables.iter().enumerate() {
-        if index > 0 {
-            out.push_str("\n\n");
+/// Lines of `text` after wrapping by words in `width` pixels.
+fn text_lines(text: &str, width: f32) -> usize {
+    let limit = (width / CHAR_WIDTH).max(1.) as usize;
+    let mut count = 0;
+    for line in text.split('\n') {
+        let mut used = 0;
+        count += 1;
+        for word in line.split_whitespace() {
+            let length = word.chars().count();
+            if used > 0 && used + 1 + length > limit {
+                count += 1;
+                used = 0;
+            }
+            used += length + usize::from(used > 0);
+            count += used.saturating_sub(1) / limit;
+            used = if used > limit { used % limit } else { used };
         }
-        for row in &table.rows {
-            out.push_str(&row.join("\t"));
-            out.push('\n');
-        }
     }
-    out
+    count
 }
 
-/// Show recognized tables in a grid window and copy them for Excel.
+fn hex(color: &str) -> Option<u32> {
+    u32::from_str_radix(color.trim_start_matches('#'), 16).ok()
+}
+
+/// Put the tables on the clipboard as HTML for Excel and as plain text.
+pub fn copy_tables(cx: &mut App, tables: &[Table]) {
+    crate::clipboard_image::write_html(
+        cx,
+        &image_table::tables_html(tables),
+        &image_table::tables_tsv(tables),
+    );
+}
+
+fn save_workbook(cx: &mut App, tables: Vec<Table>, folder: PathBuf, name: String) {
+    let owner =
+        hsk_win::window_vis::dialog_owner_hwnd().or_else(hsk_win::window_vis::modal_dialog_hwnd);
+    cx.spawn(async move |cx| {
+        let outcome = cx
+            .background_executor()
+            .spawn(async move {
+                let request = hsk_win::save_dialog::SaveRequest {
+                    owner,
+                    title: "Save Excel",
+                    folder: Some(&folder),
+                    name: &name,
+                    filters: &[("Excel (*.xlsx)", "*.xlsx")],
+                    selected: 0,
+                };
+                let (mut path, _) = hsk_win::save_dialog::ask_save_path(&request)?;
+                if path.extension().is_none() {
+                    path.set_extension("xlsx");
+                }
+                Some(image_table::write_workbook(&path, &tables).map(|()| path))
+            })
+            .await;
+        let _ = cx.update(|cx| match outcome {
+            None => {}
+            Some(Ok(path)) => {
+                crate::console::print_note(&format!("💾 Saved Excel: {}", path.display()));
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                crate::toast::show(cx, &format!("Saved: {name}"), 1800, true);
+            }
+            Some(Err(err)) => {
+                crate::toast::show(cx, &format!("Failed to save Excel: {err:#}"), 4000, false);
+            }
+        });
+    })
+    .detach();
+}
+
+/// Show recognized tables in a grid window.
 pub fn show_tables(
     cx: &mut App,
     dark: bool,
     title: &str,
-    tables: Vec<ResultTable>,
-    folder: Option<std::path::PathBuf>,
+    tables: Vec<Table>,
+    folder: PathBuf,
     save_name: String,
 ) {
-    let tsv = tables_tsv(&tables);
-    crate::console::print_result(&tsv);
-    crate::action_log::finish_with(&tsv);
-    cx.write_to_clipboard(ClipboardItem::new_string(tsv));
-    crate::toast::show(cx, "Copied to Clipboard", 1600, true);
     let title = title.to_string();
-    let bounds = Bounds::centered(None, size(px(860.), px(560.)), cx);
+    let bounds = Bounds::centered(None, size(px(1024.), px(768.)), cx);
     let window_title = title.clone();
     let _ = gpui_kit::open_window(
         crate::dialog_chrome::window_options(bounds, window_title.clone()),
@@ -276,68 +307,31 @@ pub fn show_tables(
                 cx,
             );
             crate::fonts::apply_ui_font(cx);
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
             cx.new(|_| TableView {
                 title,
                 tables,
-                status: "Copied to clipboard".into(),
-                dark,
                 folder,
                 save_name,
+                focus,
             })
         },
     );
 }
 
-/// Parse the JSON answer of the table recognizer.
-pub fn parse_tables(answer: &str) -> Option<Vec<ResultTable>> {
-    let value: serde_json::Value = serde_json::from_str(answer).ok()?;
-    let tables = value
-        .get("tables")
-        .and_then(serde_json::Value::as_array)
-        .cloned()
-        .or_else(|| value.as_array().cloned())?;
-    let mut out = Vec::new();
-    for table in tables {
-        let rows = table
-            .get("rows")
-            .and_then(serde_json::Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let mut parsed = Vec::new();
-        for row in rows {
-            let cells = row.as_array().cloned().unwrap_or_default();
-            parsed.push(
-                cells
-                    .iter()
-                    .map(|cell| {
-                        cell.as_str()
-                            .map(ToOwned::to_owned)
-                            .or_else(|| {
-                                cell.get("text")
-                                    .and_then(serde_json::Value::as_str)
-                                    .map(ToOwned::to_owned)
-                            })
-                            .unwrap_or_else(|| cell.to_string())
-                    })
-                    .collect(),
-            );
-        }
-        if !parsed.is_empty() {
-            out.push(ResultTable { rows: parsed });
-        }
-    }
-    if out.is_empty() {
-        None
-    } else {
-        Some(out)
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::{text_lines, CHAR_WIDTH};
+    use core::prelude::v1::test;
+
     #[test]
-    fn parses_tables_and_builds_tsv() {
-        let tables = super::parse_tables(r#"{"tables":[{"rows":[["A","B"],["1","2"]]}]}"#).unwrap();
-        assert_eq!(super::tables_tsv(&tables), "A\tB\n1\t2\n");
+    fn long_text_takes_more_lines() {
+        let width = CHAR_WIDTH * 10.;
+        assert_eq!(text_lines("", width), 1);
+        assert_eq!(text_lines("one two", width), 1);
+        assert_eq!(text_lines("one two three", width), 2);
+        assert_eq!(text_lines("a\nb", width), 2);
+        assert_eq!(text_lines("aaaaaaaaaaaaaaaaaaaaaaaaa", width), 3);
     }
 }

@@ -568,11 +568,12 @@ impl PreviewView {
     }
 
     pub fn copy_to_clipboard(&mut self, cx: &mut Context<Self>) {
-        let Some(png) = self.image(cx).and_then(|image| encode_png(&image)) else {
+        let Some(image) = self.image(cx) else {
             return;
         };
-        let image = Image::from_bytes(ImageFormat::Png, png);
-        cx.write_to_clipboard(ClipboardItem::new_image(&image));
+        if !crate::clipboard_image::write_image(cx, &image) {
+            return;
+        }
         self.after_events("Copied to clipboard".into(), cx);
     }
 
@@ -762,7 +763,7 @@ impl PreviewView {
             return;
         };
         let root = self.project_root.clone();
-        crate::image_actions::run(cx, root, self.dark, action, path, note, false);
+        crate::image_actions::run(cx, root, self.dark, action, path, note);
         self.close_current_tab(window, cx);
     }
 

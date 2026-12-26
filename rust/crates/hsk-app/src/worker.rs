@@ -26,6 +26,8 @@ pub fn find_project_root() -> Result<PathBuf> {
         .join("../../..")
         .canonicalize()
         .unwrap_or_else(|_| manifest.join("../../.."));
+    // Reports and Explorer need the path without the `\\?\` prefix.
+    let from_manifest = crate::icons_catalog::plain_path(&from_manifest);
     if from_manifest.join("pyproject.toml").is_file() {
         return Ok(from_manifest);
     }

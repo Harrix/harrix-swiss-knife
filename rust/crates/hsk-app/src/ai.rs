@@ -168,7 +168,7 @@ pub fn local_language_name(code: &str) -> &'static str {
 
 /// Downscale an image so the longest side is at most `max_side`, then PNG.
 pub fn prepare_image(bytes: &[u8], max_side: u32) -> Result<ImagePart> {
-    let image = image::load_from_memory(bytes).context("decode image")?;
+    let image = crate::image_decode::decode(bytes)?;
     let (width, height) = (image.width(), image.height());
     let longest = width.max(height);
     let prepared = if longest > max_side && max_side > 0 {

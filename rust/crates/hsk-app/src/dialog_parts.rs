@@ -204,6 +204,13 @@ pub const OK_CANCEL: QuestionButtons = QuestionButtons {
     enter_accepts: true,
 };
 
+/// A message has nothing to dismiss, only OK.
+const OK_ONLY: QuestionButtons = QuestionButtons {
+    accept: "OK",
+    dismiss: "",
+    enter_accepts: true,
+};
+
 struct QuestionView {
     title: String,
     message: String,
@@ -229,6 +236,7 @@ impl QuestionView {
         let tx_dismiss = self.tx.clone();
         let tx_accept = self.tx.clone();
         let copied = self.message.clone();
+        let question = !self.buttons.dismiss.is_empty();
         let on_key = cx.listener(|this, key: &DialogKey, window, _| match key {
             DialogKey::Accept => finish(&this.tx, this.buttons.enter_accepts, window),
             DialogKey::Cancel => finish(&this.tx, false, window),
@@ -248,10 +256,14 @@ impl QuestionView {
                         .items_start()
                         .gap_3()
                         .child(
-                            Icon::new(LucideIcon::CircleQuestionMark)
-                                .size(px(28.))
-                                .flex_shrink_0()
-                                .text_color(rgb(0x3A_78_BC)),
+                            Icon::new(if question {
+                                LucideIcon::CircleQuestionMark
+                            } else {
+                                LucideIcon::Info
+                            })
+                            .size(px(28.))
+                            .flex_shrink_0()
+                            .text_color(rgb(0x3A_78_BC)),
                         )
                         .child(
                             // A long list of names scrolls, so the buttons stay visible.
@@ -271,12 +283,16 @@ impl QuestionView {
                     h_flex()
                         .flex_shrink_0()
                         .gap_2()
-                        .child(
-                            Button::new("question-dismiss")
-                                .icon(LucideIcon::X)
-                                .label(self.buttons.dismiss)
-                                .on_click(move |_, window, _| finish(&tx_dismiss, false, window)),
-                        )
+                        .when(question, |el| {
+                            el.child(
+                                Button::new("question-dismiss")
+                                    .icon(LucideIcon::X)
+                                    .label(self.buttons.dismiss)
+                                    .on_click(move |_, window, _| {
+                                        finish(&tx_dismiss, false, window);
+                                    }),
+                            )
+                        })
                         .child(
                             Button::new("question-copy")
                                 .icon(LucideIcon::ClipboardCopy)
@@ -375,6 +391,11 @@ pub fn open_question(
     wait_result(cx, rx, move |cx, answer| {
         then(cx, answer.unwrap_or(false));
     });
+}
+
+/// Show a short message with OK, like a Python message box.
+pub fn open_message(cx: &mut App, dark: bool, title: &str, message: &str) {
+    open_question(cx, dark, title, message, OK_ONLY, |_, _| {});
 }
 
 /// Rows of a folder list: the picker first, then the folders from the config.

@@ -78,49 +78,34 @@ fn csv_cell(value: &str) -> String {
 }
 
 fn write_xlsx(path: &Path, headers: &[String], rows: &[Vec<String>], sheet: &str) -> Result<()> {
+    let sheet_name = sanitize_sheet_name(sheet);
+    let parts = [
+        ("[Content_Types].xml", CONTENT_TYPES.to_string()),
+        ("_rels/.rels", ROOT_RELS.to_string()),
+        ("xl/workbook.xml", workbook_xml(&sheet_name)),
+        ("xl/_rels/workbook.xml.rels", WORKBOOK_RELS.to_string()),
+        ("xl/styles.xml", STYLES.to_string()),
+        ("xl/worksheets/sheet1.xml", sheet_xml(headers, rows)),
+    ];
+    write_archive(path, &parts.map(|(name, body)| (name.to_string(), body)))
+}
+
+/// Write named text parts into a ZIP archive, which is what an Excel file is.
+pub(crate) fn write_archive(path: &Path, parts: &[(String, String)]) -> Result<()> {
     let file =
         File::create(path).with_context(|| format!("Failed to create {}", path.display()))?;
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let sheet_name = sanitize_sheet_name(sheet);
-    write_zip_entry(&mut zip, "[Content_Types].xml", CONTENT_TYPES, options)?;
-    write_zip_entry(&mut zip, "_rels/.rels", ROOT_RELS, options)?;
-    write_zip_entry(
-        &mut zip,
-        "xl/workbook.xml",
-        &workbook_xml(&sheet_name),
-        options,
-    )?;
-    write_zip_entry(
-        &mut zip,
-        "xl/_rels/workbook.xml.rels",
-        WORKBOOK_RELS,
-        options,
-    )?;
-    write_zip_entry(&mut zip, "xl/styles.xml", STYLES, options)?;
-    write_zip_entry(
-        &mut zip,
-        "xl/worksheets/sheet1.xml",
-        &sheet_xml(headers, rows),
-        options,
-    )?;
+    for (name, body) in parts {
+        zip.start_file(name.as_str(), options)?;
+        zip.write_all(body.as_bytes())?;
+    }
     zip.finish()
         .with_context(|| format!("Failed to finish {}", path.display()))?;
     Ok(())
 }
 
-fn write_zip_entry(
-    zip: &mut ZipWriter<File>,
-    name: &str,
-    body: &str,
-    options: SimpleFileOptions,
-) -> Result<()> {
-    zip.start_file(name, options)?;
-    zip.write_all(body.as_bytes())?;
-    Ok(())
-}
-
-fn sanitize_sheet_name(name: &str) -> String {
+pub(crate) fn sanitize_sheet_name(name: &str) -> String {
     let cleaned: String = name
         .trim()
         .chars()
@@ -176,7 +161,7 @@ fn xml_row(row_number: usize, values: &[String]) -> String {
     format!("<row r=\"{row_number}\">{cells}</row>")
 }
 
-fn column_letters(mut index: usize) -> String {
+pub(crate) fn column_letters(mut index: usize) -> String {
     let mut letters = String::new();
     index += 1;
     while index > 0 {
@@ -187,8 +172,13 @@ fn column_letters(mut index: usize) -> String {
     letters
 }
 
-fn xml_escape(value: &str) -> String {
+/// Escape text for XML. Control characters are dropped, they make a file unreadable.
+pub(crate) fn xml_escape(value: &str) -> String {
     value
+        .replace(
+            |ch: char| ch.is_ascii_control() && !matches!(ch, '\t' | '\n' | '\r'),
+            "",
+        )
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
