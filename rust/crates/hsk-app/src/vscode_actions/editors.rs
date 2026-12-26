@@ -419,7 +419,7 @@ fn civil_minutes(parts: (u16, u16, u16, u16, u16, u16)) -> i64 {
         + i64::from(parts.4)
 }
 
-fn days_from_civil(year: u16, month: u16, day: u16) -> i64 {
+pub(crate) fn days_from_civil(year: u16, month: u16, day: u16) -> i64 {
     let mut y = i64::from(year);
     let m = i64::from(month);
     let d = i64::from(day);

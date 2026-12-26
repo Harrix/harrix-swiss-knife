@@ -325,6 +325,17 @@ pub fn load(project_root: &Path) -> Catalog {
     let added = load_added_at(project_root);
     let mut items = Vec::new();
     push_sorted_ids(&mut items, project_root, ROOT, "", "", "", &sources, &added);
+    // Exit closes the Main section; the tray menu adds its own Exit row.
+    push_sorted_ids(
+        &mut items,
+        project_root,
+        &["OnExit"],
+        "",
+        "",
+        "",
+        &sources,
+        &added,
+    );
     let mut groups: Vec<&MenuGroup> = GROUPS.iter().collect();
     groups.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     for group in groups {
@@ -818,7 +829,9 @@ mod tests {
             .filter(|item| item.is_main())
             .map(|item| item.plain_title())
             .collect();
-        let mut main_sorted = main.clone();
+        assert_eq!(main.last().copied(), Some("Exit"));
+        let main = &main[..main.len() - 1];
+        let mut main_sorted = main.to_vec();
         main_sorted.sort_by_key(|title| title.to_string());
         assert_eq!(main, main_sorted);
         assert_eq!(main.first().copied(), Some("Beat Saber tracker"));

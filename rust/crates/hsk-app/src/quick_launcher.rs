@@ -670,7 +670,7 @@ pub(crate) fn raster_emoji_icons(
         if emoji.is_empty() || icons.contains_key(emoji) {
             return;
         }
-        if let Some(image) = raster_emoji_icon(emoji) {
+        if let Some(image) = crate::tray_menu::raster_emoji(emoji, ICON_RASTER_PX) {
             icons.insert(emoji.to_string(), image);
         }
     };
@@ -687,11 +687,6 @@ pub(crate) fn raster_emoji_icons(
         remember(&choice.icon);
     }
     icons
-}
-
-fn raster_emoji_icon(emoji: &str) -> Option<Arc<RenderImage>> {
-    let bgra = hsk_win::emoji_to_bgra(emoji, ICON_RASTER_PX)?;
-    rgba_to_render_image(ICON_RASTER_PX, ICON_RASTER_PX, bgra)
 }
 
 fn raster_action_icons(actions: &[CatalogItem]) -> HashMap<String, Arc<RenderImage>> {

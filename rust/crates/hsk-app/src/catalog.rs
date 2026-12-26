@@ -92,15 +92,12 @@ impl CatalogItem {
         } else {
             self.search_haystack.clone()
         };
+        // Title and description only: every id starts with `On`, so `on` would match all.
         let desc = self.description.to_lowercase();
-        let id = self.id.to_lowercase();
-        let group = self.display_group().to_lowercase();
         hay.contains(&q_fold)
             || hay.contains(&swapped)
             || desc.contains(&q_fold)
             || desc.contains(&swapped)
-            || id.contains(&q_fold)
-            || group.contains(&q_fold)
     }
 
     fn tray_icon_emoji(&self) -> String {
@@ -267,6 +264,14 @@ mod tests {
         assert!(finance.matches_query("аштфтсу"));
         let greeting = item("hi", "Привет", "Chat");
         assert!(greeting.matches_query("ghbdtn"));
+    }
+
+    #[test]
+    fn matches_query_ignores_id_and_section() {
+        let finance = item("OnFinance", "Finance", "Dev");
+        assert!(!finance.matches_query("on"));
+        assert!(!finance.matches_query("dev"));
+        assert!(finance.matches_query("FIN"));
     }
 
     #[test]

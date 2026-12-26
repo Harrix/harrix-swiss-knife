@@ -1616,7 +1616,7 @@ fn cached_menu_icon(item: &MenuItem) -> CachedIcon {
         if item.icon_emoji.is_empty() {
             None
         } else {
-            raster_emoji(&item.icon_emoji)
+            raster_emoji(&item.icon_emoji, ICON_RASTER)
         }
     });
     MENU_ICON_CACHE.with(|cache| {
@@ -1648,9 +1648,10 @@ fn raster_svg(path: &str) -> Option<Arc<RenderImage>> {
     rgba_to_render_image(w, h, rgba)
 }
 
-fn raster_emoji(emoji: &str) -> Option<Arc<RenderImage>> {
-    let bgra = hsk_win::emoji_to_bgra(emoji, ICON_RASTER)?;
-    let buffer = RgbaImage::from_raw(ICON_RASTER, ICON_RASTER, bgra)?;
+/// Color emoji as a GPUI image. Both sides use BGRA, so the channels stay as they are.
+pub(crate) fn raster_emoji(emoji: &str, size: u32) -> Option<Arc<RenderImage>> {
+    let bgra = hsk_win::emoji_to_bgra(emoji, size)?;
+    let buffer = RgbaImage::from_raw(size, size, bgra)?;
     Some(Arc::new(RenderImage::new(SmallVec::from_const([
         Frame::new(buffer),
     ]))))

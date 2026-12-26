@@ -114,22 +114,12 @@ pub fn recent_ids(root: &Path, limit: usize) -> Vec<String> {
     let Some(map) = usage.as_object() else {
         return Vec::new();
     };
-    let mut ranked: Vec<(String, String)> = map
+    let mut ranked: Vec<(i64, String)> = map
         .iter()
         .filter(|(name, _)| name.as_str() != "OnExit")
         .filter_map(|(name, entry)| {
-            let stamp = entry
-                .get("last_used_gui")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .or_else(|| entry.get("last_used").and_then(Value::as_str))
-                .unwrap_or("")
-                .to_string();
-            if stamp.is_empty() {
-                None
-            } else {
-                Some((stamp, name.clone()))
-            }
+            let stamp = last_used_gui(entry)?;
+            Some((stamp_seconds(stamp).unwrap_or(i64::MIN), name.clone()))
         })
         .collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
@@ -138,6 +128,48 @@ pub fn recent_ids(root: &Path, limit: usize) -> Vec<String> {
         .take(limit.max(1))
         .map(|(_, id)| id)
         .collect()
+}
+
+/// GUI recency stamp. Old records without one count only when every run was a GUI run.
+fn last_used_gui(entry: &Value) -> Option<&str> {
+    let text = |key: &str| {
+        let value = entry.get(key).and_then(Value::as_str);
+        value.filter(|stamp| !stamp.is_empty())
+    };
+    let runs = |key: &str| entry.get(key).and_then(Value::as_i64).unwrap_or(0);
+    text("last_used_gui").or_else(|| {
+        if runs("gui") > 0 && runs("cli") == 0 {
+            text("last_used")
+        } else {
+            None
+        }
+    })
+}
+
+/// Unix seconds of an ISO date or date-time; a stamp without an offset is UTC.
+pub fn stamp_seconds(text: &str) -> Option<i64> {
+    let number = |from: usize, to: usize| text.get(from..to)?.parse::<i64>().ok();
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let days =
+        crate::vscode_actions::editors::days_from_civil(year as u16, month as u16, day as u16);
+    if text.len() == 10 {
+        return Some(days * 86_400);
+    }
+    let clock = number(11, 13)? * 3_600 + number(14, 16)? * 60 + number(17, 19).unwrap_or(0);
+    let tail = text.get(16..).unwrap_or("");
+    let offset = match tail.rfind(['+', '-']) {
+        Some(at) => {
+            let sign = if tail[at..].starts_with('-') { -1 } else { 1 };
+            let mut parts = tail[at + 1..].split(':');
+            let mut part = || parts.next().unwrap_or("0").parse::<i64>().ok();
+            sign * (part()? * 3_600 + part()? * 60)
+        }
+        None => 0,
+    };
+    Some(days * 86_400 + clock - offset)
 }
 
 /// Increment GUI usage counters for `class_name`.
@@ -269,5 +301,37 @@ fn now_stamp() -> String {
             "{:04}-{:02}-{:02}T00:00:00+00:00",
             date.year, date.month, date.day
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stamp_seconds_respects_offsets() {
+        let utc = stamp_seconds("2026-12-26T12:00:00+00:00").unwrap();
+        assert_eq!(stamp_seconds("2026-12-26T15:00:00+03:00"), Some(utc));
+        assert_eq!(stamp_seconds("2026-12-26T07:00:00-05:00"), Some(utc));
+        assert_eq!(stamp_seconds("2026-12-26T12:00:00"), Some(utc));
+        assert_eq!(stamp_seconds("2026-12-26"), Some(utc - 12 * 3_600));
+        assert_eq!(stamp_seconds("1970-01-02"), Some(86_400));
+        assert_eq!(stamp_seconds("no date"), None);
+    }
+
+    #[test]
+    fn recent_ids_skip_cli_runs() {
+        let root = std::env::temp_dir().join("hsk_recent_ids_test");
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        let usage = json!({
+            "OnCli": {"count": 1, "gui": 0, "cli": 1, "last_used": "2026-12-26T15:00:00+03:00"},
+            "OnMixed": {"count": 2, "gui": 1, "cli": 1, "last_used": "2026-12-26T14:00:00+03:00"},
+            "OnOld": {"count": 1, "gui": 1, "cli": 0, "last_used": "2026-12-20T00:00:00"},
+            "OnExit": {"count": 1, "gui": 1, "cli": 0, "last_used_gui": "2026-12-26T16:00:00+03:00"},
+            "OnGui": {"count": 1, "gui": 1, "cli": 0, "last_used_gui": "2026-12-26T13:00:00+03:00"},
+        });
+        save_json(&usage_path(&root), &usage);
+        assert_eq!(recent_ids(&root, 9), vec!["OnGui", "OnOld"]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

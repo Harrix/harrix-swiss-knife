@@ -202,6 +202,12 @@ pub(crate) fn show_or_open_window(cx: &mut App) {
                 });
                 let _ = hsk_win::activate_gpui_window(commands_window::WINDOW_TITLE);
             });
+            // The taskbar button of the first window appears before its icon is set and
+            // keeps the generic one until the icon is sent again.
+            cx.background_executor()
+                .timer(Duration::from_millis(600))
+                .await;
+            dialog_chrome::apply_taskbar_icon();
         }
         Err(err) => {
             eprintln!("failed to open Commands window: {err:#}");
@@ -725,10 +731,19 @@ pub(crate) fn take_presentation_launch(cx: &App, action_id: &str) -> bool {
     globals.pending_presentation.lock().remove(action_id)
 }
 
-fn record_gui_usage(cx: &App, action_id: &str) {
+fn record_gui_usage(cx: &mut App, action_id: &str) {
     if let Some(globals) = cx.try_global::<AppGlobals>() {
         native_prefs::record_gui(&globals.project_root(), action_id);
     }
+    // A long action ends after its click handler, so Recent is refreshed here.
+    cx.defer(|cx| {
+        let view = cx
+            .try_global::<AppGlobals>()
+            .and_then(|globals| globals.commands_view.lock().clone());
+        if let Some(view) = view {
+            view.update(cx, |view, cx| view.refresh_recent(cx));
+        }
+    });
 }
 
 fn run_native_action(cx: &mut App, action_id: &str) -> bool {
@@ -898,9 +913,6 @@ fn run() -> Result<()> {
 
     let icon = app_icon_path(&project_root);
     hsk_win::tray::set_icon_file(Some(&icon));
-    if icon.is_file() {
-        let _ = hsk_win::apply_window_icons(Some(icon.as_path()));
-    }
 
     let (tray_tx, tray_rx) = crossbeam_channel::unbounded::<TrayEvent>();
     set_handler(move |event| {

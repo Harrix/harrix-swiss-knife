@@ -26,7 +26,12 @@ struct IdentityPopup {
 use crate::catalog::{Catalog, CatalogItem};
 use crate::ipc::Prefs;
 
+/// Start width of the list pane, and the limits while its splitter is dragged.
 const SIDEBAR_W: f32 = 280.;
+const SIDEBAR_MIN_W: f32 = 180.;
+const CARDS_MIN_W: f32 = 400.;
+/// Side padding of the cards pane (Python `SPACE_XL`).
+const CARDS_PAD_X: f32 = 24.;
 const CARD_BASE_W: f32 = 320.;
 const CARD_H: f32 = 88.;
 const CARD_GAP: f32 = 8.;
@@ -192,7 +197,8 @@ pub struct CommandsView {
     catalog: Catalog,
     search: Entity<InputState>,
     query: String,
-    focused_section: Option<String>,
+    sidebar_w: f32,
+    split_drag: Option<crate::splitter::Drag>,
     /// Last clicked/run command id (Fluent list selection chrome).
     selected_id: Option<String>,
     /// Card id while left mouse button is held (pressed fill).
@@ -242,6 +248,10 @@ impl CommandsView {
             if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
                 this.query = input.read(cx).value().to_string();
                 if matches!(event, InputEvent::PressEnter { .. }) {
+                    // Enter in the empty field must not start the first command of the catalog.
+                    if this.query.trim().is_empty() {
+                        return;
+                    }
                     if let Some(first) = this.visible_items().into_iter().next() {
                         let id = first.id.clone();
                         this.run_action(&id, cx);
@@ -267,7 +277,8 @@ impl CommandsView {
             catalog,
             search,
             query: String::new(),
-            focused_section: None,
+            sidebar_w: SIDEBAR_W,
+            split_drag: None,
             selected_id: None,
             pressed_card_id: None,
             dark,
@@ -356,19 +367,56 @@ impl CommandsView {
             .collect()
     }
 
-    fn recent_column_limit(&self, window: &Window) -> usize {
-        let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - 32.).max(CARD_BASE_W);
+    /// Reload Recent from the usage file after a command has been counted.
+    pub fn refresh_recent(&mut self, cx: &mut Context<Self>) {
+        if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
+            self.recent_ids =
+                crate::native_prefs::recent_ids(&globals.project_root(), RECENT_CACHE_LIMIT);
+        }
+        cx.notify();
+    }
+
+    /// List pane width that leaves room for one column of cards.
+    fn sidebar_width(&self, window: &Window) -> f32 {
+        let viewport = px_f32(window.viewport_size().width);
+        crate::splitter::clamp_size(self.sidebar_w, SIDEBAR_MIN_W, viewport - CARDS_MIN_W)
+    }
+
+    /// Card width and column count that fill the cards pane.
+    fn card_metrics(&self, window: &Window) -> (f32, usize) {
+        let pane_w = px_f32(window.viewport_size().width)
+            - self.sidebar_width(window)
+            - crate::splitter::HANDLE_PX
+            - 2. * CARDS_PAD_X
+            - 1.;
         let card_w = resolve_card_width(pane_w);
-        (((pane_w + CARD_GAP) / (card_w + CARD_GAP)).floor() as usize).max(1)
+        let cols = ((pane_w + CARD_GAP) / (card_w + CARD_GAP) + 0.01).floor();
+        (card_w, (cols as usize).max(1))
+    }
+
+    fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag else {
+            return;
+        };
+        match crate::splitter::move_x(event) {
+            Some(x) => {
+                self.sidebar_w = drag.start_size + (x - drag.start);
+                self.sidebar_w = self.sidebar_width(window);
+            }
+            None => self.split_drag = None,
+        }
+        cx.notify();
     }
 
     fn visible_items(&self) -> Vec<&CatalogItem> {
         let mut items: Vec<&CatalogItem> = self.catalog.filtered(&self.query);
         if self.newest_first {
             items.sort_by(|a, b| {
-                b.added_at
-                    .cmp(&a.added_at)
-                    .then_with(|| a.title.cmp(&b.title))
+                // Python: commands without a usable date come first, equal dates by class name.
+                let stamp = |item: &CatalogItem| {
+                    crate::native_prefs::stamp_seconds(&item.added_at).unwrap_or(i64::MAX)
+                };
+                stamp(b).cmp(&stamp(a)).then_with(|| a.id.cmp(&b.id))
             });
         }
         items
@@ -399,27 +447,10 @@ impl CommandsView {
     }
 
     fn scroll_to_section(&mut self, title: &str, window: &Window, cx: &mut Context<Self>) {
-        self.focused_section = if title == "All" {
-            None
-        } else {
-            Some(title.to_string())
-        };
-        if title == "All" {
-            self.cards_scroll.set_offset(point(px(0.), px(0.)));
-            cx.notify();
-            return;
-        }
         let searching = !self.query.trim().is_empty();
         if self.newest_first || searching {
             // Flat grid: scroll to the row that holds the section's first card.
-            if title == "Recent" {
-                self.cards_scroll.scroll_to_top_of_item(0);
-                cx.notify();
-                return;
-            }
-            let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - 32.).max(CARD_BASE_W);
-            let card_w = resolve_card_width(pane_w);
-            let cols = (((pane_w + CARD_GAP) / (card_w + CARD_GAP)).floor() as usize).max(1);
+            let (_, cols) = self.card_metrics(window);
             let items = self.visible_items();
             if let Some(pos) = items.iter().position(|item| item.display_group() == title) {
                 self.cards_scroll.scroll_to_top_of_item(pos / cols);
@@ -427,15 +458,7 @@ impl CommandsView {
             cx.notify();
             return;
         }
-        let mut ix = 0usize;
-        if self.show_recent_strip() {
-            if title == "Recent" {
-                self.cards_scroll.scroll_to_top_of_item(0);
-                cx.notify();
-                return;
-            }
-            ix = 1;
-        }
+        let mut ix = usize::from(self.show_recent_strip());
         for group in self.list_groups() {
             if group == title {
                 self.cards_scroll.scroll_to_top_of_item(ix);
@@ -452,15 +475,7 @@ impl CommandsView {
         let id = id.to_string();
         cx.spawn(async move |this, cx| {
             let _ = cx.update(|cx| crate::run_action_id(cx, &id));
-            let _ = this.update(cx, |this, cx| {
-                if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
-                    this.recent_ids = crate::native_prefs::recent_ids(
-                        &globals.project_root(),
-                        RECENT_CACHE_LIMIT,
-                    );
-                }
-                cx.notify();
-            });
+            let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
     }
@@ -513,10 +528,6 @@ impl CommandsView {
             sync_app_prefs(prefs, cx);
         }
         cx.notify();
-    }
-
-    fn recent_display_limit(&self, window: &Window) -> usize {
-        self.recent_column_limit(window)
     }
 
     fn render_titlebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -654,7 +665,6 @@ impl CommandsView {
     fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let groups = self.list_groups();
-        let focused = self.focused_section.clone();
         let total = self.catalog.items.len();
         let visible = self.catalog.filtered(&self.query).len();
         let show_on_startup = self.show_on_startup;
@@ -677,25 +687,17 @@ impl CommandsView {
         // Newest sort still inserts section headers as the group changes.
         if self.newest_first {
             let mut last_group: Option<String> = None;
-            for item in self.visible_items() {
+            for (ix, item) in self.visible_items().into_iter().enumerate() {
                 let group = item.display_group().to_string();
                 if last_group.as_deref() != Some(group.as_str()) {
                     let count = self.group_count(&group);
-                    let is_sel = focused.as_deref() == Some(group.as_str());
-                    list = list.child(self.section_header_row(
-                        group.clone(),
-                        count,
-                        is_sel,
-                        group.clone(),
-                        &p,
-                        cx,
-                    ));
+                    list = list.child(self.section_header_row(ix, group.clone(), count, &p, cx));
                     last_group = Some(group);
                 }
                 list = list.child(self.command_list_row(item, &p, cx));
             }
         } else {
-            for group in groups {
+            for (ix, group) in groups.into_iter().enumerate() {
                 let items: Vec<CatalogItem> = self
                     .catalog
                     .filtered(&self.query)
@@ -704,15 +706,7 @@ impl CommandsView {
                     .cloned()
                     .collect();
                 let count = items.len();
-                let is_sel = focused.as_deref() == Some(group.as_str());
-                list = list.child(self.section_header_row(
-                    group.clone(),
-                    count,
-                    is_sel,
-                    group.clone(),
-                    &p,
-                    cx,
-                ));
+                list = list.child(self.section_header_row(ix, group.clone(), count, &p, cx));
                 for item in items {
                     list = list.child(self.command_list_row(&item, &p, cx));
                 }
@@ -721,11 +715,10 @@ impl CommandsView {
 
         v_flex()
             .id("sidebar")
-            .w(px(SIDEBAR_W))
+            .w(px(self.sidebar_width(window)))
+            .flex_shrink_0()
             .h_full()
             .bg(p.sidebar_bg)
-            .border_r_1()
-            .border_color(p.border)
             .child(
                 div()
                     .px_3()
@@ -757,38 +750,33 @@ impl CommandsView {
                     ))),
             )
             .child(
-                div()
-                    .px_3()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(p.border)
-                    .child(
-                        Checkbox::new("show-on-startup")
-                            .label("Show at program startup")
-                            .checked(show_on_startup)
-                            .tooltip("Open this window when Harrix Swiss Knife starts")
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                                this.persist_startup(*checked, cx);
-                            })),
-                    ),
+                div().px_3().py_2().child(
+                    Checkbox::new("show-on-startup")
+                        .label("Show at program startup")
+                        .checked(show_on_startup)
+                        .tooltip("Open this window when Harrix Swiss Knife starts")
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                            this.persist_startup(*checked, cx);
+                        })),
+                ),
             )
     }
 
     fn section_header_row(
         &self,
+        ix: usize,
         label: String,
         count: usize,
-        selected: bool,
-        scroll_target: String,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let hover = p.hover;
-        let selection = p.selection;
         let text = p.text;
+        let target = label.clone();
         h_flex()
-            .id(SharedString::from(format!("sec-{label}")))
+            // Newest order repeats a section, so the title alone is not a unique id.
+            .id(SharedString::from(format!("sec-{ix}-{label}")))
             .flex_shrink_0()
             .min_w_full()
             .px_2()
@@ -797,11 +785,10 @@ impl CommandsView {
             .items_center()
             .rounded_md()
             .cursor_pointer()
-            .when(selected, |el| el.bg(selection))
-            .when(!selected, |el| el.hover(|el| el.bg(hover)))
+            .hover(|el| el.bg(hover))
             .tooltip(crate::tooltip::hover(format!("Scroll to {label}")))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.scroll_to_section(&scroll_target, window, cx);
+                this.scroll_to_section(&target, window, cx);
             }))
             .child(
                 div()
@@ -1110,7 +1097,7 @@ impl CommandsView {
             .flex_grow_0()
             // Python FluentCommandCard: CARD_ICON_SIZE + SPACE_L (40 + 16).
             .gap_4()
-            .px_3()
+            .px_4()
             .py_2()
             .items_center()
             .rounded_lg()
@@ -1200,6 +1187,7 @@ impl CommandsView {
                                 .text_color(muted)
                                 .overflow_hidden()
                                 .line_clamp(desc_lines)
+                                .text_ellipsis()
                                 .child(description),
                         )
                     }),
@@ -1237,14 +1225,14 @@ impl CommandsView {
         v_flex()
             .id(SharedString::from(format!("sec-cards-{section_id}")))
             .flex_none()
-            .gap_2()
+            .gap_3()
             .w_full()
-            .mb(px(CARD_GAP * 2.))
+            .mb(px(24.))
             .when_some(heading, |el, heading| {
                 el.child(
                     div()
                         .flex_none()
-                        .text_sm()
+                        .text_xl()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(heading),
@@ -1255,9 +1243,7 @@ impl CommandsView {
 
     fn render_cards(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
-        let pane_w = (px_f32(window.viewport_size().width) - SIDEBAR_W - 32.).max(CARD_BASE_W);
-        let card_w = resolve_card_width(pane_w);
-        let cols = (((pane_w + CARD_GAP) / (card_w + CARD_GAP)).floor() as usize).max(1);
+        let (card_w, cols) = self.card_metrics(window);
 
         // Match gpui-component Scrollable: flex column scrollport + flex_none
         // children so content keeps its height and actually overflows.
@@ -1266,7 +1252,8 @@ impl CommandsView {
             .size_full()
             .flex()
             .flex_col()
-            .p_4()
+            .px(px(CARDS_PAD_X))
+            .pt_4()
             .overflow_y_scroll()
             .track_scroll(&self.cards_scroll);
 
@@ -1292,10 +1279,10 @@ impl CommandsView {
                 } else {
                     "search"
                 };
-                let cols = cols.max(1);
                 for (row_ix, chunk) in items.chunks(cols).enumerate() {
                     let mut row = h_flex()
                         .id(SharedString::from(format!("flat-{section_id}-{row_ix}")))
+                        .mb(px(CARD_GAP))
                         .gap(px(CARD_GAP))
                         .w_full()
                         .flex_none()
@@ -1308,12 +1295,8 @@ impl CommandsView {
             }
         } else {
             if self.show_recent_strip() {
-                let recent_limit = self.recent_display_limit(window);
-                let recent: Vec<CatalogItem> = self
-                    .recent_items(recent_limit)
-                    .into_iter()
-                    .cloned()
-                    .collect();
+                let recent: Vec<CatalogItem> =
+                    self.recent_items(cols).into_iter().cloned().collect();
                 if !recent.is_empty() {
                     body = body.child(self.render_section_grid(
                         "recent",
@@ -1412,7 +1395,28 @@ impl CommandsView {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
+                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                        this.drag_split(event, window, cx);
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            if this.split_drag.take().is_some() {
+                                cx.notify();
+                            }
+                        }),
+                    )
                     .child(self.render_sidebar(window, cx))
+                    .child(crate::splitter::handle(
+                        "commands-split",
+                        p.accent_text,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            let start = this.sidebar_width(window);
+                            let x = crate::splitter::down_x(event);
+                            crate::splitter::begin(&mut this.split_drag, 0, 0, start, x);
+                            cx.notify();
+                        }),
+                    ))
                     .child(self.render_cards(window, cx)),
             )
             .when_some(identity, |el, (menu, position)| {
@@ -1461,7 +1465,7 @@ fn raster_catalog_emojis(
         if icons.contains_key(emoji) {
             continue;
         }
-        if let Some(image) = raster_emoji_icon(emoji, raster_px) {
+        if let Some(image) = crate::tray_menu::raster_emoji(emoji, raster_px) {
             icons.insert(emoji.to_string(), image);
         }
     }
@@ -1478,11 +1482,6 @@ fn catalog_emoji(item: &CatalogItem, card: bool) -> &str {
     } else {
         item.icon.as_str()
     }
-}
-
-fn raster_emoji_icon(emoji: &str, raster_px: u32) -> Option<Arc<RenderImage>> {
-    let bgra = hsk_win::emoji_to_bgra(emoji, raster_px)?;
-    rgba_to_render_image(raster_px, raster_px, bgra)
 }
 
 fn raster_svg_icon(path: &str, raster_px: u32, dark: bool) -> Option<Arc<RenderImage>> {
