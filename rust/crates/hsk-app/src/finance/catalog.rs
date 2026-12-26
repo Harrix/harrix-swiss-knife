@@ -859,7 +859,7 @@ impl FieldsView {
                                 }),
                         ),
                 );
-        crate::dialog_chrome::fit_height(content, 720., window, cx).into_any_element()
+        crate::dialog_chrome::fit_height(content, 900., window, cx).into_any_element()
     }
 }
 
@@ -873,9 +873,10 @@ pub fn prompt_fields(
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
     let title_owned = title.to_string();
-    // First guess; `fit_height` sets the real height.
-    let height = (108.0 + fields.len() as f32 * 64.0).min(720.0);
-    let bounds = Bounds::centered(None, size(px(460.), px(height)), cx);
+    // First guess; `fit_height` sets the real height. Tall forms such as Edit icon
+    // need room for every field, otherwise the last rows sit under the buttons.
+    let height = (120.0 + fields.len() as f32 * 64.0).min(900.0);
+    let bounds = Bounds::centered(None, size(px(520.), px(height)), cx);
     let window_title = title_owned.clone();
     let labels: Vec<String> = fields
         .iter()

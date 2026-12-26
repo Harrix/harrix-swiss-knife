@@ -679,7 +679,10 @@ struct RawFamily {
     tags: Vec<String>,
     folder: String,
     featured: String,
+    featured_hash: String,
     date: String,
+    license: String,
+    license_url: String,
     trademark: bool,
     variants: Vec<(String, String)>,
 }
@@ -737,8 +740,24 @@ fn family_from_json(item: &Value) -> RawFamily {
             .and_then(Value::as_str)
             .unwrap_or("")
             .into(),
+        featured_hash: item
+            .get("featured_hash")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .into(),
         date: item
             .get("date")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .into(),
+        license: item
+            .get("license")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .into(),
+        license_url: item
+            .get("license-url")
+            .or_else(|| item.get("license_url"))
             .and_then(Value::as_str)
             .unwrap_or("")
             .into(),
@@ -807,7 +826,10 @@ fn scan_flat(root: &Path) -> Result<Vec<RawFamily>> {
             tags: Vec::new(),
             folder: folder.clone(),
             featured: featured_name,
+            featured_hash: String::new(),
             date: String::new(),
+            license: String::new(),
+            license_url: String::new(),
             trademark: false,
             variants: members
                 .iter()
@@ -888,7 +910,10 @@ fn import_note_vectors(root: &Path, sources: &[PathBuf]) -> Result<usize> {
                     .map(|path| path.to_string_lossy().replace('\\', "/"))
                     .unwrap_or_default(),
                 featured: featured_name_for(source),
+                featured_hash: String::new(),
                 date: crate::soft_calendar::CivilDate::today().format(),
+                license: String::new(),
+                license_url: String::new(),
                 variants: Vec::new(),
                 trademark: false,
             });
@@ -1362,6 +1387,10 @@ fn family_payload(family: &RawFamily, root: &Path) -> IconFamily {
         } else {
             String::new()
         },
+        license: family.license.clone(),
+        license_url: family.license_url.clone(),
+        featured: family.featured.clone(),
+        featured_hash: family.featured_hash.clone(),
         variants: family
             .variants
             .iter()
@@ -1688,6 +1717,147 @@ fn find_source(svg: &Path) -> Option<PathBuf> {
             let candidate = folder.join(format!("{stem}.{ext}"));
             if candidate.is_file() {
                 return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+const SOURCE_EXTENSIONS: &[&str] = &[
+    "ai", "eps", "pdf", "afdesign", "sketch", "cdr", "wmf", "emf",
+];
+
+/// Markdown note of a note-family icon, when the file exists.
+pub fn family_note_path(library_root: &Path, family: &IconFamily) -> Option<PathBuf> {
+    let path = join_repo(library_root, &family.folder, &format!("{}.md", family.id));
+    path.is_file().then_some(path)
+}
+
+/// Vector master for Icon details, matching the Python source search order.
+pub fn resolve_icon_source(
+    project_root: &Path,
+    library_root: &Path,
+    family: &IconFamily,
+    svg_path: &Path,
+) -> Option<PathBuf> {
+    if svg_path.is_file()
+        && matches!(
+            svg_path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(str::to_ascii_lowercase)
+                .as_deref(),
+            Some("ai" | "pdf" | "eps")
+        )
+    {
+        return Some(svg_path.to_path_buf());
+    }
+    let featured = PathBuf::from(&family.featured_path);
+    if featured.is_file()
+        && matches!(
+            featured
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(str::to_ascii_lowercase)
+                .as_deref(),
+            Some("ai" | "pdf" | "eps")
+        )
+    {
+        return Some(featured);
+    }
+    let note_dir = if family.folder.is_empty() {
+        library_root.to_path_buf()
+    } else {
+        join_repo(library_root, &family.folder, "")
+    };
+    let external = crate::config::load_app_config(project_root).and_then(|config| {
+        let raw = config.get("path_vector_icons_ai")?.as_str()?.trim();
+        if raw.is_empty() || raw.starts_with('<') {
+            return None;
+        }
+        let path = PathBuf::from(raw);
+        path.is_dir().then_some(path)
+    });
+    let stems = source_stems(&family.id, svg_path);
+    for directory in source_directories(&note_dir, external.as_deref()) {
+        if let Some(found) = first_matching_source(&directory, &stems) {
+            return Some(found);
+        }
+    }
+    find_source(svg_path)
+}
+
+fn source_stems(family_id: &str, svg_path: &Path) -> Vec<String> {
+    let mut stems = Vec::new();
+    let mut add = |stem: &str| {
+        let cleaned = stem.trim();
+        if !cleaned.is_empty() && !stems.iter().any(|item| item == cleaned) {
+            stems.push(cleaned.to_string());
+        }
+    };
+    if let Some(stem) = svg_path.file_stem().and_then(|stem| stem.to_str()) {
+        if !stem.eq_ignore_ascii_case("featured-image") {
+            add(stem);
+            add(&strip_variant_token(stem));
+        }
+    }
+    add(family_id);
+    stems
+}
+
+fn strip_variant_token(stem: &str) -> String {
+    let lower = stem.to_ascii_lowercase();
+    for token in ["_white", "_black", "_gray", "_grey", "_line-", "-line-"] {
+        if let Some(at) = lower.rfind(token) {
+            let rest = &lower[at + token.len()..];
+            if rest.is_empty() || rest.chars().all(|ch| ch.is_ascii_digit() || ch == '_') {
+                return stem[..at].to_string();
+            }
+        }
+    }
+    stem.to_string()
+}
+
+fn source_directories(note_dir: &Path, external: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let mut add = |path: PathBuf| {
+        if path.is_dir() && !dirs.iter().any(|item| item == &path) {
+            dirs.push(path);
+        }
+    };
+    add(note_dir.join("files"));
+    add(note_dir.to_path_buf());
+    add(note_dir.join("img"));
+    if let Some(root) = external {
+        add(root.join("src"));
+        add(root.to_path_buf());
+    }
+    dirs
+}
+
+fn first_matching_source(directory: &Path, stems: &[String]) -> Option<PathBuf> {
+    for stem in stems {
+        for ext in SOURCE_EXTENSIONS {
+            let path = directory.join(format!("{stem}.{ext}"));
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    let entries = std::fs::read_dir(directory).ok()?;
+    let files: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.is_file())
+        .collect();
+    for stem in stems {
+        for ext in SOURCE_EXTENSIONS {
+            let want = format!("{stem}.{ext}").to_ascii_lowercase();
+            if let Some(found) = files.iter().find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&want))
+            }) {
+                return Some(found.clone());
             }
         }
     }

@@ -150,7 +150,6 @@ pub struct IconsView {
     collapsed_folders: HashSet<String>,
     category_filter: Option<String>,
     meta_filter: Option<(String, String)>,
-    details_id: Option<String>,
     selected: Option<String>,
     lightbox: Option<String>,
     lightbox_paths: Vec<String>,
@@ -250,7 +249,6 @@ impl IconsView {
             collapsed_folders: HashSet::new(),
             category_filter: None,
             meta_filter: None,
-            details_id: None,
             selected: None,
             lightbox: None,
             lightbox_paths: Vec::new(),
@@ -294,6 +292,14 @@ impl IconsView {
                 "vector_icons_left_splitter_sizes",
                 &[220., 280.],
             )[0];
+            let variants = crate::splitter::load_sizes(
+                &root,
+                "vector_icons_variants_splitter_sizes",
+                &[180., 420.],
+            );
+            if variants.first().copied().unwrap_or(0.) > 0. {
+                view.details_h = Some(variants[0]);
+            }
         }
         view.reload_bootstrap(cx);
         view
@@ -372,6 +378,15 @@ impl IconsView {
                         &root,
                         "vector_icons_left_splitter_sizes",
                         &[self.folders_h, (height - self.folders_h - 80.).max(80.)],
+                    );
+                }
+                3 => {
+                    let height = px_f32(window.viewport_size().height);
+                    let details = self.details_h.unwrap_or(VARIANT_HEADER_MIN);
+                    crate::splitter::save_sizes(
+                        &root,
+                        "vector_icons_variants_splitter_sizes",
+                        &[details, (height - details - 80.).max(80.)],
                     );
                 }
                 _ => {}
@@ -649,7 +664,6 @@ impl IconsView {
         self.meta_filter = Some((kind.to_string(), value.to_string()));
         self.folder_filter = None;
         self.category_filter = None;
-        self.details_id = None;
         self.filters_changed(cx);
     }
 
@@ -731,7 +745,35 @@ impl IconsView {
     }
 
     fn open_details(&mut self, family_id: &str, cx: &mut Context<Self>) {
-        self.details_id = Some(family_id.to_string());
+        let Some(family) = self.snap.family(family_id).cloned() else {
+            return;
+        };
+        let Some(project_root) = self.project_root(cx) else {
+            return;
+        };
+        self.selected = Some(family_id.to_string());
+        let selected_svg = self
+            .visible_tiles()
+            .into_iter()
+            .find(|(_, item)| item.id == family_id)
+            .map(|(tile, _)| tile.path)
+            .filter(|path| !path.is_empty())
+            .unwrap_or_else(|| family.featured_path.clone());
+        let view = cx.entity();
+        crate::icons_details::open_icon_details(
+            cx,
+            self.dark,
+            crate::icons_details::IconDetailsRequest {
+                family,
+                library_root: PathBuf::from(&self.snap.root),
+                project_root,
+                selected_svg,
+                thumbs: self.thumbs.clone(),
+            },
+            move |cx| {
+                let _ = view.update(cx, |this, cx| this.edit_selected_meta(cx));
+            },
+        );
         cx.notify();
     }
 
@@ -3172,9 +3214,14 @@ impl IconsView {
             count_text(&tiles),
             self.snap.families.len()
         );
-        let has_status = !self.status.is_empty();
-        let status = if has_status {
+        let selection_status = self
+            .selected_family()
+            .map(|family| format!("{}: {} variants", family.id, family.variants.len()));
+        let has_status = !self.status.is_empty() || selection_status.is_some();
+        let status = if !self.status.is_empty() {
             self.status.clone()
+        } else if let Some(selection) = selection_status {
+            selection
         } else {
             showing.clone()
         };
@@ -3306,81 +3353,6 @@ impl IconsView {
                     ),
             )
             .child(self.render_lightbox(window, cx))
-            .when(self.details_id.is_some(), |el| el.child(self.render_details(cx)))
-    }
-
-    fn render_details(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = self.palette();
-        let family = self
-            .details_id
-            .as_deref()
-            .and_then(|id| self.snap.family(id))
-            .cloned();
-        let Some(family) = family else {
-            return div().into_any_element();
-        };
-        let path = family.featured_path.clone();
-        div()
-            .id("icons-details-backdrop")
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(hsla(0., 0., 0., 0.35))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.details_id = None;
-                cx.notify();
-            }))
-            .child(
-                v_flex()
-                    .id("icons-details")
-                    .w(px(520.))
-                    .gap_2()
-                    .p_4()
-                    .bg(crate::caption_chrome::popup_fill(self.dark))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(p.border)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(family.title.clone()),
-                    )
-                    .child(detail_row("Id", &family.id, &p))
-                    .child(detail_row("Date", &family.date, &p))
-                    .child(detail_row("Folder", &family.folder, &p))
-                    .child(detail_row("Categories", &family.categories.join(", "), &p))
-                    .child(detail_row("Tags", &family.tags.join(", "), &p))
-                    .child(detail_row("Path", &path, &p))
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .justify_end()
-                            .child(
-                                Button::new("icons-details-close")
-                                    .icon(LucideIcon::X)
-                                    .label("Close")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.details_id = None;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("icons-details-edit")
-                                    .primary()
-                                    .icon(LucideIcon::Pencil)
-                                    .label("Edit icon…")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.details_id = None;
-                                        this.edit_selected_meta(cx);
-                                    })),
-                            ),
-                    ),
-            )
-            .into_any_element()
     }
 }
 
@@ -3520,27 +3492,6 @@ fn count_text(tiles: &[(GridTile, IconFamily)]) -> String {
     } else {
         format!("{total} tiles · {families} families")
     }
-}
-
-fn detail_row(label: &str, value: &str, p: &Palette) -> impl IntoElement {
-    v_flex()
-        .gap_0()
-        .child(
-            div()
-                .text_xs()
-                .text_color(p.text_secondary)
-                .child(label.to_string()),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(p.text)
-                .child(if value.trim().is_empty() {
-                    "—".to_string()
-                } else {
-                    value.to_string()
-                }),
-        )
 }
 
 fn request_icon_keywords(

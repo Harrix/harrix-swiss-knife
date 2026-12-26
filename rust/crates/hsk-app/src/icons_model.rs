@@ -75,6 +75,18 @@ pub struct IconFamily {
     pub trademark: bool,
     #[serde(default)]
     pub featured_path: String,
+    /// Catalog license name, shown in Icon details.
+    #[serde(default)]
+    pub license: String,
+    /// Catalog license URL, shown in Icon details.
+    #[serde(default)]
+    pub license_url: String,
+    /// Featured file name from the catalog, for example `featured-image.svg`.
+    #[serde(default)]
+    pub featured: String,
+    /// Featured content hash from the catalog.
+    #[serde(default)]
+    pub featured_hash: String,
     #[serde(default)]
     pub variants: Vec<IconVariant>,
 }

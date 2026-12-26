@@ -30,6 +30,7 @@ mod git_commit;
 mod habits;
 mod icons_actions;
 mod icons_catalog;
+mod icons_details;
 mod icons_jobs;
 mod icons_model;
 mod icons_pinned;
