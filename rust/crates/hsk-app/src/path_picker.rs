@@ -30,6 +30,7 @@ pub fn ask_paths(
     request: PathRequest,
     then: impl FnOnce(&mut App, Vec<PathBuf>) + 'static,
 ) {
+    crate::bg_jobs::begin();
     cx.spawn(async move |cx| {
         // The dialog that led here keeps its owner disabled for a moment after closing.
         let mut found = None;
@@ -61,8 +62,12 @@ pub fn ask_paths(
             if let Some(owner) = owner {
                 let _ = hsk_win::window_vis::activate_picker_owner(owner);
             }
+            if paths.is_empty() {
+                crate::bg_jobs::mark_cancelled();
+            }
             then(cx, paths);
         });
+        crate::bg_jobs::end();
     })
     .detach();
 }

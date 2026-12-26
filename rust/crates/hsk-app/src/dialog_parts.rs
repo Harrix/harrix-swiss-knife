@@ -565,17 +565,27 @@ pub(crate) fn open_dialog_with<V: Render>(
 }
 
 /// Run `then` with the answer, or with `None` when the window was closed.
+///
+/// The wait counts as a background job so Maintenance checklist stays busy until
+/// the dialog finishes, and a closed dialog is recorded as cancelled.
 pub(crate) fn wait_result<T: Send + 'static>(
     cx: &mut App,
     rx: Receiver<T>,
     then: impl FnOnce(&mut App, Option<T>) + 'static,
 ) {
+    crate::bg_jobs::begin();
     cx.spawn(async move |cx| {
         let received = cx
             .background_executor()
             .spawn(async move { rx.recv().ok() })
             .await;
-        let _ = cx.update(|cx| then(cx, received));
+        let _ = cx.update(|cx| {
+            if received.is_none() {
+                crate::bg_jobs::mark_cancelled();
+            }
+            then(cx, received);
+        });
+        crate::bg_jobs::end();
     })
     .detach();
 }

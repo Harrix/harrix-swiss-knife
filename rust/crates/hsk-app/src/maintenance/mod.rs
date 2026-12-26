@@ -334,23 +334,27 @@ impl MaintenanceView {
         if !self.listed(step) {
             return;
         }
+        let title = step.title;
+        let cancelled_before = crate::bg_jobs::cancelled_count();
         self.busy = true;
-        self.progress = format!("Running: {}", step.title);
+        self.progress = format!("Running: {title}");
         cx.notify();
         crate::run_action_id(cx, class_name);
         cx.spawn(async move |this, cx| {
             crate::bg_jobs::wait_idle(cx).await;
-            cx.background_executor()
-                .timer(Duration::from_millis(80))
-                .await;
+            let completed = crate::bg_jobs::cancelled_count() == cancelled_before;
             let _ = this.update(cx, |view, cx| {
-                view.session_done.insert(class_name);
+                if completed {
+                    view.session_done.insert(class_name);
+                    view.progress = format!(
+                        "Done this session: {}/{}",
+                        view.done_count(),
+                        view.visible_count()
+                    );
+                } else {
+                    view.progress = format!("Cancelled: {title}");
+                }
                 view.busy = false;
-                view.progress = format!(
-                    "Done this session: {}/{}",
-                    view.done_count(),
-                    view.visible_count()
-                );
                 cx.notify();
             });
         })
@@ -378,6 +382,7 @@ impl MaintenanceView {
         self.busy = true;
         let total = pending.len();
         cx.spawn(async move |this, cx| {
+            let mut cancelled_title = None;
             for (index, class_name) in pending.into_iter().enumerate() {
                 let title = STEPS
                     .iter()
@@ -388,11 +393,13 @@ impl MaintenanceView {
                     view.progress = format!("Running {}/{}: {title}", index + 1, total);
                     cx.notify();
                 });
+                let cancelled_before = crate::bg_jobs::cancelled_count();
                 let _ = cx.update(|cx| crate::run_action_id(cx, class_name));
                 crate::bg_jobs::wait_idle(cx).await;
-                cx.background_executor()
-                    .timer(Duration::from_millis(80))
-                    .await;
+                if crate::bg_jobs::cancelled_count() != cancelled_before {
+                    cancelled_title = Some(title);
+                    break;
+                }
                 let _ = this.update(cx, |view, cx| {
                     view.session_done.insert(class_name);
                     cx.notify();
@@ -400,7 +407,10 @@ impl MaintenanceView {
             }
             let _ = this.update(cx, |view, cx| {
                 view.busy = false;
-                view.progress = "Run all finished".into();
+                view.progress = match cancelled_title {
+                    Some(title) => format!("Cancelled: {title}"),
+                    None => "Run all finished".into(),
+                };
                 cx.notify();
             });
         })
@@ -987,4 +997,51 @@ fn civil_from_days(days: i32) -> CivilDate {
     let month = mp + if mp < 10 { 3 } else { -9 };
     let year = y + i32::from(month <= 2);
     CivilDate::new(year, month as u32, day as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_last_used, is_last_used_today, STEPS};
+
+    #[test]
+    fn checklist_keeps_python_step_order() {
+        let names: Vec<_> = STEPS.iter().map(|step| step.class_name).collect();
+        assert_eq!(
+            names,
+            [
+                "OnUpdateUv",
+                "OnUpdateNode",
+                "OnAndroidSetupSdk",
+                "OnNpmManagePackages",
+                "OnUpdateLucideIcons",
+                "OnUpgradeUvPackages",
+                "OnUpdateHarrixSwissKnife",
+                "OnBeautifyMdAndRegenerateGMd",
+                "OnBeautifyMd",
+                "OnGenerateStaticSite",
+                "OnCheckPythonProjects",
+                "OnGitCommit",
+                "OnSyncChromeYandexBookmarks",
+                "OnSyncSaveCommands",
+                "OnBackupCursor",
+                "OnBeatSaberSaves",
+                "OnBackupQuestScreenshots",
+                "OnBeatSaber",
+                "OnHabits",
+                "OnTransferPrivateData",
+            ]
+        );
+        assert_eq!(
+            STEPS.iter().filter(|step| step.include_in_run_all).count(),
+            12
+        );
+    }
+
+    #[test]
+    fn last_used_labels_match_python_empty_and_absolute() {
+        assert_eq!(format_last_used(""), "Never");
+        assert_eq!(format_last_used("not-a-stamp"), "not-a-stamp");
+        assert!(!is_last_used_today(""));
+        assert!(!is_last_used_today("not-a-stamp"));
+    }
 }

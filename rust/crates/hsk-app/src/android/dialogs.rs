@@ -403,7 +403,11 @@ pub fn open_checkbox(
         }
     });
     wait_result(cx, rx, |cx, result| {
-        then(cx, result.unwrap_or(DialogResult::Cancel));
+        let result = result.unwrap_or(DialogResult::Cancel);
+        if matches!(result, DialogResult::Cancel) {
+            crate::bg_jobs::mark_cancelled();
+        }
+        then(cx, result);
     });
 }
 
@@ -435,7 +439,11 @@ pub fn open_build(
         }
     });
     wait_result(cx, rx, |cx, result| {
-        then(cx, result.unwrap_or(DialogResult::Cancel));
+        let result = result.unwrap_or(DialogResult::Cancel);
+        if matches!(result, DialogResult::Cancel) {
+            crate::bg_jobs::mark_cancelled();
+        }
+        then(cx, result);
     });
 }
 

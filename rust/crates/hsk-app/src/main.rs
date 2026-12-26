@@ -478,15 +478,19 @@ pub(crate) fn show_or_open_git_commit_window(cx: &mut App) {
     let icon_path = globals.icon_path.clone();
     let project_root = globals.project_root.clone();
     let open = git_commit::open_git_commit_window(prefs.dark(), icon_path, project_root, cx);
-    cx.spawn(async move |cx| match open.await {
-        Ok(handle) => {
-            let _ = cx.update(|cx| {
-                if let Some(globals) = cx.try_global::<AppGlobals>() {
-                    *globals.git_commit_window.lock() = Some(handle);
-                }
-            });
+    crate::bg_jobs::begin();
+    cx.spawn(async move |cx| {
+        match open.await {
+            Ok(handle) => {
+                let _ = cx.update(|cx| {
+                    if let Some(globals) = cx.try_global::<AppGlobals>() {
+                        *globals.git_commit_window.lock() = Some(handle);
+                    }
+                });
+            }
+            Err(err) => eprintln!("failed to open Git commit: {err:#}"),
         }
-        Err(err) => eprintln!("failed to open Git commit: {err:#}"),
+        crate::bg_jobs::end();
     })
     .detach();
 }

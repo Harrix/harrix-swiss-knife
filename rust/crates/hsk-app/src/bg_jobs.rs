@@ -1,4 +1,5 @@
-//! Track fire-and-forget action jobs so Maintenance can wait like Python `QThread`.
+//! Track fire-and-forget action jobs and modal dialogs so Maintenance can wait
+//! like Python `QThread` and a blocking checklist dialog.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
