@@ -13,7 +13,7 @@ use db::{
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::component::TitleBar;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -23,6 +23,15 @@ pub const WINDOW_TITLE: &str = "Quick paste";
 const SEARCH_FIELD_H: f32 = 32.;
 const ICON_TILE_PX: f32 = 34.;
 const ICON_GLYPH_PX: f32 = 20.;
+const PHRASE_ROW_H: f32 = 20.;
+const SCRIPT_GLYPH_PX: f32 = 19.;
+/// Python resize row: size grip plus the bottom inset under the columns.
+const FOOTER_H: f32 = 28.;
+const ICON_GAP_PX: f32 = 2.;
+/// Python color rows are 26 px, chip plus the gap to the next row.
+const COLOR_ROW_H: f32 = 26.;
+/// Room under the phrase list for the horizontal scrollbar.
+const PHRASE_BAR_GUTTER: f32 = 18.;
 
 const SUPERSCRIPT: &[(&str, &str)] = &[
     ("⁰", "0"),
@@ -176,6 +185,7 @@ pub struct QuickPasteView {
     page: usize,
     active_zone: &'static str,
     query: String,
+    syncing_search: bool,
     search: Entity<InputState>,
     scripts: Entity<InputState>,
     phrases: Vec<SnippetItem>,
@@ -190,6 +200,7 @@ pub struct QuickPasteView {
     symbols_scroll: ScrollHandle,
     colors_scroll: ScrollHandle,
     scripts_scroll: ScrollHandle,
+    _tab_intercept: Subscription,
 }
 
 impl QuickPasteView {
@@ -224,6 +235,9 @@ impl QuickPasteView {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Phrases"));
         cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
+                if this.syncing_search {
+                    return;
+                }
                 this.query = input.read(cx).value().to_string();
                 this.selected = None;
                 cx.notify();
@@ -242,6 +256,26 @@ impl QuickPasteView {
         })
         .detach();
         search.update(cx, |input, cx| input.focus(window, cx));
+        // Tab is a Root action, so it never reaches key listeners. Intercept it
+        // while Snippets is open and cycle zones the way Python does.
+        let view = cx.weak_entity();
+        let handle = window.window_handle();
+        let tab_intercept = cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != handle || event.keystroke.key.as_str() != "tab" {
+                return;
+            }
+            let mods = &event.keystroke.modifiers;
+            if mods.control || mods.alt || mods.platform {
+                return;
+            }
+            let _ = view.update(cx, |this, cx| {
+                if this.page != 0 {
+                    return;
+                }
+                this.cycle_zone(!event.keystroke.modifiers.shift, window, cx);
+                cx.stop_propagation();
+            });
+        });
         let mut view = Self {
             caption_icon,
             project_root: project_root.clone(),
@@ -250,6 +284,7 @@ impl QuickPasteView {
             page: 0,
             active_zone: ZONE_PHRASE,
             query: String::new(),
+            syncing_search: false,
             search,
             scripts,
             phrases: Vec::new(),
@@ -264,6 +299,7 @@ impl QuickPasteView {
             symbols_scroll: ScrollHandle::new(),
             colors_scroll: ScrollHandle::new(),
             scripts_scroll: ScrollHandle::new(),
+            _tab_intercept: tab_intercept,
         };
         view.reload();
         view
@@ -471,16 +507,17 @@ impl QuickPasteView {
         );
     }
 
-    fn edit_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.selected else {
-            return;
-        };
-        let Some(item) = self
-            .zone_items(self.active_zone)
-            .iter()
-            .find(|item| item.id == id)
-            .cloned()
-        else {
+    fn find_item(&self, id: i64) -> Option<SnippetItem> {
+        ZONES.iter().find_map(|zone| {
+            self.zone_items(zone)
+                .iter()
+                .find(|item| item.id == id)
+                .cloned()
+        })
+    }
+
+    fn edit_item(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(item) = self.find_item(id) else {
             return;
         };
         let view = cx.entity();
@@ -504,8 +541,7 @@ impl QuickPasteView {
         });
     }
 
-    fn edit_all(&mut self, cx: &mut Context<Self>) {
-        let zone = self.active_zone;
+    fn edit_all(&mut self, zone: &'static str, cx: &mut Context<Self>) {
         let initial = serialize_items(self.zone_items(zone));
         let view = cx.entity();
         let dark = self.dark;
@@ -523,6 +559,42 @@ impl QuickPasteView {
                 });
             },
         );
+    }
+
+    fn confirm_delete(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(item) = self.find_item(id) else {
+            return;
+        };
+        let view = cx.entity();
+        let dark = self.dark;
+        crate::dialog_parts::open_question(
+            cx,
+            dark,
+            "Confirm Delete",
+            &format!("Delete '{}'?", item.value),
+            crate::dialog_parts::YES_NO,
+            move |cx, yes| {
+                if !yes {
+                    return;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    this.db.delete_item(id);
+                    if this.selected == Some(id) {
+                        this.selected = None;
+                    }
+                    this.reload();
+                    cx.notify();
+                });
+            },
+        );
+    }
+
+    fn sort_zone(&mut self, zone: &str, mode: &str, cx: &mut Context<Self>) {
+        let (current_mode, current_descending) = self.db.zone_sort(zone);
+        let next_desc = current_mode == mode && !current_descending;
+        self.db.set_zone_sort(zone, mode, next_desc);
+        self.reload();
+        cx.notify();
     }
 
     fn pick_emoji(&mut self, cx: &mut Context<Self>) {
@@ -677,40 +749,6 @@ impl QuickPasteView {
                                                 view.clone(),
                                             ))
                                             .separator()
-                                            .item(menu_action(
-                                                "Add many in active zone",
-                                                view.clone(),
-                                                |this, cx| {
-                                                    this.prompt_add_many(this.active_zone, cx);
-                                                },
-                                            ))
-                                            .item(menu_action(
-                                                "Edit selected",
-                                                view.clone(),
-                                                |this, cx| {
-                                                    this.edit_selected(cx);
-                                                },
-                                            ))
-                                            .item(menu_action(
-                                                "Edit entire list",
-                                                view.clone(),
-                                                |this, cx| {
-                                                    this.edit_all(cx);
-                                                },
-                                            ))
-                                            .item(menu_action(
-                                                "Delete selected",
-                                                view.clone(),
-                                                |this, cx| {
-                                                    if let Some(id) = this.selected {
-                                                        this.db.delete_item(id);
-                                                        this.selected = None;
-                                                        this.reload();
-                                                        cx.notify();
-                                                    }
-                                                },
-                                            ))
-                                            .separator()
                                             .item(
                                                 PopupMenuItem::new("Keyboard shortcuts")
                                                     .icon(crate::app_menu::menu_icon(
@@ -821,7 +859,7 @@ impl QuickPasteView {
             .gap_2()
             .px_4()
             .pt_2()
-            .pb_3()
+            .pb_4()
             .child(div().w_full().h(px(SEARCH_FIELD_H)).flex_shrink_0().child(
                 crate::field_chrome::wrap_fill_tip(
                     &self.search,
@@ -847,7 +885,7 @@ impl QuickPasteView {
                     .items_stretch()
                     .overflow_hidden()
                     .gap_2()
-                    .child(self.render_phrase_panel(cx))
+                    .child(self.render_phrase_panel(window, cx))
                     .child(
                         v_flex()
                             .flex_1()
@@ -857,29 +895,36 @@ impl QuickPasteView {
                             .gap_2()
                             .child(
                                 v_flex()
-                                    .flex_1()
+                                    .flex_grow(4.)
+                                    .flex_basis(px(0.))
                                     .min_h_0()
-                                    .child(self.render_icon_zone(ZONE_EMOJI, cx)),
+                                    .child(self.render_icon_zone(ZONE_EMOJI, window, cx)),
                             )
                             .child(
                                 v_flex()
-                                    .h(px(156.))
-                                    .flex_shrink_0()
+                                    .flex_grow(1.)
+                                    .flex_basis(px(0.))
                                     .min_h_0()
-                                    .child(self.render_icon_zone(ZONE_SYMBOL, cx)),
+                                    .child(self.render_icon_zone(ZONE_SYMBOL, window, cx)),
                             ),
                     )
-                    .child(self.render_color_panel(cx)),
+                    .child(self.render_color_panel(window, cx)),
             )
     }
 
-    fn render_phrase_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_phrase_panel(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let rows = self.filtered(ZONE_PHRASE);
         let show_add = self.active_zone == ZONE_PHRASE
             && !self.query.trim().is_empty()
             && !self.db.has_value(ZONE_PHRASE, &self.query, None);
-        let mut list = v_flex().min_w_full();
+        // GPUI clips a nowrap row to the pane unless the list has an explicit width.
+        let list_w = phrase_list_width(&rows, window);
+        let mut list = v_flex()
+            .w(px(list_w))
+            .min_w_full()
+            .flex_shrink_0()
+            .items_start();
         for (item, matched) in rows {
             let selected = self.selected == Some(item.id);
             let value = item.value.clone();
@@ -888,13 +933,17 @@ impl QuickPasteView {
             list = list.child(
                 h_flex()
                     .id(SharedString::from(format!("phrase-{}", item.id)))
-                    .min_w_full()
+                    .w_full()
+                    .h(px(PHRASE_ROW_H))
+                    .flex_shrink_0()
                     .items_center()
                     .gap_1()
                     .px_2()
-                    .py_0p5()
+                    .py_0()
                     .rounded_md()
+                    .font_family(crate::fonts::MONO_FONT_FAMILY)
                     .text_sm()
+                    .whitespace_nowrap()
                     .text_color(if matched { p.text } else { p.text_secondary })
                     .bg(if selected {
                         p.selection
@@ -909,10 +958,9 @@ impl QuickPasteView {
                     })
                     .on_mouse_down(
                         MouseButton::Right,
-                        cx.listener(move |this, _, _, cx| {
+                        cx.listener(move |this, _, window, cx| {
                             this.selected = Some(id);
-                            this.active_zone = ZONE_PHRASE;
-                            cx.notify();
+                            this.activate_zone(ZONE_PHRASE, window, cx);
                         }),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -920,11 +968,17 @@ impl QuickPasteView {
                         this.active_zone = ZONE_PHRASE;
                         this.paste_value(value.clone(), Some(id), cx);
                     }))
+                    .context_menu({
+                        let view = cx.entity();
+                        move |menu, _, menu_cx| {
+                            zone_context_menu(menu, view.clone(), ZONE_PHRASE, Some(id), menu_cx)
+                        }
+                    })
                     .when(!emoji.is_empty(), |el| {
                         el.child(
                             div()
-                                .w(px(22.))
-                                .h(px(22.))
+                                .w(px(20.))
+                                .h(px(20.))
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -934,10 +988,17 @@ impl QuickPasteView {
                                 .child(emoji),
                         )
                     })
-                    .child(div().whitespace_nowrap().child(label)),
+                    .child(div().flex_shrink_0().whitespace_nowrap().child(label)),
             );
         }
         zone_shell()
+            .id("qp-zone-phrases")
+            .context_menu({
+                let view = cx.entity();
+                move |menu, _, menu_cx| {
+                    zone_context_menu(menu, view.clone(), ZONE_PHRASE, None, menu_cx)
+                }
+            })
             .child(
                 div()
                     .id("zone-phrases")
@@ -959,14 +1020,22 @@ impl QuickPasteView {
                         .on_click(cx.listener(|this, _, _, cx| this.add_filter_phrase(cx))),
                 )
             })
-            .child(crate::scroll_pane::both(
-                "qp-phrases",
-                &self.phrases_scroll,
-                list,
-            ))
+            .child(
+                div()
+                    .h(px(snapped_phrase_scroll_h(window)))
+                    .w_full()
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .child(phrase_scroll(&self.phrases_scroll, list)),
+            )
     }
 
-    fn render_icon_zone(&self, zone: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_icon_zone(
+        &self,
+        zone: &'static str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = self.palette();
         let rows = self.filtered(zone);
         let mut grid = h_flex()
@@ -974,7 +1043,7 @@ impl QuickPasteView {
             .flex_wrap()
             .items_start()
             .content_start()
-            .gap_1();
+            .gap(px(ICON_GAP_PX));
         for (item, matched) in rows {
             let selected = self.selected == Some(item.id);
             let value = item.value.clone();
@@ -1021,37 +1090,49 @@ impl QuickPasteView {
                         this.active_zone = zone;
                         this.paste_value(value.clone(), Some(id), cx);
                     }))
+                    .context_menu({
+                        let view = cx.entity();
+                        move |menu, _, menu_cx| {
+                            zone_context_menu(menu, view.clone(), zone, Some(id), menu_cx)
+                        }
+                    })
                     .child(item.value.clone()),
             );
         }
         let show_pick =
             zone == ZONE_EMOJI && !self.query.trim().is_empty() && self.ai_emoji.is_empty();
-        let mut panel = zone_shell().child(
-            h_flex()
-                .items_center()
-                .gap_1()
-                .child(
-                    div()
-                        .id(SharedString::from(format!("zone-{zone}")))
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.activate_zone(zone, window, cx)
-                        }))
-                        .child(zone_title(zone)),
-                )
-                .when(show_pick, |el| {
-                    el.child(
-                        Button::new("pick-emoji")
-                            .ghost()
-                            .icon(LucideIcon::Sparkles)
-                            .tooltip("Pick emoji by name")
-                            .on_click(cx.listener(|this, _, _, cx| this.pick_emoji(cx))),
+        let mut panel = zone_shell()
+            .id(SharedString::from(format!("qp-zone-{zone}")))
+            .context_menu({
+                let view = cx.entity();
+                move |menu, _, menu_cx| zone_context_menu(menu, view.clone(), zone, None, menu_cx)
+            })
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("zone-{zone}")))
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.activate_zone(zone, window, cx)
+                            }))
+                            .child(zone_title(zone)),
                     )
-                }),
-        );
+                    .when(show_pick, |el| {
+                        el.child(
+                            Button::new("pick-emoji")
+                                .ghost()
+                                .icon(LucideIcon::Sparkles)
+                                .tooltip("Pick emoji by name")
+                                .on_click(cx.listener(|this, _, _, cx| this.pick_emoji(cx))),
+                        )
+                    }),
+            );
         if zone == ZONE_EMOJI && !self.ai_emoji.is_empty() {
             let mut chips = h_flex().flex_wrap().gap_1().items_center();
             for (index, emoji) in self.ai_emoji.iter().enumerate() {
@@ -1102,10 +1183,23 @@ impl QuickPasteView {
         } else {
             ("qp-emoji", &self.emoji_scroll)
         };
-        panel.child(crate::scroll_pane::vertical(scroll_id, scroll, grid))
+        let scroll_pane = crate::scroll_pane::vertical(scroll_id, scroll, grid);
+        if zone == ZONE_EMOJI {
+            // Keep the emoji viewport on a whole tile row so the last icons are not sliced.
+            panel.child(
+                div()
+                    .h(px(snapped_emoji_scroll_h(window)))
+                    .w_full()
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .child(scroll_pane),
+            )
+        } else {
+            panel.child(scroll_pane)
+        }
     }
 
-    fn render_color_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_color_panel(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette();
         let rows = self.filtered(ZONE_COLOR);
         let mut list = v_flex();
@@ -1118,10 +1212,12 @@ impl QuickPasteView {
                 h_flex()
                     .id(SharedString::from(format!("color-{}", item.id)))
                     .w_full()
+                    .h(px(COLOR_ROW_H))
+                    .flex_shrink_0()
                     .gap_2()
                     .items_center()
                     .px_2()
-                    .py_0p5()
+                    .py_0()
                     .rounded_md()
                     .bg(if selected {
                         p.selection
@@ -1148,10 +1244,16 @@ impl QuickPasteView {
                         this.active_zone = ZONE_COLOR;
                         this.paste_value(value.clone(), Some(id), cx);
                     }))
+                    .context_menu({
+                        let view = cx.entity();
+                        move |menu, _, menu_cx| {
+                            zone_context_menu(menu, view.clone(), ZONE_COLOR, Some(id), menu_cx)
+                        }
+                    })
                     .child(
                         div()
                             .px_2()
-                            .py(px(3.))
+                            .py(px(2.))
                             .rounded(px(6.))
                             .border_1()
                             .border_color(hexa(chip.saturating_sub(0x20_20_20), 1.0))
@@ -1177,6 +1279,13 @@ impl QuickPasteView {
             );
         }
         zone_shell()
+            .id("qp-zone-colors")
+            .context_menu({
+                let view = cx.entity();
+                move |menu, _, menu_cx| {
+                    zone_context_menu(menu, view.clone(), ZONE_COLOR, None, menu_cx)
+                }
+            })
             .child(
                 div()
                     .id("zone-colors")
@@ -1191,11 +1300,18 @@ impl QuickPasteView {
                     )
                     .child("Colors"),
             )
-            .child(crate::scroll_pane::vertical(
-                "qp-colors",
-                &self.colors_scroll,
-                list,
-            ))
+            .child(
+                div()
+                    .h(px(snapped_color_scroll_h(window)))
+                    .w_full()
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .child(crate::scroll_pane::vertical(
+                        "qp-colors",
+                        &self.colors_scroll,
+                        list,
+                    )),
+            )
     }
 
     fn render_scripts(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1204,7 +1320,7 @@ impl QuickPasteView {
             .gap_2()
             .px_4()
             .pt_2()
-            .pb_3()
+            .pb_4()
             .child(
                 h_flex()
                     .gap_2()
@@ -1249,10 +1365,10 @@ impl QuickPasteView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.palette();
-        let raised = title == "Superscript";
         let mut flow = h_flex().flex_wrap().gap_1();
         for (index, (glyph, base)) in glyphs.iter().enumerate() {
             let glyph = (*glyph).to_string();
+            let insert = glyph.clone();
             let label = (*base).to_string();
             flow = flow.child(
                 div()
@@ -1261,7 +1377,6 @@ impl QuickPasteView {
                     .h(px(32.))
                     .px_2()
                     .flex()
-                    .flex_col()
                     .items_center()
                     .justify_center()
                     .rounded_md()
@@ -1274,16 +1389,15 @@ impl QuickPasteView {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let current = this.scripts.read(cx).value().to_string();
                         this.scripts.update(cx, |input, cx| {
-                            input.set_value(format!("{current}{glyph}"), window, cx);
+                            input.set_value(format!("{current}{insert}"), window, cx);
                         });
                     }))
                     .child(
                         div()
-                            .text_xs()
+                            .font_family("Segoe UI")
+                            .text_size(px(SCRIPT_GLYPH_PX))
                             .text_color(p.text)
-                            .when(raised, |el| el.mb(px(8.)))
-                            .when(!raised, |el| el.mt(px(8.)))
-                            .child(label),
+                            .child(glyph),
                     ),
             );
         }
@@ -1316,6 +1430,22 @@ impl QuickPasteView {
         self.selected = Some(rows[next].id);
         cx.notify();
     }
+
+    fn show_selected_in_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.selected else {
+            return;
+        };
+        let Some(item) = self.find_item(id) else {
+            return;
+        };
+        // Python writes the highlighted value into the search field without refiltering.
+        self.syncing_search = true;
+        self.search.update(cx, |input, cx| {
+            input.set_value(item.value, window, cx);
+            input.select_all(window, cx);
+        });
+        self.syncing_search = false;
+    }
 }
 
 impl Render for QuickPasteView {
@@ -1342,17 +1472,31 @@ impl QuickPasteView {
             .id("quick-paste-root")
             .size_full()
             .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.page != 0 {
+                    return;
+                }
+                let key = event.keystroke.key.as_str();
+                match key {
+                    "up" => {
+                        this.move_selection(-1, cx);
+                        this.show_selected_in_search(window, cx);
+                        cx.stop_propagation();
+                    }
+                    "down" => {
+                        this.move_selection(1, cx);
+                        this.show_selected_in_search(window, cx);
+                        cx.stop_propagation();
+                    }
+                    _ => {}
+                }
+            }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
                 let key = event.keystroke.key.as_str();
                 match key {
                     "escape" => {
                         let _ = hsk_win::hide_gpui_window(WINDOW_TITLE);
                     }
-                    "tab" if this.page == 0 => {
-                        this.cycle_zone(!event.keystroke.modifiers.shift, window, cx);
-                    }
-                    "up" if this.page == 0 => this.move_selection(-1, cx),
-                    "down" if this.page == 0 => this.move_selection(1, cx),
                     "f1" => {
                         crate::text_result::show_text(
                             cx,
@@ -1371,6 +1515,7 @@ impl QuickPasteView {
                     .min_h_0()
                     .child(page),
             )
+            .child(div().h(px(FOOTER_H)).w_full().flex_shrink_0())
     }
 }
 
@@ -1417,6 +1562,126 @@ fn zone_shell() -> crate::identity_menu::IdentityDiv {
         .gap_2()
 }
 
+fn zone_context_menu(
+    menu: PopupMenu,
+    view: Entity<QuickPasteView>,
+    zone: &'static str,
+    item_id: Option<i64>,
+    cx: &mut App,
+) -> PopupMenu {
+    crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
+    let (mode, descending) = view.read(cx).db.zone_sort(zone);
+    let has_item = item_id.is_some();
+    menu.item(
+        PopupMenuItem::new("Add item")
+            .icon(crate::app_menu::menu_icon(LucideIcon::Plus))
+            .on_click({
+                let view = view.clone();
+                move |_, _, cx| {
+                    let _ = view.update(cx, |this, cx| this.prompt_add(zone, cx));
+                }
+            }),
+    )
+    .item(
+        PopupMenuItem::new("Add many items")
+            .icon(crate::app_menu::menu_icon(LucideIcon::Download))
+            .on_click({
+                let view = view.clone();
+                move |_, _, cx| {
+                    let _ = view.update(cx, |this, cx| this.prompt_add_many(zone, cx));
+                }
+            }),
+    )
+    .item(
+        PopupMenuItem::new("Edit item")
+            .icon(crate::app_menu::menu_icon(LucideIcon::Pencil))
+            .disabled(!has_item)
+            .on_click({
+                let view = view.clone();
+                move |_, _, cx| {
+                    if let Some(id) = item_id {
+                        let _ = view.update(cx, |this, cx| this.edit_item(id, cx));
+                    }
+                }
+            }),
+    )
+    .item(
+        PopupMenuItem::new("Edit entire list")
+            .icon(crate::app_menu::menu_icon(LucideIcon::NotebookPen))
+            .on_click({
+                let view = view.clone();
+                move |_, _, cx| {
+                    let _ = view.update(cx, |this, cx| this.edit_all(zone, cx));
+                }
+            }),
+    )
+    .item(
+        PopupMenuItem::new("Delete item")
+            .icon(crate::app_menu::menu_icon(LucideIcon::Trash))
+            .disabled(!has_item)
+            .on_click({
+                let view = view.clone();
+                move |_, _, cx| {
+                    if let Some(id) = item_id {
+                        let _ = view.update(cx, |this, cx| this.confirm_delete(id, cx));
+                    }
+                }
+            }),
+    )
+    .separator()
+    .item(zone_sort_item(
+        "Sort by last used",
+        "used",
+        &mode,
+        descending,
+        zone,
+        view.clone(),
+    ))
+    .item(zone_sort_item(
+        "Sort by date added",
+        "added",
+        &mode,
+        descending,
+        zone,
+        view.clone(),
+    ))
+    .item(zone_sort_item(
+        "Sort alphabetically",
+        "alpha",
+        &mode,
+        descending,
+        zone,
+        view,
+    ))
+}
+
+fn zone_sort_item(
+    label: &'static str,
+    mode: &'static str,
+    current: &str,
+    descending: bool,
+    zone: &'static str,
+    view: Entity<QuickPasteView>,
+) -> PopupMenuItem {
+    let checked = current == mode;
+    let text = if checked && descending {
+        format!("{label} (reversed)")
+    } else {
+        label.to_string()
+    };
+    let icon = match mode {
+        "used" => LucideIcon::Clock,
+        "added" => LucideIcon::Calendar,
+        _ => LucideIcon::ArrowDownAZ,
+    };
+    PopupMenuItem::new(text)
+        .icon(crate::app_menu::menu_icon(icon))
+        .checked(checked)
+        .on_click(move |_, _, cx| {
+            let _ = view.update(cx, |this, cx| this.sort_zone(zone, mode, cx));
+        })
+}
+
 fn menu_action(
     label: &'static str,
     view: Entity<QuickPasteView>,
@@ -1424,10 +1689,6 @@ fn menu_action(
 ) -> PopupMenuItem {
     let icon = match label {
         "Add phrase" | "Add emoji" | "Add symbol" | "Add color" => LucideIcon::Plus,
-        "Add many in active zone" => LucideIcon::Download,
-        "Edit selected" => LucideIcon::Pencil,
-        "Edit entire list" => LucideIcon::NotebookPen,
-        "Delete selected" => LucideIcon::Trash,
         _ => LucideIcon::Menu,
     };
     PopupMenuItem::new(label)
@@ -1525,6 +1786,106 @@ fn parse_emoji_response(text: &str) -> Vec<String> {
         }
     }
     found
+}
+
+/// Phrase list scrolls on both axes. The horizontal bar sits in a bottom gutter
+/// so it does not cover the last visible row.
+fn phrase_scroll(scroll: &ScrollHandle, body: impl IntoElement) -> impl IntoElement {
+    div()
+        .relative()
+        .flex_1()
+        .h_full()
+        .w_full()
+        .min_h_0()
+        .min_w_0()
+        .overflow_hidden()
+        .child(
+            div()
+                .id("qp-phrases")
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .bottom(px(PHRASE_BAR_GUTTER))
+                .flex()
+                .items_start()
+                .pr(px(12.))
+                .overflow_scroll()
+                .track_scroll(scroll)
+                .child(body),
+        )
+        .child(crate::scroll_pane::bar_both(scroll))
+}
+
+/// Emoji scroll height snapped down to a whole tile row.
+///
+/// The 4:1 split otherwise leaves a sliced row of icons above Symbols.
+fn columns_height(window: &Window) -> f32 {
+    f32::from(window.viewport_size().height)
+        - crate::caption_chrome::CAPTION_ROW_PX
+        - FOOTER_H
+        - 8.
+        - SEARCH_FIELD_H
+        - 8.
+        - 16.
+}
+
+fn zone_scroll_height(panel: f32) -> f32 {
+    // Title and panel insets leave a little more room than the nominal padding.
+    (panel - 8. - 20. - 8. + 20.).max(PHRASE_ROW_H)
+}
+
+fn snap_rows(available: f32, pitch: f32) -> f32 {
+    let rows = (available / pitch).floor().max(1.);
+    rows * pitch
+}
+
+/// Emoji scroll height snapped down to a whole tile row.
+///
+/// The 4:1 split otherwise leaves a sliced row of icons above Symbols.
+fn snapped_emoji_scroll_h(window: &Window) -> f32 {
+    let emoji_panel = (columns_height(window) - 8.).max(0.) * 4. / 5.;
+    let scroll = zone_scroll_height(emoji_panel).max(ICON_TILE_PX);
+    let pitch = ICON_TILE_PX + ICON_GAP_PX;
+    snap_rows(scroll, pitch) - ICON_GAP_PX
+}
+
+/// Phrase viewport ends on a whole row, above the horizontal scrollbar.
+fn snapped_phrase_scroll_h(window: &Window) -> f32 {
+    let scroll = zone_scroll_height(columns_height(window));
+    snap_rows((scroll - PHRASE_BAR_GUTTER).max(PHRASE_ROW_H), PHRASE_ROW_H) + PHRASE_BAR_GUTTER
+}
+
+/// Color viewport ends on a whole 26 px row so the last chip is not sliced.
+fn snapped_color_scroll_h(window: &Window) -> f32 {
+    snap_rows(zone_scroll_height(columns_height(window)), COLOR_ROW_H)
+}
+
+fn phrase_list_width(rows: &[(SnippetItem, bool)], window: &Window) -> f32 {
+    let font_size = window.rem_size() * 0.875;
+    let run_font = font(crate::fonts::MONO_FONT_FAMILY);
+    let mut max_w = 0.0_f32;
+    for (item, _) in rows {
+        let (emoji, label) = split_leading_emoji(&item.value);
+        let run = TextRun {
+            len: label.len(),
+            font: run_font.clone(),
+            color: black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line =
+            window
+                .text_system()
+                .shape_line(SharedString::from(label), font_size, &[run], None);
+        let mut width = 16. + f32::from(line.width);
+        if !emoji.is_empty() {
+            width += 24.;
+        }
+        max_w = max_w.max(width);
+    }
+    max_w + 8.
 }
 
 fn split_leading_emoji(text: &str) -> (String, String) {

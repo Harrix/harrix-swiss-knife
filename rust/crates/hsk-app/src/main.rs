@@ -588,6 +588,7 @@ pub(crate) fn toggle_quick_paste(cx: &mut App) {
     });
     if let Some((handle, view)) = existing {
         let _ = hsk_win::show_gpui_window(quick_paste::WINDOW_TITLE);
+        let _ = hsk_win::set_gpui_window_topmost(quick_paste::WINDOW_TITLE);
         let activated = handle
             .update(cx, |_, window, cx| {
                 let _ = view.update(cx, |this, cx| this.present(window, cx));
@@ -595,6 +596,7 @@ pub(crate) fn toggle_quick_paste(cx: &mut App) {
             })
             .is_ok();
         if activated {
+            let _ = hsk_win::set_gpui_window_topmost(quick_paste::WINDOW_TITLE);
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -618,6 +620,7 @@ pub(crate) fn toggle_quick_paste(cx: &mut App) {
                     *globals.quick_paste_view.lock() = Some(view);
                 }
             });
+            let _ = hsk_win::set_gpui_window_topmost(quick_paste::WINDOW_TITLE);
         }
         Err(err) => eprintln!("failed to open Quick paste: {err:#}"),
     })
