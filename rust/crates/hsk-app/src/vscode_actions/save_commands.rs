@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::editors;
 
 const STATE_KEY: &str = "deepakgupta191199.save-commands";
-const MIN_SYNC: usize = 2;
+pub const MIN_SYNC: usize = 2;
 const REPORT_LIMIT: usize = 40;
 
 #[derive(Clone)]
@@ -171,12 +171,13 @@ fn sort_key(item: &Value) -> (i64, String, String) {
         .and_then(|value| {
             value
                 .as_i64()
-                .or_else(|| value.as_str().and_then(|s| s.parse().ok()))
+                .or_else(|| value.as_f64().map(|number| number as i64))
+                .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
         })
         .unwrap_or(0);
     (
         order,
-        as_text(item.get("name")).to_lowercase(),
+        crate::files::casefold(&as_text(item.get("name"))),
         as_text(item.get("id")),
     )
 }
@@ -254,10 +255,13 @@ pub fn read_save_commands_state(path: &Path) -> Result<(Vec<Value>, Vec<Value>),
         )
         .optional()
         .map_err(|err| format!("Cannot read Save Commands from {}: {err}", path.display()))?;
-    let parsed = raw
-        .filter(|text| !text.trim().is_empty())
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    Ok(normalize_state(parsed.as_ref()))
+    let Some(text) = raw.filter(|text| !text.trim().is_empty()) else {
+        return Ok(normalize_state(None));
+    };
+    // A broken value must stop the sync. An empty list would be written over it.
+    let parsed: Value = serde_json::from_str(&text)
+        .map_err(|err| format!("Save Commands value for {STATE_KEY} is not valid JSON: {err}"))?;
+    Ok(normalize_state(Some(&parsed)))
 }
 
 fn normalize_state(raw: Option<&Value>) -> (Vec<Value>, Vec<Value>) {
@@ -321,19 +325,20 @@ fn ensure_item_table(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+/// Copy a database with the SQLite backup API, so changes in its WAL file are included.
 pub fn copy_state_db(source: &Path, dest: &Path) -> Result<(), String> {
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-    }
-    std::fs::copy(source, dest).map_err(|err| err.to_string())?;
-    for suffix in ["-wal", "-shm"] {
-        let from = PathBuf::from(format!("{}{suffix}", source.display()));
-        if from.is_file() {
-            let to = PathBuf::from(format!("{}{suffix}", dest.display()));
-            let _ = std::fs::copy(from, to);
-        }
-    }
-    Ok(())
+    let from = connect_state_db(source)?;
+    let copy = || -> rusqlite::Result<()> {
+        let mut to = Connection::open(dest)?;
+        let backup = rusqlite::backup::Backup::new(&from, &mut to)?;
+        backup.run_to_completion(i32::MAX, std::time::Duration::ZERO, None)
+    };
+    copy().map_err(|err| {
+        format!(
+            "Cannot backup VS Code state database {}: {err}",
+            source.display()
+        )
+    })
 }
 
 pub fn build_sync_plan(
@@ -434,28 +439,22 @@ fn delta_for(
     }
 }
 
+/// Copy every database into a new folder in `backup_root`, then write the merged commands.
 pub fn apply_sync_plan(
     plan: &mut SyncPlan,
-    create_backup: bool,
-    force: bool,
-    running_names: impl Fn(&[String]) -> Vec<String>,
     backup_root: Option<&Path>,
-) -> Result<Option<PathBuf>, String> {
+    running_names: impl Fn(&[String]) -> Vec<String>,
+) -> Result<(), String> {
     let labels: Vec<String> = plan.editors.iter().map(|item| item.label.clone()).collect();
     let running = running_names(&labels);
-    if !running.is_empty() && !force {
+    if !running.is_empty() {
         return Err(format!(
             "Close {} before writing Saved Commands (the editors overwrite state.vscdb on exit)",
             running.join(", ")
         ));
     }
-    let mut backup = None;
-    if create_backup {
-        let root = backup_root
-            .map(Path::to_path_buf)
-            .unwrap_or_else(default_save_commands_backup_root);
-        let stamp = editors::folder_stamp();
-        let folder = root.join(stamp);
+    if let Some(root) = backup_root {
+        let folder = root.join(editors::folder_stamp());
         std::fs::create_dir_all(&folder).map_err(|err| err.to_string())?;
         for editor in &plan.editors {
             copy_state_db(
@@ -463,8 +462,7 @@ pub fn apply_sync_plan(
                 &folder.join(backup_filename(&editor.label)),
             )?;
         }
-        plan.backup_path = Some(folder.clone());
-        backup = Some(folder);
+        plan.backup_path = Some(folder);
     }
     for (editor, delta) in plan.editors.iter().zip(plan.deltas.iter()) {
         if delta.unchanged {
@@ -476,7 +474,7 @@ pub fn apply_sync_plan(
             &plan.merged.folders,
         )?;
     }
-    Ok(backup)
+    Ok(())
 }
 
 fn backup_filename(label: &str) -> String {
@@ -621,8 +619,10 @@ fn format_name_lines(names: &[String]) -> Vec<String> {
     lines
 }
 
-pub fn default_save_commands_backup_root() -> PathBuf {
-    super::backup::resolve_backup_dir().join("save_commands")
+/// Apply `plan` to the real profiles, with a backup in `{path_backups}/save_commands`.
+pub fn live_apply_plan(plan: &mut SyncPlan, project_root: &Path) -> Result<(), String> {
+    let root = super::backup::backup_folder(project_root, "save_commands");
+    apply_sync_plan(plan, Some(&root), editors::running_editor_names)
 }
 
 pub fn live_build_plan(labels: &[String]) -> Result<SyncPlan, String> {
@@ -630,7 +630,7 @@ pub fn live_build_plan(labels: &[String]) -> Result<SyncPlan, String> {
         labels,
         editors::state_vscdb_path,
         editors::save_commands_extension_installed,
-        |labels| editors::running_editor_names(labels),
+        editors::running_editor_names,
     )
 }
 
@@ -761,13 +761,34 @@ mod tests {
         )
         .unwrap();
         assert!(plan.has_writes());
-        apply_sync_plan(&mut plan, false, true, |_| Vec::new(), None).unwrap();
+        let busy = apply_sync_plan(&mut plan, None, |labels| labels.to_vec());
+        assert!(busy.unwrap_err().starts_with("Close Cursor, "));
+        apply_sync_plan(&mut plan, Some(&root.join("backup")), |_| Vec::new()).unwrap();
+        let copy = plan.backup_path.clone().unwrap().join("Cursor.state.vscdb");
+        let old = read_save_commands_state(&copy).unwrap();
+        assert_eq!(old.0[0]["name"], "Start");
+        assert_eq!(old.0.len(), 2);
         let cursor_state = read_save_commands_state(&cursor_db).unwrap();
         let insiders_state = read_save_commands_state(&insiders_db).unwrap();
         assert_eq!(
             dump_state_payload(&cursor_state.0, &cursor_state.1),
             dump_state_payload(&insiders_state.0, &insiders_state.1)
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn broken_value_stops_the_sync() {
+        let root = std::env::temp_dir().join(format!("hsk-save-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let db = root.join("state.vscdb");
+        init_db(&db, &[], &[]);
+        let conn = Connection::open(&db).unwrap();
+        conn.execute("UPDATE ItemTable SET value = '{\"commands\": ['", [])
+            .unwrap();
+        drop(conn);
+        let error = read_save_commands_state(&db).unwrap_err();
+        assert!(error.contains("is not valid JSON"), "{error}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

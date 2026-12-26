@@ -203,7 +203,7 @@ pub fn is_process_running(image_name: &str) -> bool {
 }
 
 pub fn cursor_running() -> bool {
-    is_process_running("Cursor.exe") || is_process_running("cursor")
+    is_process_running("Cursor.exe")
 }
 
 fn which(name: &str) -> bool {
@@ -377,13 +377,22 @@ fn tz_offset_minutes() -> i32 {
 
 #[cfg(not(windows))]
 fn utc_parts() -> (u16, u16, u16, u16, u16, u16) {
-    let secs = std::time::SystemTime::now()
+    time_parts(std::time::SystemTime::now(), 0)
+}
+
+/// Local date and time of `time`, with the present offset from UTC.
+pub fn local_time(time: std::time::SystemTime) -> (u16, u16, u16, u16, u16, u16) {
+    time_parts(time, i64::from(tz_offset_minutes()) * 60)
+}
+
+fn time_parts(time: std::time::SystemTime, offset: i64) -> (u16, u16, u16, u16, u16, u16) {
+    let secs = time
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|item| item.as_secs())
-        .unwrap_or(0);
-    let days = (secs / 86_400) as i64;
-    let rem = secs % 86_400;
-    let (year, month, day) = civil_from_days(days);
+        .map(|item| item.as_secs() as i64)
+        .unwrap_or(0)
+        + offset;
+    let (year, month, day) = civil_from_days(secs.div_euclid(86_400));
+    let rem = secs.rem_euclid(86_400);
     (
         year,
         month,
@@ -413,7 +422,6 @@ fn days_from_civil(year: u16, month: u16, day: u16) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-#[cfg(not(windows))]
 fn civil_from_days(days: i64) -> (u16, u16, u16) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -479,7 +487,9 @@ fn copy_tree_inner(source: &Path, dest: &Path, ignore_tests: bool) -> Result<(),
         let entry = entry.map_err(|err| err.to_string())?;
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
-        if name_str == "node_modules"
+        // Files in `.git` are read-only, and the next install could not replace them.
+        if name_str == ".git"
+            || name_str == "node_modules"
             || name_str == ".biome"
             || name_str == "__pycache__"
             || name_str.ends_with(".pyc")
@@ -496,4 +506,16 @@ fn copy_tree_inner(source: &Path, dest: &Path, ignore_tests: bool) -> Result<(),
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_is_split_into_parts() {
+        let time = std::time::UNIX_EPOCH + Duration::from_secs(951_782_400);
+        assert_eq!(time_parts(time, 0), (2000, 2, 29, 0, 0, 0));
+        assert_eq!(time_parts(time, -60), (2000, 2, 28, 23, 59, 0));
+    }
 }

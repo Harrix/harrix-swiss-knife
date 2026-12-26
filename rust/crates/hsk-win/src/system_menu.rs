@@ -2,21 +2,19 @@
 //!
 //! The caption icon is inside GPUI's client area. `TrackPopupMenu` on that click
 //! returns immediately (`ERROR_INVALID_MENU_HANDLE`), so the menu never stays up.
-//! Subclass the HWND, swallow the icon press, and on release ask `DefWindowProc`
-//! for Alt+Space (`SC_KEYMENU`). That is the real system menu.
+//! Swallow the icon press in the window procedure of `drag_move`, and on release ask
+//! `DefWindowProc` for Alt+Space (`SC_KEYMENU`). That is the real system menu.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, ReleaseDC, ScreenToClient, LOGPIXELSX};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, GetForegroundWindow, GetWindowLongPtrW, PostMessageW,
-    SetForegroundWindow, SetWindowLongPtrW, GWLP_WNDPROC, HTCAPTION, SC_KEYMENU, WM_APP,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCDESTROY, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+    DefWindowProcW, GetForegroundWindow, PostMessageW, SetForegroundWindow, HTCAPTION, SC_KEYMENU,
+    WM_APP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCDESTROY, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
     WM_NCLBUTTONUP, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSCOMMAND,
-    WNDPROC,
 };
 
 use crate::window_vis::gpui_hwnd_for_title;
@@ -25,7 +23,8 @@ use crate::window_vis::gpui_hwnd_for_title;
 const ICON_HIT_X: f32 = 64.;
 const ICON_HIT_Y: f32 = 40.;
 
-static PREV_PROC: Mutex<Option<HashMap<isize, isize>>> = Mutex::new(None);
+/// Windows whose caption icon opens the system menu.
+static MENU_WINDOWS: Mutex<Option<HashSet<isize>>> = Mutex::new(None);
 static ICON_ARMED: AtomicBool = AtomicBool::new(false);
 
 /// Posted after the caption-icon click finishes, so the menu is not opened
@@ -118,102 +117,57 @@ fn is_button_up(msg: u32) -> bool {
     )
 }
 
-unsafe extern "system" fn caption_wndproc(
+/// Handle a caption-icon message. `None` passes the message on.
+pub(crate) fn caption_message(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-) -> LRESULT {
+) -> Option<LRESULT> {
+    let relevant =
+        msg == WM_HSK_SYSMENU || msg == WM_NCDESTROY || is_button_down(msg) || is_button_up(msg);
+    if !relevant || !has_caption_menu(hwnd) {
+        return None;
+    }
     if msg == WM_HSK_SYSMENU {
         show_system_menu(hwnd);
-        return LRESULT(0);
+        return Some(LRESULT(0));
     }
-    let prev = PREV_PROC.lock().ok().and_then(|map| {
-        map.as_ref()
-            .and_then(|map| map.get(&(hwnd.0 as isize)).copied())
-    });
+    if msg == WM_NCDESTROY {
+        with_menu_windows(|windows| windows.remove(&(hwnd.0 as isize)));
+        return None;
+    }
     // Open on button-up, after the click that would dismiss a menu is gone.
     // Swallow the matching button-down so GPUI does not drag the caption.
-    if is_button_down(msg) && icon_hit(hwnd, msg, wparam, lparam) {
-        ICON_ARMED.store(true, Ordering::Relaxed);
-        return LRESULT(0);
-    }
     if is_button_down(msg) {
-        ICON_ARMED.store(false, Ordering::Relaxed);
+        let hit = icon_hit(hwnd, msg, wparam, lparam);
+        ICON_ARMED.store(hit, Ordering::Relaxed);
+        return hit.then_some(LRESULT(0));
     }
-    if is_button_up(msg) && ICON_ARMED.swap(false, Ordering::Relaxed) {
+    if ICON_ARMED.swap(false, Ordering::Relaxed) {
         if icon_hit(hwnd, msg, wparam, lparam) {
             unsafe {
                 let _ = PostMessageW(Some(hwnd), WM_HSK_SYSMENU, WPARAM(0), LPARAM(0));
             }
         }
-        return LRESULT(0);
+        return Some(LRESULT(0));
     }
-    if msg == WM_NCDESTROY {
-        restore_hwnd(hwnd);
-    }
-    if let Some(prev) = prev {
-        let proc: WNDPROC = unsafe { std::mem::transmute(prev) };
-        unsafe { CallWindowProcW(proc, hwnd, msg, wparam, lparam) }
-    } else {
-        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-    }
+    None
 }
 
-fn ours_proc() -> isize {
-    caption_wndproc as *const () as usize as isize
+fn with_menu_windows<R>(f: impl FnOnce(&mut HashSet<isize>) -> R) -> Option<R> {
+    let mut guard = MENU_WINDOWS.lock().ok()?;
+    Some(f(guard.get_or_insert_with(HashSet::new)))
 }
 
-fn restore_hwnd(hwnd: HWND) {
-    let key = hwnd.0 as isize;
-    let prev = PREV_PROC
-        .lock()
-        .ok()
-        .and_then(|mut guard| guard.as_mut().and_then(|map| map.remove(&key)));
-    let Some(prev) = prev else {
-        return;
-    };
-    unsafe {
-        if GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == ours_proc() {
-            let _ = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, prev);
-        }
-    }
+fn has_caption_menu(hwnd: HWND) -> bool {
+    with_menu_windows(|windows| windows.contains(&(hwnd.0 as isize))).unwrap_or(false)
 }
 
-/// Restore caption subclasses so process teardown does not enter this proc.
-pub fn shutdown_caption_system_menu() {
-    let keys: Vec<isize> = PREV_PROC
-        .lock()
-        .ok()
-        .and_then(|guard| guard.as_ref().map(|map| map.keys().copied().collect()))
-        .unwrap_or_default();
-    for key in keys {
-        restore_hwnd(HWND(key as *mut _));
-    }
-}
-
-/// Subclass the GPUI window `title` so a caption-icon click opens the system menu.
+/// Make a caption-icon click in the GPUI window `title` open the system menu.
 pub fn install_caption_system_menu(title: &str) {
-    let Some(hwnd) = gpui_hwnd_for_title(title) else {
-        return;
-    };
-    let key = hwnd.0 as isize;
-    let mut guard = match PREV_PROC.lock() {
-        Ok(guard) => guard,
-        Err(_) => return,
-    };
-    let map = guard.get_or_insert_with(HashMap::new);
-    if map.contains_key(&key) {
-        return;
-    }
-    unsafe {
-        let prev = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
-        let ours = caption_wndproc as *const () as usize as isize;
-        if prev == 0 || prev == ours {
-            return;
-        }
-        let _ = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours);
-        map.insert(key, prev);
+    if let Some(hwnd) = gpui_hwnd_for_title(title) {
+        with_menu_windows(|windows| windows.insert(hwnd.0 as isize));
     }
 }
 

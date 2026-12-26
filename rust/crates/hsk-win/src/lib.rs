@@ -32,7 +32,6 @@ pub use svg_raster::{
 };
 pub use system_menu::{
     install_caption_system_menu, popup_system_menu, popup_system_menu_for_title,
-    shutdown_caption_system_menu,
 };
 pub use text_draw::draw_text_rgba;
 pub use tray::{
@@ -56,7 +55,6 @@ pub use window_vis::{
 pub fn shutdown_tray_process() {
     hide_tray();
     shutdown_action_hotkey();
-    shutdown_caption_system_menu();
     shutdown_smooth_window_drag();
     destroy_gpui_windows();
     quit_tray();

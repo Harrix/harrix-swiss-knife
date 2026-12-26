@@ -6,7 +6,7 @@ use std::sync::mpsc::Sender;
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::scroll::{ScrollableElement as _, Scrollbar};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::theme::Theme;
 use gpui_kit::component::Disableable as _;
 
@@ -436,13 +436,100 @@ impl DualView {
         }
     }
 
+    fn items(&mut self, first: bool) -> &mut Vec<CheckItem> {
+        if first {
+            &mut self.first
+        } else {
+            &mut self.second
+        }
+    }
+
+    /// A group box: title, explanation, list, Select All and Deselect All.
+    fn section(&self, first: bool, dark: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let (key, title, label, items) = if first {
+            ("dual-a", &self.first_title, &self.first_label, &self.first)
+        } else {
+            (
+                "dual-b",
+                &self.second_title,
+                &self.second_label,
+                &self.second,
+            )
+        };
+        // Rows with their gaps, and the frame of the list. An empty list keeps one row.
+        let height = items.len().max(1) as f32 * CHECK_ROW_HEIGHT + 10.;
+        let mut list = scroll_list(key);
+        for (index, item) in items.iter().enumerate() {
+            list = list.child(
+                h_flex()
+                    .flex_shrink_0()
+                    .h(px(CHECK_ROW_HEIGHT - 4.))
+                    .px_2()
+                    .truncate()
+                    .child(
+                        Checkbox::new(format!("{key}-{index}"))
+                            .label(item.label.clone())
+                            .checked(item.checked)
+                            .disabled(item.disabled)
+                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                if let Some(row) = this.items(first).get_mut(index) {
+                                    row.checked = *checked && !row.disabled;
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        let mark = |checked: bool, icon: LucideIcon, text: &'static str| {
+            Button::new(SharedString::from(format!("{key}-{text}")))
+                .icon(icon)
+                .label(text)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    for item in this.items(first) {
+                        item.checked = checked && !item.disabled;
+                    }
+                    cx.notify();
+                }))
+        };
+        v_flex()
+            .w_full()
+            .flex_shrink(1.)
+            .min_h_0()
+            .p_2()
+            .gap_1p5()
+            .rounded_md()
+            .border_1()
+            .border_color(if dark {
+                rgb(0x3A_3A_3A)
+            } else {
+                rgb(0xDB_DB_DB)
+            })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title.clone()),
+            )
+            .child(div().flex_shrink_0().text_sm().child(label.clone()))
+            .child(list_frame(list, dark, cx).h(px(height)).flex_shrink(1.))
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .child(mark(true, LucideIcon::SquareCheck, "Select All"))
+                    .child(mark(false, LucideIcon::Square, "Deselect All")),
+            )
+    }
+
     fn render_identity_content(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let first = checkbox_column("dev-dual-a", &self.first, true, cx);
-        let second = checkbox_column("dev-dual-b", &self.second, false, cx);
+        let dark = Theme::global(cx).is_dark();
+        let first = self.section(true, dark, cx);
+        let second = self.section(false, dark, cx);
         let payload = self.answer();
         let on_key = cx.listener(|this, key: &DialogKey, window, _| match key {
             DialogKey::Accept => finish(&this.tx, this.answer(), window),
@@ -457,85 +544,16 @@ impl DualView {
                 .min_h_0()
                 .p_3()
                 .gap_2()
-                .child(
-                    h_flex()
-                        .items_stretch()
-                        .flex_1()
-                        .min_h_0()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_h_0()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(self.first_title.clone()),
-                                )
-                                .child(div().text_sm().child(self.first_label.clone()))
-                                .child(first),
-                        )
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_h_0()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(self.second_title.clone()),
-                                )
-                                .child(div().text_sm().child(self.second_label.clone()))
-                                .child(second),
-                        ),
-                )
+                .child(first)
+                .child(second)
                 .child(footer(self.tx.clone(), payload)),
-            620.,
+            780.,
             &self.focus,
             on_key,
             window,
             cx,
         )
     }
-}
-
-fn checkbox_column(
-    prefix: &str,
-    items: &[CheckItem],
-    first: bool,
-    cx: &mut Context<DualView>,
-) -> impl IntoElement {
-    let mut col = v_flex()
-        .id(SharedString::from(prefix.to_string()))
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scrollbar()
-        .gap_1();
-    for (index, item) in items.iter().enumerate() {
-        col = col.child(
-            Checkbox::new(format!("{prefix}-{index}"))
-                .label(item.label.clone())
-                .checked(item.checked)
-                .disabled(item.disabled)
-                .on_click(cx.listener(move |this, checked, _, cx| {
-                    let list = if first {
-                        &mut this.first
-                    } else {
-                        &mut this.second
-                    };
-                    if let Some(row) = list.get_mut(index) {
-                        if !row.disabled {
-                            row.checked = *checked;
-                        }
-                    }
-                    cx.notify();
-                })),
-        );
-    }
-    col
 }
 
 pub fn open_choice(

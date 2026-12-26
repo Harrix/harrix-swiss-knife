@@ -64,7 +64,8 @@ pub fn resolve_public_repo_path(config: &Value) -> Option<PathBuf> {
     if dest.is_empty() {
         None
     } else {
-        Some(PathBuf::from(dest))
+        // Absolute form with `\\`, as the log and the editors show paths.
+        Some(std::path::absolute(dest).unwrap_or_else(|_| PathBuf::from(dest)))
     }
 }
 
@@ -110,22 +111,29 @@ fn sync_into(
     lines.push(format!("Public build source: {}", source.display()));
     lines.push(format!("Public repo: {}", dest.display()));
     lines.push(format!("Publisher: {publisher}"));
-    let build_dir = match build_public_extension(source, publisher) {
-        Ok(path) => path,
+    match build_and_sync(source, dest, project_root, publisher) {
+        Ok(synced) => {
+            let ok = !synced.iter().any(|line| line.starts_with('❌'));
+            lines.extend(synced);
+            ok
+        }
         Err(err) => {
             lines.push(format!("❌ Public build failed: {err}"));
-            return false;
-        }
-    };
-    let synced = sync_to_repo(&build_dir, dest, Some(project_root));
-    let _ = std::fs::remove_dir_all(&build_dir);
-    for line in &synced {
-        lines.push(line.clone());
-        if line.trim().starts_with('❌') {
-            return false;
+            false
         }
     }
-    true
+}
+
+fn build_and_sync(
+    source: &Path,
+    dest: &Path,
+    project_root: &Path,
+    publisher: &str,
+) -> Result<Vec<String>, String> {
+    let build_dir = build_public_extension(source, publisher)?;
+    let synced = sync_to_repo(&build_dir, dest, Some(project_root));
+    let _ = std::fs::remove_dir_all(&build_dir);
+    synced
 }
 
 pub fn build_public_extension(source_dir: &Path, publisher: &str) -> Result<PathBuf, String> {
@@ -147,7 +155,16 @@ pub fn build_public_extension(source_dir: &Path, publisher: &str) -> Result<Path
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&build_dir);
-    editors::copy_tree(source_dir, &build_dir, true)?;
+    let made = make_public(source_dir, &build_dir, publisher);
+    if made.is_err() {
+        let _ = std::fs::remove_dir_all(&build_dir);
+    }
+    made.map(|()| build_dir)
+}
+
+/// Copy the HSK extension into `build_dir` and turn the copy into the public one.
+fn make_public(source_dir: &Path, build_dir: &Path, publisher: &str) -> Result<(), String> {
+    editors::copy_tree(source_dir, build_dir, true)?;
     let mut manifest = json!({});
     let manifest_path = build_dir.join("package.harrix-cli.contributes.json");
     if manifest_path.is_file() {
@@ -155,7 +172,7 @@ pub fn build_public_extension(source_dir: &Path, publisher: &str) -> Result<Path
         manifest = serde_json::from_str(&text).map_err(|err| err.to_string())?;
     }
     let mut files = Vec::new();
-    collect_files(&build_dir, &mut files);
+    collect_files(build_dir, &mut files);
     files.sort();
     for path in files {
         let name = path
@@ -204,7 +221,7 @@ pub fn build_public_extension(source_dir: &Path, publisher: &str) -> Result<Path
         }
         std::fs::write(&path, text.replace("\r\n", "\n")).map_err(|err| err.to_string())?;
     }
-    Ok(build_dir)
+    Ok(())
 }
 
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -258,7 +275,8 @@ fn public_description(description: &str) -> String {
 
 fn strip_cli_from_package_json(mut data: Value, manifest: &Value) -> Value {
     if let Some(object) = data.as_object_mut() {
-        object.remove("_harrixCli");
+        // `shift_remove` keeps the key order of the published file.
+        object.shift_remove("_harrixCli");
     }
     let command_ids: Vec<String> = manifest
         .get("commandIds")
@@ -292,7 +310,7 @@ fn strip_cli_from_package_json(mut data: Value, manifest: &Value) -> Value {
                 .and_then(Value::as_object_mut)
             {
                 for key in &config_keys {
-                    props.remove(key);
+                    props.shift_remove(key);
                 }
             }
         }
@@ -433,7 +451,6 @@ pub fn strip_cli_from_icons_browse_menu(content: &str, manifest: &Value) -> Resu
         "const pushFolderCli = () => {\n    if (isGit) {\n      out.push(sep());\n      out.push(item(CMD.discardGitChangesInFolder, $1));\n    }\n  };",
     )
     .into_owned();
-    // Keep the Python replacement's missing sep? Recheck later if tests fail.
     text = Regex::new(r"const pushFolderCli = \(\) => \{\s*out\.push\(sep\(\)\);\s*\};")
         .unwrap()
         .replace_all(&text, "const pushFolderCli = () => {};")
@@ -460,14 +477,19 @@ pub fn strip_cli_from_icons_browse_menu(content: &str, manifest: &Value) -> Resu
     Ok(text)
 }
 
-fn sync_to_repo(build_dir: &Path, repo_root: &Path, project_root: Option<&Path>) -> Vec<String> {
+/// Replace everything in `repo_root` except `.git` with `build_dir`. Returns log lines.
+fn sync_to_repo(
+    build_dir: &Path,
+    repo_root: &Path,
+    project_root: Option<&Path>,
+) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
     if !build_dir.is_dir() {
         lines.push(format!(
             "❌ Build directory not found: {}",
             build_dir.display()
         ));
-        return lines;
+        return Ok(lines);
     }
     if let Some(root) = project_root {
         let dest = repo_root
@@ -479,67 +501,44 @@ fn sync_to_repo(build_dir: &Path, repo_root: &Path, project_root: Option<&Path>)
                 "❌ Refusing to sync into harrix-swiss-knife project root: {}",
                 repo_root.display()
             ));
-            return lines;
+            return Ok(lines);
         }
     }
-    if let Err(err) = std::fs::create_dir_all(repo_root) {
-        lines.push(format!("❌ {err}"));
-        return lines;
-    }
+    std::fs::create_dir_all(repo_root).map_err(|err| err.to_string())?;
     if !repo_root.join(".git").is_dir() {
         lines.push(format!(
             "⚠️ No .git directory under {} (continuing anyway).",
             repo_root.display()
         ));
     }
-    let mut removed = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(repo_root) {
-        for entry in entries.filter_map(Result::ok) {
-            if entry.file_name() == ".git" {
-                continue;
-            }
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let result = if path.is_dir() {
-                std::fs::remove_dir_all(&path)
-            } else {
-                std::fs::remove_file(&path)
-            };
-            if let Err(err) = result {
-                lines.push(format!("❌ {err}"));
-                return lines;
-            }
-            removed.push(name);
+    let failed = |path: &Path, err: std::io::Error| format!("{}: {err}", path.display());
+    let mut removed = 0;
+    for path in folder_items(repo_root)? {
+        if path.file_name().is_some_and(|name| name == ".git") {
+            continue;
         }
+        let result = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        result.map_err(|err| failed(&path, err))?;
+        removed += 1;
     }
-    if let Ok(entries) = std::fs::read_dir(build_dir) {
-        for entry in entries.filter_map(Result::ok) {
-            let dest = repo_root.join(entry.file_name());
-            let result = if entry.path().is_dir() {
-                editors::copy_tree(&entry.path(), &dest, false)
-            } else {
-                std::fs::copy(entry.path(), &dest)
-                    .map(|_| ())
-                    .map_err(|err| err.to_string())
-            };
-            if let Err(err) = result {
-                lines.push(format!("❌ {err}"));
-                return lines;
-            }
+    let mut copied = Vec::new();
+    for path in folder_items(build_dir)? {
+        let name = path.file_name().unwrap_or_default();
+        let dest = repo_root.join(name);
+        if path.is_dir() {
+            editors::copy_tree(&path, &dest, false)?;
+        } else {
+            std::fs::copy(&path, &dest).map_err(|err| failed(&dest, err))?;
         }
+        copied.push(name.to_string_lossy().into_owned());
     }
-    let mut copied: Vec<String> = std::fs::read_dir(build_dir)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
     copied.sort();
     lines.push(format!(
-        "Removed {} item(s) from {} (kept .git).",
-        removed.len(),
+        "Removed {removed} item(s) from {} (kept .git).",
         repo_root.display()
     ));
     lines.push(format!(
@@ -551,7 +550,13 @@ fn sync_to_repo(build_dir: &Path, repo_root: &Path, project_root: Option<&Path>)
         "✅ Public extension synced to {}",
         repo_root.display()
     ));
-    lines
+    Ok(lines)
+}
+
+fn folder_items(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    std::fs::read_dir(folder)
+        .and_then(|entries| entries.map(|entry| entry.map(|item| item.path())).collect())
+        .map_err(|err| format!("{}: {err}", folder.display()))
 }
 
 pub fn install_extensions(
@@ -636,7 +641,7 @@ fn install_public(lines: &mut Vec<String>, labels: &[String], public_repo: &Path
     };
     if name != "harrix-notes-explorer" {
         lines.push(format!(
-            "⚠️ Expected package name \"harrix-notes-explorer\", got {name:?}; continuing."
+            "⚠️ Expected package name 'harrix-notes-explorer', got '{name}'; continuing."
         ));
     }
     let ext_id = format!("{publisher}.harrix-notes-explorer");
@@ -753,7 +758,7 @@ fn clear_obsolete(ext_root: &Path, ext_id: &str, version: &str) {
         return;
     }
     for key in keys {
-        object.remove(&key);
+        object.shift_remove(&key);
     }
     let tmp = ext_root.join(format!(".obsolete.{}.tmp", std::process::id()));
     if std::fs::write(
@@ -833,7 +838,13 @@ fn vscode_uri_path(folder: &Path) -> String {
     let resolved = folder
         .canonicalize()
         .unwrap_or_else(|_| folder.to_path_buf());
-    let text = resolved.to_string_lossy().replace('\\', "/");
+    let text = resolved.to_string_lossy();
+    // `canonicalize` adds `\\?\` on Windows, and the editors do not find such a folder.
+    let text = match text.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!("//{share}"),
+        None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_string(),
+    }
+    .replace('\\', "/");
     let bytes = text.as_bytes();
     if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
         format!("/{}{}", (bytes[0] as char).to_ascii_lowercase(), &text[1..])
@@ -870,6 +881,18 @@ mod tests {
                 .unwrap();
         assert_eq!(package["name"], "harrix-notes-explorer");
         assert_eq!(package["publisher"], "harrix");
+        let original: Value =
+            serde_json::from_str(&std::fs::read_to_string(source.join("package.json")).unwrap())
+                .unwrap();
+        let keys = |value: &Value| -> Vec<String> {
+            let props = &value["contributes"]["configuration"]["properties"];
+            let renamed = |key: &String| key.replace("Hsk.", ".");
+            props.as_object().unwrap().keys().map(renamed).collect()
+        };
+        let kept = keys(&package);
+        let mut expected = keys(&original);
+        expected.retain(|key| kept.contains(key));
+        assert_eq!(kept, expected);
         assert!(!build.join("harrix-cli.js").exists());
         let ext = std::fs::read_to_string(build.join("extension.js")).unwrap();
         assert!(!ext.contains("harrixCli"));
@@ -885,12 +908,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dest);
         std::fs::create_dir_all(dest.join(".git")).unwrap();
         std::fs::write(dest.join("old.txt"), "old").unwrap();
-        let lines = sync_to_repo(&build, &dest, Some(&root));
+        let lines = sync_to_repo(&build, &dest, Some(&root)).unwrap();
         assert!(lines.iter().any(|line| line.contains("✅")));
         assert!(dest.join(".git").is_dir());
         assert!(!dest.join("old.txt").exists());
         assert!(dest.join("package.json").is_file());
         let _ = std::fs::remove_dir_all(&dest);
         let _ = std::fs::remove_dir_all(&build);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn extension_location_is_an_editor_uri_path() {
+        let folder = std::env::temp_dir().join(format!("hsk-ext-uri-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = vscode_uri_path(&folder);
+        let bytes = path.as_bytes();
+        assert_eq!(bytes[0], b'/');
+        assert!(bytes[1].is_ascii_lowercase() && bytes[2] == b':', "{path}");
+        assert!(!path.contains(['?', '\\']), "{path}");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

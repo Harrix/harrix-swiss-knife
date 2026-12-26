@@ -4,20 +4,23 @@
 //! Windows move loop runs on the UI thread, so those redraws stall the drag.
 //! A pure move does not change layout: swallow `WM_MOVE` until the loop ends,
 //! then deliver the last position once.
+//!
+//! The windows are subclassed while they are being created, on their own thread.
+//! Programs such as Stardock Groupy put their procedure on a new window for a
+//! moment and remove it later. If ours is installed on top of theirs at that
+//! moment, it keeps calling a procedure that no longer passes messages on, and
+//! the window stays blank. At creation time ours is always below.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use parking_lot::Mutex;
-use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, EnumWindows, GetClassNameW, GetWindowLongPtrW,
-    GetWindowThreadProcessId, SetWindowLongPtrW, GWLP_WNDPROC, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE,
-    WM_MOVE, WM_NCDESTROY, WM_SIZE, WNDPROC,
+    CallNextHookEx, CallWindowProcW, DefWindowProcW, GetClassNameW, GetWindowLongPtrW,
+    SetWindowLongPtrW, SetWindowsHookExW, UnhookWindowsHookEx, GWLP_WNDPROC, HCBT_CREATEWND, HHOOK,
+    WH_CBT, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOVE, WM_NCDESTROY, WM_SIZE, WNDPROC,
 };
 
 #[derive(Clone, Copy)]
@@ -30,8 +33,8 @@ struct Hook {
 
 static HOOKS: Mutex<Option<HashMap<isize, Hook>>> = Mutex::new(None);
 static STARTED: AtomicBool = AtomicBool::new(false);
-static STOP: AtomicBool = AtomicBool::new(false);
-static WATCHER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+/// `WH_CBT` hook of the UI thread, 0 when it is not installed.
+static CREATE_HOOK: AtomicIsize = AtomicIsize::new(0);
 
 fn hooks() -> parking_lot::MutexGuard<'static, Option<HashMap<isize, Hook>>> {
     HOOKS.lock()
@@ -65,6 +68,9 @@ unsafe extern "system" fn drag_wndproc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if let Some(result) = crate::system_menu::caption_message(hwnd, msg, wparam, lparam) {
+        return result;
+    }
     match msg {
         WM_ENTERSIZEMOVE => {
             with_hook(hwnd, |hook| {
@@ -119,7 +125,7 @@ unsafe extern "system" fn drag_wndproc(
         }
         WM_NCDESTROY => {
             // Restore the previous proc before the HWND dies so process shutdown
-            // cannot dispatch into this subclass after the watcher has stopped.
+            // cannot dispatch into this subclass.
             let prev = take_hook(hwnd);
             restore_proc(hwnd, prev);
             call_saved_prev(hwnd, prev, msg, wparam, lparam)
@@ -144,15 +150,15 @@ fn restore_proc(hwnd: HWND, prev: Option<isize>) {
         return;
     };
     unsafe {
-        if GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == ours_proc() {
+        if is_top_proc(hwnd) {
             let _ = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, prev);
         }
     }
 }
 
-fn restore_hwnd(hwnd: HWND) {
-    let prev = take_hook(hwnd);
-    restore_proc(hwnd, prev);
+/// Whether no other program has put its procedure above ours.
+fn is_top_proc(hwnd: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == ours_proc() }
 }
 
 fn call_saved_prev(
@@ -171,25 +177,15 @@ fn call_saved_prev(
 }
 
 fn subclass_hwnd(hwnd: HWND) {
-    if STOP.load(Ordering::SeqCst) {
-        return;
-    }
-    let key = hwnd.0 as isize;
     let ours = ours_proc();
-    let mut guard = hooks();
-    let map = guard.get_or_insert_with(HashMap::new);
-    // Caption menus subclass the same HWND later and chain to us. Wrapping again
-    // would point the two procs at each other and overflow the stack.
-    if map.contains_key(&key) {
-        return;
-    }
     unsafe {
         let current = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
         if current == 0 || current == ours {
             return;
         }
-        map.insert(
-            key,
+        // Windows reuses HWND values, so a new window replaces an old entry.
+        hooks().get_or_insert_with(HashMap::new).insert(
+            hwnd.0 as isize,
             Hook {
                 prev: current,
                 moving: false,
@@ -201,59 +197,141 @@ fn subclass_hwnd(hwnd: HWND) {
     }
 }
 
-unsafe extern "system" fn subclass_gpui(hwnd: HWND, _lparam: LPARAM) -> BOOL {
-    let mut pid = 0u32;
-    unsafe {
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    }
-    if pid != unsafe { GetCurrentProcessId() } {
-        return BOOL(1);
-    }
+fn is_gpui_window(hwnd: HWND) -> bool {
     let mut name = [0u16; 32];
     let n = unsafe { GetClassNameW(hwnd, &mut name) };
-    if String::from_utf16_lossy(&name[..n.max(0) as usize]) == "Zed::Window" {
-        subclass_hwnd(hwnd);
-    }
-    BOOL(1)
+    String::from_utf16_lossy(&name[..n.max(0) as usize]) == "Zed::Window"
 }
 
-fn subclass_open_windows() {
-    unsafe {
-        let _ = EnumWindows(Some(subclass_gpui), LPARAM(0));
+/// Subclass a GPUI window before it gets its first message.
+unsafe extern "system" fn on_window_event(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HCBT_CREATEWND as i32 {
+        let hwnd = HWND(wparam.0 as *mut _);
+        if is_gpui_window(hwnd) {
+            subclass_hwnd(hwnd);
+        }
     }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-/// Watch this process's GPUI windows and keep caption drags from redrawing every step.
+/// Keep caption drags of GPUI windows from redrawing every step.
+///
+/// Call on the UI thread before the first window opens: only windows created
+/// later on this thread are covered.
 pub fn install_smooth_window_drag() {
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
-    STOP.store(false, Ordering::SeqCst);
-    subclass_open_windows();
-    let handle = thread::Builder::new()
-        .name("hsk-smooth-drag".into())
-        .spawn(|| {
-            while !STOP.load(Ordering::SeqCst) {
-                subclass_open_windows();
-                thread::sleep(Duration::from_millis(50));
-            }
-        })
-        .ok();
-    *WATCHER.lock() = handle;
+    let hook =
+        unsafe { SetWindowsHookExW(WH_CBT, Some(on_window_event), None, GetCurrentThreadId()) };
+    if let Ok(hook) = hook {
+        CREATE_HOOK.store(hook.0 as isize, Ordering::SeqCst);
+    }
 }
 
 /// Stop subclassing and restore GPUI window procs before process teardown.
 pub fn shutdown_smooth_window_drag() {
-    STOP.store(true, Ordering::SeqCst);
-    if let Some(handle) = WATCHER.lock().take() {
-        let _ = handle.join();
+    let hook = CREATE_HOOK.swap(0, Ordering::SeqCst);
+    if hook != 0 {
+        let _ = unsafe { UnhookWindowsHookEx(HHOOK(hook as *mut _)) };
     }
     let keys: Vec<isize> = hooks()
         .as_ref()
         .map(|map| map.keys().copied().collect())
         .unwrap_or_default();
     for key in keys {
-        restore_hwnd(HWND(key as *mut _));
+        let hwnd = HWND(key as *mut _);
+        // A procedure above ours still calls us, so keep passing its messages on.
+        if is_top_proc(hwnd) {
+            let prev = take_hook(hwnd);
+            restore_proc(hwnd, prev);
+        }
     }
     STARTED.store(false, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, RegisterClassW, SendMessageW, WM_APP, WNDCLASSW,
+        WS_OVERLAPPED,
+    };
+
+    static RECEIVED: AtomicUsize = AtomicUsize::new(0);
+    static FOREIGN_PREV: AtomicIsize = AtomicIsize::new(0);
+
+    unsafe extern "system" fn class_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == WM_APP {
+            RECEIVED.fetch_add(1, Ordering::SeqCst);
+        }
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+
+    /// Like Groupy: passes messages on only while it has the previous procedure.
+    unsafe extern "system" fn foreign_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let prev = FOREIGN_PREV.load(Ordering::SeqCst);
+        if prev == 0 {
+            return LRESULT(0);
+        }
+        let proc: WNDPROC = unsafe { std::mem::transmute(prev) };
+        unsafe { CallWindowProcW(proc, hwnd, msg, wparam, lparam) }
+    }
+
+    #[test]
+    fn window_gets_messages_after_foreign_subclass_leaves() {
+        install_smooth_window_drag();
+        unsafe {
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(class_proc),
+                lpszClassName: w!("Zed::Window"),
+                ..Default::default()
+            };
+            assert_ne!(RegisterClassW(&class), 0);
+            let hwnd = CreateWindowExW(
+                Default::default(),
+                w!("Zed::Window"),
+                w!("drag test"),
+                WS_OVERLAPPED,
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("window");
+            assert!(is_top_proc(hwnd), "subclassed during creation");
+
+            let ours = SetWindowLongPtrW(
+                hwnd,
+                GWLP_WNDPROC,
+                foreign_proc as *const () as usize as isize,
+            );
+            FOREIGN_PREV.store(ours, Ordering::SeqCst);
+            SendMessageW(hwnd, WM_APP, None, None);
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours);
+            FOREIGN_PREV.store(0, Ordering::SeqCst);
+            SendMessageW(hwnd, WM_APP, None, None);
+            assert_eq!(RECEIVED.load(Ordering::SeqCst), 2);
+
+            DestroyWindow(hwnd).expect("destroy");
+            assert!(prev_proc(hwnd).is_none(), "entry removed with the window");
+        }
+        shutdown_smooth_window_drag();
+    }
 }
