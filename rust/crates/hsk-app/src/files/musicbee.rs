@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::*;
 use serde_json::Value;
 
-use super::{load_config, process_running, resolve_backup_dir, show_now};
+use super::{casefold, load_config, process_running, resolve_backup_dir, show_now};
 
 const TITLE: &str = "Check MusicBee playlists";
 const MAX_SHIFT: u32 = 35;
@@ -966,11 +966,6 @@ fn normalize_key(path: &str) -> String {
         text.pop();
     }
     casefold(&text)
-}
-
-/// Lower case for comparison, like Python `str.casefold`: Cyrillic names count too.
-fn casefold(text: &str) -> String {
-    text.to_lowercase().replace('ß', "ss")
 }
 
 fn decode_text(raw: &[u8]) -> String {

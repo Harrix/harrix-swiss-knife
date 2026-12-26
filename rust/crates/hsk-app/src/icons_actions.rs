@@ -1,10 +1,10 @@
 //! Native Icons tray actions — Python `actions/apps` Check / Beautify parity.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
 
-use crate::dev::dialogs::{self, ChoiceItem, DialogResult};
+use crate::files;
 
 /// Run one Icons catalog action. Returns `false` when `action_id` is not Icons.
 pub fn run(cx: &mut App, action_id: &str) -> bool {
@@ -36,61 +36,17 @@ fn pick_note_repo(
     root: PathBuf,
     dark: bool,
     title: &'static str,
-    job: fn(&std::path::Path) -> String,
+    job: fn(&Path) -> String,
 ) {
     let folders = crate::icons_jobs::vector_icons_repo_choices(&root);
-    let mut items = vec![ChoiceItem {
-        label: "📁 Select folder …".into(),
-        description: String::new(),
-    }];
-    items.extend(folders.iter().map(|folder| ChoiceItem {
-        label: format!("📁 {folder}"),
-        description: String::new(),
-    }));
-    dialogs::open_choice(
-        cx,
-        dark,
-        "📁 Select folder …",
-        "Folders",
-        items,
-        move |cx, result| {
-            let DialogResult::Choice(index) = result else {
-                return;
-            };
-            if index == 0 {
-                dialogs::pick_folder(cx, "Select folder", move |cx, path| {
-                    if let Some(path) = path {
-                        start_job(cx, dark, title, path, job);
-                    }
-                });
-                return;
-            }
-            if let Some(folder) = folders.get(index - 1) {
-                start_job(cx, dark, title, PathBuf::from(folder), job);
-            }
-        },
-    );
-}
-
-fn start_job(
-    cx: &mut App,
-    dark: bool,
-    title: &'static str,
-    chosen: PathBuf,
-    job: fn(&std::path::Path) -> String,
-) {
-    match crate::icons_jobs::resolve_note_repo(&chosen) {
-        Ok(repo) => {
-            let title = title.to_string();
-            cx.spawn(async move |cx| {
-                let text = cx
-                    .background_executor()
-                    .spawn(async move { job(&repo) })
-                    .await;
-                let _ = cx.update(|cx| crate::text_result::show_text(cx, dark, &title, &text));
-            })
-            .detach();
-        }
-        Err(err) => crate::text_result::show_text(cx, dark, title, &err),
+    let mut start = files::start_folder(&root, "path_github");
+    if start.as_os_str().is_empty() {
+        start = folders.first().map(PathBuf::from).unwrap_or_default();
     }
+    files::pick_listed_folder(cx, dark, folders, start, move |cx, chosen| {
+        match crate::icons_jobs::resolve_note_repo(&chosen) {
+            Ok(repo) => files::show_bg(cx, dark, title, move || job(&repo)),
+            Err(err) => files::show_now(cx, dark, title, err),
+        }
+    });
 }

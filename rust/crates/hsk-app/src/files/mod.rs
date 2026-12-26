@@ -285,7 +285,7 @@ fn ask_mapping(cx: &mut App, dark: bool, folder: PathBuf) {
 }
 
 /// Choose a folder from the config list, or any other one that starts in `start`.
-fn pick_listed_folder(
+pub(crate) fn pick_listed_folder(
     cx: &mut App,
     dark: bool,
     folders: Vec<String>,
@@ -312,7 +312,7 @@ fn pick_listed_folder(
 }
 
 /// Folder from `config.json` where a picker opens.
-fn start_folder(root: &Path, key: &str) -> PathBuf {
+pub(crate) fn start_folder(root: &Path, key: &str) -> PathBuf {
     load_config(root)
         .get(key)
         .and_then(Value::as_str)
@@ -343,6 +343,11 @@ pub(crate) fn show_bg(
     job: impl FnOnce() -> String + Send + 'static,
 ) {
     crate::bg_jobs::show_text_bg(cx, dark, title, job);
+}
+
+/// Text for comparing names without case, like Python `str.casefold`.
+pub(crate) fn casefold(text: &str) -> String {
+    text.to_lowercase().replace('ß', "ss")
 }
 
 pub(crate) fn load_config(root: &Path) -> Value {

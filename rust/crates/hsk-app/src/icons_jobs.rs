@@ -1,10 +1,12 @@
 //! Native Vector Icons Check / Beautify jobs — Python `repo_maintenance` parity.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use serde_json::Value;
+
+use crate::files::casefold;
 
 const FLAT_ICON_EXTENSIONS: [&str; 4] = [".svg", ".ai", ".pdf", ".eps"];
 const SKIP_DIR_NAMES: [&str; 7] = [
@@ -147,6 +149,9 @@ pub fn check_images(repo: &Path) -> Result<String> {
     let note_dirs = iter_icon_note_dirs(&icons_dir);
     let mut structure_issues = collect_top_level_issues(&icons_dir);
     for note_dir in &note_dirs {
+        if crate::job_cancel::cancelled() {
+            break;
+        }
         structure_issues.extend(check_note_dir(note_dir, &icons_dir));
     }
     let md_lines = check_markdown_notes(&icons_dir);
@@ -172,7 +177,9 @@ pub fn check_images(repo: &Path) -> Result<String> {
 pub fn beautify_and_optimize(repo: &Path) -> Result<String> {
     let icons_dir = require_icons_dir(repo)?;
     let mut lines = vec!["🔵 Beautify Markdown".to_string()];
-    lines.extend(beautify_markdown(&icons_dir));
+    lines.push(crate::markdown::beautify::beautify_markdown_common(
+        repo, &icons_dir, false, true,
+    ));
     let svgs = iter_icon_svgs(&icons_dir);
     lines.push(String::new());
     lines.push(optimize_svg_files_in_place(&svgs).trim_end().to_string());
@@ -185,140 +192,6 @@ fn require_icons_dir(repo_root: &Path) -> Result<PathBuf> {
         anyhow::bail!("icons/ not found in {}", display_path(repo_root));
     }
     Ok(icons_dir)
-}
-
-fn beautify_markdown(folder: &Path) -> Vec<String> {
-    let mut lines = Vec::new();
-    lines.push("🔵 Delete *.g.md files".into());
-    lines.push(delete_generated_g_md_files(folder));
-
-    let skip = |path: &Path| {
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.ends_with(".g.md") && !name.ends_with(".include.g.md"))
-    };
-    lines.push("🔵 Rename files with spaces to hyphens".into());
-    lines.push(harrix_rslib::file::apply_func(
-        folder,
-        ".md",
-        |path| Ok(harrix_rslib::file::rename_file_spaces_to_hyphens(path).into()),
-        None,
-        None,
-        false,
-    ));
-
-    lines.push("🔵 Sort sections in Markdown files (YAML-controlled)".into());
-    lines.push(harrix_rslib::file::apply_func(
-        folder,
-        ".md",
-        |path| Ok(harrix_rslib::md::sort_sections(path, true).into()),
-        None,
-        None,
-        harrix_rslib::file::ApplyFuncOptions {
-            skip_file: Some(&skip),
-            show_progress: false,
-        },
-    ));
-
-    lines.push("🔵 Sort list entries by date (YAML-controlled)".into());
-    lines.push(harrix_rslib::file::apply_func(
-        folder,
-        ".md",
-        |path| Ok(harrix_rslib::md::sort_list_by_date(path, true).into()),
-        None,
-        None,
-        harrix_rslib::file::ApplyFuncOptions {
-            skip_file: Some(&skip),
-            show_progress: false,
-        },
-    ));
-
-    lines.push("🔵 Generate image captions".into());
-    lines.push(harrix_rslib::file::apply_func(
-        folder,
-        ".md",
-        |path| Ok(harrix_rslib::md::generate_image_captions(path).into()),
-        None,
-        None,
-        harrix_rslib::file::ApplyFuncOptions {
-            skip_file: Some(&skip),
-            show_progress: false,
-        },
-    ));
-
-    lines.push("🔵 Generate TOC".into());
-    lines.push(harrix_rslib::file::apply_func(
-        folder,
-        ".md",
-        |path| Ok(harrix_rslib::md::generate_toc_with_links(path).into()),
-        None,
-        None,
-        harrix_rslib::file::ApplyFuncOptions {
-            skip_file: Some(&skip),
-            show_progress: false,
-        },
-    ));
-
-    lines.push("🔵 Format YAML".into());
-    lines.push(harrix_rslib::file::apply_func(
-        folder,
-        ".md",
-        |path| Ok(harrix_rslib::md::format_yaml(path).into()),
-        None,
-        None,
-        harrix_rslib::file::ApplyFuncOptions {
-            skip_file: Some(&skip),
-            show_progress: false,
-        },
-    ));
-
-    lines.push("🔵 Format Markdown".into());
-    let end_of_line = harrix_rslib::dev::get_preferred_end_of_line(folder);
-    lines.push(harrix_rslib::file::apply_func(
-        folder,
-        ".md",
-        |path| {
-            Ok(
-                harrix_rslib::md::format_markdown(path, end_of_line.as_str(), "preserve", 80, true)
-                    .into(),
-            )
-        },
-        None,
-        None,
-        harrix_rslib::file::ApplyFuncOptions {
-            skip_file: Some(&skip),
-            show_progress: false,
-        },
-    ));
-
-    lines.push("🔵 Remove empty folders".into());
-    lines.push(harrix_rslib::file::remove_empty_folders(folder, None, true));
-    lines
-}
-
-fn delete_generated_g_md_files(folder: &Path) -> String {
-    delete_g_md_into(folder);
-    "✅ Files `*.g.md` deleted (kept `*.include.g.md`)".into()
-}
-
-fn delete_g_md_into(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        if path.is_dir() {
-            delete_g_md_into(&path);
-            continue;
-        }
-        if name.ends_with(".g.md") && !name.ends_with(".include.g.md") && path.is_file() {
-            let _ = std::fs::remove_file(&path);
-        }
-    }
 }
 
 pub(crate) fn optimize_svg_files_in_place(paths: &[PathBuf]) -> String {
@@ -349,6 +222,9 @@ pub(crate) fn optimize_svg_files_in_place(paths: &[PathBuf]) -> String {
     let mut errors = Vec::new();
     let optimizer = harrix_rslib::svg_opt::SvgOptimizer::default();
     for svg in unique {
+        if crate::job_cancel::cancelled() {
+            break;
+        }
         let before = std::fs::metadata(&svg).map(|meta| meta.len()).unwrap_or(0);
         match optimizer.optimize_file(&svg, None) {
             Ok(_) => {
@@ -405,21 +281,19 @@ fn check_markdown_notes(icons_dir: &Path) -> Vec<String> {
                 .is_none_or(|name| !name.ends_with(".g.md"))
         })
         .collect();
-    let mut errors_dict = BTreeMap::new();
+    let mut all_errors: Vec<String> = Vec::new();
     for md_file in md_files {
-        let errors = checker.check(&md_file, Some(&checker.all_rules), None);
-        if !errors.is_empty() {
-            errors_dict.insert(display_path(&md_file), errors);
+        if crate::job_cancel::cancelled() {
+            break;
         }
-    }
-    let all_errors: Vec<String> = errors_dict
-        .iter()
-        .flat_map(|(file_path, file_errors)| {
-            file_errors
+        let errors = checker.check(&md_file, Some(&checker.all_rules), None);
+        let file_path = display_path(&md_file);
+        all_errors.extend(
+            errors
                 .iter()
-                .map(|error| absolutize_checker_error(error, file_path))
-        })
-        .collect();
+                .map(|error| absolutize_checker_error(error, &file_path)),
+        );
+    }
     let mut lines = Vec::new();
     if all_errors.is_empty() {
         lines.push(format!(
@@ -603,7 +477,7 @@ fn check_note_dir(note_dir: &Path, icons_dir: &Path) -> Vec<String> {
                 if !expected.is_empty()
                     && !yaml_categories
                         .iter()
-                        .any(|item| item.eq_ignore_ascii_case(&expected))
+                        .any(|item| casefold(item) == casefold(&expected))
                 {
                     let shown = if yaml_categories.is_empty() {
                         "(empty)".into()
@@ -703,17 +577,7 @@ fn category_from_family_id(family_id: &str) -> String {
 fn iter_icon_svgs(icons_dir: &Path) -> Vec<PathBuf> {
     let mut results = Vec::new();
     collect_svgs(icons_dir, &mut results);
-    results.sort_by(|left, right| {
-        left.to_string_lossy()
-            .replace('\\', "/")
-            .to_ascii_lowercase()
-            .cmp(
-                &right
-                    .to_string_lossy()
-                    .replace('\\', "/")
-                    .to_ascii_lowercase(),
-            )
-    });
+    results.sort_by_cached_key(|path| casefold(&display_path(path).replace('\\', "/")));
     results
 }
 
@@ -809,17 +673,7 @@ fn iter_icon_note_dirs(icons_dir: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    result.sort_by(|left, right| {
-        left.to_string_lossy()
-            .replace('\\', "/")
-            .to_ascii_lowercase()
-            .cmp(
-                &right
-                    .to_string_lossy()
-                    .replace('\\', "/")
-                    .to_ascii_lowercase(),
-            )
-    });
+    result.sort_by_cached_key(|path| casefold(&display_path(path).replace('\\', "/")));
     result
 }
 
@@ -952,4 +806,29 @@ fn rel_path(path: &Path, root: &Path) -> String {
     path.strip_prefix(&root)
         .map(|rel| rel.to_string_lossy().replace('\\', "/"))
         .unwrap_or_else(|_| display_path(&path).replace('\\', "/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_images;
+
+    #[test]
+    fn categories_match_without_case_in_cyrillic() {
+        let repo = std::env::temp_dir().join(format!("hsk-icons-{}", std::process::id()));
+        let note = repo.join("icons").join("елки").join("елки__сосна");
+        std::fs::create_dir_all(&note).unwrap();
+        std::fs::write(
+            note.join("елки__сосна.md"),
+            "---\ncategories: [Елки]\nlang: ru\n---\n\n# Сосна\n",
+        )
+        .unwrap();
+
+        let report = check_images(&repo).unwrap();
+        let _ = std::fs::remove_dir_all(&repo);
+        assert!(report.contains("Notes: 1"));
+        assert!(
+            report.contains("✅ Filenames, folders, and categories match."),
+            "{report}"
+        );
+    }
 }
