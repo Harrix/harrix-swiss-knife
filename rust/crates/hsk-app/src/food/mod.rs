@@ -681,12 +681,27 @@ impl FoodView {
 
     fn bind_log_scroll(&self, cx: &mut Context<Self>) {
         let entity = cx.entity().downgrade();
-        self.log_list.set_scroll_handler(move |event, _, cx| {
+        self.log_list.set_scroll_handler(move |event, window, cx| {
             if !crate::table_list::near_end(event.visible_range.end, event.count, event.is_scrolled)
             {
                 return;
             }
-            let _ = entity.update(cx, |this, cx| this.load_more_log(cx));
+            // The list stays mutably borrowed for this scroll, so loading waits.
+            let _ = entity.update(cx, |this, cx| {
+                if this.show_all
+                    || this.check_mode
+                    || !this.log_has_more
+                    || this.log_loading_more
+                    || this.log_autoload.get()
+                {
+                    return;
+                }
+                this.log_autoload.set(true);
+                cx.defer_in(window, |this, _, cx| {
+                    this.log_autoload.set(false);
+                    this.load_more_log(cx);
+                });
+            });
         });
     }
 

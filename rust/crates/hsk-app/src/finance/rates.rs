@@ -224,6 +224,7 @@ impl FinanceView {
                 .map(|index| (x(&rows[index].0), rows[index].0.clone()))
                 .collect(),
             zero_line: false,
+            level: None,
             legend: false,
             lines: vec![PlotLine {
                 label: code,
@@ -743,7 +744,7 @@ impl FinanceView {
                     .child(table),
             );
         let chart = match &self.rate_view.plot {
-            Some(plot) => self.render_line_plot(0, plot, LabelMode::Auto, p, cx),
+            Some(plot) => super::plot::line_plot(self.plot_hover, 0, plot, LabelMode::Auto, p, cx),
             None => super::plot::message(&self.rate_view.note, p),
         };
         let right = v_flex()

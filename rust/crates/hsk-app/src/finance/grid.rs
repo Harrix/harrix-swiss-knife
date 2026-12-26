@@ -68,6 +68,19 @@ pub const fn amount(title: &'static str, width: f32) -> Col {
     }
 }
 
+impl Col {
+    pub fn title(&self) -> &'static str {
+        self.title
+    }
+}
+
+/// Width that keeps every column at its fixed size or its least growing width.
+pub fn content_width(cols: &[Col]) -> f32 {
+    let gaps = cols.len().saturating_sub(1) as f32 * GAP;
+    let widths: f32 = cols.iter().map(|col| col.width.unwrap_or(col.min)).sum();
+    widths + gaps + 16. + 20.
+}
+
 /// Empty cell with the width of its column.
 pub fn cell(col: &Col) -> IdentityDiv {
     match col.width {

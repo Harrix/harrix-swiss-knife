@@ -183,15 +183,8 @@ pub fn help_menu(
 
 /// Show the shared keyboard-shortcuts window. Python keeps this non-modal.
 pub fn show_shortcuts_help(cx: &mut App, dark: bool, app_name: &str, shortcuts: &str) {
-    show_text_window(
-        cx,
-        dark,
-        &format!("{app_name} — Keyboard shortcuts"),
-        shortcuts,
-        false,
-        true,
-        false,
-    );
+    let title = format!("{app_name} — Keyboard shortcuts");
+    crate::shortcuts_window::show(cx, dark, &title, shortcuts);
 }
 
 /// True when `event` is bare F1 (Help).
@@ -253,27 +246,15 @@ pub fn reveal_database(path: Option<PathBuf>, dark: bool, cx: &mut App) {
 pub fn show_text_dialog(cx: &mut App, dark: bool, title: &str, text: &str) {
     crate::console::print_text(text);
     let copy = title == "About";
-    show_text_window(cx, dark, title, text, true, false, copy);
+    show_text_window(cx, dark, title, text, copy);
 }
 
-fn show_text_window(
-    cx: &mut App,
-    dark: bool,
-    title: &str,
-    text: &str,
-    modal: bool,
-    close_only: bool,
-    copy: bool,
-) {
+fn show_text_window(cx: &mut App, dark: bool, title: &str, text: &str, copy: bool) {
     let title = title.to_string();
     let body = text.to_string();
     let bounds = Bounds::centered(None, size(px(640.), px(240.)), cx);
     let window_title = title.clone();
-    let options = if modal {
-        crate::dialog_chrome::window_options(bounds, window_title.clone())
-    } else {
-        crate::dialog_chrome::nonmodal_window_options(bounds, window_title.clone())
-    };
+    let options = crate::dialog_chrome::window_options(bounds, window_title.clone());
     let _ = gpui_kit::open_window(options, cx, move |window, cx| {
         crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
         Theme::change(
@@ -286,12 +267,12 @@ fn show_text_window(
             cx,
         );
         crate::fonts::apply_ui_font(cx);
-        cx.new(|_| TextDialog {
+        cx.new(|cx| TextDialog {
             title,
             body,
             dark,
-            close_only,
             copy,
+            _escape: crate::dialog_chrome::close_on_escape(window, cx),
         })
     });
 }
@@ -329,8 +310,8 @@ struct TextDialog {
     title: String,
     body: String,
     dark: bool,
-    close_only: bool,
     copy: bool,
+    _escape: Subscription,
 }
 
 impl Render for TextDialog {
@@ -389,20 +370,14 @@ impl TextDialog {
                         }),
                 )
             })
-            .child(if self.close_only {
-                Button::new("text-dialog-close")
-                    .icon(LucideIcon::X)
-                    .label("Close")
-                    .tooltip("Close")
-                    .on_click(|_, window, _| window.remove_window())
-            } else {
+            .child(
                 Button::new("text-dialog-ok")
                     .primary()
                     .icon(LucideIcon::CircleCheck)
                     .label("OK")
                     .tooltip("OK")
-                    .on_click(|_, window, _| window.remove_window())
-            })
+                    .on_click(|_, window, _| window.remove_window()),
+            )
     }
 }
 

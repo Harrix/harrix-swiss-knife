@@ -483,7 +483,7 @@ fn converted_message(source: &Path) -> String {
     )
 }
 
-fn convert_to_avif(
+pub(crate) fn convert_to_avif(
     source: &Path,
     output: &Path,
     project_root: &Path,

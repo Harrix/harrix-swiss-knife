@@ -6,6 +6,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use anyhow::Result;
 use gpui_kit::RenderImage;
 use image::{Delay, Frame, RgbaImage};
 use smallvec::SmallVec;
@@ -69,65 +70,117 @@ pub fn exercise_avif_path(img_dir: &Path, name: &str, high: bool) -> Option<Path
     path.is_file().then_some(path)
 }
 
-const MEDIA_EXTENSIONS: [&str; 8] = [
-    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".avif", ".bmp",
+const MEDIA_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "webp", "gif", "mp4", "avif", "bmp"];
+
+pub const MEDIA_FILTERS: crate::path_picker::Filters = &[
+    (
+        "Media",
+        "*.mp4;*.avif;*.gif;*.png;*.jpg;*.jpeg;*.webp;*.bmp",
+    ),
+    ("All files", "*.*"),
 ];
 
-/// Copy or convert exercise media into `{img_dir}/{name}.avif`.
-pub fn save_exercise_media(
+fn extension(path: &Path) -> String {
+    path.extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+pub fn is_media(path: &Path) -> bool {
+    path.is_file() && MEDIA_EXTENSIONS.contains(&extension(path).as_str())
+}
+
+/// Largest sides of the files that are made from exercise media.
+#[derive(Clone, Copy)]
+pub struct MediaSizes {
+    pub high: u32,
+    pub small: u32,
+    pub icon: u32,
+    pub still: u32,
+}
+
+/// Files of an exercise: the small and the large AVIF, the icon, and the still preview.
+fn media_files(img_dir: &Path, name: &str) -> [PathBuf; 4] {
+    [
+        img_dir.join(format!("{name}.avif")),
+        img_dir.join("high").join(format!("{name}.avif")),
+        img_dir.join("min").join(format!("{name}.webp")),
+        img_dir.join("static").join(format!("{name}.webp")),
+    ]
+}
+
+fn to_avif(source: &Path, output: &Path, root: &Path, side: u32) -> Result<()> {
+    use harrix_rslib::img;
+
+    let side = Some(side as i32);
+    match extension(source).as_str() {
+        "gif" | "mp4" => img::convert_gif_mp4_to_avif(source, output, root, side)?,
+        "avif" => img::optimize_avif(source, output, root, false, side)?,
+        _ => crate::images::optimize::convert_to_avif(source, output, root, false, side, "yuv420p")
+            .map_err(anyhow::Error::msg)?,
+    }
+    anyhow::ensure!(
+        output.is_file(),
+        "No AVIF was made from {}",
+        source.display()
+    );
+    Ok(())
+}
+
+fn write_webp(source: &Path, output: &Path, side: u32) -> Result<()> {
+    let picture = crate::image_decode::thumbnail(source, side)?;
+    picture.save_with_format(output, image::ImageFormat::WebP)?;
+    Ok(())
+}
+
+/// Make all files of an exercise from `source`. Old files are replaced only when
+/// everything was converted.
+pub fn save_media(
     source: &Path,
-    exercise_name: &str,
+    name: &str,
     img_dir: &Path,
     project_root: &Path,
-) -> Result<(), String> {
-    let name = exercise_name.trim();
-    if name.is_empty() {
-        return Err("Exercise name is required to save media".into());
-    }
-    if !source.is_file() {
-        return Err(format!("Media file not found: {}", source.display()));
-    }
-    let ext = source
-        .extension()
-        .and_then(|value| value.to_str())
-        .map(|value| format!(".{}", value.to_ascii_lowercase()))
-        .unwrap_or_default();
-    if !MEDIA_EXTENSIONS.contains(&ext.as_str()) {
-        return Err(format!("Unsupported media type: {ext}"));
-    }
-    std::fs::create_dir_all(img_dir).map_err(|err| err.to_string())?;
-    let dest = img_dir.join(format!("{name}.avif"));
-    if ext == ".avif" {
-        if source != dest {
-            std::fs::copy(source, &dest).map_err(|err| err.to_string())?;
+    sizes: MediaSizes,
+) -> Result<()> {
+    anyhow::ensure!(is_media(source), "Unsupported media: {}", source.display());
+    let temp = crate::images::optimize::temp_folder("hsk_exercise_media");
+    std::fs::create_dir_all(&temp)?;
+    let made = ["small.avif", "high.avif", "min.webp", "static.webp"].map(|name| temp.join(name));
+    let result = (|| {
+        let [small, high, icon, still] = &made;
+        to_avif(source, high, project_root, sizes.high)?;
+        // A moving picture is made smaller from the large one, so all frames stay.
+        let animated = harrix_rslib::img::is_avif_animated(high, project_root)?;
+        let origin = if animated { high.as_path() } else { source };
+        to_avif(origin, small, project_root, sizes.small)?;
+        write_webp(small, icon, sizes.icon)?;
+        write_webp(high, still, sizes.still)?;
+        for (from, to) in made.iter().zip(media_files(img_dir, name)) {
+            if let Some(folder) = to.parent() {
+                std::fs::create_dir_all(folder)?;
+            }
+            std::fs::copy(from, &to)?;
         }
-        return Ok(());
-    }
-    let ffmpeg = project_root.join("ffmpeg.exe");
-    if !ffmpeg.is_file() {
-        return Err("ffmpeg.exe was not found next to the project".into());
-    }
-    let status = Command::new(&ffmpeg)
-        .args([
-            "-y",
-            "-i",
-            &source.to_string_lossy(),
-            "-c:v",
-            "libaom-av1",
-            "-crf",
-            "28",
-            "-cpu-used",
-            "4",
-            "-pix_fmt",
-            "yuv420p",
-            &dest.to_string_lossy(),
-        ])
-        .status()
-        .map_err(|err| err.to_string())?;
-    if status.success() && dest.is_file() {
         Ok(())
-    } else {
-        Err(format!("Could not convert {} to AVIF", source.display()))
+    })();
+    let _ = std::fs::remove_dir_all(&temp);
+    result
+}
+
+/// Keep the media of an exercise under its new name.
+pub fn rename_media(img_dir: &Path, old: &str, new: &str) -> std::io::Result<()> {
+    let files = media_files(img_dir, old);
+    for (from, to) in files.iter().zip(media_files(img_dir, new)) {
+        if from.is_file() {
+            std::fs::rename(from, to)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn delete_media(img_dir: &Path, name: &str) {
+    for file in media_files(img_dir, name) {
+        let _ = std::fs::remove_file(file);
     }
 }
 
@@ -299,6 +352,21 @@ mod tests {
             exercise_avif_path(&dir, "Abs", true).unwrap(),
             dir.join("high").join("Abs.avif")
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn media_keeps_its_files_after_renaming() {
+        let dir = std::env::temp_dir().join("hsk-fit-rename-media-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("high")).unwrap();
+        std::fs::write(dir.join("Abs.avif"), b"small").unwrap();
+        std::fs::write(dir.join("high/Abs.avif"), b"high").unwrap();
+        rename_media(&dir, "Abs", "Crunch").unwrap();
+        assert!(!dir.join("Abs.avif").exists());
+        assert!(dir.join("Crunch.avif").is_file() && dir.join("high/Crunch.avif").is_file());
+        delete_media(&dir, "Crunch");
+        assert!(!dir.join("Crunch.avif").exists() && !dir.join("high/Crunch.avif").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

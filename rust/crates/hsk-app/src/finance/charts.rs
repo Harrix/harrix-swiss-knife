@@ -524,6 +524,7 @@ impl Inputs<'_> {
             divisor,
             x_ticks: date_ticks(ends, self.period),
             zero_line: false,
+            level: None,
             legend: many,
             caption: lines
                 .iter()
@@ -658,6 +659,7 @@ impl Inputs<'_> {
             divisor: 1.,
             x_ticks: number_ticks(&lines, name),
             zero_line: false,
+            level: None,
             legend: true,
             lines,
             caption: Vec::new(),
@@ -692,6 +694,7 @@ impl Inputs<'_> {
                 divisor: 1.,
                 x_ticks: number_ticks(&lines, name.clone()),
                 zero_line: false,
+                level: None,
                 legend: true,
                 lines,
                 caption: Vec::new(),
@@ -734,6 +737,7 @@ impl Inputs<'_> {
                 divisor: 1.,
                 x_ticks: number_ticks(&lines, |x| x.to_string()),
                 zero_line: false,
+                level: None,
                 legend: true,
                 lines,
                 caption: Vec::new(),
@@ -1107,12 +1111,9 @@ impl FinanceView {
                 .flex_1()
                 .min_h_0()
                 .gap_2()
-                .children(
-                    plots
-                        .iter()
-                        .enumerate()
-                        .map(|(slot, plot)| self.render_line_plot(slot, plot, mode, p, cx)),
-                )
+                .children(plots.iter().enumerate().map(|(slot, plot)| {
+                    super::plot::line_plot(self.plot_hover, slot, plot, mode, p, cx)
+                }))
                 .into_any_element(),
             ChartView::Bars(plot) => bar_plot("fin-bars", plot, mode, p),
             ChartView::Heat(plot) => {

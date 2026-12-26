@@ -1084,6 +1084,22 @@ fn start_private_export(cx: &mut App, root: PathBuf, dark: bool) {
     );
 }
 
+/// ZIP with private data beside the app when it has exercise images.
+pub fn exercise_data_zip(root: &Path) -> Option<PathBuf> {
+    let zip = private::default_zip(root);
+    let present = private::inspect_zip(&zip).ok()?;
+    present.fitness.then_some(zip)
+}
+
+/// Take only the exercise catalog and images from the ZIP.
+pub fn import_exercise_data(root: &Path, zip: &Path) -> Result<String, String> {
+    let selection = private::Selection {
+        fitness: true,
+        ..Default::default()
+    };
+    private::install(root, &load_config(root), zip, &selection)
+}
+
 fn start_private_import(cx: &mut App, root: PathBuf, dark: bool) {
     dialogs::pick_file(cx, "Import private data", move |cx, path| {
         let Some(zip_path) = path else {

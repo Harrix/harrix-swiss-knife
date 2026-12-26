@@ -59,6 +59,7 @@ mod quick_paste;
 mod rust_actions;
 mod screenshot;
 mod scroll_pane;
+mod shortcuts_window;
 mod site;
 mod size_limit;
 mod soft_calendar;

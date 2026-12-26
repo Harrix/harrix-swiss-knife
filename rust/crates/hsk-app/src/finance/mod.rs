@@ -6,12 +6,12 @@ mod charts;
 mod check;
 mod db;
 mod entry;
-mod format;
-mod forms;
+pub(crate) mod format;
+pub(crate) mod forms;
 mod fx;
-mod grid;
+pub(crate) mod grid;
 mod icons;
-mod plot;
+pub(crate) mod plot;
 mod purchases;
 mod rates;
 mod reports;
@@ -46,7 +46,7 @@ use crate::identity_menu::{div, h_flex, v_flex, IdentityDiv};
 use crate::soft_calendar::{CivilDate, SoftCalendarModel, WEEKDAYS};
 
 pub const WINDOW_TITLE: &str = "Finance Tracker";
-const MONTHS_FULL: [&str; 12] = [
+pub(crate) const MONTHS_FULL: [&str; 12] = [
     "January",
     "February",
     "March",
@@ -111,27 +111,27 @@ enum DateTarget {
 }
 
 #[derive(Clone, Copy)]
-struct Palette {
-    window_bg: Hsla,
-    titlebar_bg: Hsla,
-    tile_bg: Hsla,
-    border: Hsla,
-    text: Hsla,
-    text_secondary: Hsla,
-    accent: Hsla,
-    selection: Hsla,
-    hover: Hsla,
-    success: Hsla,
-    danger: Hsla,
-    is_dark: bool,
+pub(crate) struct Palette {
+    pub(crate) window_bg: Hsla,
+    pub(crate) titlebar_bg: Hsla,
+    pub(crate) tile_bg: Hsla,
+    pub(crate) border: Hsla,
+    pub(crate) text: Hsla,
+    pub(crate) text_secondary: Hsla,
+    pub(crate) accent: Hsla,
+    pub(crate) selection: Hsla,
+    pub(crate) hover: Hsla,
+    pub(crate) success: Hsla,
+    pub(crate) danger: Hsla,
+    pub(crate) is_dark: bool,
 }
 
 impl Palette {
-    fn dark(&self) -> bool {
+    pub(crate) fn dark(&self) -> bool {
         self.is_dark
     }
 
-    fn from_dark(dark: bool) -> Self {
+    pub(crate) fn from_dark(dark: bool) -> Self {
         if dark {
             Self {
                 window_bg: hexa(0x20_20_20, 0.40),
@@ -166,13 +166,13 @@ impl Palette {
     }
 }
 
-fn hexa(hex: u32, a: f32) -> Hsla {
+pub(crate) fn hexa(hex: u32, a: f32) -> Hsla {
     let mut c = rgb(hex);
     c.a = a;
     c.into()
 }
 
-fn px_f32(value: Pixels) -> f32 {
+pub(crate) fn px_f32(value: Pixels) -> f32 {
     value.into()
 }
 
@@ -192,7 +192,7 @@ fn category_icon_name(category: &Category) -> &'static str {
     resolve_category_lucide(&category.icon, &category.icon_lucide)
 }
 
-type TextSelect = Entity<SelectState<SearchableVec<String>>>;
+pub(crate) type TextSelect = Entity<SelectState<SearchableVec<String>>>;
 
 pub(crate) struct FinanceView {
     caption_icon: PathBuf,
@@ -350,14 +350,14 @@ fn text_field(
 
 /// Step, limit, and decimals of a number field.
 #[derive(Clone, Copy)]
-struct Spin {
+pub(crate) struct Spin {
     step: f64,
     min: f64,
     decimals: usize,
 }
 
 impl Spin {
-    fn new(step: f64, decimals: usize) -> Self {
+    pub(crate) fn new(step: f64, decimals: usize) -> Self {
         Self {
             step,
             min: 0.,
@@ -365,7 +365,7 @@ impl Spin {
         }
     }
 
-    fn min(self, min: f64) -> Self {
+    pub(crate) fn min(self, min: f64) -> Self {
         Self { min, ..self }
     }
 
@@ -382,7 +382,7 @@ impl Spin {
 
 /// Number field as Python `CompactDoubleSpinBox`: arrows over the right edge, so the
 /// text keeps its room. The up and down keys step too.
-fn spin_field(
+pub(crate) fn spin_field(
     id: &'static str,
     input: &Entity<InputState>,
     spin: Spin,

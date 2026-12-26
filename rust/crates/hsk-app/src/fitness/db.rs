@@ -180,13 +180,13 @@ impl FitnessDb {
         let mut stmt = self.conn.prepare(
             "SELECT _id, name, IFNULL(unit, ''), is_type_required, IFNULL(calories_per_unit, 0),
                     IFNULL(name_local, ''), IFNULL(is_favorite, 0)
-             FROM exercises ORDER BY is_favorite DESC, name ASC",
+             FROM exercises ORDER BY _id",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(Exercise {
                 id: row.get(0)?,
                 name: row.get(1)?,
-                unit: unit_or_times(row.get(2)?),
+                unit: row.get(2)?,
                 is_type_required: row.get::<_, i64>(3)? != 0,
                 calories_per_unit: row.get(4)?,
                 name_local: row.get(5)?,
@@ -261,17 +261,6 @@ impl FitnessDb {
             map_process,
         )?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-    }
-
-    pub fn add_process(
-        &self,
-        exercise_id: i64,
-        type_id: i64,
-        value: &str,
-        date: &str,
-    ) -> Result<()> {
-        self.add_process_id(exercise_id, type_id, value, date)?;
-        Ok(())
     }
 
     pub fn add_process_id(
@@ -396,44 +385,25 @@ impl FitnessDb {
 
     pub fn exercises_by_frequency(&self, limit: i64) -> Result<Vec<String>> {
         let all = self.exercises()?;
-        let mut stmt = self
-            .conn
-            .prepare("SELECT _id_exercises FROM process ORDER BY _id DESC LIMIT ?1")?;
-        let ids = stmt
-            .query_map(params![limit], |row| row.get::<_, i64>(0))?
+        let mut stmt = self.conn.prepare(
+            "SELECT e.name FROM process p JOIN exercises e ON e._id = p._id_exercises
+             ORDER BY p._id DESC LIMIT ?1",
+        )?;
+        let recent = stmt
+            .query_map(params![limit], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut counts: HashMap<i64, usize> = HashMap::new();
-        for id in ids {
-            *counts.entry(id).or_insert(0) += 1;
-        }
-        let mut ranked: Vec<(i64, usize)> = counts.into_iter().collect();
-        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-        let by_id: HashMap<i64, &Exercise> = all.iter().map(|e| (e.id, e)).collect();
-        let mut names = Vec::new();
-        let mut seen = HashSet::new();
-        for (id, _) in ranked {
-            if let Some(ex) = by_id.get(&id) {
-                if seen.insert(ex.name.clone()) {
-                    names.push(ex.name.clone());
-                }
-            }
-        }
-        for ex in &all {
-            if seen.insert(ex.name.clone()) {
-                names.push(ex.name.clone());
-            }
-        }
-        let favorites: HashSet<String> = all
+        let names: Vec<String> = all.iter().map(|row| row.name.clone()).collect();
+        let favorites: HashSet<&str> = all
             .iter()
-            .filter(|e| e.is_favorite)
-            .map(|e| e.name.clone())
+            .filter(|row| row.is_favorite)
+            .map(|row| row.name.as_str())
             .collect();
-        names.sort_by_key(|name| !favorites.contains(name));
-        if names.len() > 1 && names.first().map(String::as_str) == Some("Steps") {
-            let steps = names.remove(0);
-            names.insert(1, steps);
-        }
-        Ok(names)
+        let (mut first, rest): (Vec<String>, Vec<String>) =
+            super::plan::by_frequency(&recent, &names)
+                .into_iter()
+                .partition(|name| favorites.contains(name.as_str()));
+        first.extend(rest);
+        Ok(first)
     }
 
     pub fn exercises_by_last_execution(&self) -> Result<Vec<String>> {
@@ -656,18 +626,6 @@ impl FitnessDb {
             Ok((row.get::<_, String>(0)?, row.get::<_, f64>(1)?))
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-    }
-
-    pub fn earliest_weight_date(&self) -> Result<Option<String>> {
-        self.conn
-            .query_row(
-                "SELECT MIN(date) FROM weight WHERE date IS NOT NULL",
-                [],
-                |row| row.get(0),
-            )
-            .optional()
-            .map(|v| v.flatten())
-            .map_err(Into::into)
     }
 
     pub fn workouts(&self) -> Result<Vec<WorkoutRow>> {
@@ -900,10 +858,6 @@ impl FitnessDb {
         Ok(())
     }
 
-    pub fn add_type(&self, exercise_id: i64, name: &str) -> Result<()> {
-        self.add_type_spec(exercise_id, name, 1.0, "")
-    }
-
     pub fn add_type_spec(
         &self,
         exercise_id: i64,
@@ -1037,12 +991,6 @@ impl FitnessDb {
         Ok(())
     }
 
-    pub fn exercise_by_name(&self, name: &str) -> Result<Option<Exercise>> {
-        Ok(self.exercises()?.into_iter().find(|item| {
-            item.name.eq_ignore_ascii_case(name) || item.name_local.eq_ignore_ascii_case(name)
-        }))
-    }
-
     pub fn type_id(&self, exercise_id: i64, type_name: &str) -> Result<i64> {
         if type_name.trim().is_empty() {
             return Ok(-1);
@@ -1101,15 +1049,47 @@ impl FitnessDb {
         Ok(())
     }
 
-    pub fn last_process_for(&self, exercise_id: i64) -> Result<Option<(i64, String)>> {
-        Ok(self
-            .conn
-            .query_row(
-                "SELECT _id_types, value FROM process WHERE _id_exercises = ?1 ORDER BY date DESC, _id DESC LIMIT 1",
-                params![exercise_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?)
+    pub fn update_workout_item_value(&self, id: i64, value: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE workout_items SET target_value = ?1 WHERE _id = ?2",
+            params![value, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_workout_duration(&self, id: i64, minutes: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE workouts SET duration_min = ?1 WHERE _id = ?2",
+            params![minutes, id],
+        )?;
+        Ok(())
+    }
+
+    /// Sets that would be deleted together with an exercise.
+    pub fn sets_of_exercise(&self, id: i64) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM process WHERE _id_exercises = ?1",
+            params![id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Sets that would be deleted together with a type.
+    pub fn sets_of_type(&self, id: i64) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM process WHERE _id_types = ?1",
+            params![id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Run `work` as a whole: nothing is saved when it fails.
+    pub fn in_transaction<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.conn.execute_batch("BEGIN")?;
+        let result = work();
+        let end = if result.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        self.conn.execute_batch(end)?;
+        result
     }
 
     pub fn save_workout(

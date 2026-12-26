@@ -73,6 +73,30 @@ fn px_f32(value: Pixels) -> f32 {
     f32::from(value)
 }
 
+/// Give rows a height again after the list was laid out with a new width.
+///
+/// GPUI forgets all heights then, also the hints, so the scrollbar would count only
+/// the rows that were on screen: a long list would have a thumb of a short one.
+fn keep_height_hint(state: ListState) -> impl IntoElement {
+    canvas(
+        move |_, window, cx| {
+            let width = state.viewport_bounds().size.width;
+            let seen = window.use_keyed_state("list-width", cx, |_, _| px(-1.));
+            if *seen.read(cx) != width {
+                seen.update(cx, |seen, _| *seen = width);
+                let first = state.logical_scroll_top().item_ix;
+                let height = state
+                    .bounds_for_item(first)
+                    .map_or(px(ROW_HINT_PX), |bounds| bounds.size.height);
+                let _ = state.clone().with_uniform_item_height(height);
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_0()
+}
+
 /// List body plus the same overlay scrollbar used by the other windows.
 pub fn frame(id: &'static str, state: &ListState, body: impl IntoElement) -> impl IntoElement {
     div()
@@ -84,6 +108,7 @@ pub fn frame(id: &'static str, state: &ListState, body: impl IntoElement) -> imp
         .w_full()
         .overflow_hidden()
         .child(body)
+        .child(keep_height_hint(state.clone()))
         .child(
             div()
                 .absolute()

@@ -145,6 +145,20 @@ where
         })
 }
 
+/// Close the window with Esc, as Qt dialogs do. Keep the subscription on the view.
+pub fn close_on_escape<T: 'static>(window: &Window, cx: &mut Context<T>) -> Subscription {
+    let handle = Window::window_handle(window);
+    cx.observe_keystrokes(move |_, event, window, _| {
+        let key = &event.keystroke;
+        if Window::window_handle(window) == handle
+            && key.key == "escape"
+            && !key.modifiers.modified()
+        {
+            window.remove_window();
+        }
+    })
+}
+
 /// Set the process HSK icon on every open GPUI window.
 pub fn apply_taskbar_icon() {
     let Ok(root) = crate::worker::find_project_root() else {

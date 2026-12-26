@@ -162,10 +162,20 @@ impl FinanceView {
         })
         .detach();
         let entity = cx.entity().downgrade();
-        self.tx_list.set_scroll_handler(move |event, _, cx| {
+        self.tx_list.set_scroll_handler(move |event, window, cx| {
             if crate::table_list::near_end(event.visible_range.end, event.count, event.is_scrolled)
             {
-                let _ = entity.update(cx, |this, cx| this.load_more_transactions(cx));
+                // The list stays mutably borrowed for this scroll, so loading waits.
+                let _ = entity.update(cx, |this, cx| {
+                    if this.show_all || !this.tx_has_more || this.tx_autoload.get() {
+                        return;
+                    }
+                    this.tx_autoload.set(true);
+                    cx.defer_in(window, |this, _, cx| {
+                        this.tx_autoload.set(false);
+                        this.load_more_transactions(cx);
+                    });
+                });
             }
         });
     }
@@ -523,22 +533,29 @@ impl FinanceView {
             return;
         };
         let view = cx.entity();
-        forms::ask_date(cx, self.dark, ids.len(), current, move |cx, date| {
-            view.update(cx, |this, cx| {
-                let Some(db) = this.db.as_ref() else {
-                    return;
-                };
-                let saved = db.in_transaction(|| {
-                    ids.iter()
-                        .try_for_each(|id| db.set_transaction_date(*id, &date))
+        forms::ask_date(
+            cx,
+            self.dark,
+            "transaction",
+            ids.len(),
+            current,
+            move |cx, date| {
+                view.update(cx, |this, cx| {
+                    let Some(db) = this.db.as_ref() else {
+                        return;
+                    };
+                    let saved = db.in_transaction(|| {
+                        ids.iter()
+                            .try_for_each(|id| db.set_transaction_date(*id, &date))
+                    });
+                    if let Err(err) = saved {
+                        let text = format!("Failed to change date: {err:#}");
+                        open_message(cx, this.dark, "Database Error", &text);
+                    }
+                    this.after_transactions_change(cx);
                 });
-                if let Err(err) = saved {
-                    let text = format!("Failed to change date: {err:#}");
-                    open_message(cx, this.dark, "Database Error", &text);
-                }
-                this.after_transactions_change(cx);
-            });
-        });
+            },
+        );
     }
 
     fn add_standard_from_tx(&mut self, id: i64, cx: &mut Context<Self>) {

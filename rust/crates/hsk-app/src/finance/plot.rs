@@ -80,6 +80,8 @@ pub struct LinePlot {
     pub zero_line: bool,
     pub legend: bool,
     pub lines: Vec<PlotLine>,
+    /// Horizontal line over the whole width.
+    pub level: Option<Level>,
     /// `Min | Max | Avg` lines under the chart.
     pub caption: Vec<String>,
 }
@@ -200,7 +202,8 @@ pub fn nice_ticks(min: f64, max: f64) -> Vec<f64> {
         .collect()
 }
 
-/// Points worth a label, the most important first: extrema, the last one, local extrema.
+/// Points worth a label, the most important first: extrema and the last one, and with
+/// `All` also local extrema and the other points.
 fn label_order(values: &[f64], mode: LabelMode) -> Vec<usize> {
     if values.is_empty() || mode == LabelMode::Off {
         return Vec::new();
@@ -216,6 +219,11 @@ fn label_order(values: &[f64], mode: LabelMode) -> Vec<usize> {
         })
     };
     let mut out = vec![by(|a, b| a > b), by(|a, b| a < b), last];
+    let mut seen = std::collections::HashSet::new();
+    if mode == LabelMode::Auto {
+        out.retain(|index| seen.insert(*index));
+        return out;
+    }
     let mut local: Vec<(usize, f64)> = (1..last)
         .filter(|index| {
             let (before, value, after) = (values[index - 1], values[*index], values[index + 1]);
@@ -228,10 +236,7 @@ fn label_order(values: &[f64], mode: LabelMode) -> Vec<usize> {
         .collect();
     local.sort_by(|a, b| b.1.total_cmp(&a.1));
     out.extend(local.into_iter().map(|(index, _)| index));
-    if mode == LabelMode::All {
-        out.extend(0..values.len());
-    }
-    let mut seen = std::collections::HashSet::new();
+    out.extend(0..values.len());
     out.retain(|index| seen.insert(*index));
     out
 }
@@ -500,281 +505,324 @@ fn captions(lines: &[String], x_title: &str, p: &Palette) -> IdentityDiv {
         )
 }
 
+/// Horizontal line with captions where a line of the chart crosses it.
+#[derive(Clone)]
+pub struct Level {
+    pub y: f64,
+    pub color: u32,
+    pub marks: Vec<(f64, String)>,
+}
+
+/// View that shows line charts.
+pub trait PlotHost: Sized + 'static {
+    /// Point under the pointer: plot, line, and point.
+    fn plot_hover(&mut self) -> &mut Option<(usize, usize, usize)>;
+    fn plot_bounds(&self) -> &PlotBounds;
+}
+
+impl PlotHost for FinanceView {
+    fn plot_hover(&mut self) -> &mut Option<(usize, usize, usize)> {
+        &mut self.plot_hover
+    }
+
+    fn plot_bounds(&self) -> &PlotBounds {
+        &self.charts.bounds
+    }
+}
+
 /// Free space at the left and right of the plot, as a part of its width.
 const SIDE: f64 = 0.02;
 
-impl FinanceView {
-    /// Line chart; `slot` is its number on the page and keeps the hovered point apart.
-    pub(super) fn render_line_plot(
-        &self,
-        slot: usize,
-        plot: &LinePlot,
-        mode: LabelMode,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let range = |pick: fn(&PlotPoint) -> f64| {
+/// Line chart; `slot` is its number on the page and keeps the hovered point apart.
+pub fn line_plot<V: PlotHost>(
+    hover: Option<(usize, usize, usize)>,
+    slot: usize,
+    plot: &LinePlot,
+    mode: LabelMode,
+    p: &Palette,
+    cx: &mut Context<V>,
+) -> AnyElement {
+    let range = |pick: fn(&PlotPoint) -> f64| {
+        plot.lines
+            .iter()
+            .flat_map(|line| &line.points)
+            .map(pick)
+            .fold((f64::MAX, f64::MIN), |(lo, hi), value| {
+                (lo.min(value), hi.max(value))
+            })
+    };
+    let (x_min, x_max) = range(|point| point.x);
+    let (mut y_min, mut y_max) = range(|point| point.y);
+    if plot.zero_line {
+        y_min = y_min.min(0.);
+        y_max = y_max.max(0.);
+    }
+    let ticks = nice_ticks(y_min, y_max);
+    let (lo, hi) = (ticks[0], ticks[ticks.len() - 1]);
+    let y_at = move |value: f64| (1. - (value - lo) / (hi - lo)) as f32;
+    let x_at = move |value: f64| {
+        let part = if x_max > x_min {
+            (value - x_min) / (x_max - x_min)
+        } else {
+            0.5
+        };
+        (SIDE + part * (1. - SIDE * 2.)) as f32
+    };
+    let grid: Vec<f32> = ticks.iter().map(|tick| y_at(*tick)).collect();
+    let zero = plot.zero_line.then(|| y_at(0.));
+    let lines = plot.lines.clone();
+    let level = plot.level.clone();
+    let (grid_color, muted) = (p.border, p.text_secondary);
+    let back = if p.dark() {
+        hexa(0x2A_2A_2A, 0.85)
+    } else {
+        hexa(0xFF_FF_FF, 0.85)
+    };
+    let paint = canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| {
+            let spot = |x: f32, y: f32| {
+                point(
+                    bounds.origin.x + bounds.size.width * x,
+                    bounds.origin.y + bounds.size.height * y,
+                )
+            };
+            for y in &grid {
+                stroke(window, &[spot(0., *y), spot(1., *y)], 1., false, grid_color);
+            }
+            if let Some(y) = zero {
+                stroke(window, &[spot(0., y), spot(1., y)], 1.5, false, muted);
+            }
+            let spots: Vec<Vec<Point<Pixels>>> = lines
+                .iter()
+                .map(|line| {
+                    let points = line.points.iter();
+                    points
+                        .map(|item| spot(x_at(item.x), y_at(item.y)))
+                        .collect()
+                })
+                .collect();
+            if let Some(level) = &level {
+                let y = y_at(level.y);
+                let color = hexa(level.color, 0.75);
+                stroke(window, &[spot(0., y), spot(1., y)], 1.5, false, color);
+            }
+            // The first line is the current period: it goes on top.
+            for (line, points) in lines.iter().zip(&spots).rev() {
+                let color = hexa(line.color, 1.);
+                let Some(negative) = line.negative else {
+                    stroke(window, points, line.width, line.dashed, color);
+                    continue;
+                };
+                let below = hexa(negative, 1.);
+                for (pair, values) in points.windows(2).zip(line.points.windows(2)) {
+                    let (a, b) = (values[0].y, values[1].y);
+                    let paint = |value: f64| if value < 0. { below } else { color };
+                    if (a < 0.) == (b < 0.) {
+                        stroke(window, pair, line.width, false, paint(a));
+                        continue;
+                    }
+                    let part = (a / (a - b)) as f32;
+                    let cross = point(
+                        pair[0].x + (pair[1].x - pair[0].x) * part,
+                        pair[0].y + (pair[1].y - pair[0].y) * part,
+                    );
+                    stroke(window, &[pair[0], cross], line.width, false, paint(a));
+                    stroke(window, &[cross, pair[1]], line.width, false, paint(b));
+                }
+            }
+            for (line, points) in lines.iter().zip(&spots) {
+                if points.len() > MARKER_LIMIT {
+                    continue;
+                }
+                for (place, item) in points.iter().zip(&line.points) {
+                    let color = match line.negative {
+                        Some(negative) if item.y < 0. => negative,
+                        _ => line.color,
+                    };
+                    let size = px(3.);
+                    let area = Bounds::from_corners(
+                        point(place.x - size, place.y - size),
+                        point(place.x + size, place.y + size),
+                    );
+                    window.paint_quad(fill(area, hexa(color, 1.)).corner_radii(size));
+                }
+            }
+            let mut labels = Labels {
+                placed: Vec::new(),
+                area: [
+                    px_f32(bounds.origin.x),
+                    px_f32(bounds.origin.y) - 8.,
+                    px_f32(bounds.right()),
+                    px_f32(bounds.bottom()),
+                ],
+            };
+            for (x, text) in level.iter().flat_map(|level| &level.marks) {
+                let at = spot(x_at(*x), y_at(level.as_ref().map_or(0., |level| level.y)));
+                let color = hexa(level.as_ref().map_or(0, |level| level.color), 1.);
+                let offsets = [6., -CHIP_H - 6., 22., -CHIP_H - 22.];
+                labels.paint(
+                    window,
+                    cx,
+                    text,
+                    px_f32(at.x),
+                    px_f32(at.y),
+                    &offsets,
+                    color,
+                    Some(back),
+                );
+            }
+            for (line, points) in lines.iter().zip(&spots) {
+                let values: Vec<f64> = line.points.iter().map(|item| item.y).collect();
+                let limit = if mode == LabelMode::All { 400 } else { 60 };
+                let order = match line.labels {
+                    LabelPoints::Extrema => label_order(&values, mode),
+                    LabelPoints::Marked => {
+                        let marked = |index: &usize| !line.points[*index].text.is_empty();
+                        (0..values.len()).filter(marked).collect()
+                    }
+                    LabelPoints::Last if mode == LabelMode::Off => Vec::new(),
+                    LabelPoints::Last => values.len().checked_sub(1).into_iter().collect(),
+                };
+                let offsets: &[f32] = match line.labels {
+                    LabelPoints::Extrema => &[-CHIP_H - 6., 6.],
+                    LabelPoints::Marked => &[-CHIP_H - 6., 6., -44., 26.],
+                    LabelPoints::Last => &[-20., 6., -34., 20., -48., 34., -62., 48.],
+                };
+                for index in order.into_iter().take(limit) {
+                    labels.paint(
+                        window,
+                        cx,
+                        &line.points[index].text,
+                        px_f32(points[index].x),
+                        px_f32(points[index].y),
+                        offsets,
+                        hexa(line.color, 1.),
+                        Some(back),
+                    );
+                }
+            }
+        },
+    )
+    .absolute()
+    .size_full();
+    let hovered = hover
+        .filter(|(plot, _, _)| *plot == slot)
+        .and_then(|(_, line, point)| {
+            let line = plot.lines.get(line)?;
+            Some((line, line.points.get(point)?))
+        });
+    let points: Vec<Vec<(f32, f32)>> = plot
+        .lines
+        .iter()
+        .map(|line| {
+            let points = line.points.iter();
+            points.map(|item| (x_at(item.x), y_at(item.y))).collect()
+        })
+        .collect();
+    let entity = cx.entity();
+    let tip = hovered.map(|(line, item)| {
+        let (x, y) = (x_at(item.x), y_at(item.y));
+
+        let marker = div()
+            .absolute()
+            .left(relative(x))
+            .top(relative(y))
+            .ml(px(-5.))
+            .mt(px(-5.))
+            .size(px(10.))
+            .rounded_full()
+            .border_2()
+            .border_color(p.text)
+            .bg(hexa(line.color, 1.));
+        let text = div()
+            .absolute()
+            .map(|el| {
+                if x > 0.6 {
+                    el.right(relative(1. - x)).mr(px(12.))
+                } else {
+                    el.left(relative(x)).ml(px(12.))
+                }
+            })
+            .map(|el| {
+                if y > 0.7 {
+                    el.bottom(relative(1. - y)).mb(px(6.))
+                } else {
+                    el.top(relative(y)).mt(px(6.))
+                }
+            })
+            .px_2()
+            .py_1()
+            .rounded(px(4.))
+            .border_1()
+            .border_color(p.border)
+            .bg(crate::caption_chrome::popup_fill(p.dark()))
+            .shadow_md()
+            .child(small(item.tip.clone(), p.text));
+        div().absolute().size_full().child(marker).child(text)
+    });
+    card(p)
+        .child(heading(&plot.title, p))
+        .child(legend(
+            &plot.y_title,
             plot.lines
                 .iter()
-                .flat_map(|line| &line.points)
-                .map(pick)
-                .fold((f64::MAX, f64::MIN), |(lo, hi), value| {
-                    (lo.min(value), hi.max(value))
-                })
-        };
-        let (x_min, x_max) = range(|point| point.x);
-        let (mut y_min, mut y_max) = range(|point| point.y);
-        if plot.zero_line {
-            y_min = y_min.min(0.);
-            y_max = y_max.max(0.);
-        }
-        let ticks = nice_ticks(y_min, y_max);
-        let (lo, hi) = (ticks[0], ticks[ticks.len() - 1]);
-        let y_at = move |value: f64| (1. - (value - lo) / (hi - lo)) as f32;
-        let x_at = move |value: f64| {
-            let part = if x_max > x_min {
-                (value - x_min) / (x_max - x_min)
-            } else {
-                0.5
-            };
-            (SIDE + part * (1. - SIDE * 2.)) as f32
-        };
-        let grid: Vec<f32> = ticks.iter().map(|tick| y_at(*tick)).collect();
-        let zero = plot.zero_line.then(|| y_at(0.));
-        let lines = plot.lines.clone();
-        let (grid_color, muted) = (p.border, p.text_secondary);
-        let back = if p.dark() {
-            hexa(0x2A_2A_2A, 0.85)
-        } else {
-            hexa(0xFF_FF_FF, 0.85)
-        };
-        let paint = canvas(
-            |_, _, _| (),
-            move |bounds, _, window, cx| {
-                let spot = |x: f32, y: f32| {
-                    point(
-                        bounds.origin.x + bounds.size.width * x,
-                        bounds.origin.y + bounds.size.height * y,
-                    )
-                };
-                for y in &grid {
-                    stroke(window, &[spot(0., *y), spot(1., *y)], 1., false, grid_color);
-                }
-                if let Some(y) = zero {
-                    stroke(window, &[spot(0., y), spot(1., y)], 1.5, false, muted);
-                }
-                let spots: Vec<Vec<Point<Pixels>>> = lines
-                    .iter()
-                    .map(|line| {
-                        let points = line.points.iter();
-                        points
-                            .map(|item| spot(x_at(item.x), y_at(item.y)))
-                            .collect()
-                    })
-                    .collect();
-                // The first line is the current period: it goes on top.
-                for (line, points) in lines.iter().zip(&spots).rev() {
-                    let color = hexa(line.color, 1.);
-                    let Some(negative) = line.negative else {
-                        stroke(window, points, line.width, line.dashed, color);
-                        continue;
-                    };
-                    let below = hexa(negative, 1.);
-                    for (pair, values) in points.windows(2).zip(line.points.windows(2)) {
-                        let (a, b) = (values[0].y, values[1].y);
-                        let paint = |value: f64| if value < 0. { below } else { color };
-                        if (a < 0.) == (b < 0.) {
-                            stroke(window, pair, line.width, false, paint(a));
-                            continue;
-                        }
-                        let part = (a / (a - b)) as f32;
-                        let cross = point(
-                            pair[0].x + (pair[1].x - pair[0].x) * part,
-                            pair[0].y + (pair[1].y - pair[0].y) * part,
-                        );
-                        stroke(window, &[pair[0], cross], line.width, false, paint(a));
-                        stroke(window, &[cross, pair[1]], line.width, false, paint(b));
-                    }
-                }
-                for (line, points) in lines.iter().zip(&spots) {
-                    if points.len() > MARKER_LIMIT {
-                        continue;
-                    }
-                    for (place, item) in points.iter().zip(&line.points) {
-                        let color = match line.negative {
-                            Some(negative) if item.y < 0. => negative,
-                            _ => line.color,
-                        };
-                        let size = px(3.);
-                        let area = Bounds::from_corners(
-                            point(place.x - size, place.y - size),
-                            point(place.x + size, place.y + size),
-                        );
-                        window.paint_quad(fill(area, hexa(color, 1.)).corner_radii(size));
-                    }
-                }
-                let mut labels = Labels {
-                    placed: Vec::new(),
-                    area: [
-                        px_f32(bounds.origin.x),
-                        px_f32(bounds.origin.y) - 8.,
-                        px_f32(bounds.right()),
-                        px_f32(bounds.bottom()),
-                    ],
-                };
-                for (line, points) in lines.iter().zip(&spots) {
-                    let values: Vec<f64> = line.points.iter().map(|item| item.y).collect();
-                    let limit = if mode == LabelMode::All { 400 } else { 60 };
-                    let order = match line.labels {
-                        LabelPoints::Extrema => label_order(&values, mode),
-                        LabelPoints::Marked => {
-                            let marked = |index: &usize| !line.points[*index].text.is_empty();
-                            (0..values.len()).filter(marked).collect()
-                        }
-                        LabelPoints::Last if mode == LabelMode::Off => Vec::new(),
-                        LabelPoints::Last => values.len().checked_sub(1).into_iter().collect(),
-                    };
-                    let offsets: &[f32] = match line.labels {
-                        LabelPoints::Extrema => &[-CHIP_H - 6., 6.],
-                        LabelPoints::Marked => &[-CHIP_H - 6., 6., -44., 26.],
-                        LabelPoints::Last => &[-20., 6., -34., 20., -48., 34., -62., 48.],
-                    };
-                    for index in order.into_iter().take(limit) {
-                        labels.paint(
-                            window,
-                            cx,
-                            &line.points[index].text,
-                            px_f32(points[index].x),
-                            px_f32(points[index].y),
-                            offsets,
-                            hexa(line.color, 1.),
-                            Some(back),
-                        );
-                    }
-                }
-            },
-        )
-        .absolute()
-        .size_full();
-        let hovered = self
-            .plot_hover
-            .filter(|(plot, _, _)| *plot == slot)
-            .and_then(|(_, line, point)| {
-                let line = plot.lines.get(line)?;
-                Some((line, line.points.get(point)?))
-            });
-        let points: Vec<Vec<(f32, f32)>> = plot
-            .lines
-            .iter()
-            .map(|line| {
-                let points = line.points.iter();
-                points.map(|item| (x_at(item.x), y_at(item.y))).collect()
-            })
-            .collect();
-        let entity = cx.entity();
-        let tip = hovered.map(|(line, item)| {
-            let (x, y) = (x_at(item.x), y_at(item.y));
-
-            let marker = div()
-                .absolute()
-                .left(relative(x))
-                .top(relative(y))
-                .ml(px(-5.))
-                .mt(px(-5.))
-                .size(px(10.))
-                .rounded_full()
-                .border_2()
-                .border_color(p.text)
-                .bg(hexa(line.color, 1.));
-            let text = div()
-                .absolute()
-                .map(|el| {
-                    if x > 0.6 {
-                        el.right(relative(1. - x)).mr(px(12.))
-                    } else {
-                        el.left(relative(x)).ml(px(12.))
-                    }
-                })
-                .map(|el| {
-                    if y > 0.7 {
-                        el.bottom(relative(1. - y)).mb(px(6.))
-                    } else {
-                        el.top(relative(y)).mt(px(6.))
-                    }
-                })
-                .px_2()
-                .py_1()
-                .rounded(px(4.))
-                .border_1()
-                .border_color(p.border)
-                .bg(crate::caption_chrome::popup_fill(p.dark()))
-                .shadow_md()
-                .child(small(item.tip.clone(), p.text));
-            div().absolute().size_full().child(marker).child(text)
-        });
-        card(p)
-            .child(heading(&plot.title, p))
-            .child(legend(
-                &plot.y_title,
-                plot.lines
-                    .iter()
-                    .filter(|_| plot.legend)
-                    .map(|line| (line.label.as_str(), line.color)),
-                p,
-            ))
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_1()
-                    .min_h_0()
-                    .items_stretch()
-                    .pt_3()
-                    .pb_1()
-                    .child(y_axis(&ticks, plot.divisor, y_at, false, muted))
-                    .child(
-                        div()
-                            .id(("fin-plot", slot))
-                            .relative()
-                            .flex_1()
-                            .h_full()
-                            .on_prepaint(move |bounds, _, cx| {
-                                entity.update(cx, |this, _| {
-                                    this.charts.bounds[slot].set(Some(bounds));
-                                });
-                            })
-                            .on_mouse_move(cx.listener(
-                                move |this, event: &MouseMoveEvent, _, cx| {
-                                    let Some(bounds) = this.charts.bounds[slot].get() else {
-                                        return;
-                                    };
-                                    let found = nearest_point(&points, bounds, event.position)
-                                        .map(|(line, point)| (slot, line, point));
-                                    if this.plot_hover != found {
-                                        this.plot_hover = found;
-                                        cx.notify();
-                                    }
-                                },
-                            ))
-                            .on_hover(cx.listener(|this, inside: &bool, _, cx| {
-                                if !inside && this.plot_hover.take().is_some() {
+                .filter(|_| plot.legend)
+                .map(|line| (line.label.as_str(), line.color)),
+            p,
+        ))
+        .child(
+            h_flex()
+                .w_full()
+                .flex_1()
+                .min_h_0()
+                .items_stretch()
+                .pt_3()
+                .pb_1()
+                .child(y_axis(&ticks, plot.divisor, y_at, false, muted))
+                .child(
+                    div()
+                        .id(("fin-plot", slot))
+                        .relative()
+                        .flex_1()
+                        .h_full()
+                        .on_prepaint(move |bounds, _, cx| {
+                            entity.update(cx, |this: &mut V, _| {
+                                this.plot_bounds()[slot].set(Some(bounds));
+                            });
+                        })
+                        .on_mouse_move(cx.listener(
+                            move |this: &mut V, event: &MouseMoveEvent, _, cx| {
+                                let Some(bounds) = this.plot_bounds()[slot].get() else {
+                                    return;
+                                };
+                                let found = nearest_point(&points, bounds, event.position)
+                                    .map(|(line, point)| (slot, line, point));
+                                if *this.plot_hover() != found {
+                                    *this.plot_hover() = found;
                                     cx.notify();
                                 }
-                            }))
-                            .child(paint)
-                            .children(tip),
-                    ),
-            )
-            .child(x_axis(
-                plot.x_ticks
-                    .iter()
-                    .map(|(x, label)| (x_at(*x), label.clone()))
-                    .collect(),
-                false,
-                muted,
-            ))
-            .child(captions(&plot.caption, &plot.x_title, p))
-            .into_any_element()
-    }
+                            },
+                        ))
+                        .on_hover(cx.listener(|this: &mut V, inside: &bool, _, cx| {
+                            if !inside && this.plot_hover().take().is_some() {
+                                cx.notify();
+                            }
+                        }))
+                        .child(paint)
+                        .children(tip),
+                ),
+        )
+        .child(x_axis(
+            plot.x_ticks
+                .iter()
+                .map(|(x, label)| (x_at(*x), label.clone()))
+                .collect(),
+            false,
+            muted,
+        ))
+        .child(captions(&plot.caption, &plot.x_title, p))
+        .into_any_element()
 }
 
 /// Line and point under the pointer.
@@ -1035,7 +1083,7 @@ fn heat_color(index: usize, bins: usize, p: &Palette) -> Hsla {
 }
 
 /// Text in place of a chart.
-pub(super) fn message(text: &str, p: &Palette) -> AnyElement {
+pub(crate) fn message(text: &str, p: &Palette) -> AnyElement {
     v_flex()
         .flex_1()
         .min_h_0()
@@ -1283,8 +1331,8 @@ mod tests {
     #[test]
     fn labels_start_with_the_extrema() {
         let values = [3., 1., 8., 4., 6., 5.];
-        assert_eq!(label_order(&values, LabelMode::Auto), [2, 1, 5, 3, 4]);
-        assert_eq!(label_order(&values, LabelMode::All).len(), 6);
+        assert_eq!(label_order(&values, LabelMode::Auto), [2, 1, 5]);
+        assert_eq!(label_order(&values, LabelMode::All), [2, 1, 5, 3, 4, 0]);
         assert!(label_order(&values, LabelMode::Off).is_empty());
     }
 

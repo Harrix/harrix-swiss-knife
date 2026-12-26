@@ -27,7 +27,7 @@ use crate::identity_menu::{div, h_flex, v_flex, IdentityDiv};
 use crate::markdown::date_field::DateField;
 use crate::soft_calendar::{days_in_month, CivilDate};
 
-type Choice = Entity<SelectState<SearchableVec<String>>>;
+pub(crate) type Choice = Entity<SelectState<SearchableVec<String>>>;
 
 const GREEN: u32 = 0x2E_7D_32;
 const RED: u32 = 0xC6_28_28;
@@ -43,9 +43,9 @@ macro_rules! dialog_view {
         }
     };
 }
-pub(super) use dialog_view;
+pub(crate) use dialog_view;
 
-fn choice<V: 'static>(
+pub(crate) fn choice<V: 'static>(
     items: Vec<String>,
     selected: usize,
     window: &mut Window,
@@ -61,14 +61,14 @@ fn choice<V: 'static>(
     })
 }
 
-fn chosen(select: &Choice, cx: &App) -> usize {
+pub(crate) fn chosen(select: &Choice, cx: &App) -> usize {
     select
         .read(cx)
         .selected_index(cx)
         .map_or(0, |index| index.row)
 }
 
-fn line_input<V: 'static>(
+pub(crate) fn line_input<V: 'static>(
     value: &str,
     hint: &'static str,
     window: &mut Window,
@@ -82,7 +82,7 @@ fn line_input<V: 'static>(
     })
 }
 
-fn row(label: &'static str, field: impl IntoElement) -> IdentityDiv {
+pub(crate) fn row(label: &'static str, field: impl IntoElement) -> IdentityDiv {
     h_flex()
         .w_full()
         .flex_shrink_0()
@@ -92,7 +92,7 @@ fn row(label: &'static str, field: impl IntoElement) -> IdentityDiv {
         .child(div().flex_1().min_w_0().child(field))
 }
 
-fn body(dark: bool) -> IdentityDiv {
+pub(crate) fn body(dark: bool) -> IdentityDiv {
     v_flex()
         .w_full()
         .min_h_0()
@@ -101,19 +101,19 @@ fn body(dark: bool) -> IdentityDiv {
         .text_color(main_text(dark))
 }
 
-fn cancel_button() -> Button {
+pub(crate) fn cancel_button() -> Button {
     Button::new("fin-form-cancel")
         .icon(LucideIcon::X)
         .label("Cancel")
         .on_click(|_, window, _| window.remove_window())
 }
 
-fn buttons() -> IdentityDiv {
+pub(crate) fn buttons() -> IdentityDiv {
     h_flex().w_full().flex_shrink_0().justify_end().gap_2()
 }
 
 /// Enter and Escape for a form; the arrows do nothing.
-fn form_key<V: 'static>(
+pub(crate) fn form_key<V: 'static>(
     accept: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
     cx: &mut Context<V>,
 ) -> impl Fn(&DialogKey, &mut Window, &mut App) + 'static {
@@ -125,7 +125,7 @@ fn form_key<V: 'static>(
     }
 }
 
-fn accept_on_enter<V: 'static>(
+pub(crate) fn accept_on_enter<V: 'static>(
     inputs: &[&Entity<InputState>],
     accept: fn(&mut V, &mut Window, &mut Context<V>),
     window: &mut Window,
@@ -214,7 +214,7 @@ pub fn ask_year_start(
 // Date
 
 struct DateView {
-    title: &'static str,
+    title: String,
     prompt: String,
     date: Entity<DateField>,
     focus: FocusHandle,
@@ -242,11 +242,11 @@ impl DateView {
             )));
         let on_key = form_key(Self::accept, cx);
         let focus = self.focus.clone();
-        dialog_shell(self.title, content, 400., &focus, on_key, window, cx)
+        dialog_shell(&self.title, content, 400., &focus, on_key, window, cx)
     }
 }
 
-fn bad_date(cx: &mut App) {
+pub(crate) fn bad_date(cx: &mut App) {
     let dark = Theme::global(cx).is_dark();
     open_message(cx, dark, "Error", "The date must look like 2026-01-31.");
 }
@@ -254,29 +254,41 @@ fn bad_date(cx: &mut App) {
 pub fn ask_date(
     cx: &mut App,
     dark: bool,
+    noun: &str,
     count: usize,
     current: String,
     then: impl FnOnce(&mut App, String) + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
     let (title, prompt) = if count == 1 {
-        ("Change date", "New date for this transaction:".to_string())
+        (
+            "Change date".to_string(),
+            format!("New date for this {noun}:"),
+        )
     } else {
         (
-            "Change date for selected transactions",
-            format!("New date for {count} transactions:"),
+            format!("Change date for selected {noun}s"),
+            format!("New date for {count} {noun}s:"),
         )
     };
-    open_dialog_with(cx, dark, title, 480., 180., move |focus, window, cx| {
-        let date = date_field(&current, window, cx);
-        DateView {
-            title,
-            prompt,
-            date,
-            focus,
-            tx,
-        }
-    });
+    let window_title = title.clone();
+    open_dialog_with(
+        cx,
+        dark,
+        &window_title,
+        480.,
+        180.,
+        move |focus, window, cx| {
+            let date = date_field(&current, window, cx);
+            DateView {
+                title,
+                prompt,
+                date,
+                focus,
+                tx,
+            }
+        },
+    );
     wait_result(cx, rx, |cx, answer| {
         if let Some(answer) = answer {
             then(cx, answer);
@@ -284,7 +296,7 @@ pub fn ask_date(
     });
 }
 
-fn date_field<V: 'static>(
+pub(crate) fn date_field<V: 'static>(
     value: &str,
     window: &mut Window,
     cx: &mut Context<V>,
