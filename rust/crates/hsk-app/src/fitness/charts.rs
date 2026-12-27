@@ -445,8 +445,7 @@ impl FitnessView {
             })
             .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
                 if event.click_count() == 2 {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                    crate::toast::show(cx, "Copied", 1500, false);
+                    crate::toast::copy_text(cx, copy.clone());
                 }
             }));
         Some(note.into_any_element())

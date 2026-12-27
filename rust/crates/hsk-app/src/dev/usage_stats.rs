@@ -454,7 +454,7 @@ impl UsageView {
         }
         let text = lines.join("\n");
         if !text.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            crate::toast::copy_text(cx, text);
         }
     }
 

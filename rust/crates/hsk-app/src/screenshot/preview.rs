@@ -476,7 +476,7 @@ impl PreviewView {
             self.set_status(format!("Color {}", to_hex(color)), cx);
             return;
         }
-        cx.write_to_clipboard(ClipboardItem::new_string(to_hex(color)));
+        crate::toast::copy_text(cx, to_hex(color));
         self.set_status(format!("Copied {}", color_text(color)), cx);
         self.show_color_window(color, cx);
     }
@@ -576,6 +576,7 @@ impl PreviewView {
         if !crate::clipboard_image::write_image(cx, &image) {
             return;
         }
+        crate::toast::copied(cx);
         self.after_events("Copied to clipboard".into(), cx);
     }
 
@@ -812,7 +813,7 @@ impl PreviewView {
                 if text.trim().is_empty() {
                     return this.set_status("No text recognized", cx);
                 }
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                crate::toast::copy_text(cx, text);
                 this.set_status("Text copied to clipboard", cx);
             });
         })

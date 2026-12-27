@@ -489,7 +489,7 @@ impl FitnessView {
             Page::Charts => String::new(),
         };
         if !text.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            crate::toast::copy_text(cx, text);
         }
     }
 

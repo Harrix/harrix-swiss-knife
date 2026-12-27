@@ -170,7 +170,7 @@ impl Render for ColorInfo {
                         .icon(LucideIcon::ClipboardCopy)
                         .tooltip(format!("Copy {label} to clipboard"))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                            crate::toast::copy_text(cx, copied.clone());
                             this.status = format!("Copied {copied}").into();
                             cx.notify();
                         })),

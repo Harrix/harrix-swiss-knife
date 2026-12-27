@@ -160,9 +160,7 @@ impl ResultView {
                                     .label("Copy")
                                     .tooltip("Copy")
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            copy.clone(),
-                                        ));
+                                        crate::toast::copy_text(cx, copy.clone());
                                         this.extra = "Copied".into();
                                         cx.notify();
                                     })),
@@ -174,9 +172,7 @@ impl ResultView {
                                         .label("Copy translation")
                                         .tooltip("Copy translation")
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                translated.clone(),
-                                            ));
+                                            crate::toast::copy_text(cx, translated.clone());
                                             this.extra = "Copied translation".into();
                                             cx.notify();
                                         })),
@@ -621,8 +617,7 @@ pub(crate) fn close_on_escape(event: &KeyDownEvent, window: &mut Window, _: &mut
 
 /// Copy `text` and say so.
 pub(crate) fn copy_with_toast(cx: &mut App, text: String) {
-    cx.write_to_clipboard(ClipboardItem::new_string(text));
-    crate::toast::show(cx, "Copied to Clipboard", 1600, true);
+    crate::toast::copy_text(cx, text);
 }
 struct LinePromptView {
     title: String,
@@ -973,8 +968,7 @@ fn show_result_with(
 ) {
     crate::console::print_result(text);
     crate::action_log::finish_with(text);
-    cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-    crate::toast::show(cx, "Copied to Clipboard", 1600, true);
+    crate::toast::copy_text(cx, text.to_string());
     let title = title.to_string();
     // A lone `\r` would draw the next text over the line. Qt shows it as a line break.
     let body_text = text.replace("\r\n", "\n").replace('\r', "\n");

@@ -443,7 +443,7 @@ impl LauncherView {
                         PopupMenuItem::new(format!("Copy title: {title}")).on_click({
                             let title = title.clone();
                             move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(title.clone()));
+                                crate::toast::copy_text(cx, title.clone());
                             }
                         }),
                     )
@@ -451,7 +451,7 @@ impl LauncherView {
                         PopupMenuItem::new(format!("Copy action id: {action_id}")).on_click({
                             let action_id = action_id.clone();
                             move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(action_id.clone()));
+                                crate::toast::copy_text(cx, action_id.clone());
                             }
                         }),
                     )
@@ -492,9 +492,7 @@ impl LauncherView {
                                     menu.item(
                                         PopupMenuItem::new(format!("Copy title: {title}"))
                                             .on_click(move |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    title.clone(),
-                                                ));
+                                                crate::toast::copy_text(cx, title.clone());
                                             }),
                                     )
                                 }

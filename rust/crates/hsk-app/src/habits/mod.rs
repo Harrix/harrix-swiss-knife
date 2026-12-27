@@ -783,7 +783,7 @@ impl HabitsView {
         } else {
             format!("{}\t{}", habit.emoji, habit.name)
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        crate::toast::copy_text(cx, text);
         self.status = "Copied selected habit".into();
         cx.notify();
     }

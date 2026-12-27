@@ -144,7 +144,7 @@ impl AboutView {
     }
 
     fn copy_about(&mut self, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(clipboard_text(&self.version)));
+        crate::toast::copy_text(cx, clipboard_text(&self.version));
         self.copy_status = "Copied to clipboard".into();
         cx.notify();
     }

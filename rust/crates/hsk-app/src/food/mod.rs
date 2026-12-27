@@ -1202,7 +1202,7 @@ impl FoodView {
             row.kcal(),
             if row.is_drink { "drink" } else { "food" }
         );
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        crate::toast::copy_text(cx, text);
         self.status = "Copied selected log row".into();
         cx.notify();
     }

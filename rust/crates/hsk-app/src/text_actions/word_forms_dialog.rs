@@ -237,7 +237,7 @@ impl WordFormsView {
         }
         self.generated = generated;
         let forms_text = combined_forms(&self.generated);
-        cx.write_to_clipboard(ClipboardItem::new_string(forms_text.clone()));
+        crate::toast::copy_text(cx, forms_text.clone());
         self.results.update(cx, |input, cx| {
             input.set_value(forms_text, window, cx);
         });

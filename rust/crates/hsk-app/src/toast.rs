@@ -166,6 +166,23 @@ pub fn set_message(cx: &mut App, id: ToastId, message: &str) {
     });
 }
 
+/// Confirm that the app put something on the clipboard.
+pub fn copied(cx: &mut App) {
+    show(cx, "Copied to Clipboard", 1600, true);
+}
+
+/// Copy `text` and show the standard clipboard toast.
+pub fn copy_text(cx: &mut App, text: impl Into<String>) {
+    cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
+    copied(cx);
+}
+
+/// Copy `text` and show `message` as the confirmation toast.
+pub fn copy_text_with(cx: &mut App, text: impl Into<String>, message: impl Into<String>) {
+    cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
+    show(cx, &message.into(), 1600, true);
+}
+
 /// Start a cancellable countdown toast and return its cancel token.
 pub fn begin_countdown(cx: &mut App, message: &str) -> (Token, ToastId) {
     let cancel = Token::new();

@@ -42,8 +42,7 @@ pub fn show(
 ) {
     crate::console::print_result(text);
     crate::action_log::finish_with(text);
-    cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-    crate::toast::show(cx, "Copied to Clipboard", 1600, true);
+    crate::toast::copy_text(cx, text.to_string());
     let title = title.to_string();
     let body_text = text.to_string();
     let icons = raster_section_icons(&dest, &sections, dark);
@@ -138,9 +137,7 @@ impl LucideResultView {
                                     .label("Copy")
                                     .tooltip("Copy")
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            copy.clone(),
-                                        ));
+                                        crate::toast::copy_text(cx, copy.clone());
                                         this.extra = "Copied".into();
                                         cx.notify();
                                     })),
@@ -225,7 +222,11 @@ impl LucideResultView {
             .cursor_pointer()
             .tooltip(crate::tooltip::hover(name.to_string()))
             .on_click(cx.listener(move |this, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(icon_name.clone()));
+                crate::toast::copy_text_with(
+                    cx,
+                    icon_name.clone(),
+                    format!("Copied `{icon_name}`"),
+                );
                 this.extra = format!("Copied `{icon_name}`");
                 cx.notify();
             }))

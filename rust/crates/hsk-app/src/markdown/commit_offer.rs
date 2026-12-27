@@ -247,8 +247,7 @@ fn ask(cx: &mut App, dark: bool, repo: Option<PathBuf>, message: String, paths: 
     });
     wait_result(cx, rx, move |cx, choice| match (choice, repo) {
         (Some(Choice::Copy), _) => {
-            cx.write_to_clipboard(ClipboardItem::new_string(message));
-            crate::toast::show(cx, "Commit message copied to Clipboard", 1600, true);
+            crate::toast::copy_text_with(cx, message, "Commit message copied to Clipboard");
         }
         (Some(Choice::Create), Some(repo)) => {
             cx.spawn(async move |cx| {

@@ -1011,6 +1011,7 @@ impl IconsView {
         }
         match crate::clipboard_image::write_file(cx, Path::new(&path)) {
             Ok(()) => {
+                crate::toast::copied(cx);
                 self.status = format!(
                     "Copied `{}`",
                     Path::new(&path)
@@ -1460,7 +1461,7 @@ impl IconsView {
             cx.notify();
             return;
         }
-        cx.write_to_clipboard(ClipboardItem::new_string(self.snap.root.clone()));
+        crate::toast::copy_text(cx, self.snap.root.clone());
         self.status = format!("Copied `{}`", self.snap.root);
         cx.notify();
     }
@@ -2340,9 +2341,7 @@ impl IconsView {
                                     } else {
                                         match std::fs::read_to_string(path) {
                                             Ok(text) => {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    text,
-                                                ));
+                                                crate::toast::copy_text(cx, text);
                                                 this.status = format!(
                                                     "Copied contents of `{}`",
                                                     path.display()
@@ -2365,7 +2364,7 @@ impl IconsView {
                         .on_click({
                             let copy_path = menu_path.clone();
                             move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
+                                crate::toast::copy_text(cx, copy_path.clone());
                             }
                         }),
                 )
@@ -2380,7 +2379,7 @@ impl IconsView {
                                     .and_then(|value| value.to_str())
                                     .unwrap_or(&copy_path)
                                     .to_string();
-                                cx.write_to_clipboard(ClipboardItem::new_string(name));
+                                crate::toast::copy_text(cx, name);
                             }
                         }),
                 )

@@ -335,7 +335,7 @@ fn run_text_job(
             }
             match result {
                 Ok(out) if !out.trim().is_empty() => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(out.clone()));
+                    crate::toast::copy_text(cx, out.clone());
                     let (title, rerun) = match job {
                         TextJob::Fix => {
                             if noninteractive {
@@ -395,7 +395,7 @@ fn run_text_job(
 }
 
 fn show_speech_result(cx: &mut App, root: PathBuf, dark: bool, text: String) {
-    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+    crate::toast::copy_text(cx, text.clone());
     let translate = text_needs_translation(&text, &crate::ai::local_language_code(&root));
     show_result(
         cx,
@@ -439,7 +439,7 @@ fn ask_speech_question(cx: &mut App, root: PathBuf, dark: bool, question: String
             }
             match result {
                 Ok(answer) if !answer.trim().is_empty() => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(answer.clone()));
+                    crate::toast::copy_text(cx, answer.clone());
                     show_result(
                         cx,
                         dark,
@@ -506,7 +506,7 @@ fn translate_speech_text(cx: &mut App, root: PathBuf, dark: bool, original: Stri
             }
             match result {
                 Ok(translation) if !translation.trim().is_empty() => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(source.clone()));
+                    crate::toast::copy_text(cx, source.clone());
                     show_result(
                         cx,
                         dark,
@@ -696,7 +696,7 @@ impl ResultView {
                 .icon(LucideIcon::ClipboardCopy)
                 .label("Copy")
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                    crate::toast::copy_text(cx, copy.clone());
                     this.extra = "Copied".into();
                     cx.notify();
                 })),

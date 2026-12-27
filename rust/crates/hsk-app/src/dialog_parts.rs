@@ -317,9 +317,7 @@ impl QuestionView {
                                 .icon(LucideIcon::ClipboardCopy)
                                 .label("Copy")
                                 .on_click(move |_, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        copied.clone(),
-                                    ));
+                                    crate::toast::copy_text(cx, copied.clone());
                                 }),
                         )
                         .child(primary_ok(self.buttons.accept, move |window| {

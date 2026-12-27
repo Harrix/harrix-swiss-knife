@@ -351,9 +351,11 @@ impl CatalogView {
             let text = "No categories found in the database.";
             return open_message(cx, dark, "No Categories", text);
         }
-        cx.write_to_clipboard(ClipboardItem::new_string(names.join("\n")));
-        let text = format!("Copied {} categories to clipboard", names.len());
-        crate::toast::show(cx, &text, 2000, false);
+        crate::toast::copy_text_with(
+            cx,
+            names.join("\n"),
+            format!("Copied {} categories to clipboard", names.len()),
+        );
     }
 
     fn set_default(&mut self, cx: &mut Context<Self>) {

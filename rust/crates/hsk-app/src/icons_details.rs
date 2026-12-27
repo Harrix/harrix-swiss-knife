@@ -280,7 +280,7 @@ impl IconDetailsView {
                         Button::new(("icon-details-copy", index))
                             .icon(LucideIcon::Copy)
                             .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+                                crate::toast::copy_text(cx, value.clone());
                             }),
                     ),
             );

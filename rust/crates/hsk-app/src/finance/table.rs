@@ -484,7 +484,7 @@ impl FinanceView {
             })
             .collect();
         if !lines.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(lines.join("\n")));
+            crate::toast::copy_text(cx, lines.join("\n"));
         }
     }
 

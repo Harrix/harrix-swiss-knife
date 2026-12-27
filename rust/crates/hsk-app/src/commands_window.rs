@@ -166,7 +166,7 @@ fn resolve_card_width(available: f32) -> f32 {
 }
 
 fn copy_text(cx: &mut App, text: impl Into<String>) {
-    cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
+    crate::toast::copy_text(cx, text);
 }
 
 /// Keep kit widgets (Input/Button/Checkbox) on the same light/dark mode as our Palette.

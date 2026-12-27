@@ -1487,7 +1487,7 @@ fn identity_panel(
                         this.identity = None;
                         match &kind {
                             IdentityKind::Copy(value) => {
-                                cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+                                crate::toast::copy_text(cx, value.clone());
                                 let _ = this.sync_layout_with_window(window, cx);
                                 cx.notify();
                                 this.arm_hover_suppression(cx);

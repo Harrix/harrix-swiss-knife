@@ -366,7 +366,7 @@ impl TextDialog {
                         .label("Copy")
                         .tooltip("Copy")
                         .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                            crate::toast::copy_text(cx, copy_text.clone());
                         }),
                 )
             })

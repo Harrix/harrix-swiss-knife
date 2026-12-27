@@ -1451,9 +1451,7 @@ impl GitCommitView {
                                 LucideIcon::ClipboardCopy,
                                 view.clone(),
                                 move |_, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        copy_path.clone(),
-                                    ));
+                                    crate::toast::copy_text(cx, copy_path.clone());
                                 },
                             ))
                             .item(crate::app_menu::view_item(
@@ -1467,9 +1465,7 @@ impl GitCommitView {
                                             .file_name()
                                             .and_then(|value| value.to_str())
                                             .unwrap_or(&copy_name);
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            name.to_string(),
-                                        ));
+                                        crate::toast::copy_text(cx, name.to_string());
                                     }
                                 },
                             ))
@@ -1531,7 +1527,7 @@ impl GitCommitView {
                             .icon(LucideIcon::ClipboardCopy)
                             .tooltip("Copy relative path")
                             .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()));
+                                crate::toast::copy_text(cx, copy_path.clone());
                             })),
                     ),
             );

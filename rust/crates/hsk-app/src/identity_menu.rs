@@ -521,7 +521,7 @@ fn hit_test(window: &mut Window, cx: &mut App, position: Point<Pixels>) -> Optio
 }
 
 fn copy_text(cx: &mut App, text: impl Into<String>) {
-    cx.write_to_clipboard(ClipboardItem::new_string(text.into()));
+    crate::toast::copy_text(cx, text);
 }
 
 fn compose_object_name_base(class_name: &str, text: Option<&str>) -> String {
