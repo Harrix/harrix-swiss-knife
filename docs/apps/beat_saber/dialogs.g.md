@@ -1125,7 +1125,7 @@ def was_skipped(self) -> bool:
 class QuestPlaceScreenshotGalleryDialog(CheckedImageGalleryDialog)
 ```
 
-Select which newly pulled Quest screenshots to parse; unchecked are rejected.
+Select which newly pulled Quest screenshots to parse; unchecked may be skipped or rejected.
 
 <details>
 <summary>Code:</summary>
@@ -1140,12 +1140,14 @@ class QuestPlaceScreenshotGalleryDialog(CheckedImageGalleryDialog):
             title="Import Quest places",
             caption=(
                 "Newer screenshots are first. Leave a check on shots to parse. "
-                "Uncheck unrelated screenshots to reject them permanently. "
+                "Uncheck a shot to skip it until the next import, or reject it permanently. "
                 "Double-click a thumbnail to preview fullscreen. "
                 "During review: Skip keeps the shot for the next import; Reject marks it seen forever."
             ),
             items=items,
             accept_label="Parse selected",
+            unselected_skip_label="Parse selected and skip unselected",
+            unselected_reject_label="Parse selected and reject unselected",
         )
 ```
 
@@ -1169,12 +1171,14 @@ def __init__(self, parent: QWidget | None, items: list[SelectableGalleryItem]) -
             title="Import Quest places",
             caption=(
                 "Newer screenshots are first. Leave a check on shots to parse. "
-                "Uncheck unrelated screenshots to reject them permanently. "
+                "Uncheck a shot to skip it until the next import, or reject it permanently. "
                 "Double-click a thumbnail to preview fullscreen. "
                 "During review: Skip keeps the shot for the next import; Reject marks it seen forever."
             ),
             items=items,
             accept_label="Parse selected",
+            unselected_skip_label="Parse selected and skip unselected",
+            unselected_reject_label="Parse selected and reject unselected",
         )
 ```
 

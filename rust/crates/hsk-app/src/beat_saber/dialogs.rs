@@ -265,11 +265,19 @@ struct GalleryView {
     scroll: ScrollHandle,
     lightbox: Option<Entity<Lightbox>>,
     focus: FocusHandle,
-    tx: Sender<Vec<bool>>,
+    tx: Sender<GalleryChoice>,
 }
 
-/// Choose the pulled screenshots to parse. The answer has one flag for each of them.
-pub fn quest_gallery(cx: &mut App, dark: bool, staged: &[Staged]) -> Receiver<Vec<bool>> {
+/// What the Quest gallery decided about the pulled screenshots.
+pub struct GalleryChoice {
+    /// One flag for each screenshot, in the same order as the gallery.
+    pub checked: Vec<bool>,
+    /// Unchecked screenshots are marked seen. Otherwise they stay for the next import.
+    pub reject_unselected: bool,
+}
+
+/// Choose the pulled screenshots to parse. Unchecked shots may be skipped or rejected.
+pub fn quest_gallery(cx: &mut App, dark: bool, staged: &[Staged]) -> Receiver<GalleryChoice> {
     let (tx, rx) = channel();
     let tiles: Vec<Tile> = staged
         .iter()
@@ -339,9 +347,48 @@ impl GalleryView {
         cx.notify();
     }
 
-    fn accept(&self, window: &mut Window) {
-        let flags = self.tiles.iter().map(|tile| tile.checked).collect();
-        finish(&self.tx, flags, window);
+    fn gallery_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut row = footer().flex_wrap().child(
+            Button::new("bs-gallery-cancel")
+                .icon(LucideIcon::X)
+                .label("Cancel")
+                .on_click(|_, window, _| window.remove_window()),
+        );
+        if self.has_unselected() {
+            row = row
+                .child(
+                    Button::new("bs-gallery-skip")
+                        .icon(LucideIcon::SkipForward)
+                        .label("Parse selected and skip unselected")
+                        .on_click(cx.listener(|this, _, window, _| this.accept(false, window))),
+                )
+                .child(primary_ok_with(
+                    "Parse selected and reject unselected",
+                    cx.listener(|this, _, window, _| this.accept(true, window)),
+                ));
+        } else {
+            row = row.child(primary_ok_with(
+                "Parse selected",
+                cx.listener(|this, _, window, _| this.accept(true, window)),
+            ));
+        }
+        row
+    }
+
+    fn has_unselected(&self) -> bool {
+        self.tiles.iter().any(|tile| !tile.checked)
+    }
+
+    fn accept(&self, reject_unselected: bool, window: &mut Window) {
+        let checked = self.tiles.iter().map(|tile| tile.checked).collect();
+        finish(
+            &self.tx,
+            GalleryChoice {
+                checked,
+                reject_unselected,
+            },
+            window,
+        );
     }
 
     fn render_tile(&self, index: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
@@ -422,7 +469,7 @@ impl Render for GalleryView {
         let content = body()
             .child(note(
                 "Newer screenshots are first. Leave a check on shots to parse. \
-                 Uncheck unrelated screenshots to reject them permanently. \
+                 Uncheck a shot to skip it until the next import, or reject it permanently. \
                  Double-click a thumbnail to preview fullscreen. \
                  During review: Skip keeps the shot for the next import; Reject marks it seen forever.",
                 &p,
@@ -449,19 +496,7 @@ impl Render for GalleryView {
                 &self.scroll,
                 tiles,
             ))
-            .child(
-                footer()
-                    .child(
-                        Button::new("bs-gallery-cancel")
-                            .icon(LucideIcon::X)
-                            .label("Cancel")
-                            .on_click(|_, window, _| window.remove_window()),
-                    )
-                    .child(primary_ok_with(
-                        "Parse selected",
-                        cx.listener(|this, _, window, _| this.accept(window)),
-                    )),
-            );
+            .child(self.gallery_footer(cx));
         let content = frame("Import Quest places", &self.focus, content, window, cx)
             .children(self.lightbox.clone());
         crate::identity_menu::attach(window, cx, content)

@@ -812,20 +812,24 @@ impl BeatSaberView {
     ) {
         let rx = dialogs::quest_gallery(cx, self.dark, &staged);
         cx.spawn(async move |this, cx| {
-            let Some(checked) = answer(cx, rx).await else {
+            let Some(choice) = answer(cx, rx).await else {
                 remove_files(&staged);
                 return;
             };
             let _ = this.update(cx, |this, cx| {
                 let (mut chosen, mut rows) = (Vec::new(), Vec::new());
-                for (item, checked) in staged.into_iter().zip(checked) {
+                for (item, checked) in staged.into_iter().zip(choice.checked) {
                     if checked {
                         chosen.push(item);
                         continue;
                     }
-                    this.db.mark_place_seen(&item.remote_name, None);
+                    if choice.reject_unselected {
+                        this.db.mark_place_seen(&item.remote_name, None);
+                        rows.push(result_row("Rejected", None, &item));
+                    } else {
+                        rows.push(result_row("Skipped", None, &item));
+                    }
                     let _ = std::fs::remove_file(&item.path);
-                    rows.push(result_row("Rejected", None, &item));
                 }
                 this.import_places(title, chosen, rows, cx);
             });

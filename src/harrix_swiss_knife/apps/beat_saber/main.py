@@ -764,16 +764,19 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             for path, source, observed_at, remote_name, remote_size in staged
         }
         result_rows: list[places.PlaceImportResultRow] = []
+        reject_unselected = picker.unselected_rejected()
         for item in picker.unchecked_items():
             meta = by_path.get(item.path)
             if meta is None:
                 continue
             source, observed_at, remote_name, remote_size = meta
-            self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=None)
+            if reject_unselected:
+                # Reject is permanent: do not offer this Quest screenshot again.
+                self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=None)
             item.path.unlink(missing_ok=True)
             result_rows.append(
                 places.place_import_result_row(
-                    "Rejected",
+                    "Rejected" if reject_unselected else "Skipped",
                     source=source,
                     observed_at=observed_at,
                     file_name=remote_name or item.path.name,
