@@ -143,11 +143,16 @@ pub fn fill(cx: &App) -> Background {
 
 /// State for [`fit_height`]: auto-fit until the user drags the frame.
 #[derive(Clone, Default)]
-struct FitHeightState {
+pub(crate) struct FitHeightState {
     content_h: Option<i32>,
     fitted_h: Option<i32>,
     applied: bool,
-    user_resized: bool,
+    pub(crate) user_resized: bool,
+}
+
+/// Fit-height state for this window. Call only while rendering.
+pub(crate) fn fit_state(window: &mut Window, cx: &mut App) -> Entity<FitHeightState> {
+    window.use_keyed_state("dialog-fit-height", cx, |_, _| FitHeightState::default())
 }
 
 /// Make the window exactly as tall as `content`, up to `max_height`, on the dialog fill.
@@ -160,6 +165,22 @@ struct FitHeightState {
 /// After the user drags the frame, auto-fit stops and the column fills the window.
 ///
 /// Dialogs built around a text editor that fills the window do not need this.
+pub fn user_resized(window: &mut Window, cx: &mut App) -> bool {
+    fit_state(window, cx).read(cx).user_resized
+}
+
+/// Stop auto-fit so a corner drag can keep the new size.
+pub(crate) fn mark_user_resized(
+    fitted: &Entity<FitHeightState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if !fitted.read(cx).user_resized {
+        fitted.update(cx, |fitted, _| fitted.user_resized = true);
+        window.refresh();
+    }
+}
+
 pub fn fit_height<E>(content: E, max_height: f32, window: &mut Window, cx: &mut App) -> E
 where
     E: Styled + ParentElement,
@@ -167,7 +188,7 @@ where
     let limit = window.display(cx).map_or(max_height, |display| {
         max_height.min(f32::from(display.bounds().size.height) - SCREEN_MARGIN)
     });
-    let fitted = window.use_keyed_state("dialog-fit-height", cx, |_, _| FitHeightState::default());
+    let fitted = fit_state(window, cx);
     let user_resized = fitted.read(cx).user_resized;
     let mut content = content.relative().w_full().bg(fill(cx));
     if user_resized {

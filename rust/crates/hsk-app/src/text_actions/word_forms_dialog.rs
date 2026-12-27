@@ -107,6 +107,7 @@ impl WordFormsView {
         }
 
         let notices = self.notices();
+        let grow = crate::dialog_chrome::user_resized(window, cx);
         let content = v_flex()
             .on_key_down(crate::text_result::close_on_escape)
             .child(crate::dialog_chrome::title_bar(WINDOW_TITLE, window, cx))
@@ -115,26 +116,15 @@ impl WordFormsView {
                     .id("word-forms-body")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .when(!grow, |el| el.overflow_y_scroll())
+                    .when(grow, |el| el.overflow_hidden())
                     .p_3()
                     .gap_2()
                     .child(div().flex_shrink_0().text_sm().child(INPUT_LABEL))
-                    .child(
-                        v_flex()
-                            .h(px(120.))
-                            .w_full()
-                            .flex_shrink_0()
-                            .child(crate::text_result::fill_textarea(&self.words, cx)),
-                    )
+                    .child(word_field(&self.words, grow, 120., cx))
                     .when(has_results, |el| {
                         el.child(div().flex_shrink_0().text_sm().child(REVIEW_LABEL))
-                            .child(
-                                v_flex()
-                                    .h(px(220.))
-                                    .w_full()
-                                    .flex_shrink_0()
-                                    .child(crate::text_result::fill_textarea(&self.results, cx)),
-                            )
+                            .child(word_field(&self.results, grow, 220., cx))
                     })
                     .children(notices.into_iter().map(|notice| {
                         let word_index = notice.word_index;
@@ -353,6 +343,15 @@ struct Notice {
     word_index: usize,
     text: String,
     replacement: Option<(String, String)>,
+}
+
+fn word_field(state: &Entity<TextareaState>, grow: bool, min_h: f32, cx: &App) -> impl IntoElement {
+    v_flex()
+        .w_full()
+        .min_h(px(min_h))
+        .when(grow, |el| el.flex_1())
+        .when(!grow, |el| el.h(px(min_h)).flex_shrink_0())
+        .child(crate::text_result::fill_textarea(state, cx))
 }
 
 fn combined_forms(words: &[GeneratedWord]) -> String {

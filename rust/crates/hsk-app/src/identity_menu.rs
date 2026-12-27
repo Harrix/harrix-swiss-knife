@@ -16,6 +16,16 @@ use gpui_kit::*;
 const COPY_TEXT_PREVIEW_MAX_LEN: usize = 40;
 const NUMERIC_NOISE_MAX_LETTERS: usize = 4;
 const HOST_ID: &str = "hsk-identity-host";
+const RESIZE_MIN_W: f32 = 240.;
+const RESIZE_MIN_H: f32 = 80.;
+
+/// Corner-drag state for a Close-only dialog. GPUI's Windows backend leaves
+/// `start_window_resize` empty, so the grip has to change the size itself.
+#[derive(Clone, Copy)]
+struct DialogResizeDrag {
+    start: Point<Pixels>,
+    size: Size<Pixels>,
+}
 
 /// Recorded element under the cursor.
 #[derive(Clone)]
@@ -109,6 +119,8 @@ pub fn attach(window: &mut Window, cx: &mut App, content: impl IntoElement) -> i
     begin_frame(window, cx);
     let overlay = overlay_entity(window, cx);
     let show_grip = window.is_resizable() && !window.is_minimizable();
+    let fit = crate::dialog_chrome::fit_state(window, cx);
+    let drag = window.use_keyed_state("dialog-resize-drag", cx, |_, _| None::<DialogResizeDrag>);
     let host = gpui_kit::div()
         .id(HOST_ID)
         .size_full()
@@ -121,15 +133,64 @@ pub fn attach(window: &mut Window, cx: &mut App, content: impl IntoElement) -> i
         })
         .child(content);
     let host = if show_grip {
-        host.child(resize_grip(cx))
+        host.child(resize_drag_layer(drag.clone()))
+            .child(resize_grip(cx, drag, fit))
     } else {
         host
     };
     host.child(overlay)
 }
 
+/// Window-level move/up so a corner drag keeps resizing after the pointer
+/// leaves the grip. Div `on_mouse_move` only fires while that element is hovered.
+fn resize_drag_layer(drag: Entity<Option<DialogResizeDrag>>) -> impl IntoElement {
+    gpui_kit::canvas(
+        |_, _, _| (),
+        move |_, _, window, _| {
+            let drag_move = drag.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble {
+                    apply_resize_drag(&drag_move, event, window, cx);
+                }
+            });
+            let drag_up = drag.clone();
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+                    drag_up.update(cx, |drag, _| *drag = None);
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+fn apply_resize_drag(
+    drag: &Entity<Option<DialogResizeDrag>>,
+    event: &MouseMoveEvent,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(state) = *drag.read(cx) else {
+        return;
+    };
+    if event.pressed_button != Some(MouseButton::Left) {
+        drag.update(cx, |drag, _| *drag = None);
+        return;
+    }
+    let width = (state.size.width + (event.position.x - state.start.x)).max(px(RESIZE_MIN_W));
+    let height = (state.size.height + (event.position.y - state.start.y)).max(px(RESIZE_MIN_H));
+    window.resize(size(width, height));
+}
+
 /// Dots in the bottom-right corner of a Close-only dialog that can be resized.
-fn resize_grip(cx: &App) -> impl IntoElement {
+fn resize_grip(
+    cx: &App,
+    drag: Entity<Option<DialogResizeDrag>>,
+    fit: Entity<crate::dialog_chrome::FitHeightState>,
+) -> impl IntoElement {
     let color = Theme::global(cx).muted_foreground;
     let mut grip = gpui_kit::div()
         .id("dialog-resize-grip")
@@ -140,10 +201,18 @@ fn resize_grip(cx: &App) -> impl IntoElement {
         .h(px(16.))
         .occlude()
         .cursor(CursorStyle::ResizeUpLeftDownRight)
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
-            cx.stop_propagation();
-            window.start_window_resize(ResizeEdge::BottomRight);
-        });
+        .on_mouse_down(
+            MouseButton::Left,
+            move |event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                crate::dialog_chrome::mark_user_resized(&fit, window, cx);
+                let start = event.position;
+                let size = window.viewport_size();
+                drag.update(cx, |drag, _| {
+                    *drag = Some(DialogResizeDrag { start, size });
+                });
+            },
+        );
     for (x, y) in [
         (12., 4.),
         (8., 8.),
