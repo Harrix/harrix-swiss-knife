@@ -19,7 +19,7 @@ const HOST_ID: &str = "hsk-identity-host";
 const RESIZE_MIN_W: f32 = 240.;
 const RESIZE_MIN_H: f32 = 80.;
 
-/// Corner-drag state for a Close-only dialog. GPUI's Windows backend leaves
+/// Corner-drag state for a resizable window. GPUI's Windows backend leaves
 /// `start_window_resize` empty, so the grip has to change the size itself.
 #[derive(Clone, Copy)]
 struct DialogResizeDrag {
@@ -118,7 +118,7 @@ impl IdentityDiv {
 pub fn attach(window: &mut Window, cx: &mut App, content: impl IntoElement) -> impl IntoElement {
     begin_frame(window, cx);
     let overlay = overlay_entity(window, cx);
-    let show_grip = window.is_resizable() && !window.is_minimizable();
+    let show_grip = window.is_resizable() && !window.is_maximized() && !window.is_fullscreen();
     let fit = crate::dialog_chrome::fit_state(window, cx);
     let drag = window.use_keyed_state("dialog-resize-drag", cx, |_, _| None::<DialogResizeDrag>);
     let host = gpui_kit::div()
@@ -185,7 +185,7 @@ fn apply_resize_drag(
     window.resize(size(width, height));
 }
 
-/// Dots in the bottom-right corner of a Close-only dialog that can be resized.
+/// Dots in the bottom-right corner of a resizable window.
 fn resize_grip(
     cx: &App,
     drag: Entity<Option<DialogResizeDrag>>,
