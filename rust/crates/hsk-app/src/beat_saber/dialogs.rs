@@ -306,11 +306,19 @@ impl GalleryView {
     fn load_thumbs(&self, cx: &mut Context<Self>) {
         let paths: Vec<PathBuf> = self.tiles.iter().map(|tile| tile.path.clone()).collect();
         cx.spawn(async move |this, cx| {
-            for (index, path) in paths.into_iter().enumerate() {
-                let thumb = cx
-                    .background_executor()
-                    .spawn(async move { load_raster(&path, THUMB_SIDE as u32 * 2) })
-                    .await;
+            // Decode every thumbnail in parallel so the gallery fills while files are read.
+            let jobs: Vec<_> = paths
+                .into_iter()
+                .enumerate()
+                .map(|(index, path)| {
+                    let job = cx
+                        .background_executor()
+                        .spawn(async move { load_raster(&path, THUMB_SIDE as u32 * 2) });
+                    (index, job)
+                })
+                .collect();
+            for (index, job) in jobs {
+                let thumb = job.await;
                 let updated = this.update(cx, |this, cx| {
                     this.tiles[index].failed = thumb.is_none();
                     this.tiles[index].thumb = thumb;

@@ -15,6 +15,7 @@ pub mod system_menu;
 pub mod text_draw;
 pub mod text_tile;
 pub mod tray;
+pub mod wic_image;
 pub mod window_placement;
 pub mod window_vis;
 
@@ -40,6 +41,7 @@ pub use tray::{
     hide as hide_tray, request_quit as quit_tray, set_handler, show as show_tray, Labels, MenuItem,
     TrayEvent,
 };
+pub use wic_image::thumbnail_rgba;
 pub use window_placement::{
     compute_app_window_placement, compute_default_app_window_placement, AppWindowPlacement,
     WorkArea, STANDARD_ASPECT_RATIO, STANDARD_WIDTH,

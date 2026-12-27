@@ -35,13 +35,7 @@ impl Raster {
 
 /// Decode a picture and make it smaller when its longest side is above `side`.
 pub fn load_raster(path: &Path, side: u32) -> Option<Raster> {
-    let picture = crate::image_decode::decode(&std::fs::read(path).ok()?).ok()?;
-    let picture = if picture.width().max(picture.height()) > side {
-        picture.thumbnail(side, side)
-    } else {
-        picture
-    }
-    .to_rgba8();
+    let picture = crate::image_decode::thumbnail(path, side).ok()?;
     let (width, height) = picture.dimensions();
     Some(Raster {
         image: crate::screenshot::rgba_to_render_image(width, height, picture.as_raw())?,

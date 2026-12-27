@@ -434,9 +434,7 @@ pub fn archive(
         std::fs::rename(staged, &dest).map_err(|err| err.to_string())?;
         return Ok(dest);
     }
-    let rslib_root = harrix_rslib::dev::get_project_root_from(project_root);
-    harrix_rslib::img::optimize_image_with_tools(staged, &dest, &rslib_root, true, None)
-        .map_err(|err| err.to_string())?;
+    convert_place_screenshot_to_avif(project_root, staged, &dest)?;
     if !dest.is_file() {
         return Err(format!("Could not convert `{}` to AVIF", file_name(staged)));
     }
@@ -465,6 +463,27 @@ fn archive_name(parsed: &ParsedPlace) -> String {
         or(&parsed.song_title, "UnknownSong"),
         or(&parsed.source, "unknown"),
     )
+}
+
+/// Encode a PC or Quest screenshot as high-quality AVIF. Python uses the same ffmpeg quality.
+fn convert_place_screenshot_to_avif(
+    project_root: &Path,
+    source: &Path,
+    dest: &Path,
+) -> Result<(), String> {
+    let ext = source
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "jpg" | "jpeg" | "webp" | "png") {
+        return Err(format!(
+            "File {} is not a supported screenshot.",
+            file_name(source)
+        ));
+    }
+    let root = harrix_rslib::dev::get_project_root_from(project_root);
+    crate::images::optimize::convert_to_avif(source, dest, &root, true, None, "yuv420p")
 }
 
 /// Path of the archive file relative to the database folder, with `/`.
@@ -590,6 +609,49 @@ mod tests {
         let parsed = parse_answer(answer, &catalog(), &staged()).unwrap();
         assert!(parsed.level_id.is_empty() && !parsed.confident);
         assert!(parse_answer("no json", &catalog(), &staged()).is_err());
+    }
+
+    #[test]
+    fn jpeg_screenshot_is_stored_as_avif() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let root = root.canonicalize().unwrap_or(root);
+        if !root.join("ffmpeg.exe").is_file() {
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!(
+            "hsk_place_avif_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&folder).unwrap();
+        let shot = folder.join("com.beatgames.beatsaber-20261227-201620.jpg");
+        image::RgbImage::from_pixel(32, 32, image::Rgb([20, 40, 80]))
+            .save(&shot)
+            .unwrap();
+        let parsed = ParsedPlace {
+            level_id: "PopStars".into(),
+            song_title: "POP/STARS".into(),
+            pack: "Extras".into(),
+            characteristic: "standard".into(),
+            difficulty: 4,
+            source: "quest".into(),
+            place: 171,
+            score: 235_879,
+            observed_at: "2026-12-27T20:16:20+03:00".into(),
+            confident: true,
+            parse_mode: "ai",
+        };
+        let stored = archive(&root, &folder.join("beat_saber.db"), &shot, &parsed).unwrap();
+        assert_eq!(
+            stored.extension().and_then(|ext| ext.to_str()),
+            Some("avif")
+        );
+        assert!(stored.is_file());
+        assert!(!shot.is_file());
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
