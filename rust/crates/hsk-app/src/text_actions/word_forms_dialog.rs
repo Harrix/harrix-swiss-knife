@@ -100,6 +100,10 @@ impl WordFormsView {
             .child(crate::dialog_chrome::title_bar(WINDOW_TITLE, window, cx))
             .child(
                 v_flex()
+                    .id("word-forms-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
                     .p_3()
                     .gap_2()
                     .child(div().flex_shrink_0().text_sm().child(INPUT_LABEL))
@@ -107,6 +111,7 @@ impl WordFormsView {
                         v_flex()
                             .h(px(120.))
                             .w_full()
+                            .flex_shrink_0()
                             .child(crate::text_result::fill_textarea(&self.words, cx)),
                     )
                     .when(has_results, |el| {
@@ -115,6 +120,7 @@ impl WordFormsView {
                                 v_flex()
                                     .h(px(220.))
                                     .w_full()
+                                    .flex_shrink_0()
                                     .child(crate::text_result::fill_textarea(&self.results, cx)),
                             )
                     })
@@ -146,10 +152,10 @@ impl WordFormsView {
                     })
                     .when(!self.report.is_empty(), |el| {
                         el.child(div().flex_shrink_0().text_sm().child(self.report.clone()))
-                    })
-                    .child(footer.flex_shrink_0()),
-            );
-        crate::dialog_chrome::fit_height(content, 720., window, cx)
+                    }),
+            )
+            .child(footer.flex_shrink_0().px_3().pb_3());
+        crate::dialog_chrome::fit_height(content, 900., window, cx)
     }
 
     fn generate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
