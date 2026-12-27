@@ -125,6 +125,10 @@ impl AboutView {
     ) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
         window.on_window_should_close(cx, |_window, _cx| true);
+        crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        window.defer(cx, |window, _| {
+            crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        });
         apply_theme(dark, cx);
         Self {
             caption_icon,

@@ -47,8 +47,7 @@ const CAPTION_SEARCH_MIN_W: f32 = 160.;
 pub const WINDOW_TITLE: &str = "Commands - Harrix Swiss Knife";
 
 fn raise_commands_window(window: &mut Window) {
-    window.activate_window();
-    let _ = hsk_win::activate_gpui_window(WINDOW_TITLE);
+    crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
 }
 
 const CAUTION_BG_LIGHT: u32 = 0xFFF4_CE;

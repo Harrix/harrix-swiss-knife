@@ -590,6 +590,10 @@ impl GalleryView {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
             false
         });
+        crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        window.defer(cx, |window, _| {
+            crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        });
         apply_theme(dark, cx);
         let today = CivilDate::today();
         let apps_date_input = cx.new(|cx| {

@@ -281,6 +281,10 @@ impl MaintenanceView {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
             false
         });
+        crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        window.defer(cx, |window, _| {
+            crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        });
         crate::fonts::apply_ui_font(cx);
         let show_update_hsk = load_temp_bool(&project_root, SHOW_UPDATE_HSK_KEY).unwrap_or(false);
         cx.spawn(async move |this, cx| loop {

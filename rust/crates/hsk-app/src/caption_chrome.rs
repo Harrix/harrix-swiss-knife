@@ -61,6 +61,15 @@ pub(crate) fn px_f32(value: Pixels) -> f32 {
     value.into()
 }
 
+/// Bring an app window to the foreground after it opens or is shown again.
+///
+/// A tray or Commands launch often leaves the new HWND behind other windows.
+/// GPUI `activate_window` is not enough under the Windows foreground lock.
+pub fn raise_app_window(window: &mut Window, title: &str) {
+    window.activate_window();
+    let _ = hsk_win::activate_gpui_window(title);
+}
+
 /// Primary underline color for the selected caption tab.
 pub fn tab_accent(dark: bool) -> Hsla {
     hexa(if dark { TAB_ACCENT_DARK } else { TAB_ACCENT }, 1.0)

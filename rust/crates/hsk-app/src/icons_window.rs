@@ -201,6 +201,10 @@ impl IconsView {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
             false
         });
+        crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        window.defer(cx, |window, _| {
+            crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        });
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search icons (title, tags, id)…"));
         let search_sub = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {

@@ -161,20 +161,35 @@ fn mutex_name() -> String {
     format!("Local\\harrix-swiss-knife-rust-tray-{safe}")
 }
 
+fn raise_opened_window(handle: AnyWindowHandle, title: &str, cx: &mut App) -> bool {
+    let title = title.to_string();
+    let deferred = title.clone();
+    let raised = handle
+        .update(cx, |_, window, cx| {
+            crate::caption_chrome::raise_app_window(window, &title);
+            window.defer(cx, move |window, _| {
+                crate::caption_chrome::raise_app_window(window, &deferred);
+            });
+        })
+        .is_ok();
+    if raised {
+        let _ = hsk_win::activate_gpui_window(&title);
+    }
+    raised
+}
+
 pub(crate) fn show_or_open_window(cx: &mut App) {
     let existing = cx
         .try_global::<AppGlobals>()
         .and_then(|g| Some((g.window.lock().clone()?, g.commands_view.lock().clone()?)));
     if let Some((handle, view)) = existing {
         let _ = hsk_win::show_gpui_window(commands_window::WINDOW_TITLE);
-        let activated = handle
+        let reshown = handle
             .update(cx, |_, window, cx| {
                 let _ = view.update(cx, |this, cx| this.on_reshow(window, cx));
-                window.activate_window();
             })
             .is_ok();
-        if activated {
-            let _ = hsk_win::activate_gpui_window(commands_window::WINDOW_TITLE);
+        if reshown && raise_opened_window(handle, commands_window::WINDOW_TITLE, cx) {
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -200,9 +215,8 @@ pub(crate) fn show_or_open_window(cx: &mut App) {
                 }
                 let _ = handle.update(cx, |_, window, cx| {
                     let _ = view.update(cx, |this, cx| this.on_reshow(window, cx));
-                    window.activate_window();
                 });
-                let _ = hsk_win::activate_gpui_window(commands_window::WINDOW_TITLE);
+                let _ = raise_opened_window(handle, commands_window::WINDOW_TITLE, cx);
             });
         }
         Err(err) => {
@@ -220,16 +234,15 @@ fn show_or_open_icons_window(cx: &mut App) {
         let _ = hsk_win::show_gpui_window(icons_window::WINDOW_TITLE);
         let activated = handle
             .downcast::<icons_window::IconsView>()
-            .and_then(|handle| {
-                handle
+            .and_then(|typed| {
+                typed
                     .update(cx, |view, window, cx| {
                         view.on_reshow(window, cx);
-                        window.activate_window();
                     })
                     .ok()
             })
             .is_some();
-        if activated {
+        if activated && raise_opened_window(handle, icons_window::WINDOW_TITLE, cx) {
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -249,6 +262,7 @@ fn show_or_open_icons_window(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.icons_window.lock() = Some(handle);
                 }
+                let _ = raise_opened_window(handle, icons_window::WINDOW_TITLE, cx);
             });
         }
         Err(err) => eprintln!("failed to open Vector Icons window: {err:#}"),
@@ -263,12 +277,7 @@ pub(crate) fn show_or_open_about_window(cx: &mut App) {
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(about_window::WINDOW_TITLE);
         hsk_win::window_vis::bind_modal_dialog(about_window::WINDOW_TITLE);
-        let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
-            })
-            .is_ok();
-        if activated {
+        if raise_opened_window(handle, about_window::WINDOW_TITLE, cx) {
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -289,6 +298,7 @@ pub(crate) fn show_or_open_about_window(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.about_window.lock() = Some(handle);
                 }
+                let _ = raise_opened_window(handle, about_window::WINDOW_TITLE, cx);
             });
         }
         Err(err) => eprintln!("failed to open About window: {err:#}"),
@@ -302,12 +312,7 @@ fn show_or_open_gallery_window(cx: &mut App) {
         .and_then(|g| g.gallery_window.lock().clone());
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(gallery_window::WINDOW_TITLE);
-        let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
-            })
-            .is_ok();
-        if activated {
+        if raise_opened_window(handle, gallery_window::WINDOW_TITLE, cx) {
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -327,6 +332,7 @@ fn show_or_open_gallery_window(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.gallery_window.lock() = Some(handle);
                 }
+                let _ = raise_opened_window(handle, gallery_window::WINDOW_TITLE, cx);
             });
         }
         Err(err) => eprintln!("failed to open Fluent gallery: {err:#}"),
@@ -342,12 +348,7 @@ fn show_or_open_food_window(cx: &mut App) {
         let _ = hsk_win::show_gpui_window(food::WINDOW_TITLE);
         // Match Python: Food is a normal app window, not always-on-top.
         let _ = hsk_win::clear_gpui_window_topmost(food::WINDOW_TITLE);
-        let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
-            })
-            .is_ok();
-        if activated {
+        if raise_opened_window(handle, food::WINDOW_TITLE, cx) {
             ai_screenshot_fab::sync(cx);
             return;
         }
@@ -369,6 +370,7 @@ fn show_or_open_food_window(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.food_window.lock() = Some(handle);
                 }
+                let _ = raise_opened_window(handle, food::WINDOW_TITLE, cx);
             });
         }
         Err(err) => eprintln!("failed to open Food tracker: {err:#}"),
@@ -382,12 +384,7 @@ fn show_or_open_fitness_window(cx: &mut App) {
         .and_then(|g| g.fitness_window.lock().clone());
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(fitness::WINDOW_TITLE);
-        let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
-            })
-            .is_ok();
-        if activated {
+        if raise_opened_window(handle, fitness::WINDOW_TITLE, cx) {
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -408,6 +405,7 @@ fn show_or_open_fitness_window(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.fitness_window.lock() = Some(handle);
                 }
+                let _ = raise_opened_window(handle, fitness::WINDOW_TITLE, cx);
             });
         }
         Err(err) => eprintln!("failed to open Fitness tracker: {err:#}"),
@@ -421,12 +419,7 @@ pub(crate) fn show_or_open_habits_window(cx: &mut App) {
         .and_then(|g| g.habits_window.lock().clone());
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(habits::WINDOW_TITLE);
-        let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
-            })
-            .is_ok();
-        if activated {
+        if raise_opened_window(handle, habits::WINDOW_TITLE, cx) {
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -447,6 +440,7 @@ pub(crate) fn show_or_open_habits_window(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.habits_window.lock() = Some(handle);
                 }
+                let _ = raise_opened_window(handle, habits::WINDOW_TITLE, cx);
             });
         }
         Err(err) => eprintln!("failed to open Habit tracker: {err:#}"),
@@ -460,12 +454,7 @@ pub(crate) fn show_or_open_git_commit_window(cx: &mut App) {
         .and_then(|g| g.git_commit_window.lock().clone());
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(git_commit::WINDOW_TITLE);
-        let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
-            })
-            .is_ok();
-        if activated {
+        if raise_opened_window(handle, git_commit::WINDOW_TITLE, cx) {
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -488,6 +477,7 @@ pub(crate) fn show_or_open_git_commit_window(cx: &mut App) {
                     if let Some(globals) = cx.try_global::<AppGlobals>() {
                         *globals.git_commit_window.lock() = Some(handle);
                     }
+                    let _ = raise_opened_window(handle, git_commit::WINDOW_TITLE, cx);
                 });
             }
             Err(err) => eprintln!("failed to open Git commit: {err:#}"),
@@ -503,12 +493,7 @@ pub(crate) fn show_or_open_beat_saber_window(cx: &mut App) {
         .and_then(|g| g.beat_saber_window.lock().clone());
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(beat_saber::WINDOW_TITLE);
-        let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
-            })
-            .is_ok();
-        if activated {
+        if raise_opened_window(handle, beat_saber::WINDOW_TITLE, cx) {
             return;
         }
         if let Some(globals) = cx.try_global::<AppGlobals>() {
@@ -529,6 +514,7 @@ pub(crate) fn show_or_open_beat_saber_window(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.beat_saber_window.lock() = Some(handle);
                 }
+                let _ = raise_opened_window(handle, beat_saber::WINDOW_TITLE, cx);
             });
         }
         Err(err) => eprintln!("failed to open Beat Saber tracker: {err:#}"),
@@ -542,12 +528,7 @@ pub(crate) fn show_or_open_maintenance_window(cx: &mut App) {
         .and_then(|g| g.maintenance_window.lock().clone());
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(maintenance::WINDOW_TITLE);
-        let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
-            })
-            .is_ok();
-        if activated {
+        if raise_opened_window(handle, maintenance::WINDOW_TITLE, cx) {
             crate::console::print_note("✅ Maintenance checklist is already open");
             return;
         }
@@ -569,6 +550,7 @@ pub(crate) fn show_or_open_maintenance_window(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.maintenance_window.lock() = Some(handle);
                 }
+                let _ = raise_opened_window(handle, maintenance::WINDOW_TITLE, cx);
                 crate::console::print_note("✅ Maintenance checklist opened");
             });
         }
@@ -594,10 +576,9 @@ pub(crate) fn toggle_quick_paste(cx: &mut App) {
         let activated = handle
             .update(cx, |_, window, cx| {
                 let _ = view.update(cx, |this, cx| this.present(window, cx));
-                window.activate_window();
             })
             .is_ok();
-        if activated {
+        if activated && raise_opened_window(handle, quick_paste::WINDOW_TITLE, cx) {
             let _ = hsk_win::set_gpui_window_topmost(quick_paste::WINDOW_TITLE);
             return;
         }
@@ -621,6 +602,7 @@ pub(crate) fn toggle_quick_paste(cx: &mut App) {
                     *globals.quick_paste_window.lock() = Some(handle);
                     *globals.quick_paste_view.lock() = Some(view);
                 }
+                let _ = raise_opened_window(handle, quick_paste::WINDOW_TITLE, cx);
             });
             let _ = hsk_win::set_gpui_window_topmost(quick_paste::WINDOW_TITLE);
         }
@@ -636,12 +618,7 @@ fn show_or_open_finance_window(cx: &mut App) {
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(finance::WINDOW_TITLE);
         let _ = hsk_win::clear_gpui_window_topmost(finance::WINDOW_TITLE);
-        let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
-            })
-            .is_ok();
-        if activated {
+        if raise_opened_window(handle, finance::WINDOW_TITLE, cx) {
             ai_screenshot_fab::sync(cx);
             return;
         }
@@ -663,6 +640,7 @@ fn show_or_open_finance_window(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.finance_window.lock() = Some(handle);
                 }
+                let _ = raise_opened_window(handle, finance::WINDOW_TITLE, cx);
             });
         }
         Err(err) => eprintln!("failed to open Finance tracker: {err:#}"),
@@ -682,12 +660,7 @@ fn toggle_quick_launcher(cx: &mut App) {
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(quick_launcher::WINDOW_TITLE);
         let _ = hsk_win::set_gpui_window_topmost(quick_launcher::WINDOW_TITLE);
-        let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
-            })
-            .is_ok();
-        if activated {
+        if raise_opened_window(handle, quick_launcher::WINDOW_TITLE, cx) {
             let _ = hsk_win::set_gpui_window_topmost(quick_launcher::WINDOW_TITLE);
             return;
         }
@@ -712,6 +685,7 @@ fn toggle_quick_launcher(cx: &mut App) {
                 if let Some(globals) = cx.try_global::<AppGlobals>() {
                     *globals.launcher_window.lock() = Some(handle);
                 }
+                let _ = raise_opened_window(handle, quick_launcher::WINDOW_TITLE, cx);
             });
             let _ = hsk_win::set_gpui_window_topmost(quick_launcher::WINDOW_TITLE);
         }

@@ -244,6 +244,10 @@ impl HabitsView {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
             false
         });
+        crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        window.defer(cx, |window, _| {
+            crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        });
         crate::fonts::apply_ui_font(cx);
         let today = CivilDate::today();
         let config =

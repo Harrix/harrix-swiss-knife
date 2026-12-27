@@ -173,6 +173,10 @@ impl GitCommitView {
             hsk_win::hide_gpui_window(WINDOW_TITLE);
             false
         });
+        crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        window.defer(cx, |window, _| {
+            crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        });
         let subject = cx.new(|cx| InputState::new(window, cx).placeholder("Commit message"));
         cx.subscribe(&subject, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
