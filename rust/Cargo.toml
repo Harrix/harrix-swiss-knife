@@ -95,6 +95,10 @@ opt-level = 3
 [profile.dev.package.fancy-regex]
 opt-level = 3
 
+# Window resize rebuilds the visible UI; an unoptimized frame lags the new size.
+[profile.dev.package.hsk-app]
+opt-level = 3
+
 # Layout and painting of large tables stutter without optimization.
 [profile.dev.package.gpui]
 opt-level = 3

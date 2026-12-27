@@ -5,6 +5,9 @@
 //! A pure move does not change layout: swallow `WM_MOVE` until the loop ends,
 //! then deliver the last position once.
 //!
+//! A size change drops the D3D swap chain. Paint in the same turn so the new
+//! layout is on screen with the new window size.
+//!
 //! The windows are subclassed while they are being created, on their own thread.
 //! Programs such as Stardock Groupy put their procedure on a new window for a
 //! moment and remove it later. If ours is installed on top of theirs at that
@@ -16,11 +19,13 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use parking_lot::Mutex;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::{RedrawWindow, RDW_ALLCHILDREN, RDW_INVALIDATE, RDW_UPDATENOW};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CallWindowProcW, DefWindowProcW, GetClassNameW, GetWindowLongPtrW,
     SetWindowLongPtrW, SetWindowsHookExW, UnhookWindowsHookEx, GWLP_WNDPROC, HCBT_CREATEWND, HHOOK,
-    WH_CBT, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOVE, WM_NCDESTROY, WM_SIZE, WNDPROC,
+    SIZE_MINIMIZED, WH_CBT, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOVE, WM_NCDESTROY, WM_SIZE,
+    WNDPROC,
 };
 
 #[derive(Clone, Copy)]
@@ -86,7 +91,11 @@ unsafe extern "system" fn drag_wndproc(
                     hook.size_changed = true;
                 }
             });
-            call_prev(hwnd, msg, wparam, lparam)
+            let result = call_prev(hwnd, msg, wparam, lparam);
+            if wparam.0 != SIZE_MINIMIZED as usize {
+                paint_resized_window(hwnd);
+            }
+            result
         }
         WM_MOVE => {
             let swallow = with_hook(hwnd, |hook| {
@@ -131,6 +140,18 @@ unsafe extern "system" fn drag_wndproc(
             call_saved_prev(hwnd, prev, msg, wparam, lparam)
         }
         _ => call_prev(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Draw the resized client area before the size message returns.
+fn paint_resized_window(hwnd: HWND) {
+    unsafe {
+        let _ = RedrawWindow(
+            Some(hwnd),
+            None,
+            None,
+            RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN,
+        );
     }
 }
 
