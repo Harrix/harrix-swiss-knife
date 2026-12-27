@@ -194,7 +194,10 @@ class IconLightboxCanvas(QWidget):
         self.update()
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
-        """Zoom around the mouse pointer."""
+        """Zoom around the mouse pointer when Ctrl is held."""
+        if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            event.ignore()
+            return
         if event.angleDelta().y() == 0:
             event.ignore()
             return
@@ -531,13 +534,16 @@ def set_svg(self, path: Path, renderer: QSvgRenderer, *, contrast_background: bo
 def wheelEvent(self, event: QWheelEvent) -> None
 ```
 
-Zoom around the mouse pointer.
+Zoom around the mouse pointer when Ctrl is held.
 
 <details>
 <summary>Code:</summary>
 
 ```python
 def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
+        if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            event.ignore()
+            return
         if event.angleDelta().y() == 0:
             event.ignore()
             return

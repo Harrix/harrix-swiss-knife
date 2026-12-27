@@ -14,6 +14,10 @@ const RASTER_SIDE: u32 = 2560;
 const MARGIN_X: f32 = 72.;
 const MARGIN_TOP: f32 = 64.;
 const MARGIN_BOTTOM: f32 = 72.;
+const ZOOM_STEP: f32 = 1.2;
+const ZOOM_MIN: f32 = 1.0;
+const ZOOM_MAX: f32 = 8.0;
+const DRAG_THRESHOLD: f32 = 3.;
 
 /// Decoded picture with its size in pixels.
 #[derive(Clone)]
@@ -50,6 +54,14 @@ enum Picture {
     Ready(Raster),
 }
 
+struct Drag {
+    start_x: f32,
+    start_y: f32,
+    origin_x: f32,
+    origin_y: f32,
+    moved: bool,
+}
+
 /// The user closed the lightbox.
 pub struct Closed;
 
@@ -59,6 +71,11 @@ pub struct Lightbox {
     picture: Picture,
     focus: FocusHandle,
     previous_focus: Option<FocusHandle>,
+    zoom: f32,
+    pan_x: f32,
+    pan_y: f32,
+    drag: Option<Drag>,
+    dragged: bool,
 }
 
 impl EventEmitter<Closed> for Lightbox {}
@@ -86,6 +103,11 @@ pub fn open<V: 'static>(
             picture: Picture::Loading,
             focus: cx.focus_handle(),
             previous_focus,
+            zoom: 1.0,
+            pan_x: 0.,
+            pan_y: 0.,
+            drag: None,
+            dragged: false,
         };
         view.load(cx);
         view
@@ -103,6 +125,7 @@ pub fn open<V: 'static>(
 impl Lightbox {
     fn load(&mut self, cx: &mut Context<Self>) {
         self.picture = Picture::Loading;
+        self.reset_view();
         let path = self.paths[self.index].clone();
         cx.spawn(async move |this, cx| {
             let source = path.clone();
@@ -120,6 +143,14 @@ impl Lightbox {
         .detach();
     }
 
+    fn reset_view(&mut self) {
+        self.zoom = 1.0;
+        self.pan_x = 0.;
+        self.pan_y = 0.;
+        self.drag = None;
+        self.dragged = false;
+    }
+
     fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
         let count = self.paths.len() as isize;
         if count > 1 {
@@ -134,6 +165,23 @@ impl Lightbox {
             focus.focus(window, cx);
         }
         cx.emit(Closed);
+    }
+
+    fn zoom_by(&mut self, factor: f32, anchor: Point<Pixels>, view: Size<Pixels>) {
+        let old = self.zoom;
+        let next = (old * factor).clamp(ZOOM_MIN, ZOOM_MAX);
+        if next == old {
+            return;
+        }
+        let center_x = f32::from(view.width) / 2.;
+        let center_y = f32::from(view.height) / 2.;
+        let pointer_x = f32::from(anchor.x);
+        let pointer_y = f32::from(anchor.y);
+        let relative_x = pointer_x - center_x - self.pan_x;
+        let relative_y = pointer_y - center_y - self.pan_y;
+        self.pan_x = pointer_x - center_x - relative_x * (next / old);
+        self.pan_y = pointer_y - center_y - relative_y * (next / old);
+        self.zoom = next;
     }
 
     fn round_button(
@@ -185,14 +233,22 @@ impl Render for Lightbox {
                 .child(format!("Could not load image:\n{}", path.display()))
                 .into_any_element(),
             Picture::Ready(raster) => {
-                let (width, height) = raster.fit(max_width, max_height);
+                let (fit_w, fit_h) = raster.fit(max_width, max_height);
+                let width = fit_w * self.zoom;
+                let height = fit_h * self.zoom;
+                let left = (f32::from(view.width) - width) / 2. + self.pan_x;
+                let top = (f32::from(view.height) - height) / 2. + self.pan_y;
                 img(raster.image.clone())
+                    .absolute()
+                    .left(px(left))
+                    .top(px(top))
                     .w(px(width))
                     .h(px(height))
                     .into_any_element()
             }
         };
         let many = self.paths.len() > 1;
+        let zoomed = self.zoom > 1.0;
         div()
             .id("bs-lightbox")
             .absolute()
@@ -202,7 +258,69 @@ impl Render for Lightbox {
             .bg(hsla(0., 0., 0.04, 0.94))
             .text_sm()
             .text_color(rgb(0xFF_FF_FF))
-            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+            .cursor(if zoomed {
+                CursorStyle::OpenHand
+            } else {
+                CursorStyle::Arrow
+            })
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.dragged {
+                    this.dragged = false;
+                    return;
+                }
+                this.close(window, cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.dragged = false;
+                    this.drag = Some(Drag {
+                        start_x: f32::from(event.position.x),
+                        start_y: f32::from(event.position.y),
+                        origin_x: this.pan_x,
+                        origin_y: this.pan_y,
+                        moved: false,
+                    });
+                    cx.stop_propagation();
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                let Some(drag) = this.drag.as_mut() else {
+                    return;
+                };
+                let dx = f32::from(event.position.x) - drag.start_x;
+                let dy = f32::from(event.position.y) - drag.start_y;
+                if dx.abs() + dy.abs() >= DRAG_THRESHOLD {
+                    drag.moved = true;
+                }
+                if this.zoom > 1.0 {
+                    this.pan_x = drag.origin_x + dx;
+                    this.pan_y = drag.origin_y + dy;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.drag.take().is_some_and(|drag| drag.moved) {
+                        this.dragged = true;
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
+                if !event.modifiers.control {
+                    return;
+                }
+                let dy = f32::from(event.delta.pixel_delta(px(24.)).y);
+                if dy == 0. {
+                    return;
+                }
+                let factor = if dy < 0. { ZOOM_STEP } else { 1. / ZOOM_STEP };
+                this.zoom_by(factor, event.position, window.viewport_size());
+                cx.stop_propagation();
+                cx.notify();
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 match event.keystroke.key.as_str() {
                     "escape" => this.close(window, cx),
@@ -212,18 +330,7 @@ impl Render for Lightbox {
                 }
                 cx.stop_propagation();
             }))
-            .child(
-                div()
-                    .absolute()
-                    .top(px(MARGIN_TOP))
-                    .bottom(px(MARGIN_BOTTOM))
-                    .left(px(MARGIN_X))
-                    .right(px(MARGIN_X))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(picture),
-            )
+            .child(picture)
             .child(
                 h_flex()
                     .absolute()

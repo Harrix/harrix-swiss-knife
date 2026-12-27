@@ -27,6 +27,7 @@ from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.common.avif_manager import load_image_pixmap
 from harrix_swiss_knife.apps.common.ui_chrome import INPUT_BORDER, MUTED_TEXT, button_idle_qss
 from harrix_swiss_knife.apps.common.widgets.app_window_lightbox import AppWindowLightboxDialog
+from harrix_swiss_knife.apps.common.widgets.lightbox_zoom import ZoomImageView
 from harrix_swiss_knife.qt_flow_layout import FlowLayout
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons
 
@@ -187,37 +188,22 @@ class RasterPathLightboxDialog(AppWindowLightboxDialog):
         """Build a multi-image lightbox for `paths`."""
         self._paths = [Path(path) for path in paths]
         super().__init__(parent, item_count=len(self._paths), current_index=current_index)
-        self._label = QLabel(self)
-        self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._label.setStyleSheet("background: transparent; border: none; color: white;")
-        self.attach_content(self._label)
+        self._view = ZoomImageView(self)
+        self.attach_content(self._view)
         self.finish_setup()
 
     def show_item(self, index: int) -> None:
-        """Load and fit the image at `index`."""
+        """Load the image at `index` and reset zoom."""
         if not self._paths or index < 0 or index >= len(self._paths):
-            self._label.clear()
-            self._label.setText(self.empty_caption())
+            self._view.clear_image(self.empty_caption())
             self.set_caption("")
             return
         path = self._paths[index]
         pixmap = load_image_pixmap(path)
-        rect = self.chrome_rect().adjusted(48, 64, -48, -72)
-        max_w = max(100, rect.width())
-        max_h = max(100, rect.height())
         if pixmap is None or pixmap.isNull():
-            self._label.clear()
-            self._label.setText(f"Could not load image:\n{path}")
+            self._view.clear_image(f"Could not load image:\n{path}")
         else:
-            display = pixmap
-            if pixmap.width() > max_w or pixmap.height() > max_h:
-                display = pixmap.scaled(
-                    max_w,
-                    max_h,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            self._label.setPixmap(display)
+            self._view.set_pixmap(pixmap)
         self.set_caption(f"{path.name}  ({index + 1}/{len(self._paths)})")
 
 

@@ -3229,6 +3229,9 @@ impl IconsView {
                 }),
             )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                if !event.modifiers.control {
+                    return;
+                }
                 let dy = f32::from(event.delta.pixel_delta(px(24.)).y);
                 if dy < 0.0 {
                     this.lightbox_zoom = (this.lightbox_zoom * 1.15).min(LIGHTBOX_ZOOM_MAX);

@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
-from PySide6.QtCore import QDateTime, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
+from PySide6.QtCore import QDateTime, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -405,10 +405,13 @@ class PlaceScreenshotReviewDialog(QDialog):
         root = QHBoxLayout(self)
         root.setSpacing(16)
 
-        preview = QLabel(self)
+        preview = _ReviewPreviewLabel(self)
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview.setMinimumSize(420, 540)
         preview.setPixmap(_load_preview_pixmap(screenshot_path, 520))
+        preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        preview.setToolTip("Double-click to preview")
+        preview.double_clicked.connect(self._open_screenshot_lightbox)
         root.addWidget(preview, stretch=1)
 
         right = QVBoxLayout()
@@ -575,6 +578,12 @@ class PlaceScreenshotReviewDialog(QDialog):
         self._observed.setDateTime(QDateTime(when))
         self._place.setValue(place_value)
         self._score.setValue(score_value)
+
+    def _open_screenshot_lightbox(self) -> None:
+        """Open the reviewed screenshot in the shared lightbox."""
+        if not self._screenshot_path.is_file():
+            return
+        RasterPathLightboxDialog([self._screenshot_path], parent=self).exec()
 
     def _refresh_duplicate_warning(self, *_args: object) -> None:
         data = self._song_combo.currentData()
@@ -918,6 +927,20 @@ class SongDetailDialog(QDialog):
         self._tabs.setTabVisible(place_tab_index, has_places)
         if not has_places and self._tabs.currentWidget() is self._place_tab:
             self._tabs.setCurrentWidget(self._score_tab)
+
+
+class _ReviewPreviewLabel(QLabel):
+    """Fitted review screenshot that opens a lightbox on double-click."""
+
+    double_clicked = Signal()
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """Ask the review dialog to open the screenshot lightbox."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.double_clicked.emit()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
 
 def _clear_result_text(state: SourceClearState | None, *, with_score: bool = False) -> str:

@@ -76,6 +76,11 @@ pub(super) struct Lightbox {
     play: Cell<(Instant, f64)>,
     /// Where the picture was painted.
     place: Rc<Cell<Bounds<Pixels>>>,
+    zoom: f32,
+    pan_x: f32,
+    pan_y: f32,
+    drag: Option<(f32, f32, f32, f32, bool)>,
+    panned: bool,
     _tick: Task<()>,
     _subs: Vec<Subscription>,
 }
@@ -159,15 +164,38 @@ fn contain(bounds: Bounds<Pixels>, image: Size<DevicePixels>) -> Bounds<Pixels> 
     Bounds::new(bounds.origin + point(px(left), px(top)), fitted)
 }
 
+fn contain_zoomed(
+    bounds: Bounds<Pixels>,
+    image: Size<DevicePixels>,
+    zoom: f32,
+    pan_x: f32,
+    pan_y: f32,
+) -> Bounds<Pixels> {
+    let fitted = contain(bounds, image);
+    let width = px_f32(fitted.size.width) * zoom;
+    let height = px_f32(fitted.size.height) * zoom;
+    let area_w = px_f32(bounds.size.width);
+    let area_h = px_f32(bounds.size.height);
+    let left = (area_w - width) / 2. + pan_x;
+    let top = (area_h - height) / 2. + pan_y;
+    Bounds::new(
+        bounds.origin + point(px(left), px(top)),
+        size(px(width), px(height)),
+    )
+}
+
 fn frame_canvas(
     image: Arc<RenderImage>,
     frame: usize,
     place: Rc<Cell<Bounds<Pixels>>>,
+    zoom: f32,
+    pan_x: f32,
+    pan_y: f32,
 ) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
-            let fitted = contain(bounds, image.size(frame));
+            let fitted = contain_zoomed(bounds, image.size(frame), zoom, pan_x, pan_y);
             place.set(fitted);
             let _ = window.paint_image(
                 fitted,
@@ -314,6 +342,11 @@ impl FitnessView {
             black,
             play: Cell::new((Instant::now(), 0.)),
             place: Rc::default(),
+            zoom: 1.0,
+            pan_x: 0.,
+            pan_y: 0.,
+            drag: None,
+            panned: false,
             _tick: tick,
             _subs: subs,
         });
@@ -368,8 +401,36 @@ impl FitnessView {
         if let Some(lightbox) = self.lightbox.as_mut() {
             let count = lightbox.entries.len() as isize;
             lightbox.index = (lightbox.index as isize + step).rem_euclid(count) as usize;
+            lightbox.zoom = 1.0;
+            lightbox.pan_x = 0.;
+            lightbox.pan_y = 0.;
+            lightbox.drag = None;
+            lightbox.panned = false;
             self.bind_entry(window, cx);
         }
+    }
+
+    fn zoom_lightbox(&mut self, factor: f32, anchor: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(lightbox) = self.lightbox.as_mut() else {
+            return;
+        };
+        let old = lightbox.zoom;
+        let next = (old * factor).clamp(1.0, 8.0);
+        if next == old {
+            return;
+        }
+        let place = lightbox.place.get();
+        if !place.is_empty() {
+            let scale = next / old;
+            let center_x = f32::from(place.center().x);
+            let center_y = f32::from(place.center().y);
+            let anchor_x = f32::from(anchor.x);
+            let anchor_y = f32::from(anchor.y);
+            lightbox.pan_x += anchor_x - (anchor_x - center_x) * scale - center_x;
+            lightbox.pan_y += anchor_y - (anchor_y - center_y) * scale - center_y;
+        }
+        lightbox.zoom = next;
+        cx.notify();
     }
 
     fn close_lightbox(&mut self, cx: &mut Context<Self>) {
@@ -884,9 +945,18 @@ impl FitnessView {
     ) -> impl IntoElement {
         let name = lightbox.entry().name.clone();
         let slot = preview_slot_size(&self.lightbox_slot, (640., 480.));
+        let zoom = lightbox.zoom;
+        let pan_x = lightbox.pan_x;
+        let pan_y = lightbox.pan_y;
         let key = avif_key(&name, true);
         // Asks for the frames when they are not decoded yet.
-        let still = self.exercise_preview_fitted(&name, true, slot, "fit-avif-lightbox", cx);
+        let still = self.exercise_preview_fitted(
+            &name,
+            true,
+            (slot.0 * zoom, slot.1 * zoom),
+            "fit-avif-lightbox",
+            cx,
+        );
         let image = self.animations.borrow().get(&key).cloned();
         let (overlay, moves) = playback(&lightbox.watch);
         let picture = match image {
@@ -905,14 +975,20 @@ impl FitnessView {
                 }
                 lightbox.play.set((now, position));
                 let frame = frame_at(&image, position);
-                frame_canvas(image, frame, lightbox.place.clone()).into_any_element()
+                frame_canvas(image, frame, lightbox.place.clone(), zoom, pan_x, pan_y)
+                    .into_any_element()
             }
             // The slot is not measured on the first draw: keep the picture in the middle.
-            None => h_flex()
+            None => div()
                 .size_full()
-                .items_center()
-                .justify_center()
-                .child(still)
+                .relative()
+                .child(
+                    div()
+                        .absolute()
+                        .left(px((slot.0 - slot.0 * zoom) / 2. + pan_x))
+                        .top(px((slot.1 - slot.1 * zoom) / 2. + pan_y))
+                        .child(still),
+                )
                 .into_any_element(),
         };
         let entity = cx.entity();
@@ -982,12 +1058,74 @@ impl FitnessView {
                 });
             })
             .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                if this.lightbox.as_ref().is_some_and(|it| it.panned) {
+                    if let Some(lightbox) = this.lightbox.as_mut() {
+                        lightbox.panned = false;
+                    }
+                    return;
+                }
                 let place = this.lightbox.as_ref().map(|it| it.place.get());
                 let is_beside = place
                     .is_some_and(|place| !place.is_empty() && !place.contains(&event.position()));
                 if event.click_count() == 2 || is_beside {
                     this.close_lightbox(cx);
                 }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, _| {
+                    if let Some(lightbox) = this.lightbox.as_mut() {
+                        lightbox.panned = false;
+                        lightbox.drag = Some((
+                            f32::from(event.position.x),
+                            f32::from(event.position.y),
+                            lightbox.pan_x,
+                            lightbox.pan_y,
+                            false,
+                        ));
+                    }
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                let Some(lightbox) = this.lightbox.as_mut() else {
+                    return;
+                };
+                let Some(drag) = lightbox.drag.as_mut() else {
+                    return;
+                };
+                let dx = f32::from(event.position.x) - drag.0;
+                let dy = f32::from(event.position.y) - drag.1;
+                if dx.abs() + dy.abs() >= 3. {
+                    drag.4 = true;
+                }
+                if lightbox.zoom > 1.0 && drag.4 {
+                    lightbox.pan_x = drag.2 + dx;
+                    lightbox.pan_y = drag.3 + dy;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if let Some(lightbox) = this.lightbox.as_mut() {
+                        if lightbox.drag.take().is_some_and(|drag| drag.4) {
+                            lightbox.panned = true;
+                            cx.notify();
+                        }
+                    }
+                }),
+            )
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                if !event.modifiers.control {
+                    return;
+                }
+                let dy = f32::from(event.delta.pixel_delta(px(24.)).y);
+                if dy == 0. {
+                    return;
+                }
+                let factor = if dy < 0. { 1.2 } else { 1. / 1.2 };
+                this.zoom_lightbox(factor, event.position, cx);
+                cx.stop_propagation();
             }))
             .child(picture)
             .children(veil);
@@ -1098,5 +1236,8 @@ mod tests {
         assert_eq!(px_f32(fitted.origin.x), 60.);
         assert_eq!(px_f32(fitted.size.width), 100.);
         assert_eq!(px_f32(fitted.size.height), 100.);
+        let zoomed = contain_zoomed(area, size(DevicePixels(50), DevicePixels(50)), 2., 0., 0.);
+        assert_eq!(px_f32(zoomed.size.width), 200.);
+        assert_eq!(px_f32(zoomed.origin.x), 10.);
     }
 }

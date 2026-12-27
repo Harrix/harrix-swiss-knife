@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QKeyEvent, QMouseEvent
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QKeyEvent, QMouseEvent, QPainter, QPaintEvent, QWheelEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QWidget
 
 from harrix_swiss_knife.apps.common.avif_manager import AvifLabelKey
@@ -26,6 +26,10 @@ _SPEED_MIN_PERCENT = 5
 _SPEED_MAX = _SPEED_MAX_PERCENT / 100.0
 _SPEED_MIN = _SPEED_MIN_PERCENT / 100.0
 _SPEED_SIDE_MARGIN = 20
+_ZOOM_STEP = 1.2
+_MIN_ZOOM = 1.0
+_MAX_ZOOM = 8.0
+_DRAG_THRESHOLD = 3.0
 
 
 class ExerciseAvifLightboxDialog(AppWindowLightboxDialog):
@@ -123,6 +127,7 @@ class ExerciseAvifLightboxDialog(AppWindowLightboxDialog):
         name = self._exercises[index]
         self.setWindowTitle(name)
         self.set_caption(f"{name}  ·  {index + 1} / {len(self._exercises)}")
+        self._label.reset_zoom()
         self._reload_current()
 
     def _apply_speed(self, speed: float) -> None:
@@ -289,18 +294,58 @@ class LightboxAvifLabel(QLabel):
 
     backdrop_clicked = Signal()
 
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Create the animation surface with fitted zoom."""
+        super().__init__(parent)
+        self._zoom = 1.0
+        self._offset = QPointF()
+        self._drag_start: QPointF | None = None
+        self._drag_origin = QPointF()
+        self._did_drag = False
+
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         """Close the lightbox on a left double-click."""
         if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_start = None
+            self._did_drag = False
             self.backdrop_clicked.emit()
             event.accept()
             return
         super().mouseDoubleClickEvent(event)
 
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """Pan the enlarged animation while dragging."""
+        if self._drag_start is not None:
+            delta = event.position() - self._drag_start
+            if abs(delta.x()) + abs(delta.y()) >= _DRAG_THRESHOLD:
+                self._did_drag = True
+            self._offset = self._drag_origin + delta
+            self.update()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """Start panning when pressing the displayed animation."""
+        if event.button() == Qt.MouseButton.LeftButton and self._pixmap_rect().contains(event.position().toPoint()):
+            self._drag_start = event.position()
+            self._drag_origin = QPointF(self._offset)
+            self._did_drag = False
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        """Close after a click outside the displayed pixmap."""
+        """Finish panning or close after a click outside the displayed pixmap."""
         if event.button() != Qt.MouseButton.LeftButton:
             super().mouseReleaseEvent(event)
+            return
+        was_dragging = self._drag_start is not None
+        did_drag = self._did_drag
+        self._drag_start = None
+        self._did_drag = False
+        if was_dragging or did_drag:
+            event.accept()
             return
         pixmap_rect = self._pixmap_rect()
         if pixmap_rect.isNull() or not pixmap_rect.contains(event.position().toPoint()):
@@ -309,16 +354,66 @@ class LightboxAvifLabel(QLabel):
             return
         super().mouseReleaseEvent(event)
 
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        """Draw the fitted animation, or a zoomed and panned copy."""
+        if self._zoom == 1.0 and self._offset.isNull():
+            super().paintEvent(event)
+            return
+        pixmap = self.pixmap()
+        if pixmap is None or pixmap.isNull():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, on=True)
+        target = QRectF(self._pixmap_rect())
+        painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()))
+
+    def reset_zoom(self) -> None:
+        """Return to the fitted size and clear pan."""
+        self._zoom = 1.0
+        self._offset = QPointF()
+        self._drag_start = None
+        self._did_drag = False
+        self.update()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
+        """Zoom around the pointer when Ctrl is held."""
+        if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            event.ignore()
+            return
+        delta = event.angleDelta().y()
+        if delta == 0:
+            event.ignore()
+            return
+        factor = _ZOOM_STEP if delta > 0 else 1.0 / _ZOOM_STEP
+        self._zoom_by(factor, event.position())
+        event.accept()
+
     def _pixmap_rect(self) -> QRect:
         pixmap = self.pixmap()
         if pixmap is None or pixmap.isNull():
             return QRect()
         dpr = pixmap.devicePixelRatio() or 1.0
-        width = max(1, int(pixmap.width() / dpr))
-        height = max(1, int(pixmap.height() / dpr))
-        x = (self.width() - width) // 2
-        y = (self.height() - height) // 2
-        return QRect(x, y, width, height)
+        width = max(1.0, pixmap.width() / dpr) * self._zoom
+        height = max(1.0, pixmap.height() / dpr) * self._zoom
+        center = QPointF(self.rect().center()) + self._offset
+        return QRect(
+            int(center.x() - width / 2),
+            int(center.y() - height / 2),
+            max(1, int(width)),
+            max(1, int(height)),
+        )
+
+    def _zoom_by(self, factor: float, anchor: QPointF) -> None:
+        old_zoom = self._zoom
+        new_zoom = max(_MIN_ZOOM, min(_MAX_ZOOM, old_zoom * factor))
+        if new_zoom == old_zoom:
+            return
+        center = QPointF(self.rect().center())
+        relative = anchor - center - self._offset
+        self._offset = anchor - center - relative * (new_zoom / old_zoom)
+        self._zoom = new_zoom
+        self.update()
 
 
 class _SpeedValueLabel(QLabel):

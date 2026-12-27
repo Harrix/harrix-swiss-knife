@@ -671,10 +671,13 @@ class PlaceScreenshotReviewDialog(QDialog):
         root = QHBoxLayout(self)
         root.setSpacing(16)
 
-        preview = QLabel(self)
+        preview = _ReviewPreviewLabel(self)
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview.setMinimumSize(420, 540)
         preview.setPixmap(_load_preview_pixmap(screenshot_path, 520))
+        preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        preview.setToolTip("Double-click to preview")
+        preview.double_clicked.connect(self._open_screenshot_lightbox)
         root.addWidget(preview, stretch=1)
 
         right = QVBoxLayout()
@@ -842,6 +845,12 @@ class PlaceScreenshotReviewDialog(QDialog):
         self._place.setValue(place_value)
         self._score.setValue(score_value)
 
+    def _open_screenshot_lightbox(self) -> None:
+        """Open the reviewed screenshot in the shared lightbox."""
+        if not self._screenshot_path.is_file():
+            return
+        RasterPathLightboxDialog([self._screenshot_path], parent=self).exec()
+
     def _refresh_duplicate_warning(self, *_args: object) -> None:
         data = self._song_combo.currentData()
         if not isinstance(data, tuple) or len(data) != _SONG_DATA_PARTS:
@@ -920,10 +929,13 @@ def __init__(
         root = QHBoxLayout(self)
         root.setSpacing(16)
 
-        preview = QLabel(self)
+        preview = _ReviewPreviewLabel(self)
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview.setMinimumSize(420, 540)
         preview.setPixmap(_load_preview_pixmap(screenshot_path, 520))
+        preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        preview.setToolTip("Double-click to preview")
+        preview.double_clicked.connect(self._open_screenshot_lightbox)
         root.addWidget(preview, stretch=1)
 
         right = QVBoxLayout()

@@ -517,7 +517,9 @@ type Choice = Entity<SelectState<SearchableVec<String>>>;
 struct ReviewView {
     db: BeatSaberDb,
     catalog: Catalog,
+    path: PathBuf,
     picture: Option<Raster>,
+    lightbox: Option<Entity<Lightbox>>,
     loading: bool,
     /// Why the picture was not recognized.
     problem: String,
@@ -629,6 +631,7 @@ pub fn review(
                     .map_or(0, |parsed| parsed.score.max(0))
                     .to_string(),
             );
+            let review_path = path.clone();
             cx.spawn(async move |this, cx| {
                 let picture = cx
                     .background_executor()
@@ -644,7 +647,9 @@ pub fn review(
             let mut view = ReviewView {
                 db,
                 catalog,
+                path: review_path,
                 picture: None,
+                lightbox: None,
                 loading: true,
                 problem,
                 warning: String::new(),
@@ -822,6 +827,7 @@ impl Render for ReviewView {
             )
             .into_any_element(),
         };
+        let can_preview = self.picture.is_some();
         let caution = |text: &str| {
             div()
                 .flex_shrink_0()
@@ -909,12 +915,29 @@ impl Render for ReviewView {
             .gap_4()
             .child(
                 div()
+                    .id("bs-review-picture")
                     .w(px(PREVIEW.0))
                     .flex_shrink_0()
                     .h_full()
                     .flex()
                     .items_center()
                     .justify_center()
+                    .when(can_preview, |el| {
+                        el.cursor_pointer()
+                            .tooltip(crate::tooltip::hover("Double-click to preview"))
+                            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                                if event.click_count() == 2 {
+                                    lightbox::open(
+                                        this,
+                                        |view| &mut view.lightbox,
+                                        vec![this.path.clone()],
+                                        0,
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            }))
+                    })
                     .child(picture),
             )
             .child(form);
@@ -924,7 +947,8 @@ impl Render for ReviewView {
             content,
             window,
             cx,
-        );
+        )
+        .children(self.lightbox.clone());
         crate::identity_menu::attach(window, cx, content)
     }
 }
