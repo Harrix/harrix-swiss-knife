@@ -160,7 +160,7 @@ impl Palette {
                 accent: hexa(0x3A_78_BC, 1.0),
                 selection: hexa(0xEA_F1_F8, 1.0),
                 hover: hexa(0xF3_F7_FB, 1.0),
-                success: hexa(0x2E_7D_32, 1.0),
+                success: hexa(0x2E7D32, 1.0),
                 danger: hexa(0xCC_58_4C, 1.0),
                 is_dark: dark,
             }

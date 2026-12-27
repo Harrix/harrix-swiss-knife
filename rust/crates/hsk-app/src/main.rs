@@ -203,12 +203,6 @@ pub(crate) fn show_or_open_window(cx: &mut App) {
                 });
                 let _ = hsk_win::activate_gpui_window(commands_window::WINDOW_TITLE);
             });
-            // The taskbar button of the first window appears before its icon is set and
-            // keeps the generic one until the icon is sent again.
-            cx.background_executor()
-                .timer(Duration::from_millis(600))
-                .await;
-            dialog_chrome::apply_taskbar_icon();
         }
         Err(err) => {
             eprintln!("failed to open Commands window: {err:#}");
@@ -911,6 +905,7 @@ fn run() -> Result<()> {
     std::mem::forget(_mutex);
 
     console::enable_utf8();
+    hsk_win::ensure_app_user_model_id();
     let project_root = find_project_root()?;
     crate::action_log::prune(&crate::action_log::output_dir(&project_root));
     let catalog = native_catalog::load(&project_root);

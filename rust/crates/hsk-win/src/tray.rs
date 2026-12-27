@@ -162,6 +162,7 @@ pub fn hide() {
 /// Prefer this `.ico` file for the tray icon.
 pub fn set_icon_file(path: Option<&Path>) {
     let next = path.map(Path::to_path_buf);
+    crate::app_icon::prepare_window_icons(next.as_deref());
     *ICON_FILE.lock() = next.clone();
     post(Cmd::IconPath(next));
 }

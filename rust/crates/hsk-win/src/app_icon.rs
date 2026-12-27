@@ -2,11 +2,14 @@
 //!
 //! Prefer `logo.svg` rasterized large, with straight (not premultiplied) alpha.
 //! A 16×32 premul bitmap is what the taskbar stretches into a gray, blurry mark.
+//! Icons are cached so a new HWND can take them during `HCBT_CREATEWND`, before
+//! the window is shown on the taskbar.
 
 use std::ffi::c_void;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use windows::core::{BOOL, PCWSTR};
+use parking_lot::Mutex;
+use windows::core::{w, BOOL, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, TRUE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateBitmap, CreateDIBSection, DeleteObject, GetDC, GetDeviceCaps, ReleaseDC, BITMAPINFO,
@@ -14,20 +17,32 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, EnumWindows, GetClassNameW, GetWindowThreadProcessId, LoadImageW,
-    SendMessageTimeoutW, SetClassLongPtrW, GCLP_HICON, GCLP_HICONSM, HICON, ICONINFO, ICON_BIG,
-    ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, SMTO_ABORTIFHUNG, WM_SETICON,
+    SendMessageTimeoutW, SendMessageW, SetClassLongPtrW, GCLP_HICON, GCLP_HICONSM, HICON, ICONINFO,
+    ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, SMTO_ABORTIFHUNG,
+    WM_SETICON,
 };
 
 use crate::svg_raster::svg_bytes_to_rgba_scaled;
 
+/// Same ID as Python `ensure_windows_app_user_model_id`.
+const APP_USER_MODEL_ID: PCWSTR = w!("Harrix.SwissKnife");
 /// Logo artwork already has margin in the viewBox; extra pad made the mark tiny.
 const SHELL_CONTENT_SCALE: f32 = 1.0;
 /// Physical sizes handed to `WM_SETICON`. Larger than the taskbar slot so Windows
 /// scales down (sharp) instead of stretching a 16×16 frame.
 const ICON_SMALL_PX: i32 = 64;
 const ICON_BIG_PX: i32 = 256;
+
+struct CachedIcons {
+    path: Option<PathBuf>,
+    big: isize,
+    small: isize,
+}
+
+static ICONS: Mutex<Option<CachedIcons>> = Mutex::new(None);
 
 fn wide(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
@@ -195,6 +210,98 @@ fn load_icon(path: Option<&Path>, size: i32) -> Option<HICON> {
     load_icon_file(path, size)
 }
 
+fn cached_handles() -> Option<(HICON, HICON)> {
+    let guard = ICONS.lock();
+    let cached = guard.as_ref()?;
+    Some((HICON(cached.big as *mut _), HICON(cached.small as *mut _)))
+}
+
+/// Rasterize and keep the shell icons so a new HWND can take them immediately.
+pub fn prepare_window_icons(ico_path: Option<&Path>) {
+    let path = ico_path.map(Path::to_path_buf);
+    {
+        let guard = ICONS.lock();
+        if guard.as_ref().is_some_and(|cached| cached.path == path) {
+            return;
+        }
+    }
+    let big_px = icon_px(ICON_BIG_PX);
+    let small_px = icon_px(ICON_SMALL_PX);
+    let (Some(big), Some(small)) = (load_icon(ico_path, big_px), load_icon(ico_path, small_px))
+    else {
+        return;
+    };
+    *ICONS.lock() = Some(CachedIcons {
+        path,
+        big: big.0 as isize,
+        small: small.0 as isize,
+    });
+}
+
+fn ensure_cached(ico_path: Option<&Path>) -> Option<(HICON, HICON)> {
+    if let Some(handles) = cached_handles() {
+        if ico_path.is_none() {
+            return Some(handles);
+        }
+        let same = ICONS
+            .lock()
+            .as_ref()
+            .is_some_and(|cached| cached.path.as_deref() == ico_path);
+        if same {
+            return Some(handles);
+        }
+    }
+    prepare_window_icons(ico_path);
+    cached_handles()
+}
+
+fn set_hwnd_icons(hwnd: HWND, big: HICON, small: HICON, timeout_ms: Option<u32>) {
+    unsafe {
+        SetClassLongPtrW(hwnd, GCLP_HICON, big.0 as isize);
+        SetClassLongPtrW(hwnd, GCLP_HICONSM, small.0 as isize);
+        for (kind, icon) in [(ICON_BIG, big), (ICON_SMALL, small)] {
+            if let Some(timeout_ms) = timeout_ms {
+                let _ = SendMessageTimeoutW(
+                    hwnd,
+                    WM_SETICON,
+                    WPARAM(kind as usize),
+                    LPARAM(icon.0 as isize),
+                    SMTO_ABORTIFHUNG,
+                    timeout_ms,
+                    None,
+                );
+            } else {
+                let _ = SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    Some(WPARAM(kind as usize)),
+                    Some(LPARAM(icon.0 as isize)),
+                );
+            }
+        }
+    }
+}
+
+/// Put the cached HSK icon on one GPUI HWND. No-op until [`prepare_window_icons`].
+///
+/// Call during window creation, before the HWND is shown, so the taskbar button
+/// never appears with the empty class icon.
+pub fn apply_icons_to_hwnd(hwnd: HWND) {
+    let Some((big, small)) = cached_handles() else {
+        return;
+    };
+    set_hwnd_icons(hwnd, big, small, None);
+}
+
+/// Tell the Windows taskbar this process is Harrix Swiss Knife.
+///
+/// Call before the first window is created.
+pub fn ensure_app_user_model_id() {
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID);
+    }
+}
+
 /// Set the process window-class icon and every open `Zed::Window` (GPUI) to `ico_path`.
 ///
 /// Shell icons are a 256px (and 64px) straight-alpha raster of `logo.svg`.
@@ -215,43 +322,16 @@ pub fn apply_to_windows(ico_path: Option<&Path>) -> usize {
         BOOL(1)
     }
 
-    let big_px = icon_px(ICON_BIG_PX);
-    let small_px = icon_px(ICON_SMALL_PX);
-    let (Some(big), Some(small)) = (load_icon(ico_path, big_px), load_icon(ico_path, small_px))
-    else {
+    let Some((big, small)) = ensure_cached(ico_path) else {
         crate::window_vis::apply_app_window_theme();
         return 0;
     };
     let mut windows: Vec<isize> = Vec::new();
-    for _ in 0..20 {
-        windows.clear();
-        unsafe {
-            let _ = EnumWindows(Some(cb), LPARAM(&mut windows as *mut _ as isize));
-        }
-        if !windows.is_empty() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut windows as *mut _ as isize));
     }
-    for (i, &h) in windows.iter().enumerate() {
-        let h = HWND(h as *mut _);
-        unsafe {
-            if i == 0 {
-                SetClassLongPtrW(h, GCLP_HICON, big.0 as isize);
-                SetClassLongPtrW(h, GCLP_HICONSM, small.0 as isize);
-            }
-            for (kind, icon) in [(ICON_BIG, big), (ICON_SMALL, small)] {
-                let _ = SendMessageTimeoutW(
-                    h,
-                    WM_SETICON,
-                    WPARAM(kind as usize),
-                    LPARAM(icon.0 as isize),
-                    SMTO_ABORTIFHUNG,
-                    500,
-                    None,
-                );
-            }
-        }
+    for &h in &windows {
+        set_hwnd_icons(HWND(h as *mut _), big, small, Some(500));
     }
     crate::window_vis::apply_app_window_theme();
     windows.len()

@@ -209,6 +209,9 @@ unsafe extern "system" fn on_window_event(code: i32, wparam: WPARAM, lparam: LPA
         let hwnd = HWND(wparam.0 as *mut _);
         if is_gpui_window(hwnd) {
             subclass_hwnd(hwnd);
+            // GPUI shows the HWND after CreateWindow returns. The taskbar reads
+            // the icon at show time, so set it here rather than in the open callback.
+            crate::app_icon::apply_icons_to_hwnd(hwnd);
         }
     }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }

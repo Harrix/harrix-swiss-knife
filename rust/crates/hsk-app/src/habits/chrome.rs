@@ -177,7 +177,7 @@ pub fn habit_lucide_color(name: &str) -> Hsla {
     let hex =
         match name {
             "circle-check" | "leaf" | "salad" | "sprout" | "wallet" | "volleyball"
-            | "shield-plus" => 0x2E_7D_32,
+            | "shield-plus" => 0x2E7D32,
             "person-standing" | "footprints" | "coffee" | "pencil" | "notebook-pen" | "palette"
             | "shopping-cart" | "dog" | "flame" | "activity" | "mouth" => 0xE6_51_00,
             "bike" | "droplet" | "library" | "book-open" | "book" | "eye" | "headphones"
@@ -242,7 +242,7 @@ pub fn habit_badge(
 /// Dashboard-style day circle: empty disk, not-done X, done check, or a number.
 pub fn day_circle(value: Option<i64>, size: f32, muted: bool, dark: bool) -> impl IntoElement {
     let accent: Hsla = rgb(0x3A_78_BC).into();
-    let success: Hsla = rgb(0x2E_7D_32).into();
+    let success: Hsla = rgb(0x2E7D32).into();
     let missed: Hsla = if dark {
         hexa(0xCC_58_4C, 0.72)
     } else {

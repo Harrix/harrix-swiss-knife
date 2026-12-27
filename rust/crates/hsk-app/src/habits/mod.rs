@@ -1491,7 +1491,7 @@ impl HabitsView {
                             "Monthly check-ins",
                             &format!("{month_done} Days"),
                             "Days with a completed check-in (value > 0) in the visible calendar month.",
-                            rgb(0x2E_7D_32).into(),
+                            rgb(0x2E7D32).into(),
                             p.tile_bg,
                             p.border,
                             p.text,

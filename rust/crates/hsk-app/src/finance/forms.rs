@@ -29,7 +29,7 @@ use crate::soft_calendar::{days_in_month, CivilDate};
 
 pub(crate) type Choice = Entity<SelectState<SearchableVec<String>>>;
 
-const GREEN: u32 = 0x2E_7D_32;
+const GREEN: u32 = 0x2E7D32;
 const RED: u32 = 0xC6_28_28;
 
 /// `Render` through the shared window identity menu.
