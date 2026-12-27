@@ -1,8 +1,9 @@
-//! Fixed-size dialog windows matching Python `QDialog` chrome.
+//! Dialog windows matching Python `QDialog` chrome.
 //!
 //! Python action dialogs and About have a caption with Close only: no
-//! minimize, no maximize, and no full-screen expand. GPUI drops
-//! `WS_THICKFRAME` and `WS_MAXIMIZEBOX` when `is_resizable` is false.
+//! minimize, no maximize, and no full-screen expand. They can still be
+//! resized from the frame. GPUI adds `WS_MAXIMIZEBOX` with `WS_THICKFRAME`
+//! when `is_resizable` is true, so the maximize box is cleared after show.
 
 use std::cell::RefCell;
 
@@ -24,7 +25,7 @@ thread_local! {
     static PENDING_CLIENT: RefCell<Option<(String, Size<Pixels>)>> = const { RefCell::new(None) };
 }
 
-/// Window options for a Python-style fixed modal dialog.
+/// Window options for a Python-style modal dialog with a resize frame.
 pub fn window_options(bounds: Bounds<Pixels>, title: impl Into<SharedString>) -> WindowOptions {
     make_modal(nonmodal_window_options(bounds, title))
 }
@@ -42,7 +43,7 @@ pub fn nonmodal_window_options(
     });
     let mut options = gpui_kit::component::TitleBar::window_options();
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
-    options.is_resizable = false;
+    options.is_resizable = true;
     options.is_minimizable = false;
     options.window_background = WindowBackgroundAppearance::MicaBackdrop;
     // `fit_height` may make the window lower than its first size.
@@ -71,6 +72,7 @@ pub fn apply_taskbar_chrome(window: &mut Window, title: &str) {
     window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
     apply_taskbar_icon();
     hsk_win::window_vis::bind_modal_dialog(title);
+    let _ = hsk_win::keep_dialog_resize_frame(title);
     fit_pending_client_size(window, title);
 }
 
@@ -97,12 +99,23 @@ pub fn fill(cx: &App) -> Background {
     )
 }
 
+/// State for [`fit_height`]: auto-fit until the user drags the frame.
+#[derive(Clone, Default)]
+struct FitHeightState {
+    content_h: Option<i32>,
+    fitted_h: Option<i32>,
+    applied: bool,
+    user_resized: bool,
+}
+
 /// Make the window exactly as tall as `content`, up to `max_height`, on the dialog fill.
 ///
 /// `content` is the root column with the title bar, the body, and the buttons. It must
 /// not set its own height: lists inside it (`flex_1` + `min_h_0` + scrolling) take the
 /// height of their rows and start to scroll at the limit. The window follows later
 /// changes too, for example when a status line appears.
+///
+/// After the user drags the frame, auto-fit stops and the column fills the window.
 ///
 /// Dialogs built around a text editor that fills the window do not need this.
 pub fn fit_height<E>(content: E, max_height: f32, window: &mut Window, cx: &mut App) -> E
@@ -112,37 +125,57 @@ where
     let limit = window.display(cx).map_or(max_height, |display| {
         max_height.min(f32::from(display.bounds().size.height) - SCREEN_MARGIN)
     });
-    let fitted = window.use_keyed_state("dialog-fit-height", cx, |_, _| None::<i32>);
-    content
-        .relative()
-        .w_full()
-        .bg(fill(cx))
-        .max_h(px(limit))
-        .on_prepaint(move |bounds, window, cx| {
-            let scale = window.scale_factor();
-            let want = (f32::from(bounds.size.height) * scale).ceil() as i32;
-            // React to the content only: if another program resizes the window, leave it.
-            let previous = *fitted.read(cx);
-            if previous == Some(want) {
+    let fitted = window.use_keyed_state("dialog-fit-height", cx, |_, _| FitHeightState::default());
+    let user_resized = fitted.read(cx).user_resized;
+    let mut content = content.relative().w_full().bg(fill(cx));
+    if user_resized {
+        content = content.h_full();
+    } else {
+        content = content.max_h(px(limit));
+    }
+    content.on_prepaint(move |bounds, window, cx| {
+        let scale = window.scale_factor();
+        let want = (f32::from(bounds.size.height) * scale).ceil() as i32;
+        let client_h = (f32::from(window.viewport_size().height) * scale).round() as i32;
+        let state = fitted.read(cx).clone();
+        if state.user_resized {
+            return;
+        }
+        if let Some(fitted_h) = state.fitted_h {
+            if (client_h - fitted_h).abs() <= 4 {
+                if !state.applied {
+                    fitted.update(cx, |fitted, _| fitted.applied = true);
+                }
+            } else if state.applied && client_h > fitted_h + 4 {
+                fitted.update(cx, |fitted, _| fitted.user_resized = true);
+                window.refresh();
                 return;
             }
-            let Ok(handle) = HasWindowHandle::window_handle(window) else {
-                return;
-            };
-            let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-                return;
-            };
-            let hwnd = handle.hwnd.get();
-            // Only the first fit keeps the dialog centered; later the caption stays put.
-            let first = previous.is_none();
-            fitted.update(cx, |fitted, _| *fitted = Some(want));
-            // Windows reports the new size back to GPUI at once, so leave this frame first.
-            cx.foreground_executor()
-                .spawn(async move {
-                    hsk_win::window_vis::set_client_height(hwnd, want, first);
-                })
-                .detach();
-        })
+        }
+        // React to the content only: if another program resizes the window, leave it.
+        if state.content_h == Some(want) {
+            return;
+        }
+        let Ok(handle) = HasWindowHandle::window_handle(window) else {
+            return;
+        };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+            return;
+        };
+        let hwnd = handle.hwnd.get();
+        // Only the first fit keeps the dialog centered; later the caption stays put.
+        let first = state.content_h.is_none();
+        fitted.update(cx, |fitted, _| {
+            fitted.content_h = Some(want);
+            fitted.fitted_h = Some(want);
+        });
+        // Windows reports the new size back to GPUI at once, so leave this frame first.
+        cx.foreground_executor()
+            .spawn(async move {
+                hsk_win::window_vis::set_client_height(hwnd, want, first);
+            })
+            .detach();
+    })
 }
 
 /// Close the window with Esc, as Qt dialogs do. Keep the subscription on the view.

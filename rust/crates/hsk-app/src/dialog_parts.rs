@@ -724,7 +724,7 @@ pub(crate) fn dialog_shell(
             window,
             cx,
         ))
-        .child(body);
+        .child(v_flex().flex_1().min_h_0().w_full().child(body));
     crate::dialog_chrome::fit_height(content, max_height, window, cx)
 }
 

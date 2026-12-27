@@ -39,7 +39,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER,
     SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
     WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_WINDOWEDGE, WS_POPUP, WS_THICKFRAME,
+    WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_THICKFRAME,
 };
 
 /// Main window that was blocked last by a dialog or a request toast.
@@ -261,6 +261,38 @@ pub fn fit_gpui_client_size(title: &str, client_w: i32, client_h: i32) -> bool {
         )
         .is_ok()
     }
+}
+
+/// Keep a Close-only dialog resizable without a maximize box.
+///
+/// GPUI adds `WS_MAXIMIZEBOX` together with `WS_THICKFRAME`. Dialog chrome hides
+/// caption buttons, but the maximize style still lets a double-click fill the
+/// screen. Python `QDialog`s resize and stay unmaximized. App windows that still
+/// have a minimize box are left unchanged.
+pub fn keep_dialog_resize_frame(title: &str) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        if style & WS_MINIMIZEBOX.0 != 0 {
+            return true;
+        }
+        let new_style = (style | WS_THICKFRAME.0) & !WS_MAXIMIZEBOX.0;
+        if new_style != style {
+            SetWindowLongW(hwnd, GWL_STYLE, new_style as i32);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+    true
 }
 
 /// Set the client height of `hwnd` in physical pixels, keeping its width.
