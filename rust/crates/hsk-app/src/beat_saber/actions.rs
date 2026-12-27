@@ -847,13 +847,54 @@ impl BeatSaberView {
     ) {
         self.busy = true;
         cx.spawn(async move |this, cx| {
+            let total = staged.len();
+            // One progress toast covers the whole batch, so it does not blink between screenshots.
+            let batch = (total > 1).then(|| {
+                cx.update(|cx| {
+                    crate::toast::begin_progress(cx, "Recognizing Beat Saber places…", total as u32)
+                })
+            });
             for (index, item) in staged.iter().enumerate() {
-                let row = Self::import_place(&this, item, (index, staged.len()), cx).await;
+                if batch
+                    .as_ref()
+                    .is_some_and(|(cancel, _)| cancel.is_cancelled())
+                {
+                    rows.push(result_row("Cancelled", None, item));
+                    break;
+                }
+                if let Some((_, toast)) = batch {
+                    cx.update(|cx| {
+                        let label = format!("Recognizing Beat Saber places… {}/{total}", index + 1);
+                        crate::toast::set_message(cx, toast, &label);
+                        crate::toast::set_progress(
+                            cx,
+                            toast,
+                            index as u32,
+                            total as u32,
+                            &item.name(),
+                        );
+                    });
+                }
+                let row = Self::import_place(&this, item, batch.clone(), cx).await;
                 let stop = row.status == "Cancelled";
+                if let Some((_, toast)) = batch {
+                    cx.update(|cx| {
+                        crate::toast::set_progress(
+                            cx,
+                            toast,
+                            (index + 1) as u32,
+                            total as u32,
+                            &item.name(),
+                        );
+                    });
+                }
                 rows.push(row);
                 if stop {
                     break;
                 }
+            }
+            if let Some((_, toast)) = batch {
+                cx.update(|cx| crate::toast::close(cx, toast));
             }
             // The rest was not processed. These are copies: the originals stay in place.
             remove_files(&staged);
@@ -870,7 +911,7 @@ impl BeatSaberView {
     async fn import_place(
         this: &WeakEntity<Self>,
         item: &Staged,
-        (index, total): (usize, usize),
+        batch: Option<(Token, crate::toast::ToastId)>,
         cx: &mut AsyncApp,
     ) -> ResultRow {
         let cancelled = |parsed: Option<&ParsedPlace>| result_row("Cancelled", parsed, item);
@@ -879,15 +920,13 @@ impl BeatSaberView {
         }) else {
             return cancelled(None);
         };
-        let (cancel, toast) = cx.update(|cx| {
-            if total == 1 {
-                return crate::toast::begin_http(cx, "Recognizing Beat Saber place…");
-            }
-            let label = format!("Recognizing Beat Saber places… {}/{total}", index + 1);
-            let (cancel, toast) = crate::toast::begin_progress(cx, &label, total as u32);
-            crate::toast::set_progress(cx, toast, index as u32, total as u32, &item.name());
-            (cancel, toast)
-        });
+        let (cancel, toast, own_toast) = if let Some((cancel, toast)) = batch {
+            (cancel, toast, false)
+        } else {
+            let (cancel, toast) =
+                cx.update(|cx| crate::toast::begin_http(cx, "Recognizing Beat Saber place…"));
+            (cancel, toast, true)
+        };
         let recognized = cx
             .background_executor()
             .spawn({
@@ -901,8 +940,11 @@ impl BeatSaberView {
                 }
             })
             .await;
-        // The toast blocks the tracker, so it goes away before a question appears.
-        cx.update(|cx| crate::toast::close(cx, toast));
+        // A single-shot toast blocks the tracker, so it goes away before a question appears.
+        // The batch progress toast stays open and is only hidden while a dialog is up.
+        if own_toast {
+            cx.update(|cx| crate::toast::close(cx, toast));
+        }
         let (parsed, problem) = match recognized {
             Ok(place) => (Some(place), String::new()),
             Err(err) => (None, err),
@@ -925,9 +967,16 @@ impl BeatSaberView {
                     .is_some()
         });
         let place = if doubtful {
+            if !own_toast {
+                cx.update(|cx| crate::toast::hide(cx, toast));
+            }
             let rx = cx
                 .update(|cx| dialogs::review(cx, dark, db.clone(), item, parsed.clone(), problem));
-            match answer(cx, rx).await {
+            let decision = answer(cx, rx).await;
+            if !own_toast && decision.is_some() {
+                cx.update(|cx| crate::toast::reveal(cx, toast));
+            }
+            match decision {
                 Some(Decision::Save(place)) => place,
                 Some(Decision::Skip) => {
                     let _ = std::fs::remove_file(&item.path);
@@ -969,7 +1018,13 @@ impl BeatSaberView {
                 row
             }
             Err(err) => {
+                if !own_toast {
+                    cx.update(|cx| crate::toast::hide(cx, toast));
+                }
                 cx.update(|cx| open_message(cx, dark, "Beat Saber places", &err));
+                if !own_toast {
+                    cx.update(|cx| crate::toast::reveal(cx, toast));
+                }
                 cancelled(Some(&place))
             }
         }

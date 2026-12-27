@@ -220,6 +220,24 @@ pub fn close(cx: &mut App, id: ToastId) {
     dismiss(cx, id, None);
 }
 
+/// Hide a toast window without closing it, so the same toast can return later.
+pub fn hide(cx: &mut App, id: ToastId) {
+    if view_for(cx, id).is_none() {
+        return;
+    }
+    let _ = hsk_win::hide_gpui_window(&toast_title(id));
+}
+
+/// Show a toast that was hidden with [`hide`].
+pub fn reveal(cx: &mut App, id: ToastId) {
+    if view_for(cx, id).is_none() {
+        return;
+    }
+    let title = toast_title(id);
+    let _ = hsk_win::show_gpui_window(&title);
+    restack(cx);
+}
+
 fn open_toast(
     cx: &mut App,
     message: &str,
