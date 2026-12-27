@@ -71,6 +71,22 @@ fn normalize_russian_lemma_input(word: &str) -> String {
     cleaned
 }
 
+/// Lemmas from a column of words. Blank lines are skipped; repeats keep the first casing.
+pub fn split_lemmas(text: &str) -> Vec<String> {
+    let mut lemmas = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for line in text.lines() {
+        let word = line.trim();
+        if word.is_empty() {
+            continue;
+        }
+        if seen.insert(word.to_lowercase()) {
+            lemmas.push(word.to_string());
+        }
+    }
+    lemmas
+}
+
 /// Unique word forms from an AI response, first-seen order.
 pub fn parse_russian_word_forms(text: &str, lemma: &str) -> Vec<String> {
     let mut forms = Vec::new();
@@ -248,5 +264,14 @@ mod tests {
             parse_russian_word_forms("Forms:\nPhotoshop\n", "Photoshop"),
             vec!["Photoshop"]
         );
+    }
+
+    #[test]
+    fn split_lemmas_keeps_a_column_and_drops_repeats() {
+        assert_eq!(
+            split_lemmas("ибупрофен\n\nбольновато\nИбупрофен\n"),
+            vec!["ибупрофен", "больновато"]
+        );
+        assert!(split_lemmas("  \n").is_empty());
     }
 }

@@ -4,7 +4,6 @@ use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::component::{Icon, Sizable as _};
 
 use crate::identity_menu::{div, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -466,7 +465,6 @@ fn save_markdown(
 /// Buttons and fields of a text window. The defaults are a plain editor with Cancel and OK.
 struct PromptOptions {
     label: String,
-    notice: Option<ReviewNotice>,
     read_only: bool,
     /// Text aligned by spaces needs a font with equal widths.
     mono: bool,
@@ -483,7 +481,6 @@ impl Default for PromptOptions {
     fn default() -> Self {
         Self {
             label: String::new(),
-            notice: None,
             read_only: false,
             mono: false,
             cancel: true,
@@ -562,39 +559,6 @@ impl PromptView {
                         el.child(div().flex_shrink_0().text_sm().child(options.label.clone()))
                     })
                     .child(editor)
-                    .when_some(options.notice.as_ref(), |el, notice| {
-                        let button = notice.replacement.clone().map(|(label, text)| {
-                            Button::new("review-replace")
-                                .icon(LucideIcon::SpellCheck)
-                                .label(label)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.body.update(cx, |input, cx| {
-                                        input.set_value(text.clone(), window, cx);
-                                    });
-                                    this.options.notice = None;
-                                    cx.notify();
-                                }))
-                        });
-                        el.child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    Icon::new(LucideIcon::TriangleAlert)
-                                        .with_size(px(16.))
-                                        .text_color(rgb(0xE6_8A_00)),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_sm()
-                                        .child(notice.text.clone()),
-                                )
-                                .children(button),
-                        )
-                    })
                     .child(
                         h_flex()
                             .flex_shrink_0()
@@ -721,13 +685,6 @@ impl LinePromptView {
     }
 }
 
-/// Warning below the text of a review window.
-pub struct ReviewNotice {
-    pub text: String,
-    /// Button label and the text it puts into the editor.
-    pub replacement: Option<(String, String)>,
-}
-
 fn apply_prompt_theme(dark: bool, cx: &mut App) {
     Theme::change(
         if dark {
@@ -832,27 +789,6 @@ fn open_line(
         },
     );
     wait_for_prompt(cx, rx, then);
-}
-
-/// Review generated forms, then run `then` with the edited value.
-///
-/// `notice` is a warning under the text, optionally with a ready replacement.
-pub fn prompt_review(
-    cx: &mut App,
-    dark: bool,
-    title: &str,
-    label: &str,
-    initial: &str,
-    notice: Option<ReviewNotice>,
-    then: impl FnOnce(&mut App, String) + 'static,
-) {
-    let options = PromptOptions {
-        label: label.to_string(),
-        notice,
-        copy: Some("Copy"),
-        ..Default::default()
-    };
-    open_prompt(cx, dark, title, initial, options, then);
 }
 
 /// Ask for multiline text, then run `then` with the submitted value.

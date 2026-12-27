@@ -3,6 +3,7 @@
 mod dicts;
 pub(crate) mod pending;
 mod word_forms;
+mod word_forms_dialog;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
@@ -139,112 +140,7 @@ fn start_clipboard_fix(cx: &mut App, root: PathBuf, dark: bool) {
 }
 
 fn start_word_forms(cx: &mut App, root: PathBuf, dark: bool) {
-    crate::text_result::prompt_line(
-        cx,
-        dark,
-        "Word forms",
-        "Enter a word (lemma). Russian and English are supported:",
-        "",
-        move |cx, entered| {
-            // Keep the typed case: ALL CAPS may be an abbreviation.
-            let word = entered.trim().to_string();
-            if word.is_empty() {
-                show_now(cx, dark, "Word forms", "❌ Word is empty.");
-                return;
-            }
-            let (cancel, toast) = crate::toast::begin_http(cx, "Word forms…");
-            cx.spawn(async move |cx| {
-            let root_job = root.clone();
-            let lemma = word.clone();
-            let job_cancel = cancel.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    crate::job_cancel::install(&job_cancel);
-                    let result = {
-                        let prompt = crate::ai::build_prompt(
-                            &root_job,
-                            "russian_word_forms",
-                            &[("WORD", lemma.as_str())],
-                        )
-                        .map_err(|err| err.to_string())?;
-                        crate::ai::ask(&root_job, &prompt, &[], None).map_err(|err| format!("{err:#}"))
-                    };
-                    crate::job_cancel::clear();
-                    result
-                })
-                .await;
-            let _ = cx.update(|cx| {
-            if crate::toast::finish_http(cx, toast, &cancel) {
-                return;
-            }
-            match result {
-                Ok(response) => {
-                    let reply = word_forms::parse_word_forms_reply(&response, &word);
-                    let forms = &reply.forms;
-                    if forms.is_empty() {
-                        show_now(
-                            cx,
-                            dark,
-                            "Add word forms with AI…",
-                            "❌ No word forms in the AI response.",
-                        );
-                        return;
-                    }
-                    let forms_text = forms.join("\n");
-                    cx.write_to_clipboard(ClipboardItem::new_string(forms_text.clone()));
-                    crate::text_result::prompt_review(
-                        cx,
-                        dark,
-                        "Word forms",
-                        "Review the forms (one per line), then click OK to add them to the HSK spellcheck dictionary and sync Notepad++ / VS Code-family cSpell dictionaries when those apps are installed.",
-                        &forms_text,
-                        unknown_word_notice(&word, &reply),
-                        move |cx, edited| {
-                            // Only what is left in the editor: the typed word may be a rejected typo.
-                            let final_forms = word_forms::parse_russian_word_forms(&edited, "");
-                            if final_forms.is_empty() {
-                                show_now(cx, dark, "Word forms", "❌ No word forms to add.");
-                                return;
-                            }
-                            let report = dicts::add_forms_and_sync(&root, &final_forms[0], &final_forms);
-                            show_now(cx, dark, "Add word forms with AI…", &report);
-                        },
-                    );
-                }
-                Err(err) => show_now(
-                    cx,
-                    dark,
-                    "Add word forms with AI…",
-                    &format!("❌ {err}"),
-                ),
-            }
-            });
-        })
-        .detach();
-        },
-    );
-}
-
-/// Note under the forms of a word the AI does not know.
-fn unknown_word_notice(
-    word: &str,
-    reply: &word_forms::WordFormsReply,
-) -> Option<crate::text_result::ReviewNotice> {
-    if !reply.unknown {
-        return None;
-    }
-    let text = format!("According to the AI, there is no such word: “{word}”.");
-    Some(match reply.suggestion.first() {
-        Some(correct) => crate::text_result::ReviewNotice {
-            text: format!("{text} Did you mean “{correct}”?"),
-            replacement: Some((format!("Use “{correct}”"), reply.suggestion.join("\n"))),
-        },
-        None => crate::text_result::ReviewNotice {
-            text: format!("{text} It could not suggest a correction."),
-            replacement: None,
-        },
-    })
+    word_forms_dialog::open(cx, root, dark);
 }
 
 fn start_speech(cx: &mut App, root: PathBuf, dark: bool) {
