@@ -93,6 +93,18 @@ impl WordFormsView {
                     })),
             );
         }
+        if self.added {
+            footer = footer.child(
+                Button::new("word-forms-add-new")
+                    .primary()
+                    .icon(LucideIcon::Plus)
+                    .label("Add new")
+                    .disabled(self.busy)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.start_new(window, cx);
+                    })),
+            );
+        }
 
         let notices = self.notices();
         let content = v_flex()
@@ -288,6 +300,22 @@ impl WordFormsView {
         self.report = super::dicts::add_forms_and_sync(&self.root, &final_forms[0], &final_forms);
         self.added = true;
         self.status.clear();
+        cx.notify();
+    }
+
+    fn start_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.words.update(cx, |input, cx| {
+            input.set_value("", window, cx);
+        });
+        self.results.update(cx, |input, cx| {
+            input.set_value("", window, cx);
+        });
+        self.show_results = false;
+        self.generated.clear();
+        self.status.clear();
+        self.report.clear();
+        self.added = false;
+        self.words.read(cx).focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
