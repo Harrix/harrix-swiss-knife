@@ -148,6 +148,7 @@ pub struct GitCommitView {
     heatmap_scroll: ScrollHandle,
     charts_scroll: ScrollHandle,
     year_scrolls: Vec<ScrollHandle>,
+    _keys: Subscription,
 }
 
 impl GitCommitView {
@@ -216,6 +217,15 @@ impl GitCommitView {
             heatmap_scroll: ScrollHandle::new(),
             charts_scroll: ScrollHandle::new(),
             year_scrolls: Vec::new(),
+            _keys: {
+                let handle = window.window_handle();
+                cx.observe_keystrokes(move |this, event, window, cx| {
+                    if window.window_handle() != handle {
+                        return;
+                    }
+                    this.handle_nav_keystroke(&event.keystroke, window, cx);
+                })
+            },
         };
         view.start_scan(cx);
         view.start_refresh_timer(cx);
@@ -2504,6 +2514,95 @@ impl Render for GitCommitView {
 }
 
 impl GitCommitView {
+    fn handle_nav_keystroke(
+        &mut self,
+        keystroke: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != Page::Commit {
+            return;
+        }
+        let key = keystroke.key.as_str();
+        let mods = &keystroke.modifiers;
+        let subject_focused = crate::keyboard_nav::input_focused(&self.subject, window, cx);
+        if key == "tab" && !mods.control && !mods.alt {
+            if subject_focused {
+                window.blur(cx);
+            } else {
+                self.subject.update(cx, |input, cx| input.focus(window, cx));
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if subject_focused || mods.modified() {
+            return;
+        }
+        match key {
+            "up" | "down" => {
+                let delta = if key == "up" { -1 } else { 1 };
+                if self.focused_file.is_some()
+                    && self.current().is_some_and(|row| !row.files.is_empty())
+                {
+                    let len = self.current().map(|row| row.files.len()).unwrap_or(0);
+                    if let Some(next) =
+                        crate::keyboard_nav::list_step(self.focused_file, delta, len)
+                    {
+                        self.focused_file = Some(next);
+                        self.load_diff(cx);
+                        crate::keyboard_nav::reveal_row(&self.files_scroll, next, 32.);
+                        cx.notify();
+                    }
+                } else {
+                    let paths: Vec<PathBuf> =
+                        self.statuses.iter().map(|row| row.path.clone()).collect();
+                    let current = self
+                        .selected
+                        .as_ref()
+                        .and_then(|path| paths.iter().position(|item| item == path));
+                    if let Some(next) = crate::keyboard_nav::list_step(current, delta, paths.len())
+                    {
+                        self.select_repo(paths[next].clone(), cx);
+                        crate::keyboard_nav::reveal_row(&self.repos_scroll, next, 36.);
+                    }
+                }
+                cx.stop_propagation();
+            }
+            "left" => {
+                self.focused_file = None;
+                cx.notify();
+                cx.stop_propagation();
+            }
+            "right" => {
+                if self.focused_file.is_none() {
+                    let len = self.current().map(|row| row.files.len()).unwrap_or(0);
+                    if len > 0 {
+                        self.focused_file = Some(0);
+                        self.load_diff(cx);
+                        cx.notify();
+                    }
+                }
+                cx.stop_propagation();
+            }
+            "enter" | "space" => {
+                if let (Some(index), Some(row)) = (self.focused_file, self.current()) {
+                    if let Some(file) = row.files.get(index) {
+                        let path = file.path.clone();
+                        if !self.checked.insert(path.clone()) {
+                            self.checked.remove(&path);
+                        }
+                        self.rebuild_suggestions(cx);
+                        cx.notify();
+                    }
+                } else if let Some(path) = self.selected.clone() {
+                    self.select_repo(path, cx);
+                }
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
+    }
+
     fn render_identity_content(
         &mut self,
         window: &mut Window,

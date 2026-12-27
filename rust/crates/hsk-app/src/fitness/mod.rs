@@ -417,6 +417,8 @@ impl FitnessView {
                 "Space",
                 "Start or pause the timer in the exercise lightbox",
             ),
+            ("Exercises", "↑ ↓", "Move among catalog rows"),
+            ("Exercises", "Enter", "Edit the selected catalog row"),
         ])
     }
 
@@ -450,6 +452,23 @@ impl FitnessView {
             "c" if ctrl && !typing => self.copy_selection(cx),
             "delete" if !typing && !mods.modified() && self.page == Page::Workouts => {
                 self.remove_selected_items(cx);
+            }
+            "up" | "down" | "enter"
+                if !mods.modified()
+                    && self.page == Page::Exercises
+                    && (!typing
+                        || crate::keyboard_nav::input_focused(
+                            &self.exercise_filter,
+                            window,
+                            cx,
+                        )) =>
+            {
+                match key {
+                    "up" => self.move_catalog_selection(-1, cx),
+                    "down" => self.move_catalog_selection(1, cx),
+                    "enter" => self.open_catalog_selection(cx),
+                    _ => {}
+                }
             }
             _ => {}
         }

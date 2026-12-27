@@ -331,7 +331,10 @@ impl HabitsView {
                 cx,
                 window,
                 "Habits tracker",
-                crate::app_menu::tracker_shortcuts(&[]),
+                crate::app_menu::tracker_shortcuts(&[
+                    ("Habits", "↑ ↓", "Move among habits"),
+                    ("Habits", "Enter", "Keep the current habit selected"),
+                ]),
                 |this: &Self| this.dark,
             ),
             _keys: {
@@ -347,6 +350,21 @@ impl HabitsView {
                             return;
                         }
                         this.copy_selected_habit(cx);
+                    }
+                    if this.any_form_input_focused(window, cx) || mods.modified() {
+                        return;
+                    }
+                    if matches!(this.page, Page::Dashboard | Page::Habits) {
+                        match key {
+                            "up" => this.move_habit_selection(-1, cx),
+                            "down" => this.move_habit_selection(1, cx),
+                            "enter" => {
+                                if this.selected.is_none() {
+                                    this.move_habit_selection(1, cx);
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                 })
             },
@@ -585,6 +603,26 @@ impl HabitsView {
         self.selected = Some(id);
         self.refresh_data();
         cx.notify();
+    }
+
+    fn visible_habit_ids(&self) -> Vec<i64> {
+        self.habits
+            .iter()
+            .chain(self.archived.iter().filter(|_| self.show_archived))
+            .map(|habit| habit.id)
+            .collect()
+    }
+
+    fn move_habit_selection(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let ids = self.visible_habit_ids();
+        let current = self
+            .selected
+            .and_then(|id| ids.iter().position(|item| *item == id));
+        let Some(next) = crate::keyboard_nav::list_step(current, delta, ids.len()) else {
+            return;
+        };
+        self.select_habit(ids[next], cx);
+        crate::keyboard_nav::reveal_row(&self.dashboard_scroll, next, 64.);
     }
 
     fn habit_is_bool(&self, habit_id: i64) -> bool {
@@ -3548,7 +3586,10 @@ impl HabitsView {
                         menu,
                         "Habit tracker",
                         "Track habits and daily progress.",
-                        crate::app_menu::tracker_shortcuts(&[]),
+                        crate::app_menu::tracker_shortcuts(&[
+                            ("Habits", "↑ ↓", "Move among habits"),
+                            ("Habits", "Enter", "Keep the current habit selected"),
+                        ]),
                         root.clone(),
                         dark,
                     )

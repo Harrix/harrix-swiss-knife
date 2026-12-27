@@ -208,6 +208,8 @@ struct Palette {
     success_bg: Hsla,
     danger_bg: Hsla,
     danger: Hsla,
+    accent: Hsla,
+    selection: Hsla,
 }
 
 impl Palette {
@@ -223,6 +225,8 @@ impl Palette {
                 success_bg: hexa(0x1F_3D_24, 0.9),
                 danger_bg: hexa(0x3D_1F_1F, 0.9),
                 danger: hexa(0xF1_8B_8B, 1.0),
+                accent: hexa(0x8F_BB_E0, 1.0),
+                selection: hexa(0x3A_78_BC, 0.35),
             }
         } else {
             Self {
@@ -235,6 +239,8 @@ impl Palette {
                 success_bg: hexa(0xE7_F6_EA, 1.0),
                 danger_bg: hexa(0xFB_E8_E6, 1.0),
                 danger: hexa(0xC4_2B_1C, 1.0),
+                accent: hexa(0x3A_78_BC, 1.0),
+                selection: hexa(0xEA_F1_F8, 1.0),
             }
         }
     }
@@ -249,6 +255,9 @@ pub struct MaintenanceView {
     busy: bool,
     progress: String,
     list_scroll: ScrollHandle,
+    selected: usize,
+    list_focus: FocusHandle,
+    _keys: Subscription,
 }
 
 impl MaintenanceView {
@@ -283,6 +292,10 @@ impl MaintenanceView {
             }
         })
         .detach();
+        let list_focus = cx.focus_handle();
+        cx.on_next_frame(window, |this, window, cx| {
+            this.list_focus.focus(window, cx);
+        });
         Self {
             caption_icon,
             project_root,
@@ -292,6 +305,17 @@ impl MaintenanceView {
             busy: false,
             progress: String::new(),
             list_scroll: ScrollHandle::new(),
+            selected: 0,
+            list_focus,
+            _keys: {
+                let handle = window.window_handle();
+                cx.observe_keystrokes(move |this, event, window, cx| {
+                    if window.window_handle() != handle {
+                        return;
+                    }
+                    this.handle_nav_keystroke(&event.keystroke, cx);
+                })
+            },
         }
     }
 
@@ -306,6 +330,38 @@ impl MaintenanceView {
 
     fn listed(&self, step: &Step) -> bool {
         step.class_name != UPDATE_HSK || self.show_update_hsk
+    }
+
+    fn visible_steps(&self) -> Vec<&'static Step> {
+        STEPS.iter().filter(|step| self.listed(step)).collect()
+    }
+
+    fn handle_nav_keystroke(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) {
+        let key = keystroke.key.as_str();
+        if keystroke.modifiers.modified() {
+            return;
+        }
+        let steps = self.visible_steps();
+        match key {
+            "up" | "down" => {
+                let delta = if key == "up" { -1 } else { 1 };
+                if let Some(next) =
+                    crate::keyboard_nav::list_step(Some(self.selected), delta, steps.len())
+                {
+                    self.selected = next;
+                    crate::keyboard_nav::reveal_row(&self.list_scroll, next, 88.);
+                    cx.notify();
+                }
+                cx.stop_propagation();
+            }
+            "enter" | "space" => {
+                if let Some(step) = steps.get(self.selected) {
+                    self.run_one(step.class_name, cx);
+                }
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
     }
 
     fn visible_count(&self) -> usize {
@@ -457,7 +513,12 @@ impl MaintenanceView {
         let (description, success, danger) = row_status(&self.project_root, step, &stamp);
         let done = self.session_done.contains(step.class_name);
         let class_name = step.class_name;
+        let selected = self
+            .visible_steps()
+            .get(self.selected)
+            .is_some_and(|item| item.class_name == class_name);
         h_flex()
+            .id(SharedString::from(format!("mc-card-{class_name}")))
             .w_full()
             .gap_3()
             .items_center()
@@ -465,14 +526,31 @@ impl MaintenanceView {
             .py_3()
             .rounded_md()
             .border_1()
-            .border_color(p.border)
-            .bg(if danger {
+            .border_color(if selected { p.accent } else { p.border })
+            .bg(if selected {
+                p.selection
+            } else if danger {
                 p.danger_bg
             } else if success {
                 p.success_bg
             } else {
                 p.tile_bg
             })
+            .cursor_pointer()
+            .on_click(cx.listener({
+                let class_name = class_name;
+                move |this, _, window, cx| {
+                    if let Some(index) = this
+                        .visible_steps()
+                        .iter()
+                        .position(|step| step.class_name == class_name)
+                    {
+                        this.selected = index;
+                        this.list_focus.focus(window, cx);
+                        cx.notify();
+                    }
+                }
+            }))
             .child(
                 Icon::new(step.icon)
                     .size(px(20.))
@@ -591,6 +669,7 @@ impl MaintenanceView {
             .unwrap_or("Update Harrix Swiss Knife from GitHub…");
         v_flex()
             .size_full()
+            .track_focus(&self.list_focus)
             .bg(crate::caption_chrome::window_fill(self.dark, p.window_bg))
             .child(self.render_titlebar(window, cx))
             .child(

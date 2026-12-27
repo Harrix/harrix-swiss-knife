@@ -168,6 +168,7 @@ pub struct BeatSaberView {
     scores_scroll: ScrollHandle,
     charts_scroll: ScrollHandle,
     _f1_help: Subscription,
+    _keys: Subscription,
 }
 
 impl BeatSaberView {
@@ -272,9 +273,21 @@ impl BeatSaberView {
                 cx,
                 window,
                 "Beat Saber tracker",
-                crate::app_menu::tracker_shortcuts(&[]),
+                crate::app_menu::tracker_shortcuts(&[
+                    ("Albums", "← → ↑ ↓", "Move among album packs"),
+                    ("Albums", "Enter", "Keep the current album selected"),
+                ]),
                 |this: &Self| this.dark,
             ),
+            _keys: {
+                let handle = window.window_handle();
+                cx.observe_keystrokes(move |this, event, window, cx| {
+                    if window.window_handle() != handle {
+                        return;
+                    }
+                    this.handle_nav_keystroke(&event.keystroke, window, cx);
+                })
+            },
         };
         view.reload_all(cx);
         // Dialogs and jobs need the finished view.
@@ -651,7 +664,10 @@ impl BeatSaberView {
                     menu,
                     "Beat Saber tracker",
                     "Compare PC/Quest ranks, find missing difficulties, and backup local saves.",
-                    crate::app_menu::tracker_shortcuts(&[]),
+                    crate::app_menu::tracker_shortcuts(&[
+                        ("Albums", "← → ↑ ↓", "Move among album packs"),
+                        ("Albums", "Enter", "Keep the current album selected"),
+                    ]),
                     root.clone(),
                     dark,
                 )
@@ -1080,6 +1096,67 @@ impl Render for BeatSaberView {
 }
 
 impl BeatSaberView {
+    fn album_cols(&self, window: &Window) -> usize {
+        let pane = (px_f32(window.viewport_size().width) - self.album_detail_width(window) - 24.)
+            .max(ALBUM_ICON);
+        let card_w = ALBUM_ICON + 24.;
+        (((pane + ALBUM_GRID_GAP) / (card_w + ALBUM_GRID_GAP)).floor() as usize).max(1)
+    }
+
+    fn select_pack_at(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(pack) = self.packs.get(index) else {
+            return;
+        };
+        let name = pack.pack.clone();
+        self.selected_pack = Some(name.clone());
+        self.pack_songs = self.db.list_pack_songs(&name);
+        self.album_detail_scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    fn handle_nav_keystroke(
+        &mut self,
+        keystroke: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != Page::Albums || self.lightbox.is_some() {
+            return;
+        }
+        let key = keystroke.key.as_str();
+        let mods = &keystroke.modifiers;
+        if mods.modified() {
+            return;
+        }
+        let search_focused = crate::keyboard_nav::input_focused(&self.search, window, cx);
+        if search_focused && matches!(key, "left" | "right" | "enter") {
+            return;
+        }
+        let names: Vec<String> = self.packs.iter().map(|pack| pack.pack.clone()).collect();
+        let current = self
+            .selected_pack
+            .as_ref()
+            .and_then(|name| names.iter().position(|item| item == name));
+        let cols = self.album_cols(window);
+        let next = match key {
+            "left" if !search_focused => {
+                crate::keyboard_nav::grid_step(current, -1, 0, cols, names.len())
+            }
+            "right" if !search_focused => {
+                crate::keyboard_nav::grid_step(current, 1, 0, cols, names.len())
+            }
+            "up" => crate::keyboard_nav::grid_step(current, 0, -1, cols, names.len()),
+            "down" => crate::keyboard_nav::grid_step(current, 0, 1, cols, names.len()),
+            "enter" if !search_focused => current.or(Some(0)),
+            _ => None,
+        };
+        if let Some(index) = next.filter(|index| *index < names.len()) {
+            self.select_pack_at(index, cx);
+            crate::keyboard_nav::reveal_row(&self.albums_scroll, index / cols, ALBUM_ICON + 48.);
+            cx.stop_propagation();
+        }
+    }
+
     fn render_identity_content(
         &mut self,
         window: &mut Window,

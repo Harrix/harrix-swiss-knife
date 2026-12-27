@@ -581,7 +581,10 @@ impl FoodView {
                 cx,
                 window,
                 "Food tracker",
-                crate::app_menu::tracker_shortcuts(&[]),
+                crate::app_menu::tracker_shortcuts(&[
+                    ("Items", "↑ ↓", "Move among food items"),
+                    ("Items", "Enter", "Fill the form from the selected item"),
+                ]),
                 |this: &Self| this.dark,
             ),
             _keys: {
@@ -597,6 +600,22 @@ impl FoodView {
                             return;
                         }
                         this.copy_selected_log(cx);
+                    }
+                    if this.page != Page::Food || mods.modified() {
+                        return;
+                    }
+                    let catalog_focused =
+                        crate::keyboard_nav::input_focused(&this.catalog_search, window, cx);
+                    if this.any_form_input_focused(window, cx) && !catalog_focused {
+                        return;
+                    }
+                    match key {
+                        "up" => this.move_food_item(-1, window, cx),
+                        "down" => this.move_food_item(1, window, cx),
+                        "enter" if catalog_focused || !this.any_form_input_focused(window, cx) => {
+                            this.activate_food_item(window, cx);
+                        }
+                        _ => {}
                     }
                 })
             },
@@ -1101,6 +1120,32 @@ impl FoodView {
         match chars.next() {
             Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
             None => String::new(),
+        }
+    }
+
+    fn move_food_item(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let ids = self.filtered_item_ids(cx);
+        let current = self
+            .selected_item
+            .and_then(|id| ids.iter().position(|item| *item == id));
+        let Some(next) = crate::keyboard_nav::list_step(current, delta, ids.len()) else {
+            return;
+        };
+        if let Some(item) = self.items.iter().find(|item| item.id == ids[next]).cloned() {
+            self.fill_from_item(&item, window, cx);
+            self.item_list.scroll_to_reveal_item(next);
+        }
+    }
+
+    fn activate_food_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_item.is_none() {
+            self.move_food_item(1, window, cx);
+            return;
+        }
+        if let Some(id) = self.selected_item {
+            if let Some(item) = self.items.iter().find(|item| item.id == id).cloned() {
+                self.fill_from_item(&item, window, cx);
+            }
         }
     }
 
@@ -6329,7 +6374,10 @@ impl FoodView {
                         menu,
                         "Food tracker",
                         "Track food intake, calories, macros, and drinks.",
-                        crate::app_menu::tracker_shortcuts(&[]),
+                        crate::app_menu::tracker_shortcuts(&[
+                            ("Items", "↑ ↓", "Move among food items"),
+                            ("Items", "Enter", "Fill the form from the selected item"),
+                        ]),
                         root.clone(),
                         dark,
                     )

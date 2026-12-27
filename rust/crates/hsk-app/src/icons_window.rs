@@ -56,6 +56,18 @@ const ICON_SIZE_MIN: u32 = 64;
 const ICON_SIZE_MAX: u32 = 256;
 /// Caption, toolbar, and status bar together.
 const CHROME_H: f32 = 40. + 44. + 30.;
+const ICONS_SHORTCUTS: &[&str] = &[
+    "Grid\t← → ↑ ↓\tMove among icons",
+    "Grid\tEnter\tOpen the selected icon",
+    "Window\tTab / Shift+Tab\tMove between search, filters, grid, and variants",
+    "Grid\tCtrl+C\tCopy selected icon file(s) to the clipboard",
+    "Grid\tCtrl+V\tPaste SVG/AI/PDF/EPS files or SVG text into the open folder",
+    "Grid\tDelete\tDelete selected icons",
+    "Grid\tCtrl+D\tToggle favorites for selected icons",
+    "Grid\tCtrl+Shift+F\tToggle favorites for selected icons",
+    "Catalog\tF5\tRefresh the icon catalog",
+    "Help\tF1\tShow this keyboard shortcuts help",
+];
 /// Python `QAbstractItemView::item` border-radius for IconMode cards.
 const TILE_RADIUS: f32 = 6.;
 const GRID_VIRTUAL_OVERSCAN: usize = 2;
@@ -151,6 +163,11 @@ pub struct IconsView {
     lightbox_drag: Option<LightboxDrag>,
     lightbox_focus: FocusHandle,
     grid_focus: FocusHandle,
+    sidebar_focus: FocusHandle,
+    variants_focus: FocusHandle,
+    /// Tab zone: 0 search, 1 sidebar, 2 grid, 3 variants.
+    tab_zone: usize,
+    variant_ix: usize,
     status: String,
     grid_scroll: ScrollHandle,
     folder_scroll: ScrollHandle,
@@ -162,6 +179,7 @@ pub struct IconsView {
     _size_sub: Subscription,
     _search_sub: Subscription,
     _f1_help: Subscription,
+    _keys: Subscription,
     sidebar_w: f32,
     variants_w: f32,
     folders_h: f32,
@@ -214,20 +232,13 @@ impl IconsView {
         apply_theme(dark, cx);
         let lightbox_focus = cx.focus_handle();
         let grid_focus = cx.focus_handle();
+        let sidebar_focus = cx.focus_handle();
+        let variants_focus = cx.focus_handle();
         let _f1_help = crate::app_menu::bind_f1_shortcuts(
             cx,
             window,
             "Vector Icons",
-            [
-                "Grid\tCtrl+C\tCopy selected icon file(s) to the clipboard",
-                "Grid\tCtrl+V\tPaste SVG/AI/PDF/EPS files or SVG text into the open folder",
-                "Grid\tDelete\tDelete selected icons",
-                "Grid\tCtrl+D\tToggle favorites for selected icons",
-                "Grid\tCtrl+Shift+F\tToggle favorites for selected icons",
-                "Catalog\tF5\tRefresh the icon catalog",
-                "Help\tF1\tShow this keyboard shortcuts help",
-            ]
-            .join("\n"),
+            ICONS_SHORTCUTS.join("\n"),
             |this: &Self| this.dark,
         );
         let mut view = Self {
@@ -250,6 +261,10 @@ impl IconsView {
             lightbox_drag: None,
             lightbox_focus,
             grid_focus,
+            sidebar_focus,
+            variants_focus,
+            tab_zone: 2,
+            variant_ix: 0,
             status: String::new(),
             grid_scroll: ScrollHandle::new(),
             folder_scroll: ScrollHandle::new(),
@@ -261,6 +276,15 @@ impl IconsView {
             _size_sub: size_sub,
             _search_sub: search_sub,
             _f1_help,
+            _keys: {
+                let handle = window.window_handle();
+                cx.observe_keystrokes(move |this, event, window, cx| {
+                    if window.window_handle() != handle {
+                        return;
+                    }
+                    this.handle_grid_keystroke(&event.keystroke, window, cx);
+                })
+            },
             sidebar_w: 200.,
             variants_w: 320.,
             folders_h: 220.,
@@ -293,6 +317,9 @@ impl IconsView {
             }
         }
         view.reload_bootstrap(cx);
+        cx.on_next_frame(window, |this, window, cx| {
+            this.focus_grid(window, cx);
+        });
         view
     }
 
@@ -1062,17 +1089,195 @@ impl IconsView {
         }
     }
 
-    fn handle_grid_key(
+    /// Restore keyboard focus on the icon grid after a show.
+    pub fn on_reshow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_grid(window, cx);
+        cx.notify();
+    }
+
+    fn focus_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tab_zone = 2;
+        self.grid_focus.focus(window, cx);
+    }
+
+    fn grid_metrics(&self, window: &Window) -> (usize, f32) {
+        let pane_w = (px_f32(window.viewport_size().width)
+            - self.sidebar_w
+            - self.variants_w
+            - crate::splitter::HANDLE_PX * 2.
+            - 1.
+            - 8.
+            - 16.)
+            .max(120.);
+        let (cols, tile) = fit_tiles(pane_w, self.snap.icon_size as f32 + TILE_PADDING);
+        let row_h = (tile - TILE_PADDING).max(32.) + TILE_ROW_EXTRA;
+        (cols.max(1), row_h)
+    }
+
+    fn select_family_id(&mut self, id: String, cx: &mut Context<Self>) {
+        self.selected = Some(id.clone());
+        self.variant_ix = 0;
+        if let Some(root) = self.project_root(cx) {
+            crate::icons_catalog::remember_selection(&root, &id);
+        }
+        cx.notify();
+    }
+
+    fn move_grid_selection(&mut self, dx: i32, dy: i32, window: &Window, cx: &mut Context<Self>) {
+        let tiles = self.visible_tiles();
+        let ids: Vec<String> = tiles.iter().map(|(_, family)| family.id.clone()).collect();
+        let current = self
+            .selected
+            .as_ref()
+            .and_then(|id| ids.iter().position(|item| item == id));
+        let (cols, row_h) = self.grid_metrics(window);
+        let Some(next) = crate::keyboard_nav::grid_step(current, dx, dy, cols, ids.len()) else {
+            return;
+        };
+        self.select_family_id(ids[next].clone(), cx);
+        crate::keyboard_nav::reveal_row(&self.grid_scroll, next / cols, row_h);
+    }
+
+    fn open_selected_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tiles = self.visible_tiles();
+        let Some(selected) = self.selected.clone() else {
+            return;
+        };
+        let Some((tile, family)) = tiles
+            .iter()
+            .find(|(_, family)| family.id == selected)
+            .map(|(tile, family)| (tile.clone(), family.clone()))
+        else {
+            return;
+        };
+        let path = if self.tab_zone == 3 {
+            family_preview_paths(&family)
+                .get(self.variant_ix)
+                .cloned()
+                .unwrap_or(tile.path)
+        } else {
+            tile.path
+        };
+        let paths = tiles
+            .into_iter()
+            .map(|(tile, _)| tile.path)
+            .filter(|item| !item.is_empty())
+            .collect();
+        self.open_lightbox(path, paths, window, cx);
+    }
+
+    fn cycle_tab(&mut self, reverse: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.tab_zone = crate::keyboard_nav::next_zone(self.tab_zone, 4, reverse);
+        match self.tab_zone {
+            0 => self.search.update(cx, |input, cx| input.focus(window, cx)),
+            1 => self.sidebar_focus.focus(window, cx),
+            3 => self.variants_focus.focus(window, cx),
+            _ => self.grid_focus.focus(window, cx),
+        }
+        cx.notify();
+    }
+
+    fn handle_grid_keystroke(
         &mut self,
-        event: &KeyDownEvent,
+        keystroke: &Keystroke,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.lightbox.is_some() {
             return;
         }
-        let key = event.keystroke.key.as_str();
-        let mods = &event.keystroke.modifiers;
+        let key = keystroke.key.as_str();
+        let mods = &keystroke.modifiers;
+        let search_focused = crate::keyboard_nav::input_focused(&self.search, window, cx);
+        if key == "tab" && !mods.control && !mods.alt {
+            self.cycle_tab(mods.shift, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if key == "f" && mods.control && !mods.shift && !mods.alt {
+            self.tab_zone = 0;
+            self.search.update(cx, |input, cx| {
+                input.focus(window, cx);
+                input.select_all(window, cx);
+            });
+            cx.stop_propagation();
+            return;
+        }
+        if key == "f5" && !mods.modified() {
+            self.refresh(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if search_focused {
+            if matches!(
+                key,
+                "left" | "right" | "enter" | "home" | "end" | "delete" | "backspace"
+            ) || (mods.control && matches!(key, "c" | "v" | "a" | "x"))
+            {
+                return;
+            }
+        }
+        if !mods.modified() {
+            match key {
+                "left" if self.tab_zone == 3 => {
+                    let count = self
+                        .selected_family()
+                        .map(|family| family_preview_paths(family).len())
+                        .unwrap_or(0);
+                    if let Some(next) =
+                        crate::keyboard_nav::list_step(Some(self.variant_ix), -1, count)
+                    {
+                        self.variant_ix = next;
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
+                "right" if self.tab_zone == 3 => {
+                    let count = self
+                        .selected_family()
+                        .map(|family| family_preview_paths(family).len())
+                        .unwrap_or(0);
+                    if let Some(next) =
+                        crate::keyboard_nav::list_step(Some(self.variant_ix), 1, count)
+                    {
+                        self.variant_ix = next;
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
+                "left" => {
+                    self.move_grid_selection(-1, 0, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "right" => {
+                    self.move_grid_selection(1, 0, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "up" => {
+                    self.move_grid_selection(0, -1, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "down" => {
+                    self.move_grid_selection(0, 1, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "enter" => {
+                    self.open_selected_icon(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if search_focused {
+            return;
+        }
         if key == "c" && mods.control && !mods.alt && !mods.shift {
             self.copy_selected_file(cx);
             cx.stop_propagation();
@@ -1097,18 +1302,6 @@ impl IconsView {
             self.toggle_selected_favorite(cx);
             cx.stop_propagation();
             return;
-        }
-        if key == "f" && mods.control && !mods.shift && !mods.alt {
-            self.search.update(cx, |input, cx| {
-                input.focus(window, cx);
-                input.select_all(window, cx);
-            });
-            cx.stop_propagation();
-            return;
-        }
-        if key == "f5" && !mods.modified() {
-            self.refresh(cx);
-            cx.stop_propagation();
         }
     }
 
@@ -1484,16 +1677,7 @@ impl IconsView {
                         menu,
                         "Vector Icons",
                         "Browse and drag SVG/AI/PDF/EPS icon folders (Harrix-Vector-Icons or flat dumps).",
-                        [
-                            "Grid\tCtrl+C\tCopy selected icon file(s) to the clipboard",
-                            "Grid\tCtrl+V\tPaste SVG/AI/PDF/EPS files or SVG text into the open folder",
-                            "Grid\tDelete\tDelete selected icons",
-                            "Grid\tCtrl+D\tToggle favorites for selected icons",
-                            "Grid\tCtrl+Shift+F\tToggle favorites for selected icons",
-                            "Catalog\tF5\tRefresh the icon catalog",
-                            "Help\tF1\tShow this keyboard shortcuts help",
-                        ]
-                        .join("\n"),
+                        ICONS_SHORTCUTS.join("\n"),
                         root.clone(),
                         dark,
                     )
@@ -2001,16 +2185,14 @@ impl IconsView {
             .cursor_pointer()
             .tooltip(crate::tooltip::hover(tip))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.selected = Some(id.clone());
+                this.select_family_id(id.clone(), cx);
+                this.tab_zone = 2;
                 this.grid_focus.focus(window, cx);
-                if let Some(root) = this.project_root(cx) {
-                    crate::icons_catalog::remember_selection(&root, &id);
-                }
-                cx.notify();
             }))
             .on_mouse_down(MouseButton::Left, {
                 let path = path.clone();
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.tab_zone = 2;
                     this.grid_focus.focus(window, cx);
                     if event.click_count >= 2 {
                         let paths = this
@@ -2351,6 +2533,7 @@ impl IconsView {
         let mut body = div()
             .id("icons-grid-scroll")
             .track_focus(&self.grid_focus)
+            .tab_index(2)
             .size_full()
             .flex()
             .flex_col()
@@ -2358,10 +2541,7 @@ impl IconsView {
             .pr(px(16.))
             .overflow_y_scroll()
             .track_scroll(&self.grid_scroll)
-            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                this.handle_grid_key(event, window, cx);
-            }));
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()));
 
         if tiles.is_empty() {
             let has_folder = !self.snap.root.is_empty();
@@ -2642,6 +2822,8 @@ impl IconsView {
         let p = self.palette();
         let panel = v_flex()
             .id("icons-variants")
+            .track_focus(&self.variants_focus)
+            .tab_index(3)
             .w(px(self.variants_w))
             .flex_shrink_0()
             .h_full()
@@ -2726,7 +2908,13 @@ impl IconsView {
                             .truncate()
                             .child(name),
                     )
+                    .when(self.tab_zone == 3 && self.variant_ix == index, |el| {
+                        el.bg(p.selection).border_1().border_color(p.accent)
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
+                        this.tab_zone = 3;
+                        this.variant_ix = index;
+                        this.variants_focus.focus(window, cx);
                         let paths = this
                             .selected_family()
                             .map(family_preview_paths)
@@ -3246,6 +3434,8 @@ impl IconsView {
                             .child(
                                 v_flex()
                                     .id("icons-sidebar")
+                                    .track_focus(&self.sidebar_focus)
+                                    .tab_index(1)
                                     .w(px(self.sidebar_w))
                                     .flex_shrink_0()
                                     .h_full()

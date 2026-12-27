@@ -59,6 +59,15 @@ const TRACKER_LAUNCHERS: &[&str] = &["OnFinance", "OnFitness", "OnFood", "OnHabi
 const RECENT_CACHE_LIMIT: usize = 32;
 const ICON_COLOR_LIGHT: &str = "#111111";
 const ICON_COLOR_DARK: &str = "#e8eaed";
+const COMMANDS_SHORTCUTS: &[&str] = &[
+    "Search\t↑ ↓\tMove among matching commands",
+    "List\t↑ ↓\tMove among commands in the list",
+    "Cards\t← → ↑ ↓\tMove among command cards",
+    "Window\tTab / Shift+Tab\tMove between search, list, and cards",
+    "Window\tEnter\tRun the selected command",
+    "Search\tEnter\tRun the selected or first matching command",
+    "Help\tF1\tShow this keyboard shortcuts help",
+];
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -194,6 +203,14 @@ pub struct CommandsView {
     selected_id: Option<String>,
     /// Card id while left mouse button is held (pressed fill).
     pressed_card_id: Option<String>,
+    list_focus: FocusHandle,
+    cards_focus: FocusHandle,
+    /// Tab zone: 0 search, 1 list, 2 cards.
+    tab_zone: usize,
+    /// True after arrows moved the selection, so empty-search Enter can run it.
+    nav_armed: bool,
+    _f1_help: Subscription,
+    _keys: Subscription,
     dark: bool,
     newest_first: bool,
     show_on_startup: bool,
@@ -239,15 +256,9 @@ impl CommandsView {
             if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
                 this.query = input.read(cx).value().to_string();
                 if matches!(event, InputEvent::PressEnter { .. }) {
-                    // Enter in the empty field must not start the first command of the catalog.
-                    if this.query.trim().is_empty() {
-                        return;
-                    }
-                    if let Some(first) = this.visible_items().into_iter().next() {
-                        let id = first.id.clone();
-                        this.run_action(&id, cx);
-                    }
+                    this.run_enter_from_search(cx);
                 } else {
+                    this.sync_search_selection();
                     cx.notify();
                 }
             }
@@ -264,6 +275,15 @@ impl CommandsView {
         let card_emojis = raster_catalog_emojis(&catalog.items, CARD_ICON_RASTER_PX, true);
         let list_emojis = raster_catalog_emojis(&catalog.items, LIST_ICON_RASTER_PX, false);
         raise_commands_window(window);
+        let list_focus = cx.focus_handle();
+        let cards_focus = cx.focus_handle();
+        let _f1_help = crate::app_menu::bind_f1_shortcuts(
+            cx,
+            window,
+            "Commands",
+            COMMANDS_SHORTCUTS.join("\n"),
+            |this: &Self| this.dark,
+        );
         Self {
             catalog,
             search,
@@ -272,6 +292,11 @@ impl CommandsView {
             split_drag: None,
             selected_id: None,
             pressed_card_id: None,
+            list_focus,
+            cards_focus,
+            tab_zone: 0,
+            nav_armed: false,
+            _f1_help,
             dark,
             newest_first: prefs.newest_first(),
             show_on_startup: prefs.show_on_startup,
@@ -285,6 +310,15 @@ impl CommandsView {
             sidebar_scroll: ScrollHandle::new(),
             identity_popup: None,
             _search_sub: search_sub,
+            _keys: {
+                let handle = window.window_handle();
+                cx.observe_keystrokes(move |this, event, window, cx| {
+                    if window.window_handle() != handle {
+                        return;
+                    }
+                    this.handle_window_keystroke(&event.keystroke, window, cx);
+                })
+            },
         }
     }
 
@@ -487,11 +521,273 @@ impl CommandsView {
         if theme_changed {
             self.refresh_theme_chrome(cx);
         }
+        self.tab_zone = 0;
+        self.nav_armed = false;
         self.search.update(cx, |input, cx| {
             input.focus(window, cx);
             input.select_all(window, cx);
         });
         cx.notify();
+    }
+
+    fn sync_search_selection(&mut self) {
+        let ids: Vec<String> = self
+            .visible_items()
+            .into_iter()
+            .map(|item| item.id.clone())
+            .collect();
+        if ids.is_empty() {
+            self.selected_id = None;
+            self.nav_armed = false;
+            return;
+        }
+        if self.query.trim().is_empty() {
+            self.nav_armed = false;
+        }
+        if self
+            .selected_id
+            .as_ref()
+            .is_some_and(|id| ids.iter().any(|item| item == id))
+        {
+            return;
+        }
+        if !self.query.trim().is_empty() {
+            self.selected_id = Some(ids[0].clone());
+        }
+    }
+
+    fn run_enter_from_search(&mut self, cx: &mut Context<Self>) {
+        if self.query.trim().is_empty() {
+            // Enter in the empty field must not start the first command of the catalog.
+            if self.nav_armed {
+                if let Some(id) = self.selected_visible_id() {
+                    self.run_action(&id, cx);
+                }
+            }
+            return;
+        }
+        if let Some(id) = self.selected_visible_id() {
+            self.run_action(&id, cx);
+            return;
+        }
+        if let Some(first) = self.visible_items().into_iter().next() {
+            let id = first.id.clone();
+            self.run_action(&id, cx);
+        }
+    }
+
+    fn selected_visible_id(&self) -> Option<String> {
+        let id = self.selected_id.as_deref()?;
+        self.visible_items()
+            .into_iter()
+            .any(|item| item.id == id)
+            .then(|| id.to_string())
+            .or_else(|| {
+                self.card_ids()
+                    .into_iter()
+                    .any(|item| item == id)
+                    .then(|| id.to_string())
+            })
+    }
+
+    fn list_ids(&self) -> Vec<String> {
+        self.visible_items()
+            .into_iter()
+            .map(|item| item.id.clone())
+            .collect()
+    }
+
+    fn card_ids(&self) -> Vec<String> {
+        self.card_rows_flat()
+    }
+
+    fn card_rows(&self, window: &Window) -> Vec<Vec<String>> {
+        let (_, cols) = self.card_metrics(window);
+        let cols = cols.max(1);
+        let mut rows = Vec::new();
+        let mut push = |ids: Vec<String>| {
+            for chunk in ids.chunks(cols) {
+                rows.push(chunk.to_vec());
+            }
+        };
+        let searching = !self.query.trim().is_empty();
+        if self.newest_first || searching {
+            push(self.list_ids());
+            return rows;
+        }
+        if self.show_recent_strip() {
+            let recent: Vec<String> = self
+                .recent_items(cols)
+                .into_iter()
+                .map(|item| item.id.clone())
+                .collect();
+            if !recent.is_empty() {
+                push(recent);
+            }
+        }
+        for group in self.list_groups() {
+            let items: Vec<String> = self
+                .visible_items()
+                .into_iter()
+                .filter(|item| item.display_group() == group)
+                .map(|item| item.id.clone())
+                .collect();
+            if !items.is_empty() {
+                push(items);
+            }
+        }
+        rows
+    }
+
+    fn card_rows_flat(&self) -> Vec<String> {
+        let searching = !self.query.trim().is_empty();
+        if self.newest_first || searching {
+            return self.list_ids();
+        }
+        let mut ids = Vec::new();
+        if self.show_recent_strip() {
+            ids.extend(
+                self.recent_items(RECENT_CACHE_LIMIT)
+                    .into_iter()
+                    .map(|item| item.id.clone()),
+            );
+        }
+        for item in self.visible_items() {
+            if !ids.iter().any(|id| id == &item.id) {
+                ids.push(item.id.clone());
+            }
+        }
+        ids
+    }
+
+    fn select_command(&mut self, id: String, window: &Window, cx: &mut Context<Self>) {
+        self.selected_id = Some(id);
+        self.nav_armed = true;
+        self.reveal_selected(window);
+        cx.notify();
+    }
+
+    fn reveal_selected(&self, window: &Window) {
+        let Some(id) = self.selected_id.as_deref() else {
+            return;
+        };
+        if let Some(index) = self.list_ids().iter().position(|item| item == id) {
+            crate::keyboard_nav::reveal_row(&self.sidebar_scroll, index, 32.);
+        }
+        let rows = self.card_rows(window);
+        if let Some(row) = rows
+            .iter()
+            .position(|items| items.iter().any(|item| item == id))
+        {
+            crate::keyboard_nav::reveal_row(&self.cards_scroll, row, CARD_H + CARD_GAP);
+        }
+    }
+
+    fn move_list(&mut self, delta: i32, window: &Window, cx: &mut Context<Self>) {
+        let ids = self.list_ids();
+        let current = self
+            .selected_id
+            .as_ref()
+            .and_then(|id| ids.iter().position(|item| item == id));
+        let Some(next) = crate::keyboard_nav::list_step(current, delta, ids.len()) else {
+            return;
+        };
+        self.select_command(ids[next].clone(), window, cx);
+    }
+
+    fn move_cards(&mut self, dx: i32, dy: i32, window: &Window, cx: &mut Context<Self>) {
+        let rows = self.card_rows(window);
+        let Some(id) = crate::keyboard_nav::ragged_step(&rows, self.selected_id.as_deref(), dx, dy)
+        else {
+            return;
+        };
+        self.select_command(id, window, cx);
+    }
+
+    fn run_selected_command(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.selected_visible_id() {
+            self.run_action(&id, cx);
+        }
+    }
+
+    fn cycle_tab(&mut self, reverse: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.tab_zone = crate::keyboard_nav::next_zone(self.tab_zone, 3, reverse);
+        match self.tab_zone {
+            1 => {
+                if self.selected_id.is_none() {
+                    if let Some(id) = self.list_ids().into_iter().next() {
+                        self.selected_id = Some(id);
+                    }
+                }
+                self.list_focus.focus(window, cx);
+            }
+            2 => {
+                if self.selected_id.is_none() {
+                    if let Some(id) = self.card_ids().into_iter().next() {
+                        self.selected_id = Some(id);
+                    }
+                }
+                self.cards_focus.focus(window, cx);
+            }
+            _ => self.search.update(cx, |input, cx| input.focus(window, cx)),
+        }
+        cx.notify();
+    }
+
+    fn handle_window_keystroke(
+        &mut self,
+        keystroke: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.identity_popup.is_some() {
+            return;
+        }
+        let key = keystroke.key.as_str();
+        let mods = &keystroke.modifiers;
+        let search_focused = crate::keyboard_nav::input_focused(&self.search, window, cx);
+        if key == "tab" && !mods.control && !mods.alt {
+            self.cycle_tab(mods.shift, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if search_focused && matches!(key, "left" | "right" | "home" | "end") {
+            return;
+        }
+        if mods.modified() {
+            return;
+        }
+        match key {
+            "up" => {
+                if self.tab_zone == 1 {
+                    self.move_list(-1, window, cx);
+                } else {
+                    self.move_cards(0, -1, window, cx);
+                }
+                cx.stop_propagation();
+            }
+            "down" => {
+                if self.tab_zone == 1 {
+                    self.move_list(1, window, cx);
+                } else {
+                    self.move_cards(0, 1, window, cx);
+                }
+                cx.stop_propagation();
+            }
+            "left" if !search_focused => {
+                self.move_cards(-1, 0, window, cx);
+                cx.stop_propagation();
+            }
+            "right" if !search_focused => {
+                self.move_cards(1, 0, window, cx);
+                cx.stop_propagation();
+            }
+            "enter" | "space" if !search_focused => {
+                self.run_selected_command(cx);
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
     }
 
     fn refresh_theme_chrome(&mut self, cx: &mut Context<Self>) {
@@ -706,6 +1002,8 @@ impl CommandsView {
 
         v_flex()
             .id("sidebar")
+            .track_focus(&self.list_focus)
+            .tab_index(1)
             .w(px(self.sidebar_width(window)))
             .flex_shrink_0()
             .h_full()
@@ -856,7 +1154,9 @@ impl CommandsView {
             .when(!list_tip.is_empty(), |el| {
                 el.tooltip(crate::tooltip::hover(list_tip.clone()))
             })
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.tab_zone = 1;
+                this.list_focus.focus(window, cx);
                 this.run_action(&id, cx);
             }))
             .on_mouse_down(
@@ -1060,15 +1360,18 @@ impl CommandsView {
         let desc_lines = if overline.is_empty() { 2 } else { 1 };
 
         let pressed = self.pressed_card_id.as_deref() == Some(item.id.as_str());
+        let selected = self.selected_id.as_deref() == Some(item.id.as_str());
         let tile_bg = if pressed {
             p.tile_pressed
+        } else if selected {
+            p.selection
         } else if item.missing_added_at {
             p.caution_bg
         } else {
             p.tile_bg
         };
         let tile_hover = p.tile_hover;
-        let border = p.border;
+        let border = if selected { p.accent_text } else { p.border };
         let text = p.text;
         let muted = p.text_secondary;
         let accent = p.accent_text;
@@ -1100,16 +1403,21 @@ impl CommandsView {
             .when(!card_tip.is_empty(), |el| {
                 el.tooltip(crate::tooltip::hover(card_tip.clone()))
             })
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
                 this.pressed_card_id = None;
+                this.tab_zone = 2;
+                this.cards_focus.focus(window, cx);
                 this.run_action(&id, cx);
             }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener({
                     let press_id = press_id.clone();
-                    move |this, _, _, cx| {
+                    move |this, _, window, cx| {
                         this.pressed_card_id = Some(press_id.clone());
+                        this.selected_id = Some(press_id.clone());
+                        this.tab_zone = 2;
+                        this.cards_focus.focus(window, cx);
                         cx.notify();
                     }
                 }),
@@ -1332,6 +1640,8 @@ impl CommandsView {
         // Python cards sit on FluentLayerPanel: translucent white over the wallpaper.
         div()
             .id("cards-pane")
+            .track_focus(&self.cards_focus)
+            .tab_index(2)
             .relative()
             .flex_1()
             .min_h_0()

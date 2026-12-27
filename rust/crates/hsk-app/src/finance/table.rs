@@ -439,6 +439,34 @@ impl FinanceView {
         self.copy_to_form(&row, window, cx);
     }
 
+    pub(super) fn move_tx_selection(
+        &mut self,
+        delta: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ids: Vec<i64> = self.transactions.iter().map(|row| row.id).collect();
+        let current = self
+            .tx_anchor
+            .and_then(|id| ids.iter().position(|item| *item == id));
+        let Some(next) = crate::keyboard_nav::list_step(current, delta, ids.len()) else {
+            return;
+        };
+        self.click_row(ids[next], Modifiers::default(), window, cx);
+        self.tx_list.scroll_to_reveal_item(next);
+    }
+
+    pub(super) fn open_selected_tx(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .tx_anchor
+            .or_else(|| self.selected_tx.iter().copied().next())
+        else {
+            self.move_tx_selection(1, window, cx);
+            return;
+        };
+        self.begin_cell_edit(id, TxCol::Description, window, cx);
+    }
+
     pub(super) fn copy_selected_tx(&mut self, cx: &mut Context<Self>) {
         let lines: Vec<String> = self
             .selected_rows()

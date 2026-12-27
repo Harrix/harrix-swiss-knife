@@ -218,6 +218,45 @@ impl FitnessView {
         cx.notify();
     }
 
+    fn catalog_ids(&self, table: Table) -> Vec<i64> {
+        let state = self.exercises_view.table(table);
+        state
+            .order
+            .iter()
+            .filter_map(|index| match table {
+                Table::Exercises => self.catalog.exercises.get(*index).map(|row| row.id),
+                Table::Types => self.catalog.types.get(*index).map(|row| row.id),
+            })
+            .collect()
+    }
+
+    pub(super) fn move_catalog_selection(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let table = self.exercises_view.active.unwrap_or(Table::Exercises);
+        let ids = self.catalog_ids(table);
+        let current = self
+            .exercises_view
+            .table(table)
+            .selected
+            .and_then(|id| ids.iter().position(|item| *item == id));
+        let Some(next) = crate::keyboard_nav::list_step(current, delta, ids.len()) else {
+            return;
+        };
+        self.pick_row(table, ids[next], cx);
+        self.exercises_view
+            .table(table)
+            .list
+            .scroll_to_reveal_item(next);
+    }
+
+    pub(super) fn open_catalog_selection(&mut self, cx: &mut Context<Self>) {
+        let table = self.exercises_view.active.unwrap_or(Table::Exercises);
+        if let Some(id) = self.exercises_view.table(table).selected {
+            self.edit_catalog_row(table, id, cx);
+        } else {
+            self.move_catalog_selection(1, cx);
+        }
+    }
+
     fn show_exercise(&mut self, name: &str, cx: &mut Context<Self>) {
         let id = self.exercise(name).map(|row| row.id);
         let table = &mut self.exercises_view.exercises;

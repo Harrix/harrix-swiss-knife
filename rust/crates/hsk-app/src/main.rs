@@ -44,6 +44,7 @@ mod image_table;
 mod images;
 mod ipc;
 mod job_cancel;
+mod keyboard_nav;
 mod maintenance;
 mod markdown;
 mod name_prompt;
@@ -218,10 +219,16 @@ fn show_or_open_icons_window(cx: &mut App) {
     if let Some(handle) = existing {
         let _ = hsk_win::show_gpui_window(icons_window::WINDOW_TITLE);
         let activated = handle
-            .update(cx, |_, window, _| {
-                window.activate_window();
+            .downcast::<icons_window::IconsView>()
+            .and_then(|handle| {
+                handle
+                    .update(cx, |view, window, cx| {
+                        view.on_reshow(window, cx);
+                        window.activate_window();
+                    })
+                    .ok()
             })
-            .is_ok();
+            .is_some();
         if activated {
             return;
         }

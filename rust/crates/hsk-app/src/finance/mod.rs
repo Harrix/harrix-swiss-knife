@@ -619,11 +619,15 @@ impl FinanceView {
                 cx,
                 window,
                 "Finance tracker",
-                crate::app_menu::tracker_shortcuts(&[(
-                    "Receipt",
-                    "Ctrl+V",
-                    "Paste clipboard image into Add with AI when no form field is focused",
-                )]),
+                crate::app_menu::tracker_shortcuts(&[
+                    (
+                        "Receipt",
+                        "Ctrl+V",
+                        "Paste clipboard image into Add with AI when no form field is focused",
+                    ),
+                    ("Transactions", "↑ ↓", "Move among transactions"),
+                    ("Transactions", "Enter", "Edit the selected transaction"),
+                ]),
                 |this: &Self| this.dark,
             ),
             _keys: {
@@ -660,6 +664,19 @@ impl FinanceView {
             }
             "c" if ctrl && !self.any_form_input_focused(window, cx) => self.copy_selected_tx(cx),
             "v" if ctrl && !self.any_form_input_focused(window, cx) => self.paste_receipt(cx),
+            "up" | "down" | "enter"
+                if self.page == Page::Transactions
+                    && self.cell_edit.is_none()
+                    && !self.any_form_input_focused(window, cx)
+                    && !keystroke.modifiers.modified() =>
+            {
+                match keystroke.key.as_str() {
+                    "up" => self.move_tx_selection(-1, window, cx),
+                    "down" => self.move_tx_selection(1, window, cx),
+                    "enter" => self.open_selected_tx(window, cx),
+                    _ => {}
+                }
+            }
             _ => {}
         }
     }
