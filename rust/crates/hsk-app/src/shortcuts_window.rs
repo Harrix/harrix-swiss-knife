@@ -68,7 +68,8 @@ pub fn show(cx: &mut App, dark: bool, title: &str, lines: &str) {
     }
     let entries = parse(lines);
     let bounds = Bounds::centered(None, size(px(740.), px(520.)), cx);
-    let options = crate::dialog_chrome::nonmodal_window_options(bounds, title.to_string());
+    let options =
+        crate::dialog_chrome::resizable_nonmodal_window_options(bounds, title.to_string());
     let window_title = title.to_string();
     let _ = gpui_kit::open_window(options, cx, move |window, cx| {
         crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);

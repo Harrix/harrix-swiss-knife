@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::theme::Theme;
 use gpui_kit::*;
 
 const COPY_TEXT_PREVIEW_MAX_LEN: usize = 40;
@@ -107,7 +108,8 @@ impl IdentityDiv {
 pub fn attach(window: &mut Window, cx: &mut App, content: impl IntoElement) -> impl IntoElement {
     begin_frame(window, cx);
     let overlay = overlay_entity(window, cx);
-    gpui_kit::div()
+    let show_grip = window.is_resizable() && !window.is_minimizable();
+    let host = gpui_kit::div()
         .id(HOST_ID)
         .size_full()
         .relative()
@@ -117,8 +119,51 @@ pub fn attach(window: &mut Window, cx: &mut App, content: impl IntoElement) -> i
                 open_identity_menu(event.position, window, cx);
             }
         })
-        .child(content)
-        .child(overlay)
+        .child(content);
+    let host = if show_grip {
+        host.child(resize_grip(cx))
+    } else {
+        host
+    };
+    host.child(overlay)
+}
+
+/// Dots in the bottom-right corner of a Close-only dialog that can be resized.
+fn resize_grip(cx: &App) -> impl IntoElement {
+    let color = Theme::global(cx).muted_foreground;
+    let mut grip = gpui_kit::div()
+        .id("dialog-resize-grip")
+        .absolute()
+        .right(px(2.))
+        .bottom(px(2.))
+        .w(px(16.))
+        .h(px(16.))
+        .occlude()
+        .cursor(CursorStyle::ResizeUpLeftDownRight)
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            cx.stop_propagation();
+            window.start_window_resize(ResizeEdge::BottomRight);
+        });
+    for (x, y) in [
+        (12., 4.),
+        (8., 8.),
+        (12., 8.),
+        (4., 12.),
+        (8., 12.),
+        (12., 12.),
+    ] {
+        grip = grip.child(
+            gpui_kit::div()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(2.))
+                .h(px(2.))
+                .rounded_full()
+                .bg(color),
+        );
+    }
+    grip
 }
 
 impl Styled for IdentityDiv {

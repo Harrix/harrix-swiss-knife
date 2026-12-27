@@ -543,7 +543,7 @@ pub(crate) fn open_dialog_with<V: Render>(
 ) {
     let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
     let window_title = format!("{title} - Harrix Swiss Knife");
-    let options = crate::dialog_chrome::window_options(bounds, window_title.clone());
+    let options = crate::dialog_chrome::window_options_for_height(bounds, window_title.clone());
     let _ = gpui_kit::open_window(options, cx, move |window, cx| {
         crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
         Theme::change(

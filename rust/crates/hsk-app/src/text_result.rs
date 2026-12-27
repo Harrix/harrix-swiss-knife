@@ -879,7 +879,7 @@ fn open_prompt(
     let initial = initial.to_string();
     let bounds = Bounds::centered(None, size(px(720.), px(520.)), cx);
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, title.clone()),
+        crate::dialog_chrome::resizable_window_options(bounds, title.clone()),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, &title);
@@ -989,7 +989,7 @@ fn show_result_with(
     );
     let window_title = title.clone();
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title.clone()),
+        crate::dialog_chrome::resizable_window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);

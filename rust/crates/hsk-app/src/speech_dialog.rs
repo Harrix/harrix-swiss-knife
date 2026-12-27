@@ -795,7 +795,7 @@ pub fn prompt_audio(
     let bounds = Bounds::centered(None, size(px(640.), px(560.)), cx);
     let window_title = "Speech to text with AI - Harrix Swiss Knife";
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title),
+        crate::dialog_chrome::resizable_window_options(bounds, window_title),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, window_title);

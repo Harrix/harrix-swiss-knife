@@ -48,9 +48,9 @@ pub use window_vis::{
     activate_gpui_window, clear_gpui_window_topmost, cursor_pos, destroy_gpui_windows,
     foreground_is_tray_menu, gpui_popup_scale, gpui_window_minimized, gpui_window_rect,
     gpui_window_visible, hide_gpui_window, hide_gpui_windows, hide_visible_gpui_windows,
-    keep_dialog_resize_frame, monitor_id_at, place_gpui_topmost_window, place_gpui_window,
-    position_gpui_popup, prepare_gpui_fab_window, prepare_gpui_popup, print_file,
-    redraw_gpui_window, restore_gpui_windows, scale_factor_at, set_gpui_popup_regions,
+    keep_dialog_resize_frame, lock_dialog_frame, monitor_id_at, place_gpui_topmost_window,
+    place_gpui_window, position_gpui_popup, prepare_gpui_fab_window, prepare_gpui_popup,
+    print_file, redraw_gpui_window, restore_gpui_windows, scale_factor_at, set_gpui_popup_regions,
     set_gpui_window_hit_rects, set_gpui_window_topmost, show_gpui_window, show_gpui_windows,
     tray_menu_visible,
 };

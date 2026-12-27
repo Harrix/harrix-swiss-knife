@@ -270,6 +270,15 @@ pub fn fit_gpui_client_size(title: &str, client_w: i32, client_h: i32) -> bool {
 /// screen. Python `QDialog`s resize and stay unmaximized. App windows that still
 /// have a minimize box are left unchanged.
 pub fn keep_dialog_resize_frame(title: &str) -> bool {
+    apply_close_only_frame(title, true)
+}
+
+/// Keep a Close-only dialog at a fixed size: no thick frame and no maximize box.
+pub fn lock_dialog_frame(title: &str) -> bool {
+    apply_close_only_frame(title, false)
+}
+
+fn apply_close_only_frame(title: &str, resizable: bool) -> bool {
     let Some(hwnd) = gpui_hwnd_for_title(title) else {
         return false;
     };
@@ -278,7 +287,12 @@ pub fn keep_dialog_resize_frame(title: &str) -> bool {
         if style & WS_MINIMIZEBOX.0 != 0 {
             return true;
         }
-        let new_style = (style | WS_THICKFRAME.0) & !WS_MAXIMIZEBOX.0;
+        let mut new_style = style & !WS_MAXIMIZEBOX.0;
+        if resizable {
+            new_style |= WS_THICKFRAME.0;
+        } else {
+            new_style &= !WS_THICKFRAME.0;
+        }
         if new_style != style {
             SetWindowLongW(hwnd, GWL_STYLE, new_style as i32);
             let _ = SetWindowPos(

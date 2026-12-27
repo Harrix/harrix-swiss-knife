@@ -122,7 +122,7 @@ pub fn pick_tags(
         .collect();
     let bounds = Bounds::centered(None, size(px(420.), px(520.)), cx);
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, "Choose tags"),
+        crate::dialog_chrome::resizable_window_options(bounds, "Choose tags"),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, "Choose tags");

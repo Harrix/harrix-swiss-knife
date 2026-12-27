@@ -832,7 +832,7 @@ fn show_result(
     let bounds = Bounds::centered(None, size(px(width), px(560.)), cx);
     let window_title = format!("{title_owned} - Harrix Swiss Knife");
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title.clone()),
+        crate::dialog_chrome::resizable_window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);

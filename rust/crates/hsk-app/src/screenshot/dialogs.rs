@@ -24,13 +24,15 @@ fn open<V: Render>(
     title: &'static str,
     extent: (f32, f32),
     modal: bool,
+    resizable: bool,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) -> Task<Result<(AnyWindowHandle, Entity<V>)>> {
     let bounds = Bounds::centered(None, size(px(extent.0), px(extent.1)), cx);
-    let options = if modal {
-        crate::dialog_chrome::window_options(bounds, title)
-    } else {
-        crate::dialog_chrome::nonmodal_window_options(bounds, title)
+    let options = match (modal, resizable) {
+        (true, true) => crate::dialog_chrome::resizable_window_options(bounds, title),
+        (true, false) => crate::dialog_chrome::window_options(bounds, title),
+        (false, true) => crate::dialog_chrome::resizable_nonmodal_window_options(bounds, title),
+        (false, false) => crate::dialog_chrome::nonmodal_window_options(bounds, title),
     };
     let open = gpui_kit::open_window(options, cx, move |window, cx| {
         crate::dialog_chrome::apply_taskbar_chrome(window, title);
@@ -123,12 +125,18 @@ pub fn open_color_info(
     dark: bool,
     color: [u8; 4],
 ) -> Task<Result<(AnyWindowHandle, Entity<ColorInfo>)>> {
-    open(cx, dark, COLOR_TITLE, (380., 400.), false, move |_, _| {
-        ColorInfo {
+    open(
+        cx,
+        dark,
+        COLOR_TITLE,
+        (380., 400.),
+        false,
+        false,
+        move |_, _| ColorInfo {
             color,
             status: "HEX copied to clipboard".into(),
-        }
-    })
+        },
+    )
 }
 
 impl ColorInfo {
@@ -274,7 +282,7 @@ pub fn open_size_dialog(
             _events: events,
         }
     };
-    open(cx, dark, SIZE_TITLE, (360., 230.), true, build).detach();
+    open(cx, dark, SIZE_TITLE, (360., 230.), true, false, build).detach();
 }
 
 /// Other side of a size that keeps the proportions of `source`.
@@ -420,7 +428,7 @@ pub fn open_note_dialog(cx: &mut App, dark: bool, done: impl FnOnce(String, &mut
             _events: events,
         }
     };
-    open(cx, dark, NOTE_TITLE, (460., 300.), true, build).detach();
+    open(cx, dark, NOTE_TITLE, (460., 300.), true, true, build).detach();
 }
 
 impl NoteDialog {

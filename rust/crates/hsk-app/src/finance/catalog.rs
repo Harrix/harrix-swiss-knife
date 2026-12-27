@@ -886,7 +886,7 @@ pub fn prompt_fields(
         .collect();
     let values: Vec<String> = fields.into_iter().map(|(_, value)| value).collect();
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title.clone()),
+        crate::dialog_chrome::window_options_for_height(bounds, window_title.clone()),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);

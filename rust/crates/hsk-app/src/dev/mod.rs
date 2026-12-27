@@ -1922,7 +1922,7 @@ fn open_logs(cx: &mut App, root: &Path, dark: bool) {
     let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
     let window_title = "View recent action logs - Harrix Swiss Knife";
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title),
+        crate::dialog_chrome::resizable_window_options(bounds, window_title),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, window_title);

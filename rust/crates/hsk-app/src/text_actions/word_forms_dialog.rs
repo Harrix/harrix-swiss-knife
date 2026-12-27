@@ -378,7 +378,7 @@ fn ask_word_forms(root: &std::path::Path, lemma: &str) -> Result<String, String>
 pub fn open(cx: &mut App, root: PathBuf, dark: bool) {
     let bounds = Bounds::centered(None, size(px(640.), px(280.)), cx);
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, WINDOW_TITLE),
+        crate::dialog_chrome::resizable_window_options(bounds, WINDOW_TITLE),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, WINDOW_TITLE);

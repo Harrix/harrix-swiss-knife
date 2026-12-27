@@ -96,7 +96,7 @@ pub fn open_editor(
         .collect();
     let window_title = "Edit dumbbell weights";
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::window_options(bounds, window_title),
+        crate::dialog_chrome::resizable_window_options(bounds, window_title),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, window_title);

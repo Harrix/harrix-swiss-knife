@@ -44,7 +44,7 @@ pub fn open_icon_details(
     let title = "Icon details".to_string();
     let window_title = title.clone();
     let _ = gpui_kit::open_window(
-        crate::dialog_chrome::nonmodal_window_options(bounds, title),
+        crate::dialog_chrome::resizable_nonmodal_window_options(bounds, title),
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);

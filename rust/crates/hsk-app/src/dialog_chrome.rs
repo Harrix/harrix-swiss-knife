@@ -1,9 +1,9 @@
 //! Dialog windows matching Python `QDialog` chrome.
 //!
-//! Python action dialogs and About have a caption with Close only: no
-//! minimize, no maximize, and no full-screen expand. They can still be
-//! resized from the frame. GPUI adds `WS_MAXIMIZEBOX` with `WS_THICKFRAME`
-//! when `is_resizable` is true, so the maximize box is cleared after show.
+//! About and compact prompts keep a Close-only caption and a fixed size.
+//! Lists, editors, and other tall windows can still be resized from the
+//! frame. GPUI adds `WS_MAXIMIZEBOX` with `WS_THICKFRAME` when
+//! `is_resizable` is true, so the maximize box is cleared after show.
 
 use std::cell::RefCell;
 
@@ -20,14 +20,36 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 const MIN_HEIGHT: f32 = 80.;
 /// Screen space left free above and below the tallest dialog.
 const SCREEN_MARGIN: f32 = 96.;
+/// Lists, editors, and other tall dialogs resize. Compact prompts stay fixed.
+pub const RESIZE_MIN_HEIGHT: f32 = 260.;
 
 thread_local! {
     static PENDING_CLIENT: RefCell<Option<(String, Size<Pixels>)>> = const { RefCell::new(None) };
 }
 
-/// Window options for a Python-style modal dialog with a resize frame.
+/// Window options for a fixed Python-style modal dialog.
 pub fn window_options(bounds: Bounds<Pixels>, title: impl Into<SharedString>) -> WindowOptions {
-    make_modal(nonmodal_window_options(bounds, title))
+    make_modal(dialog_window_options(bounds, title, false))
+}
+
+/// Same as [`window_options`], but the frame can be dragged larger.
+pub fn resizable_window_options(
+    bounds: Bounds<Pixels>,
+    title: impl Into<SharedString>,
+) -> WindowOptions {
+    make_modal(dialog_window_options(bounds, title, true))
+}
+
+/// Modal dialog that resizes when the opening height is at least [`RESIZE_MIN_HEIGHT`].
+pub fn window_options_for_height(
+    bounds: Bounds<Pixels>,
+    title: impl Into<SharedString>,
+) -> WindowOptions {
+    if f32::from(bounds.size.height) >= RESIZE_MIN_HEIGHT {
+        resizable_window_options(bounds, title)
+    } else {
+        window_options(bounds, title)
+    }
 }
 
 /// Same chrome as [`window_options`], without modality.
@@ -37,13 +59,29 @@ pub fn nonmodal_window_options(
     bounds: Bounds<Pixels>,
     title: impl Into<SharedString>,
 ) -> WindowOptions {
+    dialog_window_options(bounds, title, false)
+}
+
+/// Same as [`nonmodal_window_options`], but the frame can be dragged larger.
+pub fn resizable_nonmodal_window_options(
+    bounds: Bounds<Pixels>,
+    title: impl Into<SharedString>,
+) -> WindowOptions {
+    dialog_window_options(bounds, title, true)
+}
+
+fn dialog_window_options(
+    bounds: Bounds<Pixels>,
+    title: impl Into<SharedString>,
+    resizable: bool,
+) -> WindowOptions {
     let title = title.into();
     PENDING_CLIENT.with(|pending| {
         *pending.borrow_mut() = Some((title.to_string(), bounds.size));
     });
     let mut options = gpui_kit::component::TitleBar::window_options();
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
-    options.is_resizable = true;
+    options.is_resizable = resizable;
     options.is_minimizable = false;
     options.window_background = WindowBackgroundAppearance::MicaBackdrop;
     // `fit_height` may make the window lower than its first size.
@@ -72,7 +110,11 @@ pub fn apply_taskbar_chrome(window: &mut Window, title: &str) {
     window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
     apply_taskbar_icon();
     hsk_win::window_vis::bind_modal_dialog(title);
-    let _ = hsk_win::keep_dialog_resize_frame(title);
+    if window.is_resizable() {
+        let _ = hsk_win::keep_dialog_resize_frame(title);
+    } else {
+        let _ = hsk_win::lock_dialog_frame(title);
+    }
     fit_pending_client_size(window, title);
 }
 
