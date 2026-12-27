@@ -1698,6 +1698,36 @@ fn close_tray_menu(cx: &mut App) {
     }
 }
 
+/// Close the tray menu after another window takes the foreground.
+///
+/// `seen_foreground` becomes true once the popup itself is foreground. Until
+/// then a short grace period covers the show/activate race; after that a menu
+/// that never became foreground still closes, matching a click outside.
+pub fn dismiss_if_inactive(
+    cx: &mut App,
+    seen_foreground: &mut bool,
+    visible_since: &mut Option<std::time::Instant>,
+) {
+    if !hsk_win::tray_menu_visible() {
+        *seen_foreground = false;
+        *visible_since = None;
+        return;
+    }
+    if visible_since.is_none() {
+        *visible_since = Some(std::time::Instant::now());
+    }
+    if hsk_win::foreground_is_tray_menu() {
+        *seen_foreground = true;
+        return;
+    }
+    let timed_out = visible_since.is_some_and(|at| at.elapsed() >= Duration::from_millis(400));
+    if *seen_foreground || timed_out {
+        close_tray_menu(cx);
+        *seen_foreground = false;
+        *visible_since = None;
+    }
+}
+
 /// Open the tray menu at the click position.
 pub fn show(cx: &mut App, cursor_x: i32, cursor_y: i32) {
     let generation = TRAY_MENU_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
@@ -1804,11 +1834,11 @@ pub fn show(cx: &mut App, cursor_x: i32, cursor_y: i32) {
             let _ = handle.update(cx, |_, window, cx| {
                 window.bounds_changed(cx);
             });
+            let _ = hsk_win::show_gpui_window(&window_title);
+            let _ = hsk_win::activate_gpui_window(&window_title);
             if let Some(globals) = cx.try_global::<crate::AppGlobals>() {
                 *globals.tray_menu_window.lock() = Some(handle);
             }
-            let _ = hsk_win::show_gpui_window(&window_title);
-            let _ = hsk_win::activate_gpui_window(&window_title);
             let resized = view.update(cx, |view, cx| {
                 view.refresh_dpi();
                 let (_, resized) = view.sync_layout();

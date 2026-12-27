@@ -175,6 +175,32 @@ pub fn gpui_hwnd_for_title(title: &str) -> Option<HWND> {
     state.found.map(|h| HWND(h as *mut _))
 }
 
+/// Whether the foreground window is this process's tray menu popup.
+///
+/// The custom tray menu is a `WS_POPUP` tool window. After it is shown, a click
+/// on another window or the desktop can move the foreground away without sending
+/// `WM_ACTIVATE`, so the menu has to watch the foreground window itself.
+pub fn foreground_is_tray_menu() -> bool {
+    let foreground = unsafe { GetForegroundWindow() };
+    hwnd_is_our_gpui(foreground)
+        && unsafe { IsWindowVisible(foreground) }.as_bool()
+        && hwnd_title(foreground).starts_with("Tray menu")
+}
+
+/// Whether a tray menu popup is currently visible.
+pub fn tray_menu_visible() -> bool {
+    let mut visible = false;
+    each_gpui_hwnd(|hwnd| {
+        if !visible
+            && unsafe { IsWindowVisible(hwnd) }.as_bool()
+            && hwnd_title(hwnd).starts_with("Tray menu")
+        {
+            visible = true;
+        }
+    });
+    visible
+}
+
 /// Whether the GPUI window with `title` is currently visible.
 pub fn gpui_window_visible(title: &str) -> bool {
     let Some(hwnd) = gpui_hwnd_for_title(title) else {

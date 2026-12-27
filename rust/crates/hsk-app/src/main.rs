@@ -951,37 +951,50 @@ fn run() -> Result<()> {
                 show_or_open_window(cx);
             }
 
-            cx.spawn(async move |cx| loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(50))
-                    .await;
-                let mut open = false;
-                let mut quit = false;
-                let mut run_ids = Vec::new();
-                let mut menu_at = None;
-                while let Ok(ev) = tray_rx.try_recv() {
-                    match ev {
-                        TrayEvent::Open => open = true,
-                        TrayEvent::Quit => quit = true,
-                        TrayEvent::RunAction(id) => run_ids.push(id),
-                        TrayEvent::ShowMenu { x, y } => menu_at = Some((x, y)),
+            cx.spawn(async move |cx| {
+                let mut menu_seen_foreground = false;
+                let mut menu_visible_since = None;
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(50))
+                        .await;
+                    let mut open = false;
+                    let mut quit = false;
+                    let mut run_ids = Vec::new();
+                    let mut menu_at = None;
+                    while let Ok(ev) = tray_rx.try_recv() {
+                        match ev {
+                            TrayEvent::Open => open = true,
+                            TrayEvent::Quit => quit = true,
+                            TrayEvent::RunAction(id) => run_ids.push(id),
+                            TrayEvent::ShowMenu { x, y } => menu_at = Some((x, y)),
+                        }
                     }
-                }
-                while activate_rx.try_recv().is_ok() {
-                    open = true;
-                }
-                if quit {
-                    let _ = cx.update(|cx| cx.quit());
-                    break;
-                }
-                for id in run_ids {
-                    let _ = cx.update(|cx| run_action_id(cx, &id));
-                }
-                if let Some((x, y)) = menu_at {
-                    let _ = cx.update(|cx| tray_menu::show(cx, x, y));
-                }
-                if open {
-                    let _ = cx.update(show_or_open_window);
+                    while activate_rx.try_recv().is_ok() {
+                        open = true;
+                    }
+                    if quit {
+                        let _ = cx.update(|cx| cx.quit());
+                        break;
+                    }
+                    for id in run_ids {
+                        let _ = cx.update(|cx| run_action_id(cx, &id));
+                    }
+                    if let Some((x, y)) = menu_at {
+                        menu_seen_foreground = false;
+                        menu_visible_since = None;
+                        let _ = cx.update(|cx| tray_menu::show(cx, x, y));
+                    }
+                    if open {
+                        let _ = cx.update(show_or_open_window);
+                    }
+                    let _ = cx.update(|cx| {
+                        tray_menu::dismiss_if_inactive(
+                            cx,
+                            &mut menu_seen_foreground,
+                            &mut menu_visible_since,
+                        );
+                    });
                 }
             })
             .detach();
