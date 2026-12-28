@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 
 import harrix_pylib as h
 
-from harrix_swiss_knife.paths import get_config_path_str, get_temp_config_path
+from harrix_swiss_knife.paths import ensure_temp_config as _ensure_temp_config
+from harrix_swiss_knife.paths import get_config_path_str
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -57,10 +58,3 @@ def save_splitter_sizes(key: str, sizes: Sequence[int], default: Sequence[int]) 
     _ensure_temp_config()
     h.dev.config_update_value(key, cleaned, get_config_path_str(), is_temp=True)
     return cleaned
-
-
-def _ensure_temp_config() -> None:
-    temp_config_path = get_temp_config_path()
-    temp_config_path.parent.mkdir(parents=True, exist_ok=True)
-    if not temp_config_path.exists() or temp_config_path.stat().st_size == 0:
-        temp_config_path.write_text("{}", encoding="utf-8")

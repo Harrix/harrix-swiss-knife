@@ -124,6 +124,22 @@ def _apply_stack_paths(
     data["paths_python_project_creation"] = [root_posix]
     log.add("installed", f"Set paths_python_project_creation=[{root_posix}]")
 
+    rust_paths: list[str] = []
+    rust_workspace = hsk / "rust"
+    if (rust_workspace / "Cargo.toml").is_file():
+        rust_paths.append(rust_workspace.as_posix())
+    rslib = (install_root / "harrix-rslib").resolve()
+    if (rslib / "Cargo.toml").is_file():
+        rust_paths.append(rslib.as_posix())
+    data["paths_rust_projects"] = rust_paths
+    if rust_paths:
+        log.add("installed", f"Set paths_rust_projects={rust_paths}")
+    else:
+        log.add("skipped", "paths_rust_projects not set (Cargo.toml missing)")
+
+    data["paths_rust_project_creation"] = [root_posix]
+    log.add("installed", f"Set paths_rust_project_creation=[{root_posix}]")
+
     data["paths_combine_for_ai"] = [
         {
             "base_folder": hsk_posix,

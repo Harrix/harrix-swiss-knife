@@ -49,7 +49,11 @@ from harrix_swiss_knife.apps.habits.habit_process_charts import (
     habit_period_stats,
     habit_token_color,
 )
-from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_CHOICES, CLEAR_GOAL_DEFAULT
+from harrix_swiss_knife.beat_saber_saves.clear_goal import (
+    CLEAR_GOAL_CHOICES,
+    CLEAR_GOAL_DEFAULT,
+    clear_goal_require_screenshot_from_config,
+)
 from harrix_swiss_knife.fluent.tokens import SPACE_M, SPACE_S, SPACE_XS
 from harrix_swiss_knife.fluent.widgets.card_base import FluentCard
 from harrix_swiss_knife.fluent.widgets.enums import TextRole, TextStyle
@@ -367,8 +371,15 @@ class BeatSaberChartsPanel(QWidget):
     def _render_clear_goal_report(self) -> None:
         if self._db is None:
             return
-        report = self._db.clear_goal_report(clear_goal=self._clear_goal)
-        self._goal_caption.setText(f"Clear goal: {self._goal_label()}")
+        require_screenshot = clear_goal_require_screenshot_from_config(self._app_config)
+        report = self._db.clear_goal_report(
+            clear_goal=self._clear_goal,
+            require_screenshot=require_screenshot,
+        )
+        caption = f"Clear goal: {self._goal_label()}"
+        if require_screenshot:
+            caption = f"{caption} · screenshot required"
+        self._goal_caption.setText(caption)
         self._goal_caption.setStyleSheet(muted_caption_qss())
         self._metrics.set_metrics([])
         self._populate_dashboard(report)

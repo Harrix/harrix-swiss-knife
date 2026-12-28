@@ -130,7 +130,7 @@ def persist_ai_provider(
     config_path: Path | None = None,
 ) -> None:
     path_str = str(config_path or get_config_path())
-    _ensure_temp_config_file(path_str)
+    ensure_temp_config_file(sibling_temp_config_path(path_str))
     h.dev.config_update_value(TEMP_ACTIVE_PROVIDER_KEY, provider, path_str, is_temp=True)
     if speech_provider is not None:
         h.dev.config_update_value(TEMP_ACTIVE_SPEECH_PROVIDER_KEY, speech_provider, path_str, is_temp=True)

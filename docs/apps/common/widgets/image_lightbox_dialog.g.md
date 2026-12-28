@@ -15,7 +15,6 @@ lang: en
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__)
   - [⚙️ Method `keyPressEvent`](#%EF%B8%8F-method-keypressevent)
   - [⚙️ Method `mouseDoubleClickEvent`](#%EF%B8%8F-method-mousedoubleclickevent)
-  - [⚙️ Method `mouseReleaseEvent`](#%EF%B8%8F-method-mousereleaseevent)
   - [⚙️ Method `resizeEvent`](#%EF%B8%8F-method-resizeevent)
 - [🔧 Function `show_image_lightbox`](#-function-show_image_lightbox)
 
@@ -49,37 +48,22 @@ class ImageLightboxDialog(QDialog):
 
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
-            available = screen.availableGeometry()
-            self.setGeometry(available)
-            max_width = max(100, available.width() - _SCREEN_MARGIN)
-            max_height = max(100, available.height() - _SCREEN_MARGIN)
+            self.setGeometry(screen.availableGeometry())
         else:
-            max_width, max_height = 1280, 720
-            self.resize(max_width, max_height)
+            self.resize(1280, 720)
 
         pixmap = load_image_pixmap(image_path)
-        image_label = QLabel()
-        image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        image_label.setStyleSheet("background: transparent; border: none;")
-        image_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, on=True)
+        image_view = ZoomImageView(self)
         if pixmap is not None and not pixmap.isNull():
-            if pixmap.width() <= max_width and pixmap.height() <= max_height:
-                display = pixmap
-            else:
-                display = pixmap.scaled(
-                    max_width,
-                    max_height,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            image_label.setPixmap(display)
+            image_view.set_pixmap(pixmap)
         else:
-            image_label.setText(f"Could not load image:\n{image_path}")
-            image_label.setStyleSheet("color: white; background: transparent; border: none;")
+            image_view.clear_image(f"Could not load image:\n{image_path}")
+        image_view.backdrop_clicked.connect(self.accept)
+        self._image_view = image_view
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(image_label, stretch=1)
+        layout.addWidget(image_view, stretch=1)
 
         close_button = QPushButton(self)
         close_button.setIcon(create_lucide_icon(CLOSE_BUTTON_ICON, 22))
@@ -110,22 +94,11 @@ class ImageLightboxDialog(QDialog):
         super().keyPressEvent(event)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        """Close the lightbox on a left double-click (image or backdrop)."""
+        """Close the lightbox on a left double-click of the backdrop."""
         if event.button() == Qt.MouseButton.LeftButton:
             self.accept()
             return
         super().mouseDoubleClickEvent(event)
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        """Close when clicking the dimmed backdrop (not the close button)."""
-        if event.button() == Qt.MouseButton.LeftButton:
-            child = self.childAt(event.position().toPoint())
-            if child is self._close_button or (child is not None and self._close_button.isAncestorOf(child)):
-                super().mouseReleaseEvent(event)
-                return
-            self.accept()
-            return
-        super().mouseReleaseEvent(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         """Keep the close button pinned to the top-right corner."""
@@ -164,37 +137,22 @@ def __init__(self, image_path: str | Path, parent: QWidget | None = None) -> Non
 
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
-            available = screen.availableGeometry()
-            self.setGeometry(available)
-            max_width = max(100, available.width() - _SCREEN_MARGIN)
-            max_height = max(100, available.height() - _SCREEN_MARGIN)
+            self.setGeometry(screen.availableGeometry())
         else:
-            max_width, max_height = 1280, 720
-            self.resize(max_width, max_height)
+            self.resize(1280, 720)
 
         pixmap = load_image_pixmap(image_path)
-        image_label = QLabel()
-        image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        image_label.setStyleSheet("background: transparent; border: none;")
-        image_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, on=True)
+        image_view = ZoomImageView(self)
         if pixmap is not None and not pixmap.isNull():
-            if pixmap.width() <= max_width and pixmap.height() <= max_height:
-                display = pixmap
-            else:
-                display = pixmap.scaled(
-                    max_width,
-                    max_height,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            image_label.setPixmap(display)
+            image_view.set_pixmap(pixmap)
         else:
-            image_label.setText(f"Could not load image:\n{image_path}")
-            image_label.setStyleSheet("color: white; background: transparent; border: none;")
+            image_view.clear_image(f"Could not load image:\n{image_path}")
+        image_view.backdrop_clicked.connect(self.accept)
+        self._image_view = image_view
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(image_label, stretch=1)
+        layout.addWidget(image_view, stretch=1)
 
         close_button = QPushButton(self)
         close_button.setIcon(create_lucide_icon(CLOSE_BUTTON_ICON, 22))
@@ -247,7 +205,7 @@ def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
 def mouseDoubleClickEvent(self, event: QMouseEvent) -> None
 ```
 
-Close the lightbox on a left double-click (image or backdrop).
+Close the lightbox on a left double-click of the backdrop.
 
 <details>
 <summary>Code:</summary>
@@ -258,31 +216,6 @@ def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
             self.accept()
             return
         super().mouseDoubleClickEvent(event)
-```
-
-</details>
-
-### ⚙️ Method `mouseReleaseEvent`
-
-```python
-def mouseReleaseEvent(self, event: QMouseEvent) -> None
-```
-
-Close when clicking the dimmed backdrop (not the close button).
-
-<details>
-<summary>Code:</summary>
-
-```python
-def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            child = self.childAt(event.position().toPoint())
-            if child is self._close_button or (child is not None and self._close_button.isAncestorOf(child)):
-                super().mouseReleaseEvent(event)
-                return
-            self.accept()
-            return
-        super().mouseReleaseEvent(event)
 ```
 
 </details>

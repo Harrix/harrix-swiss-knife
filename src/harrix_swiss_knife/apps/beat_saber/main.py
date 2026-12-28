@@ -63,6 +63,7 @@ from harrix_swiss_knife.apps.beat_saber.window import Ui_MainWindow
 from harrix_swiss_knife.apps.common import message_box
 from harrix_swiss_knife.apps.common.app_entry import run_app_main
 from harrix_swiss_knife.apps.common.apps_config import (
+    ensure_beat_saber_clear_goal_require_screenshot_setting,
     ensure_beat_saber_new_clear_sync_window_setting,
     get_beat_saber_new_clear_sync_window,
 )
@@ -88,7 +89,10 @@ from harrix_swiss_knife.apps.common.widgets.selectable_image_gallery import (
 )
 from harrix_swiss_knife.backup_paths import beat_saber_backup_root
 from harrix_swiss_knife.beat_saber_saves.catalog_sync import sync_and_write_official_songs
-from harrix_swiss_knife.beat_saber_saves.clear_goal import clear_goal_from_config
+from harrix_swiss_knife.beat_saber_saves.clear_goal import (
+    clear_goal_from_config,
+    clear_goal_require_screenshot_from_config,
+)
 from harrix_swiss_knife.beat_saber_saves.ingest import (
     ingest_backup_folder,
     ingest_backup_zip,
@@ -212,6 +216,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self._scores_mode_pivot: FluentPivot | None = None
         self._apply_fluent_window_chrome()
         self.setupUi(self)
+        ensure_beat_saber_clear_goal_require_screenshot_setting()
         self._app_config: dict[str, Any] = h.dev.config_load(get_config_path_str())
         self.db_manager: database_manager.DatabaseManager | None = None
         self._setup_ui()
@@ -242,6 +247,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
     def on_settings(self) -> None:
         """Open settings, then reload clear-goal coloring from `config.json`."""
         ensure_beat_saber_new_clear_sync_window_setting()
+        ensure_beat_saber_clear_goal_require_screenshot_setting()
         super().on_settings()
         self._app_config = h.dev.config_load(get_config_path_str())
         self._apply_new_clear_sync_window()
@@ -390,6 +396,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if not isinstance(pack, str) or not pack:
             return
         self._album_detail.set_clear_goal(self._clear_goal())
+        self._album_detail.set_require_screenshot(require_screenshot=self._require_screenshot())
         self._album_detail.set_pack(pack, self.db_manager)
 
     def _on_album_song_activated(self, level_id: str) -> None:
@@ -401,6 +408,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             db_manager=self.db_manager,
             level_id=level_id,
             clear_goal=self._clear_goal(),
+            require_screenshot=self._require_screenshot(),
         )
         dialog.exec()
 
@@ -756,16 +764,19 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             for path, source, observed_at, remote_name, remote_size in staged
         }
         result_rows: list[places.PlaceImportResultRow] = []
+        reject_unselected = picker.unselected_rejected()
         for item in picker.unchecked_items():
             meta = by_path.get(item.path)
             if meta is None:
                 continue
             source, observed_at, remote_name, remote_size = meta
-            self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=None)
+            if reject_unselected:
+                # Reject is permanent: do not offer this Quest screenshot again.
+                self._mark_seen_if_needed(remote_name=remote_name, remote_size=remote_size, place_id=None)
             item.path.unlink(missing_ok=True)
             result_rows.append(
                 places.place_import_result_row(
-                    "Rejected",
+                    "Rejected" if reject_unselected else "Skipped",
                     source=source,
                     observed_at=observed_at,
                     file_name=remote_name or item.path.name,
@@ -843,6 +854,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             db_manager=self.db_manager,
             level_id=level_id,
             clear_goal=self._clear_goal(),
+            require_screenshot=self._require_screenshot(),
         )
         dialog.exec()
 
@@ -1364,6 +1376,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         if selected_row >= 0 and selected_pack:
             self.list_albums.setCurrentRow(selected_row)
             self._album_detail.set_clear_goal(self._clear_goal())
+            self._album_detail.set_require_screenshot(require_screenshot=self._require_screenshot())
             self._album_detail.set_pack(selected_pack, self.db_manager)
         else:
             self._album_detail.clear()
@@ -1375,7 +1388,12 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         """Reload summary and the active tab content."""
         if self.db_manager is None:
             return
-        stats = self.db_manager.summary_stats(clear_goal=self._clear_goal())
+        self._app_config = h.dev.config_load(get_config_path_str())
+        self._apply_new_clear_sync_window()
+        stats = self.db_manager.summary_stats(
+            clear_goal=self._clear_goal(),
+            require_screenshot=self._require_screenshot(),
+        )
         self.label_summary.setText(
             f"Official songs: {stats.official_songs} | "
             f"PC clears: {stats.clears_pc} (Full Combo {stats.fc_pc}) | "
@@ -1433,6 +1451,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                     require_fc=require_fc,
                     search=search,
                     clear_goal=clear_goal,
+                    require_screenshot=self._require_screenshot(),
                 )
 
             with ThreadPoolExecutor(max_workers=1) as pool:
@@ -1516,6 +1535,10 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         finally:
             table.setUpdatesEnabled(True)
             toast.close()
+
+    def _require_screenshot(self) -> bool:
+        """Return whether the clear goal also requires a leaderboard screenshot."""
+        return clear_goal_require_screenshot_from_config(self._app_config)
 
     def _run_with_toast(
         self,
@@ -1649,6 +1672,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             layout.removeWidget(self.list_albums)
         self._album_detail = AlbumDetailPanel(self.tab_albums)
         self._album_detail.set_clear_goal(self._clear_goal())
+        self._album_detail.set_require_screenshot(require_screenshot=self._require_screenshot())
         self._album_detail.song_activated.connect(self._on_album_song_activated)
         splitter = QSplitter(Qt.Orientation.Horizontal, self.tab_albums)
         splitter.setObjectName("splitter_albums")

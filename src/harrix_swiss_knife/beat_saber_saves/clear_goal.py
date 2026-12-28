@@ -33,7 +33,9 @@ CLEAR_GOAL_CHOICES: tuple[tuple[str, str], ...] = (
 ClearStatusKind = Literal["missing", "perfect", "done", "short"]
 
 _CONFIG_KEY = "beat_saber_clear_goal"
+_SCREENSHOT_CONFIG_KEY = "beat_saber_clear_goal_require_screenshot"
 _EXPERT_DIFFICULTY = 3
+_TRUE_TEXT = frozenset({"1", "true", "yes", "on"})
 
 
 def clear_goal_from_config(config: dict | None) -> str:
@@ -41,6 +43,20 @@ def clear_goal_from_config(config: dict | None) -> str:
     if not config:
         return CLEAR_GOAL_DEFAULT
     return normalize_clear_goal(config.get(_CONFIG_KEY))
+
+
+def clear_goal_require_screenshot_from_config(config: dict | None) -> bool:
+    """Return whether the clear goal also requires a leaderboard screenshot."""
+    if not config:
+        return False
+    value = config.get(_SCREENSHOT_CONFIG_KEY)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().casefold() in _TRUE_TEXT
+    if isinstance(value, int):
+        return value != 0
+    return False
 
 
 def clear_meets_goal(
@@ -65,6 +81,8 @@ def clear_status_kind(
     rank_name: str | None,
     full_combo: bool,
     goal: str,
+    require_screenshot: bool = False,
+    has_screenshot: bool = True,
 ) -> ClearStatusKind:
     """Classify a clear for UI coloring under `goal`."""
     if rank_name is None:
@@ -75,6 +93,8 @@ def clear_status_kind(
         full_combo=full_combo,
         goal=goal,
     ):
+        return "short"
+    if require_screenshot and not has_screenshot:
         return "short"
     if is_ss_rank(rank_name) and full_combo:
         return "perfect"
@@ -93,6 +113,11 @@ def normalize_clear_goal(value: object) -> str:
     if text in known:
         return text
     return CLEAR_GOAL_DEFAULT
+
+
+def screenshot_config_key() -> str:
+    """Return the `config.json` key for the screenshot requirement."""
+    return _SCREENSHOT_CONFIG_KEY
 
 
 def _requires_ss_full_combo(difficulty: int, goal: str) -> bool:

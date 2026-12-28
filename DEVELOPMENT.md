@@ -127,7 +127,7 @@ Default install parent is `C:\harrix-swiss-knife` (or an existing `D:\GitHub` / 
 
 The installer bundles the VS Code Python VSIX pack, clears stale `.obsolete` uninstall markers, then verifies the ids with `code --list-extensions`. When the Python extension still looks disabled in the editor, the install folder is usually untrusted — Workspace Trust runs extensions in Restricted Mode until you press **Trust**.
 
-After install, `config/config.json` is filled with stack paths for this machine: `path_github` (install parent), `paths_python_projects` / `paths_python_libraries` / `paths_git` (the three siblings), `paths_android_projects`, `paths_python_project_creation`, `paths_combine_for_ai`, and local `sqlite_*` under `data/databases/`. Personal folders (notes, photos, vector icons, sites, Markdown template targets, editor workspaces, …) stay as `<YOUR_…>` placeholders until you set them in Settings.
+After install, `config/config.json` is filled with stack paths for this machine: `path_github` (install parent), `paths_python_projects` / `paths_python_libraries` / `paths_git` (the three siblings), `paths_android_projects`, `paths_rust_projects`, `paths_python_project_creation`, `paths_rust_project_creation`, `paths_combine_for_ai`, and local `sqlite_*` under `data/databases/`. Personal folders (notes, photos, vector icons, sites, Markdown template targets, editor workspaces, …) stay as `<YOUR_…>` placeholders until you set them in Settings.
 
 Local unpackaged test (no freeze): `python -m harrix_swiss_knife.installer --online` (or `--offline`) with `install\dependencies\` already populated.
 
@@ -379,6 +379,8 @@ hsk android build debug
 hsk android build --all
 hsk android build --all debug
 ```
+
+`hsk rust format` / `check` / `docs` take a Cargo folder (`Cargo.toml`). Tray actions list `paths_rust_projects`. `hsk rust check` runs `cargo fmt --check`, `cargo clippy --all-targets`, and `cargo test`. `hsk rust docs` runs `cargo doc --no-deps` (Markdown lives in rustdoc comments, not a generated `.g.md` tree). New crates: tray **Rust** → **New cargo project in …** / **New cargo library in …** (`paths_rust_project_creation`).
 
 `hsk android format` / `check` / `build` take an Android project folder (directory with `gradlew.bat`). Tray actions show a folder dialog from `paths_android_projects` in `config/config.json`. For **Build Android APK in …**, the dialog has folders on the left (plus checkboxes to build all listed projects sequentially and **Release**), and a single install target on the right: connected `adb` devices and installed AVDs (`emulator -list-avds`). **Release** is initially checked when `android_build_variant` in `config/config.json` is `release` (default). Selecting a stopped AVD starts the emulator, waits for boot, then runs `adb install -r`. `hsk android build --all` builds all configured projects from the CLI. `hsk android format` runs Spotless (`spotlessApply`). `hsk android check` runs `qualityCheck` (Spotless check + Detekt + `lintDebug`). CLI may omit the variant (same config key) or pass `debug`/`release` to override; a lone `debug`/`release` argument still means variant with FOLDER defaulting to `.`. CLI installs on the first authorized adb device. After a successful build the result dialog can open the APK folder. If no device is available, the APK is still produced.
 

@@ -11,6 +11,7 @@ lang: en
 
 ## Contents
 
+- [🔧 Function `ensure_beat_saber_clear_goal_require_screenshot_setting`](#-function-ensure_beat_saber_clear_goal_require_screenshot_setting)
 - [🔧 Function `ensure_beat_saber_new_clear_sync_window_setting`](#-function-ensure_beat_saber_new_clear_sync_window_setting)
 - [🔧 Function `get_apps_fitness_image_high_max_size`](#-function-get_apps_fitness_image_high_max_size)
 - [🔧 Function `get_apps_fitness_image_max_size`](#-function-get_apps_fitness_image_max_size)
@@ -29,6 +30,33 @@ lang: en
 - [🔧 Function `set_apps_fitness_workout_duration_min`](#-function-set_apps_fitness_workout_duration_min)
 - [🔧 Function `set_apps_fitness_workout_gender`](#-function-set_apps_fitness_workout_gender)
 - [🔧 Function `set_habits_sport_habit_name`](#-function-set_habits_sport_habit_name)
+
+</details>
+
+## 🔧 Function `ensure_beat_saber_clear_goal_require_screenshot_setting`
+
+```python
+def ensure_beat_saber_clear_goal_require_screenshot_setting(*, config_path: str | None = None) -> None
+```
+
+Insert the clear-goal screenshot flag into `config.json` when missing.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def ensure_beat_saber_clear_goal_require_screenshot_setting(*, config_path: str | None = None) -> None:
+    path = config_path or get_config_path_str()
+    data = h.dev.config_load(path, resolve_snippets=False)
+    if BEAT_SABER_CLEAR_GOAL_REQUIRE_SCREENSHOT_KEY in data:
+        return
+    disabled = False
+    h.dev.config_update_value(
+        BEAT_SABER_CLEAR_GOAL_REQUIRE_SCREENSHOT_KEY,
+        disabled,
+        path,
+    )
+```
 
 </details>
 

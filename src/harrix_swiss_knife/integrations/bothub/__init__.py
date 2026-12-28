@@ -52,10 +52,12 @@ from harrix_swiss_knife.integrations.bothub.qt_runner import (
     run_bothub_request_blocking,
 )
 from harrix_swiss_knife.integrations.bothub.russian_word_forms import (
+    RussianWordFormsReply,
     build_russian_word_forms_prompt,
     get_russian_word_forms_prompt_template,
     normalize_russian_lemma_input,
     parse_russian_word_forms,
+    parse_russian_word_forms_reply,
 )
 from harrix_swiss_knife.integrations.bothub.speech import (
     audio_bytes_and_mime,
@@ -96,6 +98,7 @@ __all__ = [
     "BothubChatWorker",
     "BothubRequestSpec",
     "BothubRequestState",
+    "RussianWordFormsReply",
     "audio_bytes_and_mime",
     "audio_format_from_suffix",
     "build_image_ask_prompt",
@@ -133,6 +136,7 @@ __all__ = [
     "image_mime_from_suffix",
     "normalize_russian_lemma_input",
     "parse_russian_word_forms",
+    "parse_russian_word_forms_reply",
     "qimage_bytes_and_mime",
     "qnetwork_proxy_to_url",
     "resolve_bothub_proxy_url",

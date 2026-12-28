@@ -54,12 +54,14 @@ class AlbumSongsDialog(QDialog):
         db_manager: DatabaseManager,
         pack: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         """Build the album songs dialog for `pack`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
         self._clear_goal = clear_goal or CLEAR_GOAL_DEFAULT
+        self._require_screenshot = bool(require_screenshot)
         self.setWindowTitle(pack)
         self.resize(720, 560)
 
@@ -119,6 +121,7 @@ class AlbumSongsDialog(QDialog):
             db_manager=self._db_manager,
             level_id=level_id,
             clear_goal=self._clear_goal,
+            require_screenshot=self._require_screenshot,
         )
         dialog.exec()
 ```
@@ -128,7 +131,7 @@ class AlbumSongsDialog(QDialog):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, pack: str, clear_goal: str = CLEAR_GOAL_DEFAULT) -> None
+def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, pack: str, clear_goal: str = CLEAR_GOAL_DEFAULT, require_screenshot: bool = False) -> None
 ```
 
 Build the album songs dialog for `pack`.
@@ -144,11 +147,13 @@ def __init__(
         db_manager: DatabaseManager,
         pack: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
         self._clear_goal = clear_goal or CLEAR_GOAL_DEFAULT
+        self._require_screenshot = bool(require_screenshot)
         self.setWindowTitle(pack)
         self.resize(720, 560)
 
@@ -666,10 +671,13 @@ class PlaceScreenshotReviewDialog(QDialog):
         root = QHBoxLayout(self)
         root.setSpacing(16)
 
-        preview = QLabel(self)
+        preview = _ReviewPreviewLabel(self)
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview.setMinimumSize(420, 540)
         preview.setPixmap(_load_preview_pixmap(screenshot_path, 520))
+        preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        preview.setToolTip("Double-click to preview")
+        preview.double_clicked.connect(self._open_screenshot_lightbox)
         root.addWidget(preview, stretch=1)
 
         right = QVBoxLayout()
@@ -837,6 +845,12 @@ class PlaceScreenshotReviewDialog(QDialog):
         self._place.setValue(place_value)
         self._score.setValue(score_value)
 
+    def _open_screenshot_lightbox(self) -> None:
+        """Open the reviewed screenshot in the shared lightbox."""
+        if not self._screenshot_path.is_file():
+            return
+        RasterPathLightboxDialog([self._screenshot_path], parent=self).exec()
+
     def _refresh_duplicate_warning(self, *_args: object) -> None:
         data = self._song_combo.currentData()
         if not isinstance(data, tuple) or len(data) != _SONG_DATA_PARTS:
@@ -915,10 +929,13 @@ def __init__(
         root = QHBoxLayout(self)
         root.setSpacing(16)
 
-        preview = QLabel(self)
+        preview = _ReviewPreviewLabel(self)
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview.setMinimumSize(420, 540)
         preview.setPixmap(_load_preview_pixmap(screenshot_path, 520))
+        preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        preview.setToolTip("Double-click to preview")
+        preview.double_clicked.connect(self._open_screenshot_lightbox)
         root.addWidget(preview, stretch=1)
 
         right = QVBoxLayout()
@@ -1120,7 +1137,7 @@ def was_skipped(self) -> bool:
 class QuestPlaceScreenshotGalleryDialog(CheckedImageGalleryDialog)
 ```
 
-Select which newly pulled Quest screenshots to parse; unchecked are rejected.
+Select which newly pulled Quest screenshots to parse; unchecked may be skipped or rejected.
 
 <details>
 <summary>Code:</summary>
@@ -1135,12 +1152,14 @@ class QuestPlaceScreenshotGalleryDialog(CheckedImageGalleryDialog):
             title="Import Quest places",
             caption=(
                 "Newer screenshots are first. Leave a check on shots to parse. "
-                "Uncheck unrelated screenshots to reject them permanently. "
+                "Uncheck a shot to skip it until the next import, or reject it permanently. "
                 "Double-click a thumbnail to preview fullscreen. "
                 "During review: Skip keeps the shot for the next import; Reject marks it seen forever."
             ),
             items=items,
             accept_label="Parse selected",
+            unselected_skip_label="Parse selected and skip unselected",
+            unselected_reject_label="Parse selected and reject unselected",
         )
 ```
 
@@ -1164,12 +1183,14 @@ def __init__(self, parent: QWidget | None, items: list[SelectableGalleryItem]) -
             title="Import Quest places",
             caption=(
                 "Newer screenshots are first. Leave a check on shots to parse. "
-                "Uncheck unrelated screenshots to reject them permanently. "
+                "Uncheck a shot to skip it until the next import, or reject it permanently. "
                 "Double-click a thumbnail to preview fullscreen. "
                 "During review: Skip keeps the shot for the next import; Reject marks it seen forever."
             ),
             items=items,
             accept_label="Parse selected",
+            unselected_skip_label="Parse selected and skip unselected",
+            unselected_reject_label="Parse selected and reject unselected",
         )
 ```
 
@@ -1196,12 +1217,14 @@ class SongDetailDialog(QDialog):
         db_manager: DatabaseManager,
         level_id: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         """Build the song detail dialog for `level_id`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         detail = db_manager.song_detail(level_id)
         goal = clear_goal or CLEAR_GOAL_DEFAULT
+        needs_screenshot = bool(require_screenshot)
         if detail is None:
             self.setWindowTitle("Song")
             layout = QVBoxLayout(self)
@@ -1284,7 +1307,12 @@ class SongDetailDialog(QDialog):
         body.setChildrenCollapsible(False)
         body.setHandleWidth(8)
 
-        self._progress = _progress_table(body, detail.charts, clear_goal=goal)
+        self._progress = _progress_table(
+            body,
+            detail.charts,
+            clear_goal=goal,
+            require_screenshot=needs_screenshot,
+        )
         self._progress.setObjectName("progressTable")
         self._progress.setMinimumWidth(_PROGRESS_TABLE_MIN_WIDTH)
         body.addWidget(self._progress)
@@ -1466,7 +1494,7 @@ class SongDetailDialog(QDialog):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, level_id: str, clear_goal: str = CLEAR_GOAL_DEFAULT) -> None
+def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, level_id: str, clear_goal: str = CLEAR_GOAL_DEFAULT, require_screenshot: bool = False) -> None
 ```
 
 Build the song detail dialog for `level_id`.
@@ -1482,11 +1510,13 @@ def __init__(
         db_manager: DatabaseManager,
         level_id: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         detail = db_manager.song_detail(level_id)
         goal = clear_goal or CLEAR_GOAL_DEFAULT
+        needs_screenshot = bool(require_screenshot)
         if detail is None:
             self.setWindowTitle("Song")
             layout = QVBoxLayout(self)
@@ -1569,7 +1599,12 @@ def __init__(
         body.setChildrenCollapsible(False)
         body.setHandleWidth(8)
 
-        self._progress = _progress_table(body, detail.charts, clear_goal=goal)
+        self._progress = _progress_table(
+            body,
+            detail.charts,
+            clear_goal=goal,
+            require_screenshot=needs_screenshot,
+        )
         self._progress.setObjectName("progressTable")
         self._progress.setMinimumWidth(_PROGRESS_TABLE_MIN_WIDTH)
         body.addWidget(self._progress)

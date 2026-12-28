@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QAbstractItemView, QLabel, QListView, QSizePolicy, QTableView
+from PySide6.QtWidgets import QLabel, QListView, QSizePolicy, QTableView
 
 from harrix_swiss_knife.apps.common.chart_widgets import CHARTS_FILTER_MIN_WIDTH
 from harrix_swiss_knife.apps.common.table_models import (
@@ -16,8 +16,11 @@ from harrix_swiss_knife.apps.common.table_models import (
 )
 from harrix_swiss_knife.apps.common.tracker_layout_chrome import (
     apply_tracker_column_surfaces,
+    compact_tracker_list,
+    compact_tracker_table,
     quiet_group_box,
     show_splitter_hairlines,
+    tracker_caption_qss,
 )
 from harrix_swiss_knife.apps.common.ui_chrome import button_cta_mint_qss, button_idle_qss
 from harrix_swiss_knife.apps.finance.finance_tabs_ui_settings import (
@@ -32,9 +35,8 @@ from harrix_swiss_knife.apps.finance.finance_tabs_ui_settings import (
     save_rates_splitter_sizes,
     save_reports_splitter_sizes,
 )
-from harrix_swiss_knife.fluent.app_chrome import style_fluent_item_view
-from harrix_swiss_knife.fluent.theme import FluentTheme, bind_theme, css, mix
-from harrix_swiss_knife.fluent.tokens import CONTROL_HEIGHT, ICON_SIZE, SPACE_S, SPACE_XS
+from harrix_swiss_knife.fluent.theme import bind_theme
+from harrix_swiss_knife.fluent.tokens import CONTROL_HEIGHT, SPACE_S, SPACE_XS
 from harrix_swiss_knife.qt_flow_layout import FlowLayout
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_button_icon
 
@@ -116,31 +118,16 @@ def persist_finance_tabs_splitter_sizes(host: Any) -> None:
 
 
 def _caption_qss() -> str:
-    palette = FluentTheme.instance().palette()
-    muted = css(mix(palette.window_bg, palette.text_secondary))
-    return f"color: {muted}; font-weight: 600; padding-top: 2px;"
+    return tracker_caption_qss()
 
 
 def _compact_list(view: QListView) -> None:
-    view.setUniformItemSizes(True)
-    view.setSpacing(0)
-    view.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
-    view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-    view.setTextElideMode(Qt.TextElideMode.ElideRight)
-    view.setSelectionRectVisible(False)
-    view.setMouseTracking(True)
-    view.setWordWrap(False)
     # Re-apply Fluent list ink — do not clear the sheet (resets to system black).
-    style_fluent_item_view(view)
+    compact_tracker_list(view)
 
 
 def _compact_table(table: QTableView) -> None:
-    vertical = table.verticalHeader()
-    vertical.setDefaultSectionSize(TABLE_ROW_HEIGHT)
-    vertical.setMinimumSectionSize(24)
-    table.setWordWrap(False)
-    table.setTextElideMode(Qt.TextElideMode.ElideRight)
+    compact_tracker_table(table, row_height=TABLE_ROW_HEIGHT)
 
 
 def _configure_all_splitters(host: Any) -> None:

@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QAbstractButton,
+    QBoxLayout,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
@@ -25,6 +27,7 @@ from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.common.avif_manager import load_image_pixmap
 from harrix_swiss_knife.apps.common.ui_chrome import INPUT_BORDER, MUTED_TEXT, button_idle_qss
 from harrix_swiss_knife.apps.common.widgets.app_window_lightbox import AppWindowLightboxDialog
+from harrix_swiss_knife.apps.common.widgets.lightbox_zoom import ZoomImageView
 from harrix_swiss_knife.qt_flow_layout import FlowLayout
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_dialog_buttons
 
@@ -50,8 +53,15 @@ class CheckedImageGalleryDialog(QDialog):
         caption: str,
         items: Sequence[SelectableGalleryItem],
         accept_label: str = "Continue",
+        unselected_skip_label: str | None = None,
+        unselected_reject_label: str | None = None,
     ) -> None:
-        """Build the gallery dialog for `items`."""
+        """Build the gallery dialog for `items`.
+
+        When both unselected labels are set, unchecking any tile replaces
+        `accept_label` with those two actions.
+
+        """
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self.setWindowTitle(title)
@@ -82,12 +92,30 @@ class CheckedImageGalleryDialog(QDialog):
         root.addWidget(self._gallery, stretch=1)
 
         buttons = QDialogButtonBox(self)
-        cancel_button = buttons.addButton("Cancel", QDialogButtonBox.ButtonRole.RejectRole)
-        accept_button = buttons.addButton(accept_label, QDialogButtonBox.ButtonRole.AcceptRole)
-        cancel_button.clicked.connect(self.reject)
-        accept_button.clicked.connect(self.accept)
+        self._button_box = buttons
+        self._cancel_button = buttons.addButton("Cancel", QDialogButtonBox.ButtonRole.RejectRole)
+        self._accept_button = buttons.addButton(accept_label, QDialogButtonBox.ButtonRole.AcceptRole)
+        self._cancel_button.clicked.connect(self.reject)
+        self._accept_button.clicked.connect(self.accept)
+        self._unselected_rejected = True
+        self._skip_unselected_button: QAbstractButton | None = None
+        self._reject_unselected_button: QAbstractButton | None = None
+        if unselected_skip_label and unselected_reject_label:
+            self._skip_unselected_button = buttons.addButton(
+                unselected_skip_label,
+                QDialogButtonBox.ButtonRole.ActionRole,
+            )
+            self._reject_unselected_button = buttons.addButton(
+                unselected_reject_label,
+                QDialogButtonBox.ButtonRole.AcceptRole,
+            )
+            self._skip_unselected_button.clicked.connect(self._accept_skip_unselected)
+            self._reject_unselected_button.clicked.connect(self._accept_reject_unselected)
+            self._gallery.checked_changed.connect(self._sync_unselected_buttons)
         root.addWidget(buttons)
         apply_lucide_dialog_buttons(buttons)
+        self._sync_unselected_buttons()
+        self._order_gallery_buttons()
 
     def checked_items(self) -> list[SelectableGalleryItem]:
         """Return items still checked when the dialog was accepted."""
@@ -101,6 +129,50 @@ class CheckedImageGalleryDialog(QDialog):
     def unchecked_items(self) -> list[SelectableGalleryItem]:
         """Return items unchecked when the dialog was accepted."""
         return self._gallery.unchecked_items()
+
+    def unselected_rejected(self) -> bool:
+        """Return whether unchecked items should be treated as permanently rejected."""
+        return self._unselected_rejected
+
+    def _accept_reject_unselected(self) -> None:
+        """Accept the dialog and mark unchecked items as rejected."""
+        self._unselected_rejected = True
+        self.accept()
+
+    def _accept_skip_unselected(self) -> None:
+        """Accept the dialog and leave unchecked items for the next import."""
+        self._unselected_rejected = False
+        self.accept()
+
+    def _order_gallery_buttons(self) -> None:
+        """Keep Cancel, skip, reject, and parse in dismissive-to-affirmative order."""
+        layout = self._button_box.layout()
+        if not isinstance(layout, QBoxLayout):
+            return
+        for button in (
+            self._cancel_button,
+            self._skip_unselected_button,
+            self._reject_unselected_button,
+            self._accept_button,
+        ):
+            if button is not None:
+                layout.addWidget(button)
+
+    def _sync_unselected_buttons(self) -> None:
+        """Show skip and reject actions only while some tiles are unchecked."""
+        skip_button = self._skip_unselected_button
+        reject_button = self._reject_unselected_button
+        if skip_button is None or reject_button is None:
+            return
+        has_unselected = bool(self._gallery.unchecked_items())
+        self._accept_button.setVisible(not has_unselected)
+        skip_button.setVisible(has_unselected)
+        reject_button.setVisible(has_unselected)
+        self._accept_button.setDefault(not has_unselected)
+        reject_button.setDefault(has_unselected)
+        skip_button.setDefault(False)
+        skip_button.setAutoDefault(False)
+        self._order_gallery_buttons()
 
 
 class RasterPathLightboxDialog(AppWindowLightboxDialog):
@@ -116,37 +188,22 @@ class RasterPathLightboxDialog(AppWindowLightboxDialog):
         """Build a multi-image lightbox for `paths`."""
         self._paths = [Path(path) for path in paths]
         super().__init__(parent, item_count=len(self._paths), current_index=current_index)
-        self._label = QLabel(self)
-        self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._label.setStyleSheet("background: transparent; border: none; color: white;")
-        self.attach_content(self._label)
+        self._view = ZoomImageView(self)
+        self.attach_content(self._view)
         self.finish_setup()
 
     def show_item(self, index: int) -> None:
-        """Load and fit the image at `index`."""
+        """Load the image at `index` and reset zoom."""
         if not self._paths or index < 0 or index >= len(self._paths):
-            self._label.clear()
-            self._label.setText(self.empty_caption())
+            self._view.clear_image(self.empty_caption())
             self.set_caption("")
             return
         path = self._paths[index]
         pixmap = load_image_pixmap(path)
-        rect = self.chrome_rect().adjusted(48, 64, -48, -72)
-        max_w = max(100, rect.width())
-        max_h = max(100, rect.height())
         if pixmap is None or pixmap.isNull():
-            self._label.clear()
-            self._label.setText(f"Could not load image:\n{path}")
+            self._view.clear_image(f"Could not load image:\n{path}")
         else:
-            display = pixmap
-            if pixmap.width() > max_w or pixmap.height() > max_h:
-                display = pixmap.scaled(
-                    max_w,
-                    max_h,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            self._label.setPixmap(display)
+            self._view.set_pixmap(pixmap)
         self.set_caption(f"{path.name}  ({index + 1}/{len(self._paths)})")
 
 
@@ -162,6 +219,8 @@ class SelectableGalleryItem:
 
 class SelectableImageGallery(QWidget):
     """Scrollable wrapping grid of selectable image thumbnails."""
+
+    checked_changed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         """Create an empty gallery; call `set_items` to fill it."""
@@ -194,6 +253,7 @@ class SelectableImageGallery(QWidget):
         """Check or uncheck every tile."""
         for tile in self._tiles:
             tile.set_checked(checked=checked)
+        self.checked_changed.emit()
 
     def set_items(self, items: Sequence[SelectableGalleryItem]) -> None:
         """Replace gallery contents with `items`."""
@@ -207,6 +267,7 @@ class SelectableImageGallery(QWidget):
         for item in items:
             tile = SelectableImageTile(item, self._host)
             tile.preview_requested.connect(self._on_preview_requested)
+            tile.checked_changed.connect(self.checked_changed)
             self._flow.addWidget(tile)
             self._tiles.append(tile)
         self._scroll.updateGeometry()

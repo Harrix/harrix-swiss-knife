@@ -129,6 +129,18 @@ def ensure_local_config() -> Path:
     raise FileNotFoundError(msg)
 
 
+def ensure_temp_config() -> None:
+    """Create an empty `config-temp.json` when the file is missing or blank."""
+    ensure_temp_config_file(get_temp_config_path())
+
+
+def ensure_temp_config_file(temp_config_path: Path) -> None:
+    """Create an empty temp config at `temp_config_path` when missing or blank."""
+    temp_config_path.parent.mkdir(parents=True, exist_ok=True)
+    if not temp_config_path.exists() or temp_config_path.stat().st_size == 0:
+        temp_config_path.write_text("{}", encoding="utf-8")
+
+
 def get_action_added_at_path() -> Path:
     """Return absolute path to action first-added timestamps JSON."""
     return get_project_root() / "config" / "action_added_at.json"
@@ -233,6 +245,20 @@ def prune_action_output_dir(
     for path in paths[max_files:]:
         with contextlib.suppress(OSError):
             path.unlink()
+
+
+def resolve_config_file(config_path: str) -> Path:
+    """Return the on-disk path `harrix_pylib` uses for `config_path`."""
+    path = Path(config_path)
+    if path.is_absolute():
+        return path
+    return get_project_root() / path
+
+
+def sibling_temp_config_path(config_path: str) -> Path:
+    """Return `config-temp.json` next to the given `config.json` path."""
+    path = resolve_config_file(config_path)
+    return path.with_name(f"{path.stem}-temp{path.suffix}")
 
 
 def _can_use_project_temp_dir(temp_dir: Path) -> bool:

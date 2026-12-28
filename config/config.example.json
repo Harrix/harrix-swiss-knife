@@ -369,6 +369,13 @@
   "paths_python_projects": [
     "<YOUR_GITHUB_FOLDER>/harrix-swiss-knife"
   ],
+  "paths_rust_project_creation": [
+    "<YOUR_PATH>"
+  ],
+  "paths_rust_projects": [
+    "<YOUR_GITHUB_FOLDER>/harrix-swiss-knife/rust",
+    "<YOUR_GITHUB_FOLDER>/harrix-rslib"
+  ],
   "paths_quotes": [
     "<YOUR_PATH>"
   ],
@@ -499,10 +506,12 @@
   "sqlite_habits": "<YOUR_GITHUB_FOLDER>/data-for-hsk/databases/habits.db",
   "sqlite_beat_saber": "<YOUR_GITHUB_FOLDER>/data-for-hsk/databases/beat_saber.db",
   "beat_saber_clear_goal": "relaxed_expert",
+  "beat_saber_clear_goal_require_screenshot": false,
   "beat_saber_new_clear_sync_window": 3,
   "sqlite_snippets": "<YOUR_GITHUB_FOLDER>/data-for-hsk/databases/snippets.db",
   "start_pattern_jupyter_notebooks": "jupyter-notebook-",
   "start_pattern_py_projects": "python-project-",
+  "start_pattern_rust_projects": "rust-project-",
   "vscode_workspace_articles": "<YOUR_ARTICLES_CODE_WORKSPACE>",
   "vscode_workspace_notes": "<YOUR_NOTES_CODE_WORKSPACE>"
 }

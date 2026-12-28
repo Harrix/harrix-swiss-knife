@@ -21,6 +21,7 @@
 - [💻 CLI commands](#-cli-commands)
   - [`hsk md`](#hsk-md)
   - [`hsk py`](#hsk-py)
+  - [`hsk rust`](#hsk-rust)
   - [`hsk android`](#hsk-android)
   - [`hsk vscode`](#hsk-vscode)
   - [`hsk site`](#hsk-site)
@@ -168,6 +169,13 @@ _Figure 1: Screenshot_
   - ⚡ Publish Python library to PyPI in …
   - 🌟 Ruff sort, ruff format, sort PY in … ꟲᴸᴵ
   - 🌟 ★ Ruff sort, ruff format, sort, make docs PY in … ꟲᴸᴵ
+- **Rust**
+  - 📚 Build Rust docs in … ꟲᴸᴵ
+  - 🔬 Check Rust code in … ꟲᴸᴵ
+  - 🔬 Check all Rust projects ꟲᴸᴵ
+  - ✨ Format Rust code in … ꟲᴸᴵ
+  - 🦀 New cargo library in …
+  - 🦀 New cargo project in …
 - **Site**
   - 📦 Add site content submodule… ꟲᴸᴵ
   - 🔍 Check why a site is blocked… ꟲᴸᴵ
@@ -176,7 +184,7 @@ _Figure 1: Screenshot_
   - ⬇️ Pull site submodules ꟲᴸᴵ
   - ✂️ Slice HTML template… ꟲᴸᴵ
 - **Text**
-  - 📖 Add Russian word forms with AI…
+  - 📖 Add word forms with AI…
   - 🤖 Fix text with AI from clipboard
   - 🤖 Fix text with AI… ꟲᴸᴵ
   - ✍️ Rewrite text with AI…
@@ -396,6 +404,15 @@ Folder arguments are optional (default: current directory) for commands that tak
 | 🌟   | `hsk py ruff-sort-docs [FOLDER]`                  | Ruff sort/format + sort + generate docs / format MD                      |
 | 🌟   | `hsk py ruff-sort-docs [FOLDER] --only-changed`   | Same, but only Git working-tree-changed `.py` files (and their docs)     |
 | 🌟   | `hsk py ruff-sort-docs [FOLDER] --no-prose-fixes` | Skip MdChecker typography autofixes in docstrings and generated Markdown |
+
+### `hsk rust`
+
+| Icon | Command                      | Description                                                              |
+| ---- | ---------------------------- | ------------------------------------------------------------------------ |
+| ✨   | `hsk rust format [FOLDER]`   | `cargo fmt` (tray uses `paths_rust_projects`)                            |
+| 🔬   | `hsk rust check [FOLDER]`    | `cargo fmt --check`, `cargo clippy --all-targets`, `cargo test`          |
+| 🔬   | `hsk rust check-all`         | Same checks for all `paths_rust_projects`                                |
+| 📚   | `hsk rust docs [FOLDER]`     | `cargo doc --no-deps` from rustdoc comments (`//!` / `///`)               |
 
 ### `hsk android`
 

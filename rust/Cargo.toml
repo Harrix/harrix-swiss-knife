@@ -1,0 +1,116 @@
+[workspace]
+resolver = "2"
+members = ["crates/hsk-win", "crates/hsk-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+crossbeam-channel = "0.5"
+image = { version = "0.25", default-features = false }
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = "1"
+thiserror = "2"
+hsk-win = { path = "crates/hsk-win" }
+harrix-rslib = { path = "../../harrix-rslib" }
+gpui-kit = "1"
+resvg = "0.49"
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Pixel loops and PNG encoding are too slow for screenshots without optimization.
+[profile.dev.package.hsk-win]
+opt-level = 3
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
+
+# Checks of a whole project read thousands of files with regular expressions.
+[profile.dev.package.harrix-rslib]
+opt-level = 3
+
+[profile.dev.package.regex]
+opt-level = 3
+
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.regex-syntax]
+opt-level = 3
+
+[profile.dev.package.aho-corasick]
+opt-level = 3
+
+[profile.dev.package.memchr]
+opt-level = 3
+
+[profile.dev.package.rustpython-parser]
+opt-level = 3
+
+[profile.dev.package.rustpython-ast]
+opt-level = 3
+
+[profile.dev.package.markdown-it]
+opt-level = 3
+
+[profile.dev.package.fancy-regex]
+opt-level = 3
+
+# Window resize rebuilds the visible UI; an unoptimized frame lags the new size.
+[profile.dev.package.hsk-app]
+opt-level = 3
+
+# Layout and painting of large tables stutter without optimization.
+[profile.dev.package.gpui]
+opt-level = 3
+
+[profile.dev.package.gpui-base]
+opt-level = 3
+
+[profile.dev.package.gpui-component]
+opt-level = 3
+
+[profile.dev.package.gpui_platform_windows]
+opt-level = 3
+
+[profile.dev.package.taffy]
+opt-level = 3

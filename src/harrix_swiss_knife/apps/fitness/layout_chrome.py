@@ -4,23 +4,25 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QAbstractItemView, QLabel, QListView, QTableView
+from PySide6.QtWidgets import QLabel, QListView, QTableView
 
 from harrix_swiss_knife.apps.common.chart_theme import chart_info_panel_qss
 from harrix_swiss_knife.apps.common.chart_widgets import CHARTS_FILTER_MIN_WIDTH
 from harrix_swiss_knife.apps.common.tracker_layout_chrome import (
     apply_tracker_column_surfaces,
+    compact_tracker_list,
+    compact_tracker_table,
     polish_left_field_labels,
     quiet_group_box,
     show_splitter_hairlines,
+    tracker_caption_qss,
 )
 from harrix_swiss_knife.apps.common.tracker_splitter_settings import load_splitter_sizes, save_splitter_sizes
 from harrix_swiss_knife.apps.common.ui_chrome import apply_soft_form_spin_fills, button_cta_green_qss, button_idle_qss
-from harrix_swiss_knife.fluent.app_chrome import style_fluent_item_view
-from harrix_swiss_knife.fluent.theme import FluentTheme, bind_theme, css, mix, palette_for
-from harrix_swiss_knife.fluent.tokens import CONTROL_HEIGHT, ICON_SIZE, SPACE_S, SPACE_XS
+from harrix_swiss_knife.fluent.theme import bind_theme, css, mix, palette_for
+from harrix_swiss_knife.fluent.tokens import CONTROL_HEIGHT, SPACE_S, SPACE_XS
 from harrix_swiss_knife.qt_lucide_icon import apply_lucide_button_icon
 
 TABLE_ROW_HEIGHT = 30
@@ -71,33 +73,16 @@ def persist_fitness_tabs_splitter_sizes(host: Any) -> None:
 
 
 def _caption_qss() -> str:
-    palette = FluentTheme.instance().palette()
-    muted = css(mix(palette.window_bg, palette.text_secondary))
-    return f"color: {muted}; font-weight: 600; padding-top: 2px;"
+    return tracker_caption_qss()
 
 
 def _compact_list(view: QListView) -> None:
-    view.setUniformItemSizes(True)
-    view.setSpacing(0)
-    view.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
-    view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-    view.setTextElideMode(Qt.TextElideMode.ElideRight)
-    view.setSelectionRectVisible(False)
-    view.setMouseTracking(True)
-    view.setWordWrap(False)
-    style_fluent_item_view(view)
+    compact_tracker_list(view)
 
 
 def _compact_table(table: QTableView) -> None:
-    vertical = table.verticalHeader()
-    icon_h = table.iconSize().height()
-    row_height = max(TABLE_ROW_HEIGHT, icon_h + 8) if icon_h > 0 else TABLE_ROW_HEIGHT
     # Keep thumbnail rows from collapsing under the icon size.
-    vertical.setMinimumSectionSize(row_height if icon_h > TABLE_ROW_HEIGHT else 24)
-    vertical.setDefaultSectionSize(row_height)
-    table.setWordWrap(False)
-    table.setTextElideMode(Qt.TextElideMode.ElideRight)
+    compact_tracker_table(table, row_height=TABLE_ROW_HEIGHT, fit_icons=True)
 
 
 def _configure_charts_splitter(host: Any) -> None:

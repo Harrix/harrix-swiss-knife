@@ -1,0 +1,61 @@
+[package]
+name = "hsk-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hsk_tray"
+path = "src/main.rs"
+
+[build-dependencies]
+winres = "0.1"
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.22"
+crossbeam-channel.workspace = true
+gpui-kit = { workspace = true, features = ["tree-sitter-python"] }
+harrix-rslib.workspace = true
+hsk-win.workspace = true
+image = { workspace = true, features = ["png", "jpeg", "webp", "avif"] }
+png = "0.18"
+parking_lot.workspace = true
+raw-window-handle = "0.6"
+rusqlite = { version = "0.44.0", features = ["backup", "bundled"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+smallvec.workspace = true
+thiserror.workspace = true
+ureq = { version = "3", features = ["json"] }
+regex = "1"
+sha2 = "0.10"
+idna = "1"
+unicode-normalization = "0.1"
+percent-encoding = "2"
+rustls = "0.23"
+rustls-native-certs = "0.8"
+webpki-roots = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+flate2 = "1"
+encoding_rs = "0.8"
+lopdf = "0.48.0"
+md-5 = "0.10"
+windows = { workspace = true, features = [
+    "Media_Ocr",
+    "Graphics_Imaging",
+    "Storage_Streams",
+    "Globalization",
+    "Foundation",
+    "Win32_Foundation",
+    "Win32_Media",
+    "Win32_Media_Audio",
+    "Win32_Media_Multimedia",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+] }

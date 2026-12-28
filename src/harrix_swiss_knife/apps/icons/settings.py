@@ -6,7 +6,8 @@ from pathlib import Path
 
 import harrix_pylib as h
 
-from harrix_swiss_knife.paths import get_config_path_str, get_temp_config_path
+from harrix_swiss_knife.paths import ensure_temp_config as _ensure_temp_config
+from harrix_swiss_knife.paths import get_config_path_str
 
 ICON_SIZE_KEY = "vector_icons_icon_size"
 ICON_SIZES_KEY = "vector_icons_icon_sizes"
@@ -652,13 +653,6 @@ def _clean_positive_ints(values: list[int], *, expected_len: int, fallback: list
     if len(cleaned) != expected_len:
         return list(fallback)
     return cleaned
-
-
-def _ensure_temp_config() -> None:
-    temp_config_path = get_temp_config_path()
-    temp_config_path.parent.mkdir(parents=True, exist_ok=True)
-    if not temp_config_path.exists() or temp_config_path.stat().st_size == 0:
-        temp_config_path.write_text("{}", encoding="utf-8")
 
 
 def _folder_key(path: Path) -> str:

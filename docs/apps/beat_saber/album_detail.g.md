@@ -17,6 +17,7 @@ lang: en
   - [⚙️ Method `current_pack`](#%EF%B8%8F-method-current_pack)
   - [⚙️ Method `set_clear_goal`](#%EF%B8%8F-method-set_clear_goal)
   - [⚙️ Method `set_pack`](#%EF%B8%8F-method-set_pack)
+  - [⚙️ Method `set_require_screenshot`](#%EF%B8%8F-method-set_require_screenshot)
 - [🏛️ Class `AlbumSongCard`](#%EF%B8%8F-class-albumsongcard)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-1)
   - [⚙️ Method `level_id`](#%EF%B8%8F-method-level_id)
@@ -45,6 +46,7 @@ class AlbumDetailPanel(QWidget):
         self._db_manager: DatabaseManager | None = None
         self._pack = ""
         self._clear_goal = CLEAR_GOAL_DEFAULT
+        self._require_screenshot = False
         self.setMinimumWidth(360)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -141,9 +143,19 @@ class AlbumDetailPanel(QWidget):
         self._pack_cover.setToolTip(new_clear_tooltip() if new_count else "")
         self._clear_song_cards()
         for song in songs:
-            card = AlbumSongCard(song, db_manager.db_path, self._songs_host, clear_goal=self._clear_goal)
+            card = AlbumSongCard(
+                song,
+                db_manager.db_path,
+                self._songs_host,
+                clear_goal=self._clear_goal,
+                require_screenshot=self._require_screenshot,
+            )
             card.clicked.connect(lambda level_id=song.level_id: self.song_activated.emit(level_id))
             self._songs_layout.insertWidget(self._songs_layout.count() - 1, card)
+
+    def set_require_screenshot(self, *, require_screenshot: bool) -> None:
+        """Set whether a missing screenshot keeps a clear below the goal."""
+        self._require_screenshot = bool(require_screenshot)
 
     def _clear_song_cards(self) -> None:
         while self._songs_layout.count() > 1:
@@ -172,6 +184,7 @@ def __init__(self, parent: QWidget | None = None) -> None:
         self._db_manager: DatabaseManager | None = None
         self._pack = ""
         self._clear_goal = CLEAR_GOAL_DEFAULT
+        self._require_screenshot = False
         self.setMinimumWidth(360)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -324,9 +337,33 @@ def set_pack(self, pack: str, db_manager: DatabaseManager) -> None:
         self._pack_cover.setToolTip(new_clear_tooltip() if new_count else "")
         self._clear_song_cards()
         for song in songs:
-            card = AlbumSongCard(song, db_manager.db_path, self._songs_host, clear_goal=self._clear_goal)
+            card = AlbumSongCard(
+                song,
+                db_manager.db_path,
+                self._songs_host,
+                clear_goal=self._clear_goal,
+                require_screenshot=self._require_screenshot,
+            )
             card.clicked.connect(lambda level_id=song.level_id: self.song_activated.emit(level_id))
             self._songs_layout.insertWidget(self._songs_layout.count() - 1, card)
+```
+
+</details>
+
+### ⚙️ Method `set_require_screenshot`
+
+```python
+def set_require_screenshot(self, *, require_screenshot: bool) -> None
+```
+
+Set whether a missing screenshot keeps a clear below the goal.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def set_require_screenshot(self, *, require_screenshot: bool) -> None:
+        self._require_screenshot = bool(require_screenshot)
 ```
 
 </details>
@@ -352,6 +389,7 @@ class AlbumSongCard(FluentInteractiveCard):
         parent: QWidget | None = None,
         *,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         """Create a song card for `song`."""
         self._level_id = song.level_id
@@ -392,7 +430,14 @@ class AlbumSongCard(FluentInteractiveCard):
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         title_row.addWidget(title, stretch=1)
         body.addLayout(title_row)
-        body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
+        body.addWidget(
+            _ChartProgressGrid(
+                song.charts,
+                self,
+                clear_goal=clear_goal,
+                require_screenshot=require_screenshot,
+            )
+        )
         root.addLayout(body, stretch=1)
 
         chevron = QLabel(self)
@@ -410,7 +455,7 @@ class AlbumSongCard(FluentInteractiveCard):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, song: PackSongSummary, db_path: Path, parent: QWidget | None = None, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> None
+def __init__(self, song: PackSongSummary, db_path: Path, parent: QWidget | None = None, *, clear_goal: str = CLEAR_GOAL_DEFAULT, require_screenshot: bool = False) -> None
 ```
 
 Create a song card for `song`.
@@ -426,6 +471,7 @@ def __init__(
         parent: QWidget | None = None,
         *,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         self._level_id = song.level_id
         super().__init__(parent)
@@ -465,7 +511,14 @@ def __init__(
         title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         title_row.addWidget(title, stretch=1)
         body.addLayout(title_row)
-        body.addWidget(_ChartProgressGrid(song.charts, self, clear_goal=clear_goal))
+        body.addWidget(
+            _ChartProgressGrid(
+                song.charts,
+                self,
+                clear_goal=clear_goal,
+                require_screenshot=require_screenshot,
+            )
+        )
         root.addLayout(body, stretch=1)
 
         chevron = QLabel(self)

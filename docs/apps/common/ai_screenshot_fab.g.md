@@ -17,6 +17,7 @@ lang: en
   - [⚙️ Method `apply_peer_overlap`](#%EF%B8%8F-method-apply_peer_overlap)
   - [⚙️ Method `eventFilter`](#%EF%B8%8F-method-eventfilter)
   - [⚙️ Method `hide_for_app`](#%EF%B8%8F-method-hide_for_app)
+  - [⚙️ Method `moveEvent`](#%EF%B8%8F-method-moveevent)
   - [⚙️ Method `place_on_screen`](#%EF%B8%8F-method-place_on_screen)
   - [⚙️ Method `restore_default_position`](#%EF%B8%8F-method-restore_default_position)
   - [⚙️ Method `show_for_app`](#%EF%B8%8F-method-show_for_app)
@@ -118,6 +119,8 @@ class AiScreenshotFab(QWidget):
             self._drag_moved = False
             self._press_global = event.globalPosition().toPoint()
             self._drag_offset = self._press_global - self.frameGeometry().topLeft()
+            # The filter consumes the press, so the button never grabs the mouse.
+            self._button.grabMouse()
             return True
         if event_type == QEvent.Type.MouseMove and isinstance(event, QMouseEvent):
             if not self._drag_active or not (event.buttons() & Qt.MouseButton.LeftButton):
@@ -130,6 +133,7 @@ class AiScreenshotFab(QWidget):
                 self._drag_moved = True
                 self._button.setCursor(Qt.CursorShape.ClosedHandCursor)
             self.move(global_pos - self._drag_offset)
+            self._refresh_drag_surface()
             return True
         if event_type == QEvent.Type.MouseButtonRelease and isinstance(event, QMouseEvent):
             if event.button() != Qt.MouseButton.LeftButton or not self._drag_active:
@@ -137,7 +141,10 @@ class AiScreenshotFab(QWidget):
             moved = self._drag_moved
             self._drag_active = False
             self._drag_moved = False
+            if self._button.mouseGrabber() is self._button:
+                self._button.releaseMouse()
             self._button.setCursor(Qt.CursorShape.PointingHandCursor)
+            self._refresh_drag_surface()
             if moved:
                 self._finish_drag()
             else:
@@ -147,9 +154,19 @@ class AiScreenshotFab(QWidget):
 
     def hide_for_app(self) -> None:
         """Hide when the tracker closes, leaves its tab, or the FAB is disabled."""
+        if self._button.mouseGrabber() is self._button:
+            self._button.releaseMouse()
+        self._drag_active = False
+        self._drag_moved = False
         self.hide()
         self._set_labeled(labeled=False)
         set_ai_screenshot_fab_visible(self, visible=False)
+
+    def moveEvent(self, event: QMoveEvent) -> None:  # noqa: N802
+        """Repaint the camera button so a drag cannot keep old screen pixels."""
+        super().moveEvent(event)
+        if self._drag_active:
+            self._refresh_drag_surface()
 
     def place_on_screen(self, *, use_default: bool = False) -> None:
         """Place using the saved (clamped) position, or the right-edge default."""
@@ -242,6 +259,7 @@ class AiScreenshotFab(QWidget):
                 height=self.height(),
             )
             self.move(point)
+        self._refresh_drag_surface()
         self._settings.save_fab_position(self.x(), self.y())
 
     def _labeled_width(self) -> int:
@@ -266,6 +284,23 @@ class AiScreenshotFab(QWidget):
             height=height,
         )
         self.move(point)
+
+    def _refresh_drag_surface(self) -> None:
+        """Redraw the translucent button immediately after the window moves.
+
+        Windows can leave a layered stay-on-top window showing the desktop from
+        the previous position until the widget paints again.
+
+        """
+        if not isValid(self) or not isValid(self._button):
+            return
+        self._button.repaint()
+        self.repaint()
+        if sys.platform != "win32":
+            return
+        hwnd = int(self.winId())
+        if hwnd:
+            ctypes.windll.user32.RedrawWindow(hwnd, None, None, _RDW_REFRESH)
 
     def _set_labeled(self, *, labeled: bool) -> None:
         if self._labeled == labeled:
@@ -429,6 +464,8 @@ def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
             self._drag_moved = False
             self._press_global = event.globalPosition().toPoint()
             self._drag_offset = self._press_global - self.frameGeometry().topLeft()
+            # The filter consumes the press, so the button never grabs the mouse.
+            self._button.grabMouse()
             return True
         if event_type == QEvent.Type.MouseMove and isinstance(event, QMouseEvent):
             if not self._drag_active or not (event.buttons() & Qt.MouseButton.LeftButton):
@@ -441,6 +478,7 @@ def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
                 self._drag_moved = True
                 self._button.setCursor(Qt.CursorShape.ClosedHandCursor)
             self.move(global_pos - self._drag_offset)
+            self._refresh_drag_surface()
             return True
         if event_type == QEvent.Type.MouseButtonRelease and isinstance(event, QMouseEvent):
             if event.button() != Qt.MouseButton.LeftButton or not self._drag_active:
@@ -448,7 +486,10 @@ def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
             moved = self._drag_moved
             self._drag_active = False
             self._drag_moved = False
+            if self._button.mouseGrabber() is self._button:
+                self._button.releaseMouse()
             self._button.setCursor(Qt.CursorShape.PointingHandCursor)
+            self._refresh_drag_surface()
             if moved:
                 self._finish_drag()
             else:
@@ -472,9 +513,33 @@ Hide when the tracker closes, leaves its tab, or the FAB is disabled.
 
 ```python
 def hide_for_app(self) -> None:
+        if self._button.mouseGrabber() is self._button:
+            self._button.releaseMouse()
+        self._drag_active = False
+        self._drag_moved = False
         self.hide()
         self._set_labeled(labeled=False)
         set_ai_screenshot_fab_visible(self, visible=False)
+```
+
+</details>
+
+### ⚙️ Method `moveEvent`
+
+```python
+def moveEvent(self, event: QMoveEvent) -> None
+```
+
+Repaint the camera button so a drag cannot keep old screen pixels.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def moveEvent(self, event: QMoveEvent) -> None:  # noqa: N802
+        super().moveEvent(event)
+        if self._drag_active:
+            self._refresh_drag_surface()
 ```
 
 </details>

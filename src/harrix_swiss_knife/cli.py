@@ -44,6 +44,12 @@ from harrix_swiss_knife.actions.python import (
     OnSortRuffFmtDocsPythonCode,
     OnSortRuffFmtPythonCode,
 )
+from harrix_swiss_knife.actions.rust import (
+    OnCheckRustProject,
+    OnCheckRustProjects,
+    OnDocsRust,
+    OnFormatRustCode,
+)
 from harrix_swiss_knife.actions.site import (
     OnAddSiteContentSubmodule,
     OnCheckSiteBlocking,
@@ -1090,6 +1096,61 @@ def python_ruff_sort_docs(folder: Path, *, apply_prose_fixes: bool, only_changed
         apply_prose_fixes=apply_prose_fixes,
         only_changed=only_changed,
     )
+    _finish_timed_action(action)
+
+
+@cli.group("rust")
+def rust_group() -> None:
+    """Cargo format, clippy/test checks, and rustdoc builds."""
+
+
+@rust_group.command("check")
+@click.argument(
+    "folder",
+    required=False,
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+)
+def rust_check(folder: Path) -> None:
+    """Run `cargo fmt --check`, `cargo clippy --all-targets`, and `cargo test` in FOLDER."""
+    action = OnCheckRustProject()
+    action(folder_path=folder, noninteractive=True)
+    _finish_timed_action(action)
+
+
+@rust_group.command("check-all")
+def rust_check_all() -> None:
+    """Run fmt/clippy/test for all `paths_rust_projects`."""
+    action = OnCheckRustProjects()
+    action(noninteractive=True)
+    _finish_timed_action(action)
+
+
+@rust_group.command("docs")
+@click.argument(
+    "folder",
+    required=False,
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+)
+def rust_docs(folder: Path) -> None:
+    """Build rustdoc HTML with `cargo doc --no-deps` in FOLDER."""
+    action = OnDocsRust()
+    action(folder_path=folder, noninteractive=True)
+    _finish_timed_action(action)
+
+
+@rust_group.command("format")
+@click.argument(
+    "folder",
+    required=False,
+    default=".",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+)
+def rust_format(folder: Path) -> None:
+    """Format Rust sources with `cargo fmt` in FOLDER."""
+    action = OnFormatRustCode()
+    action(folder_path=folder, noninteractive=True)
     _finish_timed_action(action)
 
 

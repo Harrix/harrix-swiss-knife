@@ -187,7 +187,10 @@ class IconLightboxCanvas(QWidget):
         self.update()
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
-        """Zoom around the mouse pointer."""
+        """Zoom around the mouse pointer when Ctrl is held."""
+        if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            event.ignore()
+            return
         if event.angleDelta().y() == 0:
             event.ignore()
             return

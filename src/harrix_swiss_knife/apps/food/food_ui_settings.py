@@ -15,7 +15,8 @@ from harrix_swiss_knife.apps.food.food_log_calories import (
     FOOD_LOG_COL_TOTAL_PER_DAY,
     FOOD_LOG_COL_WEIGHT,
 )
-from harrix_swiss_knife.paths import get_config_path_str, get_temp_config_path
+from harrix_swiss_knife.paths import ensure_temp_config as _ensure_temp_config
+from harrix_swiss_knife.paths import get_config_path_str
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -83,10 +84,3 @@ def save_column_visibility(flags: dict[str, bool]) -> dict[str, bool]:
 def save_food_splitter_sizes(sizes: Sequence[int]) -> list[int]:
     """Persist Food-tab splitter sizes."""
     return save_splitter_sizes(FOOD_SPLITTER_SIZES_KEY, sizes, FOOD_SPLITTER_SIZES_DEFAULT)
-
-
-def _ensure_temp_config() -> None:
-    temp_config_path = get_temp_config_path()
-    temp_config_path.parent.mkdir(parents=True, exist_ok=True)
-    if not temp_config_path.exists() or temp_config_path.stat().st_size == 0:
-        temp_config_path.write_text("{}", encoding="utf-8")

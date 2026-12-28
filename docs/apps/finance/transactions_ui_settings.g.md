@@ -107,7 +107,7 @@ Persist Transactions-tab splitter sizes.
 
 ```python
 def save_splitter_sizes(sizes: Sequence[int]) -> list[int]:
-    cleaned = _clean_positive_ints(sizes, expected_len=EXPECTED_SPLITTER_LEN, fallback=list(SPLITTER_SIZES_DEFAULT))
+    cleaned = clean_positive_ints(sizes, expected_len=EXPECTED_SPLITTER_LEN, fallback=list(SPLITTER_SIZES_DEFAULT))
     _ensure_temp_config()
     h.dev.config_update_value(
         SPLITTER_SIZES_KEY,

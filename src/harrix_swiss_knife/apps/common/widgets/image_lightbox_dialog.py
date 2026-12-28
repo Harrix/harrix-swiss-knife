@@ -7,16 +7,16 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QGuiApplication, QKeyEvent, QMouseEvent, QResizeEvent
-from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QPushButton, QVBoxLayout
 
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.common.avif_manager import load_image_pixmap
+from harrix_swiss_knife.apps.common.widgets.lightbox_zoom import ZoomImageView
 from harrix_swiss_knife.qt_lucide_icon import CLOSE_BUTTON_ICON, create_lucide_icon
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget
 
-_SCREEN_MARGIN = 48
 _CLOSE_BUTTON_SIZE = 40
 
 
@@ -37,37 +37,22 @@ class ImageLightboxDialog(QDialog):
 
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
-            available = screen.availableGeometry()
-            self.setGeometry(available)
-            max_width = max(100, available.width() - _SCREEN_MARGIN)
-            max_height = max(100, available.height() - _SCREEN_MARGIN)
+            self.setGeometry(screen.availableGeometry())
         else:
-            max_width, max_height = 1280, 720
-            self.resize(max_width, max_height)
+            self.resize(1280, 720)
 
         pixmap = load_image_pixmap(image_path)
-        image_label = QLabel()
-        image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        image_label.setStyleSheet("background: transparent; border: none;")
-        image_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, on=True)
+        image_view = ZoomImageView(self)
         if pixmap is not None and not pixmap.isNull():
-            if pixmap.width() <= max_width and pixmap.height() <= max_height:
-                display = pixmap
-            else:
-                display = pixmap.scaled(
-                    max_width,
-                    max_height,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            image_label.setPixmap(display)
+            image_view.set_pixmap(pixmap)
         else:
-            image_label.setText(f"Could not load image:\n{image_path}")
-            image_label.setStyleSheet("color: white; background: transparent; border: none;")
+            image_view.clear_image(f"Could not load image:\n{image_path}")
+        image_view.backdrop_clicked.connect(self.accept)
+        self._image_view = image_view
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(image_label, stretch=1)
+        layout.addWidget(image_view, stretch=1)
 
         close_button = QPushButton(self)
         close_button.setIcon(create_lucide_icon(CLOSE_BUTTON_ICON, 22))
@@ -98,22 +83,11 @@ class ImageLightboxDialog(QDialog):
         super().keyPressEvent(event)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        """Close the lightbox on a left double-click (image or backdrop)."""
+        """Close the lightbox on a left double-click of the backdrop."""
         if event.button() == Qt.MouseButton.LeftButton:
             self.accept()
             return
         super().mouseDoubleClickEvent(event)
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        """Close when clicking the dimmed backdrop (not the close button)."""
-        if event.button() == Qt.MouseButton.LeftButton:
-            child = self.childAt(event.position().toPoint())
-            if child is self._close_button or (child is not None and self._close_button.isAncestorOf(child)):
-                super().mouseReleaseEvent(event)
-                return
-            self.accept()
-            return
-        super().mouseReleaseEvent(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         """Keep the close button pinned to the top-right corner."""

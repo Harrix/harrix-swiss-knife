@@ -243,9 +243,15 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             counts[day] = counts.get(day, 0) + 1
         return counts
 
-    def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoalReport:
+    def clear_goal_report(
+        self,
+        *,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
+    ) -> ClearGoalReport:
         """Build Clear-goal progress for Charts (PC / Quest / PC+Quest sum)."""
         goal = clear_goal
+        screenshots = self._screenshot_chart_keys() if require_screenshot else set()
         songs = self._load_official_songs()
         level_ids = [level_id for level_id, _title, _pack in songs]
         with sqlite3.connect(self.db_path) as conn:
@@ -290,8 +296,21 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 continue
             modes_by_char.setdefault(char, set()).add((str(level_id), int(difficulty)))
 
-        songs_stats = _source_stats_for_songs(level_ids, clear_lookup, goal=goal)
-        standard_stats = _source_stats_for_charts(standard_modes, "Standard", clear_lookup, goal=goal)
+        songs_stats = _source_stats_for_songs(
+            level_ids,
+            clear_lookup,
+            goal=goal,
+            require_screenshot=require_screenshot,
+            screenshots=screenshots,
+        )
+        standard_stats = _source_stats_for_charts(
+            standard_modes,
+            "Standard",
+            clear_lookup,
+            goal=goal,
+            require_screenshot=require_screenshot,
+            screenshots=screenshots,
+        )
         fc_stats = _source_stats_for_flags(
             standard_modes,
             "Standard",
@@ -311,7 +330,14 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             by_difficulty.append(
                 (
                     difficulty_display_name(difficulty),
-                    _source_stats_for_charts(charts, "Standard", clear_lookup, goal=goal),
+                    _source_stats_for_charts(
+                        charts,
+                        "Standard",
+                        clear_lookup,
+                        goal=goal,
+                        require_screenshot=require_screenshot,
+                        screenshots=screenshots,
+                    ),
                 )
             )
 
@@ -323,7 +349,19 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             seen_chars.add(char)
             charts = sorted(modes_by_char[char])
             label = characteristic_display_name(char) or "Standard"
-            by_characteristic.append((label, _source_stats_for_charts(charts, char, clear_lookup, goal=goal)))
+            by_characteristic.append(
+                (
+                    label,
+                    _source_stats_for_charts(
+                        charts,
+                        char,
+                        clear_lookup,
+                        goal=goal,
+                        require_screenshot=require_screenshot,
+                        screenshots=screenshots,
+                    ),
+                )
+            )
 
         return ClearGoalReport(
             goal=goal,
@@ -627,6 +665,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         require_fc: bool,
         search: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> list[tuple[str, str, str, str, str]]:
         """Return missing official Standard rows (legacy helper)."""
         _headers, rows = self._score_missing(
@@ -635,6 +674,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             require_fc=require_fc,
             search=search,
             clear_goal=clear_goal,
+            require_screenshot=require_screenshot,
         )
         out: list[tuple[str, str, str, str, str]] = []
         for row in rows:
@@ -680,7 +720,8 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         for level_id, characteristic, difficulty in modes:
             modes_by_level.setdefault(str(level_id), set()).add((str(characteristic), int(difficulty)))
 
-        clears_by_level: dict[str, dict[tuple[str, int, str], tuple[str, bool, int, bool]]] = {}
+        screenshot_keys = self._screenshot_chart_keys()
+        clears_by_level: dict[str, dict[tuple[str, int, str], tuple[str, bool, int, bool, bool]]] = {}
         for (
             level_id,
             characteristic,
@@ -699,6 +740,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 bool(int(full_combo)),
                 int(high_score),
                 _is_new_for_source(str(source), sync_i, latest_by_source),
+                (level_key, str(characteristic), int(difficulty), str(source)) in screenshot_keys,
             )
 
         rows: list[PackSongSummary] = []
@@ -831,6 +873,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         require_fc: bool,
         search: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         """Return headers and rows for the unified Scores table `mode`."""
         if mode == "history":
@@ -845,6 +888,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             require_fc=require_fc,
             search=search,
             clear_goal=clear_goal,
+            require_screenshot=require_screenshot,
         )
 
     def list_song_clear_history(self, level_id: str) -> list[ClearHistorySnapshot]:
@@ -1017,12 +1061,14 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             chart_keys = {("Standard", diff) for diff in STANDARD_DIFFICULTIES}
         for row in current:
             chart_keys.add((row.characteristic, row.difficulty))
-        clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool]] = {
+        screenshot_keys = self._screenshot_chart_keys()
+        clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool, bool]] = {
             (row.characteristic, row.difficulty, row.source): (
                 row.rank_name,
                 row.full_combo,
                 row.high_score,
                 row.is_new,
+                (str(level_id), row.characteristic, row.difficulty, row.source) in screenshot_keys,
             )
             for row in current
         }
@@ -1039,7 +1085,12 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             charts=charts,
         )
 
-    def summary_stats(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> SummaryStats:
+    def summary_stats(
+        self,
+        *,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
+    ) -> SummaryStats:
         """Return aggregate counts for the summary label."""
         with sqlite3.connect(self.db_path) as conn:
             official = conn.execute("SELECT COUNT(*) FROM songs WHERE is_official = 1").fetchone()
@@ -1065,6 +1116,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                     require_fc=False,
                     search="",
                     clear_goal=clear_goal,
+                    require_screenshot=require_screenshot,
                 )
             )
         return SummaryStats(
@@ -1239,6 +1291,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         require_fc: bool,
         search: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         headers = ["Song", "Pack", "Difficulty", "Status"]
         latest_by_source = self.recent_sync_run_ids_by_source()
@@ -1246,6 +1299,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         needle = search.strip().casefold()
         songs = self._load_official_songs()
         goal = CLEAR_GOAL_SS_FULL_COMBO if require_fc else clear_goal
+        screenshots = self._screenshot_chart_keys() if require_screenshot else set()
         with sqlite3.connect(self.db_path) as conn:
             clears = conn.execute(
                 """
@@ -1272,7 +1326,15 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                 continue
             for diff in diffs:
                 entries = by_key.get((level_id, int(diff)), [])
-                status = _missing_status_text(entries, source=source, difficulty=int(diff), clear_goal=goal)
+                status = _missing_status_text(
+                    entries,
+                    source=source,
+                    difficulty=int(diff),
+                    clear_goal=goal,
+                    level_id=level_id,
+                    require_screenshot=require_screenshot,
+                    screenshots=screenshots,
+                )
                 is_target = status != "cleared"
                 is_new_pc = any(
                     entry[0] == "pc" and _is_new_for_source("pc", entry[3], latest_by_source) for entry in entries
@@ -1290,6 +1352,29 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
                     )
                 )
         return headers, rows
+
+    def _screenshot_chart_keys(self) -> set[tuple[str, str, int, str]]:
+        """Return chart/source keys whose leaderboard screenshot file exists."""
+        try:
+            with sqlite3.connect(self.db_path) as conn:
+                rows = conn.execute(
+                    """
+                    SELECT level_id, characteristic, difficulty, source, screenshot_relpath
+                    FROM leaderboard_places
+                    WHERE TRIM(screenshot_relpath) != ''
+                    """
+                ).fetchall()
+        except sqlite3.Error:
+            return set()
+        found: set[tuple[str, str, int, str]] = set()
+        exists_by_path: dict[str, bool] = {}
+        for level_id, characteristic, difficulty, source, relpath in rows:
+            rel = str(relpath or "").strip()
+            if rel not in exists_by_path:
+                exists_by_path[rel] = _place_screenshot_file_exists(self.db_path, rel)
+            if exists_by_path[rel]:
+                found.add((str(level_id), str(characteristic), int(difficulty), str(source)))
+        return found
 ```
 
 </details>
@@ -1362,7 +1447,7 @@ def clear_activity_by_day(self, *, source: str | None = None) -> dict[date, int]
 ### ⚙️ Method `clear_goal_report`
 
 ```python
-def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoalReport
+def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT, require_screenshot: bool = False) -> ClearGoalReport
 ```
 
 Build Clear-goal progress for Charts (PC / Quest / PC+Quest sum).
@@ -1371,8 +1456,14 @@ Build Clear-goal progress for Charts (PC / Quest / PC+Quest sum).
 <summary>Code:</summary>
 
 ```python
-def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoalReport:
+def clear_goal_report(
+        self,
+        *,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
+    ) -> ClearGoalReport:
         goal = clear_goal
+        screenshots = self._screenshot_chart_keys() if require_screenshot else set()
         songs = self._load_official_songs()
         level_ids = [level_id for level_id, _title, _pack in songs]
         with sqlite3.connect(self.db_path) as conn:
@@ -1417,8 +1508,21 @@ def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoa
                 continue
             modes_by_char.setdefault(char, set()).add((str(level_id), int(difficulty)))
 
-        songs_stats = _source_stats_for_songs(level_ids, clear_lookup, goal=goal)
-        standard_stats = _source_stats_for_charts(standard_modes, "Standard", clear_lookup, goal=goal)
+        songs_stats = _source_stats_for_songs(
+            level_ids,
+            clear_lookup,
+            goal=goal,
+            require_screenshot=require_screenshot,
+            screenshots=screenshots,
+        )
+        standard_stats = _source_stats_for_charts(
+            standard_modes,
+            "Standard",
+            clear_lookup,
+            goal=goal,
+            require_screenshot=require_screenshot,
+            screenshots=screenshots,
+        )
         fc_stats = _source_stats_for_flags(
             standard_modes,
             "Standard",
@@ -1438,7 +1542,14 @@ def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoa
             by_difficulty.append(
                 (
                     difficulty_display_name(difficulty),
-                    _source_stats_for_charts(charts, "Standard", clear_lookup, goal=goal),
+                    _source_stats_for_charts(
+                        charts,
+                        "Standard",
+                        clear_lookup,
+                        goal=goal,
+                        require_screenshot=require_screenshot,
+                        screenshots=screenshots,
+                    ),
                 )
             )
 
@@ -1450,7 +1561,19 @@ def clear_goal_report(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> ClearGoa
             seen_chars.add(char)
             charts = sorted(modes_by_char[char])
             label = characteristic_display_name(char) or "Standard"
-            by_characteristic.append((label, _source_stats_for_charts(charts, char, clear_lookup, goal=goal)))
+            by_characteristic.append(
+                (
+                    label,
+                    _source_stats_for_charts(
+                        charts,
+                        char,
+                        clear_lookup,
+                        goal=goal,
+                        require_screenshot=require_screenshot,
+                        screenshots=screenshots,
+                    ),
+                )
+            )
 
         return ClearGoalReport(
             goal=goal,
@@ -1891,7 +2014,7 @@ def list_latest_leaderboard_places(
 ### ⚙️ Method `list_missing`
 
 ```python
-def list_missing(self, *, source: str, difficulty: int | None, require_fc: bool, search: str, clear_goal: str = CLEAR_GOAL_DEFAULT) -> list[tuple[str, str, str, str, str]]
+def list_missing(self, *, source: str, difficulty: int | None, require_fc: bool, search: str, clear_goal: str = CLEAR_GOAL_DEFAULT, require_screenshot: bool = False) -> list[tuple[str, str, str, str, str]]
 ```
 
 Return missing official Standard rows (legacy helper).
@@ -1908,6 +2031,7 @@ def list_missing(
         require_fc: bool,
         search: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> list[tuple[str, str, str, str, str]]:
         _headers, rows = self._score_missing(
             source=source,
@@ -1915,6 +2039,7 @@ def list_missing(
             require_fc=require_fc,
             search=search,
             clear_goal=clear_goal,
+            require_screenshot=require_screenshot,
         )
         out: list[tuple[str, str, str, str, str]] = []
         for row in rows:
@@ -1974,7 +2099,8 @@ def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
         for level_id, characteristic, difficulty in modes:
             modes_by_level.setdefault(str(level_id), set()).add((str(characteristic), int(difficulty)))
 
-        clears_by_level: dict[str, dict[tuple[str, int, str], tuple[str, bool, int, bool]]] = {}
+        screenshot_keys = self._screenshot_chart_keys()
+        clears_by_level: dict[str, dict[tuple[str, int, str], tuple[str, bool, int, bool, bool]]] = {}
         for (
             level_id,
             characteristic,
@@ -1993,6 +2119,7 @@ def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
                 bool(int(full_combo)),
                 int(high_score),
                 _is_new_for_source(str(source), sync_i, latest_by_source),
+                (level_key, str(characteristic), int(difficulty), str(source)) in screenshot_keys,
             )
 
         rows: list[PackSongSummary] = []
@@ -2150,7 +2277,7 @@ def list_place_rows(
 ### ⚙️ Method `list_score_rows`
 
 ```python
-def list_score_rows(self, *, mode: str, source: str, difficulty: int | None, require_fc: bool, search: str, clear_goal: str = CLEAR_GOAL_DEFAULT) -> tuple[list[str], list[ScoreTableRow]]
+def list_score_rows(self, *, mode: str, source: str, difficulty: int | None, require_fc: bool, search: str, clear_goal: str = CLEAR_GOAL_DEFAULT, require_screenshot: bool = False) -> tuple[list[str], list[ScoreTableRow]]
 ```
 
 Return headers and rows for the unified Scores table `mode`.
@@ -2168,6 +2295,7 @@ def list_score_rows(
         require_fc: bool,
         search: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> tuple[list[str], list[ScoreTableRow]]:
         if mode == "history":
             return self._score_history(search=search)
@@ -2181,6 +2309,7 @@ def list_score_rows(
             require_fc=require_fc,
             search=search,
             clear_goal=clear_goal,
+            require_screenshot=require_screenshot,
         )
 ```
 
@@ -2479,12 +2608,14 @@ def song_detail(self, level_id: str) -> SongDetail | None:
             chart_keys = {("Standard", diff) for diff in STANDARD_DIFFICULTIES}
         for row in current:
             chart_keys.add((row.characteristic, row.difficulty))
-        clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool]] = {
+        screenshot_keys = self._screenshot_chart_keys()
+        clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool, bool]] = {
             (row.characteristic, row.difficulty, row.source): (
                 row.rank_name,
                 row.full_combo,
                 row.high_score,
                 row.is_new,
+                (str(level_id), row.characteristic, row.difficulty, row.source) in screenshot_keys,
             )
             for row in current
         }
@@ -2507,7 +2638,7 @@ def song_detail(self, level_id: str) -> SongDetail | None:
 ### ⚙️ Method `summary_stats`
 
 ```python
-def summary_stats(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> SummaryStats
+def summary_stats(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT, require_screenshot: bool = False) -> SummaryStats
 ```
 
 Return aggregate counts for the summary label.
@@ -2516,7 +2647,12 @@ Return aggregate counts for the summary label.
 <summary>Code:</summary>
 
 ```python
-def summary_stats(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> SummaryStats:
+def summary_stats(
+        self,
+        *,
+        clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
+    ) -> SummaryStats:
         with sqlite3.connect(self.db_path) as conn:
             official = conn.execute("SELECT COUNT(*) FROM songs WHERE is_official = 1").fetchone()
             clears_pc = conn.execute(
@@ -2541,6 +2677,7 @@ def summary_stats(self, *, clear_goal: str = CLEAR_GOAL_DEFAULT) -> SummaryStats
                     require_fc=False,
                     search="",
                     clear_goal=clear_goal,
+                    require_screenshot=require_screenshot,
                 )
             )
         return SummaryStats(
@@ -2868,6 +3005,7 @@ class SourceClearState:
     full_combo: bool
     high_score: int
     is_new: bool
+    has_screenshot: bool = False
 
     @property
     def is_ss(self) -> bool:

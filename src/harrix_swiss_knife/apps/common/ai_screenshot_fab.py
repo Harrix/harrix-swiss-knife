@@ -7,11 +7,12 @@ caption and stack vertically so the camera controls do not cover each other.
 
 from __future__ import annotations
 
+import sys
 import weakref
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt
-from PySide6.QtGui import QCursor, QGuiApplication, QMouseEvent
+from PySide6.QtGui import QCursor, QGuiApplication, QMouseEvent, QMoveEvent
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QWidget
 from shiboken6 import isValid
 
@@ -40,8 +41,13 @@ _DRAG_THRESHOLD_PX = 5
 _STACK_GAP_PX = 12
 _LABELED_H_PAD_PX = 12
 _SCREENSHOT_ICON = "camera"
+# RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW
+_RDW_REFRESH = 0x0001 | 0x0080 | 0x0100
 
 _visible_fabs: list[weakref.ref[AiScreenshotFab]] = []
+
+if sys.platform == "win32":
+    import ctypes
 
 
 class AiScreenshotFab(QWidget):
@@ -128,6 +134,8 @@ class AiScreenshotFab(QWidget):
             self._drag_moved = False
             self._press_global = event.globalPosition().toPoint()
             self._drag_offset = self._press_global - self.frameGeometry().topLeft()
+            # The filter consumes the press, so the button never grabs the mouse.
+            self._button.grabMouse()
             return True
         if event_type == QEvent.Type.MouseMove and isinstance(event, QMouseEvent):
             if not self._drag_active or not (event.buttons() & Qt.MouseButton.LeftButton):
@@ -140,6 +148,7 @@ class AiScreenshotFab(QWidget):
                 self._drag_moved = True
                 self._button.setCursor(Qt.CursorShape.ClosedHandCursor)
             self.move(global_pos - self._drag_offset)
+            self._refresh_drag_surface()
             return True
         if event_type == QEvent.Type.MouseButtonRelease and isinstance(event, QMouseEvent):
             if event.button() != Qt.MouseButton.LeftButton or not self._drag_active:
@@ -147,7 +156,10 @@ class AiScreenshotFab(QWidget):
             moved = self._drag_moved
             self._drag_active = False
             self._drag_moved = False
+            if self._button.mouseGrabber() is self._button:
+                self._button.releaseMouse()
             self._button.setCursor(Qt.CursorShape.PointingHandCursor)
+            self._refresh_drag_surface()
             if moved:
                 self._finish_drag()
             else:
@@ -157,9 +169,19 @@ class AiScreenshotFab(QWidget):
 
     def hide_for_app(self) -> None:
         """Hide when the tracker closes, leaves its tab, or the FAB is disabled."""
+        if self._button.mouseGrabber() is self._button:
+            self._button.releaseMouse()
+        self._drag_active = False
+        self._drag_moved = False
         self.hide()
         self._set_labeled(labeled=False)
         set_ai_screenshot_fab_visible(self, visible=False)
+
+    def moveEvent(self, event: QMoveEvent) -> None:  # noqa: N802
+        """Repaint the camera button so a drag cannot keep old screen pixels."""
+        super().moveEvent(event)
+        if self._drag_active:
+            self._refresh_drag_surface()
 
     def place_on_screen(self, *, use_default: bool = False) -> None:
         """Place using the saved (clamped) position, or the right-edge default."""
@@ -252,6 +274,7 @@ class AiScreenshotFab(QWidget):
                 height=self.height(),
             )
             self.move(point)
+        self._refresh_drag_surface()
         self._settings.save_fab_position(self.x(), self.y())
 
     def _labeled_width(self) -> int:
@@ -276,6 +299,23 @@ class AiScreenshotFab(QWidget):
             height=height,
         )
         self.move(point)
+
+    def _refresh_drag_surface(self) -> None:
+        """Redraw the translucent button immediately after the window moves.
+
+        Windows can leave a layered stay-on-top window showing the desktop from
+        the previous position until the widget paints again.
+
+        """
+        if not isValid(self) or not isValid(self._button):
+            return
+        self._button.repaint()
+        self.repaint()
+        if sys.platform != "win32":
+            return
+        hwnd = int(self.winId())
+        if hwnd:
+            ctypes.windll.user32.RedrawWindow(hwnd, None, None, _RDW_REFRESH)
 
     def _set_labeled(self, *, labeled: bool) -> None:
         if self._labeled == labeled:

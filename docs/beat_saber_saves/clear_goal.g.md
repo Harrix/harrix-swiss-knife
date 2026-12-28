@@ -12,10 +12,12 @@ lang: en
 ## Contents
 
 - [🔧 Function `clear_goal_from_config`](#-function-clear_goal_from_config)
+- [🔧 Function `clear_goal_require_screenshot_from_config`](#-function-clear_goal_require_screenshot_from_config)
 - [🔧 Function `clear_meets_goal`](#-function-clear_meets_goal)
 - [🔧 Function `clear_status_kind`](#-function-clear_status_kind)
 - [🔧 Function `config_key`](#-function-config_key)
 - [🔧 Function `normalize_clear_goal`](#-function-normalize_clear_goal)
+- [🔧 Function `screenshot_config_key`](#-function-screenshot_config_key)
 
 </details>
 
@@ -35,6 +37,33 @@ def clear_goal_from_config(config: dict | None) -> str:
     if not config:
         return CLEAR_GOAL_DEFAULT
     return normalize_clear_goal(config.get(_CONFIG_KEY))
+```
+
+</details>
+
+## 🔧 Function `clear_goal_require_screenshot_from_config`
+
+```python
+def clear_goal_require_screenshot_from_config(config: dict | None) -> bool
+```
+
+Return whether the clear goal also requires a leaderboard screenshot.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def clear_goal_require_screenshot_from_config(config: dict | None) -> bool:
+    if not config:
+        return False
+    value = config.get(_SCREENSHOT_CONFIG_KEY)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().casefold() in _TRUE_TEXT
+    if isinstance(value, int):
+        return value != 0
+    return False
 ```
 
 </details>
@@ -71,7 +100,7 @@ def clear_meets_goal(
 ## 🔧 Function `clear_status_kind`
 
 ```python
-def clear_status_kind(*, difficulty: int, rank_name: str | None, full_combo: bool, goal: str) -> ClearStatusKind
+def clear_status_kind(*, difficulty: int, rank_name: str | None, full_combo: bool, goal: str, require_screenshot: bool = False, has_screenshot: bool = True) -> ClearStatusKind
 ```
 
 Classify a clear for UI coloring under `goal`.
@@ -86,6 +115,8 @@ def clear_status_kind(
     rank_name: str | None,
     full_combo: bool,
     goal: str,
+    require_screenshot: bool = False,
+    has_screenshot: bool = True,
 ) -> ClearStatusKind:
     if rank_name is None:
         return "missing"
@@ -95,6 +126,8 @@ def clear_status_kind(
         full_combo=full_combo,
         goal=goal,
     ):
+        return "short"
+    if require_screenshot and not has_screenshot:
         return "short"
     if is_ss_rank(rank_name) and full_combo:
         return "perfect"
@@ -139,6 +172,24 @@ def normalize_clear_goal(value: object) -> str:
     if text in known:
         return text
     return CLEAR_GOAL_DEFAULT
+```
+
+</details>
+
+## 🔧 Function `screenshot_config_key`
+
+```python
+def screenshot_config_key() -> str
+```
+
+Return the `config.json` key for the screenshot requirement.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def screenshot_config_key() -> str:
+    return _SCREENSHOT_CONFIG_KEY
 ```
 
 </details>

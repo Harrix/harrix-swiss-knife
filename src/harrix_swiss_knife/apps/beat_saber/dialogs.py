@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
-from PySide6.QtCore import QDateTime, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
+from PySide6.QtCore import QDateTime, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -117,12 +117,14 @@ class AlbumSongsDialog(QDialog):
         db_manager: DatabaseManager,
         pack: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         """Build the album songs dialog for `pack`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         self._db_manager = db_manager
         self._clear_goal = clear_goal or CLEAR_GOAL_DEFAULT
+        self._require_screenshot = bool(require_screenshot)
         self.setWindowTitle(pack)
         self.resize(720, 560)
 
@@ -182,6 +184,7 @@ class AlbumSongsDialog(QDialog):
             db_manager=self._db_manager,
             level_id=level_id,
             clear_goal=self._clear_goal,
+            require_screenshot=self._require_screenshot,
         )
         dialog.exec()
 
@@ -402,10 +405,13 @@ class PlaceScreenshotReviewDialog(QDialog):
         root = QHBoxLayout(self)
         root.setSpacing(16)
 
-        preview = QLabel(self)
+        preview = _ReviewPreviewLabel(self)
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview.setMinimumSize(420, 540)
         preview.setPixmap(_load_preview_pixmap(screenshot_path, 520))
+        preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        preview.setToolTip("Double-click to preview")
+        preview.double_clicked.connect(self._open_screenshot_lightbox)
         root.addWidget(preview, stretch=1)
 
         right = QVBoxLayout()
@@ -573,6 +579,12 @@ class PlaceScreenshotReviewDialog(QDialog):
         self._place.setValue(place_value)
         self._score.setValue(score_value)
 
+    def _open_screenshot_lightbox(self) -> None:
+        """Open the reviewed screenshot in the shared lightbox."""
+        if not self._screenshot_path.is_file():
+            return
+        RasterPathLightboxDialog([self._screenshot_path], parent=self).exec()
+
     def _refresh_duplicate_warning(self, *_args: object) -> None:
         data = self._song_combo.currentData()
         if not isinstance(data, tuple) or len(data) != _SONG_DATA_PARTS:
@@ -615,7 +627,7 @@ class PlaceScreenshotReviewDialog(QDialog):
 
 
 class QuestPlaceScreenshotGalleryDialog(CheckedImageGalleryDialog):
-    """Select which newly pulled Quest screenshots to parse; unchecked are rejected."""
+    """Select which newly pulled Quest screenshots to parse; unchecked may be skipped or rejected."""
 
     def __init__(self, parent: QWidget | None, items: list[SelectableGalleryItem]) -> None:
         """Build the Quest places pre-import gallery."""
@@ -624,12 +636,14 @@ class QuestPlaceScreenshotGalleryDialog(CheckedImageGalleryDialog):
             title="Import Quest places",
             caption=(
                 "Newer screenshots are first. Leave a check on shots to parse. "
-                "Uncheck unrelated screenshots to reject them permanently. "
+                "Uncheck a shot to skip it until the next import, or reject it permanently. "
                 "Double-click a thumbnail to preview fullscreen. "
                 "During review: Skip keeps the shot for the next import; Reject marks it seen forever."
             ),
             items=items,
             accept_label="Parse selected",
+            unselected_skip_label="Parse selected and skip unselected",
+            unselected_reject_label="Parse selected and reject unselected",
         )
 
 
@@ -643,12 +657,14 @@ class SongDetailDialog(QDialog):
         db_manager: DatabaseManager,
         level_id: str,
         clear_goal: str = CLEAR_GOAL_DEFAULT,
+        require_screenshot: bool = False,
     ) -> None:
         """Build the song detail dialog for `level_id`."""
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
         detail = db_manager.song_detail(level_id)
         goal = clear_goal or CLEAR_GOAL_DEFAULT
+        needs_screenshot = bool(require_screenshot)
         if detail is None:
             self.setWindowTitle("Song")
             layout = QVBoxLayout(self)
@@ -731,7 +747,12 @@ class SongDetailDialog(QDialog):
         body.setChildrenCollapsible(False)
         body.setHandleWidth(8)
 
-        self._progress = _progress_table(body, detail.charts, clear_goal=goal)
+        self._progress = _progress_table(
+            body,
+            detail.charts,
+            clear_goal=goal,
+            require_screenshot=needs_screenshot,
+        )
         self._progress.setObjectName("progressTable")
         self._progress.setMinimumWidth(_PROGRESS_TABLE_MIN_WIDTH)
         body.addWidget(self._progress)
@@ -906,6 +927,20 @@ class SongDetailDialog(QDialog):
         self._tabs.setTabVisible(place_tab_index, has_places)
         if not has_places and self._tabs.currentWidget() is self._place_tab:
             self._tabs.setCurrentWidget(self._score_tab)
+
+
+class _ReviewPreviewLabel(QLabel):
+    """Fitted review screenshot that opens a lightbox on double-click."""
+
+    double_clicked = Signal()
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """Ask the review dialog to open the screenshot lightbox."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.double_clicked.emit()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
 
 def _clear_result_text(state: SourceClearState | None, *, with_score: bool = False) -> str:
@@ -1137,6 +1172,7 @@ def _progress_table(
     charts: tuple[ChartProgressRow, ...],
     *,
     clear_goal: str = CLEAR_GOAL_DEFAULT,
+    require_screenshot: bool = False,
 ) -> QTableWidget:
     table = QTableWidget(parent)
     headers = ["Chart", "PC", "Quest"]
@@ -1166,9 +1202,21 @@ def _progress_table(
                 item.setData(_ROLE_CHART_KEY, (chart.characteristic, chart.difficulty))
             item.setToolTip(value)
             if column == _PROGRESS_PC_COLUMN:
-                _style_result_item(item, chart.pc, difficulty=chart.difficulty, clear_goal=clear_goal)
+                _style_result_item(
+                    item,
+                    chart.pc,
+                    difficulty=chart.difficulty,
+                    clear_goal=clear_goal,
+                    require_screenshot=require_screenshot,
+                )
             elif column == _PROGRESS_QUEST_COLUMN:
-                _style_result_item(item, chart.quest, difficulty=chart.difficulty, clear_goal=clear_goal)
+                _style_result_item(
+                    item,
+                    chart.quest,
+                    difficulty=chart.difficulty,
+                    clear_goal=clear_goal,
+                    require_screenshot=require_screenshot,
+                )
             table.setItem(row_index, column, item)
     _size_progress_columns(table)
     return table
@@ -1302,6 +1350,7 @@ def _style_result_item(
     *,
     difficulty: int,
     clear_goal: str,
+    require_screenshot: bool = False,
 ) -> None:
     if state is None:
         item.setForeground(QColor(MUTED_TEXT))
@@ -1314,6 +1363,8 @@ def _style_result_item(
         rank_name=state.rank_name,
         full_combo=state.full_combo,
         goal=clear_goal,
+        require_screenshot=require_screenshot,
+        has_screenshot=state.has_screenshot,
     )
     if kind == "perfect":
         item.setForeground(QColor(BUTTON_SUCCESS_BG))
