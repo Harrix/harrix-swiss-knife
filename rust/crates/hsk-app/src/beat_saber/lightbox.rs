@@ -316,7 +316,7 @@ impl Render for Lightbox {
                 if dy == 0. {
                     return;
                 }
-                let factor = if dy < 0. { ZOOM_STEP } else { 1. / ZOOM_STEP };
+                let factor = if dy > 0. { ZOOM_STEP } else { 1. / ZOOM_STEP };
                 this.zoom_by(factor, event.position, window.viewport_size());
                 cx.stop_propagation();
                 cx.notify();

@@ -1123,7 +1123,7 @@ impl FitnessView {
                 if dy == 0. {
                     return;
                 }
-                let factor = if dy < 0. { 1.2 } else { 1. / 1.2 };
+                let factor = if dy > 0. { 1.2 } else { 1. / 1.2 };
                 this.zoom_lightbox(factor, event.position, cx);
                 cx.stop_propagation();
             }))
