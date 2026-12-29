@@ -1124,6 +1124,7 @@ impl TrayMenuView {
             .w_full()
             .h_full()
             .overflow_y_scrollbar()
+            .id(SharedString::from(format!("{prefix}-scroll")))
             .p(px(PAD))
             .flex()
             .flex_col();
@@ -1462,6 +1463,7 @@ fn identity_panel(
         .w_full()
         .h_full()
         .overflow_y_scrollbar()
+        .id("identity-scroll")
         .p(px(PAD))
         .flex()
         .flex_col();

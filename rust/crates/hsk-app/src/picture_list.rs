@@ -329,7 +329,8 @@ impl PictureList {
                         .id("pictures-scroll")
                         .size_full()
                         .child(thumbs)
-                        .overflow_y_scrollbar(),
+                        .overflow_y_scrollbar()
+                        .id(("pictures-scroll", cx.entity_id())),
                 )
             })
             .into_any_element()

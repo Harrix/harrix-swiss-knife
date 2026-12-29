@@ -616,7 +616,15 @@ pub(crate) fn list_frame(
             rgb(0xDB_DB_DB)
         })
         .bg(crate::field_chrome::field_fill(cx))
-        .child(list.overflow_y_scrollbar())
+        .child({
+            // `overflow_y_scrollbar` keys the scroll position and the thumb drag
+            // by the call site. Two lists in one dialog would otherwise share both.
+            let scroll_id = match Element::id(&list) {
+                Some(id) => ElementId::NamedChild(std::sync::Arc::new(id), "bar".into()),
+                None => ElementId::from("list-frame-bar"),
+            };
+            list.overflow_y_scrollbar().id(scroll_id)
+        })
 }
 
 /// One row of a [`scroll_list`]: a label and an optional description under it.
