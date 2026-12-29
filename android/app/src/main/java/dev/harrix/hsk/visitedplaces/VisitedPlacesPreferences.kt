@@ -39,6 +39,12 @@ class VisitedPlacesPreferences(
             prefs.edit().putBoolean(KEY_LAYER_GOOGLE, value).apply()
         }
 
+    var layerToday: Boolean
+        get() = prefs.getBoolean(KEY_LAYER_TODAY, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_LAYER_TODAY, value).apply()
+        }
+
     fun isLayerEnabled(source: VisitSource): Boolean = when (source) {
         VisitSource.Live -> layerLive
         VisitSource.Photos -> layerPhotos
@@ -310,6 +316,7 @@ class VisitedPlacesPreferences(
         private const val KEY_LAYER_LIVE = "layer_live"
         private const val KEY_LAYER_PHOTOS = "layer_photos"
         private const val KEY_LAYER_GOOGLE = "layer_google"
+        private const val KEY_LAYER_TODAY = "layer_today"
         private const val KEY_LAST_LAT = "last_lat"
         private const val KEY_LAST_LNG = "last_lng"
         private const val KEY_LAST_TIME = "last_time"

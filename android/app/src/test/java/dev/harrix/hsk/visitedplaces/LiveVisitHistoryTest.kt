@@ -80,6 +80,19 @@ class LiveVisitHistoryTest {
     }
 
     @Test
+    fun todayOverlayKeepsChronologicalHitsIndependentOfTheAllDatesFilter() {
+        val start = day.startMs
+        database.recordLiveHit(a.first, a.second, start - 1)
+        database.recordLiveHit(a.first, a.second, start + 10)
+        database.recordLiveHit(b.first, b.second, start + 20)
+        val overview = cells(VisitPeriod.All)
+        assertEquals(2, overview.size)
+        val today = map.todayLiveCells(start + 30)
+        assertEquals(listOf(start + 10, start + 20), today.map { it.firstSeenMs })
+        assertEquals(listOf(start + 20), map.todayLiveHits(today[1].cellId, start + 30).map { it.timeMs })
+    }
+
+    @Test
     fun gpsCorrectionShiftsAutomaticFixesFromTheMarkedPoint() {
         val prefs = VisitedPlacesPreferences(app)
         val ingest = LiveVisitIngest(database, prefs)

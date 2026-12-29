@@ -24,6 +24,20 @@ class VisitedPlacesMapQuery(
         return out
     }
 
+    /** Chronological Live hits for the local calendar day that contains [nowMs]. */
+    fun todayLiveCells(nowMs: Long = System.currentTimeMillis()): List<VisitedCell> {
+        val start = VisitDay.startOfDay(nowMs)
+        return database.listLiveCellsForDay(start, VisitDay.endOfDay(start))
+    }
+
+    fun todayLiveHits(
+        cellId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<LiveHit> {
+        val start = VisitDay.startOfDay(nowMs)
+        return database.listLiveHitsInPeriod(cellId, start, VisitDay.endOfDay(start))
+    }
+
     fun liveHits(
         cellId: String,
         period: VisitPeriod,

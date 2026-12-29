@@ -79,7 +79,11 @@ class VisitedPlacesViewModel(
         private set
     var layerGoogle by mutableStateOf(preferences.layerGoogle)
         private set
+    var layerToday by mutableStateOf(preferences.layerToday)
+        private set
     var cells by mutableStateOf<List<VisitedCell>>(emptyList())
+        private set
+    var todayCells by mutableStateOf<List<VisitedCell>>(emptyList())
         private set
     var cameraLat by mutableStateOf<Double?>(preferences.lastAcceptedLatitude)
         private set
@@ -124,6 +128,8 @@ class VisitedPlacesViewModel(
     var photoCount by mutableIntStateOf(0)
         private set
     var googleCount by mutableIntStateOf(0)
+        private set
+    var todayCount by mutableIntStateOf(0)
         private set
     var liveCount by mutableIntStateOf(0)
         private set
@@ -222,12 +228,19 @@ class VisitedPlacesViewModel(
                 period = visitPeriod,
                 photosMode = photosPeriodMode,
             )
+        todayCells = if (layerToday) mapQuery.todayLiveCells() else emptyList()
     }
 
     private fun refreshStats() {
         liveCount = database.countBySource(VisitSource.Live)
         photoCount = database.countBySource(VisitSource.Photos)
         googleCount = database.countBySource(VisitSource.Google)
+        val todayStart = VisitDay.startOfDay(System.currentTimeMillis())
+        todayCount =
+            database.liveSampleStats(
+                startMs = todayStart,
+                endExclusiveMs = VisitDay.endOfDay(todayStart),
+            ).acceptedCount
         lastPhotoImport = database.lastImportRun(VisitSource.Photos)
         lastGoogleImport = database.lastImportRun(VisitSource.Google)
         liveDaySummaries = database.listLiveDaySummaries()
@@ -335,6 +348,12 @@ class VisitedPlacesViewModel(
             VisitSource.Photos -> layerPhotos = enabled
             VisitSource.Google -> layerGoogle = enabled
         }
+        refreshCells()
+    }
+
+    fun setTodayLayer(enabled: Boolean) {
+        preferences.layerToday = enabled
+        layerToday = enabled
         refreshCells()
     }
 
@@ -456,8 +475,13 @@ class VisitedPlacesViewModel(
     fun onCellClick(
         cellId: String,
         source: VisitSource,
+        todayOverlay: Boolean = false,
     ) {
         if (pickMode) {
+            return
+        }
+        if (todayOverlay) {
+            openTodayLiveHits(cellId)
             return
         }
         when (source) {
@@ -511,6 +535,25 @@ class VisitedPlacesViewModel(
                 }
                 cellPendingDelete =
                     cells.firstOrNull { it.cellId == cellId && it.source == source }
+            }
+        }
+    }
+
+    private fun openTodayLiveHits(cellId: String) {
+        if (!layerToday) {
+            return
+        }
+        viewModelScope.launch {
+            val hits =
+                withContext(Dispatchers.IO) {
+                    mapQuery.todayLiveHits(cellId)
+                }
+            if (hits.isNotEmpty()) {
+                liveHitsCellId = cellId
+                liveHitsForCell = hits
+            } else {
+                cellPendingDelete =
+                    todayCells.firstOrNull { it.cellId == cellId }
             }
         }
     }

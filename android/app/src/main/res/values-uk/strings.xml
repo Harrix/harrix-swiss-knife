@@ -561,6 +561,7 @@
     <string name="visited_places_layer_live">Live (%1$d)</string>
     <string name="visited_places_layer_photos">Photos (%1$d)</string>
     <string name="visited_places_layer_google">Google (%1$d)</string>
+    <string name="visited_places_layer_today">Today (%1$d)</string>
     <string name="visited_places_im_here">I\'m here</string>
     <string name="visited_places_pick_on_map">Pick on map</string>
     <string name="visited_places_pick_on_map_active">Tap map…</string>

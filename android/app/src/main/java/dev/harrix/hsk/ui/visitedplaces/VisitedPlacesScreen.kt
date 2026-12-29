@@ -224,6 +224,7 @@ fun VisitedPlacesScreen(
             ) {
                 VisitedPlacesMapView(
                     cells = viewModel.cells,
+                    todayCells = viewModel.todayCells,
                     cameraLat = viewModel.cameraLat,
                     cameraLng = viewModel.cameraLng,
                     cameraMoveToken = viewModel.cameraMoveToken,
@@ -381,12 +382,15 @@ fun VisitedPlacesScreen(
                 layerLive = viewModel.layerLive,
                 layerPhotos = viewModel.layerPhotos,
                 layerGoogle = viewModel.layerGoogle,
+                layerToday = viewModel.layerToday,
                 liveCount = viewModel.liveCount,
                 photoCount = viewModel.photoCount,
                 googleCount = viewModel.googleCount,
+                todayCount = viewModel.todayCount,
                 photosMode = viewModel.photosPeriodMode,
                 showPhotosMode = viewModel.layerPhotos && viewModel.visitPeriod !is VisitPeriod.All,
                 onLayerChange = viewModel::setLayer,
+                onTodayLayerChange = viewModel::setTodayLayer,
                 onPhotosModeChange = viewModel::updatePhotosPeriodMode,
             )
             Spacer(modifier = Modifier.height(24.dp))
@@ -987,12 +991,15 @@ private fun LayersSheetContent(
     layerLive: Boolean,
     layerPhotos: Boolean,
     layerGoogle: Boolean,
+    layerToday: Boolean,
     liveCount: Int,
     photoCount: Int,
     googleCount: Int,
+    todayCount: Int,
     photosMode: PhotosPeriodMode,
     showPhotosMode: Boolean,
     onLayerChange: (VisitSource, Boolean) -> Unit,
+    onTodayLayerChange: (Boolean) -> Unit,
     onPhotosModeChange: (PhotosPeriodMode) -> Unit,
 ) {
     Column(
@@ -1020,6 +1027,11 @@ private fun LayersSheetContent(
             selected = layerGoogle,
             onClick = { onLayerChange(VisitSource.Google, !layerGoogle) },
             label = { Text(stringResource(R.string.visited_places_layer_google, googleCount)) },
+        )
+        FilterChip(
+            selected = layerToday,
+            onClick = { onTodayLayerChange(!layerToday) },
+            label = { Text(stringResource(R.string.visited_places_layer_today, todayCount)) },
         )
         if (showPhotosMode) {
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))

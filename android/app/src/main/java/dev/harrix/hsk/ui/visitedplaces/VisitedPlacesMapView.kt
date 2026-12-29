@@ -54,6 +54,7 @@ import org.maplibre.geojson.Point
 @Composable
 fun VisitedPlacesMapView(
     cells: List<VisitedCell>,
+    todayCells: List<VisitedCell>,
     cameraLat: Double?,
     cameraLng: Double?,
     cameraMoveToken: Int,
@@ -63,7 +64,7 @@ fun VisitedPlacesMapView(
     currentLng: Double?,
     currentHeading: Float?,
     onMapClick: (lat: Double, lng: Double) -> Unit,
-    onCellClick: (cellId: String, source: VisitSource) -> Unit,
+    onCellClick: (cellId: String, source: VisitSource, todayOverlay: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     fitBoundsToken: Int = 0,
 ) {
@@ -91,9 +92,11 @@ fun VisitedPlacesMapView(
                     ensureSourceAndLayer(style, source)
                 }
                 ensureLivePathLayer(style)
+                ensureTodayLayers(style)
                 ensureCurrentLocationLayers(style)
                 styleReady = true
                 applyAllCells(style, cells, showLiveTrail)
+                applyTodayCells(style, todayCells)
                 applyCurrentLocation(style, currentLat, currentLng, currentHeading)
             }
             map.addOnMapClickListener { latLng ->
@@ -109,6 +112,16 @@ fun VisitedPlacesMapView(
                         screen.x + CELL_HIT_PAD_PX,
                         screen.y + CELL_HIT_PAD_PX,
                     )
+                val todayId =
+                    map
+                        .queryRenderedFeatures(hitBox, TODAY_LAYER_ID)
+                        .asSequence()
+                        .mapNotNull { it.getStringProperty("cell_id") }
+                        .firstOrNull { it.isNotBlank() }
+                if (todayId != null) {
+                    onCellClickState.value(todayId, VisitSource.Live, true)
+                    return@addOnMapClickListener true
+                }
                 // Prefer the topmost marker: Live, then Photos, then Google.
                 val hit =
                     CELL_HIT_PRIORITY
@@ -127,7 +140,7 @@ fun VisitedPlacesMapView(
                             if (cellId != null) source to cellId else null
                         }.firstOrNull()
                 if (hit != null) {
-                    onCellClickState.value(hit.second, hit.first)
+                    onCellClickState.value(hit.second, hit.first, false)
                     true
                 } else {
                     false
@@ -141,12 +154,15 @@ fun VisitedPlacesMapView(
         }
     }
 
-    LaunchedEffect(cells, showLiveTrail, styleReady) {
+    LaunchedEffect(cells, todayCells, showLiveTrail, styleReady) {
         if (!styleReady) {
             return@LaunchedEffect
         }
         mapView.getMapAsync { map ->
-            map.style?.let { applyAllCells(it, cells, showLiveTrail) }
+            map.style?.let {
+                applyAllCells(it, cells, showLiveTrail)
+                applyTodayCells(it, todayCells)
+            }
         }
     }
 
@@ -247,6 +263,53 @@ private fun ensureLivePathLayer(style: Style) {
             style.addLayer(lineLayer)
         }
     }
+}
+
+private fun ensureTodayLayers(style: Style) {
+    if (style.getSource(TODAY_SOURCE_ID) == null) {
+        style.addSource(GeoJsonSource(TODAY_SOURCE_ID, FeatureCollection.fromFeatures(emptyArray())))
+    }
+    if (style.getSource(TODAY_PATH_SOURCE_ID) == null) {
+        style.addSource(GeoJsonSource(TODAY_PATH_SOURCE_ID, FeatureCollection.fromFeatures(emptyArray())))
+    }
+    if (style.getLayer(TODAY_PATH_LAYER_ID) == null) {
+        style.addLayer(
+            LineLayer(TODAY_PATH_LAYER_ID, TODAY_PATH_SOURCE_ID).withProperties(
+                lineColor(colorFor(VisitSource.Live)),
+                lineWidth(3.0f),
+                lineOpacity(0.7f),
+            ),
+        )
+    }
+    if (style.getLayer(TODAY_LAYER_ID) == null) {
+        style.addLayer(
+            CircleLayer(TODAY_LAYER_ID, TODAY_SOURCE_ID).withProperties(
+                circleRadius(5.0f),
+                circleColor(colorFor(VisitSource.Live)),
+                circleOpacity(0.95f),
+            ),
+        )
+    }
+}
+
+private fun applyTodayCells(
+    style: Style,
+    todayCells: List<VisitedCell>,
+) {
+    val features =
+        todayCells
+            .map { cell ->
+                Feature.fromGeometry(Point.fromLngLat(cell.lng, cell.lat)).also { feature ->
+                    feature.addStringProperty("cell_id", cell.cellId)
+                    feature.addNumberProperty("count", cell.visitCount)
+                }
+            }.toTypedArray()
+    style.getSourceAs<GeoJsonSource>(TODAY_SOURCE_ID)?.setGeoJson(
+        FeatureCollection.fromFeatures(features),
+    )
+    style.getSourceAs<GeoJsonSource>(TODAY_PATH_SOURCE_ID)?.setGeoJson(
+        FeatureCollection.fromFeatures(livePathFeatures(todayCells)),
+    )
 }
 
 private fun ensureCurrentLocationLayers(style: Style) {
@@ -402,6 +465,10 @@ private fun layerId(source: VisitSource): String = "visited-${source.storageKey}
 private const val LIVE_PATH_SOURCE_ID = "visited-live-path"
 private const val LIVE_PATH_LAYER_ID = "visited-live-path-line"
 private const val LIVE_PATH_GAP_MS = 10 * 60_000L
+private const val TODAY_SOURCE_ID = "visited-today"
+private const val TODAY_LAYER_ID = "visited-today-circles"
+private const val TODAY_PATH_SOURCE_ID = "visited-today-path"
+private const val TODAY_PATH_LAYER_ID = "visited-today-path-line"
 private const val HERE_SOURCE_ID = "visited-here"
 private const val HERE_CIRCLE_LAYER_ID = "visited-here-circle"
 private const val HERE_HEADING_LAYER_ID = "visited-here-heading"
