@@ -4,6 +4,9 @@ pub(crate) mod chrome;
 mod comments;
 mod db;
 mod ops;
+mod ticktick_api;
+mod ticktick_local;
+mod ticktick_plan;
 mod ticktick_sync;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -3615,35 +3618,12 @@ impl HabitsView {
 }
 
 fn ticktick_token(project_root: &std::path::Path) -> Option<String> {
-    for env_name in ["TICKTICK_API_TOKEN", "TICKTICK_API_KEY"] {
-        if let Ok(value) = std::env::var(env_name) {
-            let token = value.trim().to_string();
-            if !token.is_empty() {
-                return Some(token);
-            }
-        }
+    let token = ticktick_api::resolve_ticktick_api_token(project_root);
+    if token.is_empty() {
+        None
+    } else {
+        Some(token)
     }
-    if let Some(config) = crate::config::load_app_config(project_root) {
-        if let Some(token) = config
-            .get("ticktick_api_key")
-            .and_then(|value| value.as_str())
-        {
-            let token = token.trim().to_string();
-            if !token.is_empty() {
-                return Some(token);
-            }
-        }
-    }
-    for filename in ["ticktick-api-key.txt", "ticktick-apy-key.txt"] {
-        let path = project_root.join("api-keys").join(filename);
-        if let Ok(text) = std::fs::read_to_string(path) {
-            let token = text.trim().to_string();
-            if !token.is_empty() {
-                return Some(token);
-            }
-        }
-    }
-    None
 }
 
 impl Render for HabitsView {

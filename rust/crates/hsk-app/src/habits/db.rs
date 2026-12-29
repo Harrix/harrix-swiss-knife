@@ -357,6 +357,37 @@ impl HabitsDb {
         Ok(())
     }
 
+    /// Set many habit/date values in one SQLite transaction.
+    ///
+    /// The latest value for each `(habit_id, date)` wins.
+    pub fn upsert_habit_checkins(&self, records: &[(i64, String, i64)]) -> Result<usize> {
+        let mut merged = HashMap::new();
+        for (habit_id, date, value) in records {
+            merged.insert((*habit_id, date.clone()), *value);
+        }
+        if merged.is_empty() {
+            return Ok(0);
+        }
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        for ((habit_id, date), value) in &merged {
+            self.set_checkin(*habit_id, date, Some(*value))?;
+        }
+        tx.commit()?;
+        Ok(merged.len())
+    }
+
+    /// Latest habit id with this stored name, after `capitalize_habit_name`.
+    pub fn latest_habit_id_by_name(&self, name: &str) -> Result<Option<i64>> {
+        self.conn
+            .query_row(
+                "SELECT _id FROM habits WHERE name = ?1 ORDER BY _id DESC LIMIT 1",
+                params![capitalize_habit_name(name)],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
     pub fn toggle_checkin(&self, habit_id: i64, date: &str) -> Result<()> {
         match self.value_on(habit_id, date)? {
             None => self.set_checkin(habit_id, date, Some(1)),
