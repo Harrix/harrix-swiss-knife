@@ -121,6 +121,9 @@ pub struct GitCommitView {
     statuses: Vec<RepoStatus>,
     selected: Option<PathBuf>,
     focused_file: Option<usize>,
+    /// Highlighted changed files. Context-menu copy and discard use this, not the commit checkboxes.
+    selected_files: HashSet<String>,
+    file_anchor: Option<usize>,
     checked: HashSet<String>,
     subject: Entity<InputState>,
     suggestion_subjects: Vec<String>,
@@ -196,6 +199,8 @@ impl GitCommitView {
             statuses: Vec::new(),
             selected: None,
             focused_file: None,
+            selected_files: HashSet::new(),
+            file_anchor: None,
             checked: HashSet::new(),
             subject,
             suggestion_subjects: Vec::new(),
@@ -387,6 +392,14 @@ impl GitCommitView {
         cx: &mut Context<Self>,
     ) {
         let had_attention = self.statuses.iter().any(RepoStatus::needs_attention);
+        let previous_files = self.file_paths();
+        let focused_path = self
+            .focused_file
+            .and_then(|index| previous_files.get(index).cloned());
+        let anchor_path = self
+            .file_anchor
+            .and_then(|index| previous_files.get(index).cloned());
+        let previous_selected = self.selected.clone();
         self.statuses = statuses;
         save_all_clean(
             &self.project_root,
@@ -410,10 +423,22 @@ impl GitCommitView {
                 .map(|row| row.path.clone())
         });
         if let Some(path) = next {
-            self.select_repo(path, cx);
+            if previous_selected.as_ref() == Some(&path) {
+                self.restore_changed_files(
+                    &previous_files,
+                    focused_path.as_deref(),
+                    anchor_path.as_deref(),
+                    cx,
+                );
+            } else {
+                self.select_repo(path, cx);
+            }
         } else {
             self.selected = None;
             self.checked.clear();
+            self.selected_files.clear();
+            self.file_anchor = None;
+            self.focused_file = None;
             self.set_diff("");
             self.suggestions.clear();
         }
@@ -434,7 +459,100 @@ impl GitCommitView {
             .unwrap_or_default();
         self.checked = files.iter().map(|file| file.path.clone()).collect();
         self.focused_file = if files.is_empty() { None } else { Some(0) };
+        self.selected_files = files
+            .first()
+            .map(|file| HashSet::from([file.path.clone()]))
+            .unwrap_or_default();
+        self.file_anchor = self.focused_file;
         self.rebuild_suggestions(cx);
+        self.load_diff(cx);
+    }
+
+    fn file_paths(&self) -> Vec<String> {
+        self.current()
+            .map(|row| row.files.iter().map(|file| file.path.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    fn selected_file_paths(&self) -> Vec<String> {
+        self.file_paths()
+            .into_iter()
+            .filter(|path| self.selected_files.contains(path))
+            .collect()
+    }
+
+    fn select_changed_file(&mut self, index: usize, modifiers: Modifiers, cx: &mut Context<Self>) {
+        let paths = self.file_paths();
+        if index >= paths.len() {
+            return;
+        }
+        select_file_paths(
+            &paths,
+            index,
+            modifiers,
+            &mut self.selected_files,
+            &mut self.file_anchor,
+        );
+        self.focused_file = Some(index);
+        self.load_diff(cx);
+    }
+
+    fn restore_changed_files(
+        &mut self,
+        previous_files: &[String],
+        focused_path: Option<&str>,
+        anchor_path: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = self.file_paths();
+        let known: HashSet<String> = paths.iter().cloned().collect();
+        let previous: HashSet<&str> = previous_files.iter().map(String::as_str).collect();
+        self.checked.retain(|path| known.contains(path));
+        for path in &paths {
+            if !previous.contains(path.as_str()) {
+                self.checked.insert(path.clone());
+            }
+        }
+        self.selected_files.retain(|path| known.contains(path));
+        self.focused_file =
+            focused_path.and_then(|path| paths.iter().position(|item| item == path));
+        if self.focused_file.is_none() {
+            self.focused_file = self
+                .selected_file_paths()
+                .first()
+                .and_then(|path| paths.iter().position(|item| item == path));
+        }
+        if self.focused_file.is_none() && !paths.is_empty() {
+            self.focused_file = Some(0);
+            if self.selected_files.is_empty() {
+                self.selected_files = HashSet::from([paths[0].clone()]);
+            }
+        }
+        self.file_anchor = anchor_path.and_then(|path| paths.iter().position(|item| item == path));
+        if self.file_anchor.is_none() {
+            self.file_anchor = self.focused_file;
+        }
+        if self
+            .confirm_discard
+            .as_ref()
+            .is_some_and(|pending| pending.iter().any(|path| !known.contains(path)))
+        {
+            self.confirm_discard = None;
+        }
+        self.rebuild_suggestions(cx);
+        self.load_diff(cx);
+    }
+
+    fn ensure_file_selected(&mut self, path: &str, cx: &mut Context<Self>) {
+        let paths = self.file_paths();
+        let Some(index) = paths.iter().position(|item| item == path) else {
+            return;
+        };
+        if !self.selected_files.contains(path) {
+            self.selected_files = HashSet::from([path.to_string()]);
+            self.file_anchor = Some(index);
+        }
+        self.focused_file = Some(index);
         self.load_diff(cx);
     }
 
@@ -824,8 +942,12 @@ impl GitCommitView {
             return;
         }
         if self.confirm_discard.as_ref() != Some(&paths) {
-            self.confirm_discard = Some(paths);
-            self.status = "Discard these files? Choose Discard changes again to confirm.".into();
+            let noun = if paths.len() == 1 { "file" } else { "files" };
+            self.confirm_discard = Some(paths.clone());
+            self.status = format!(
+                "Discard changes in {} {noun}? Choose Discard changes again to confirm.",
+                paths.len()
+            );
             cx.notify();
             return;
         }
@@ -1404,10 +1526,13 @@ impl GitCommitView {
         let mut file_list = v_flex().w_full();
         for (index, file) in files.iter().enumerate() {
             let checked = self.checked.contains(&file.path);
-            let focused = self.focused_file == Some(index);
+            let highlighted = if self.selected_files.is_empty() {
+                self.focused_file == Some(index)
+            } else {
+                self.selected_files.contains(&file.path)
+            };
             let path = file.path.clone();
             let copy_path = file.path.clone();
-            let copy_name = file.path.clone();
             let (glyph, caption) = file_glyph(&file.status);
             let glyph_icon = match glyph {
                 "plus" => LucideIcon::SquarePlus,
@@ -1427,48 +1552,73 @@ impl GitCommitView {
                     .py_1()
                     .gap_2()
                     .items_center()
-                    .when(focused, |el| el.bg(p.selection))
+                    .when(highlighted, |el| el.bg(p.selection))
                     .hover(|el| el.bg(p.hover))
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener({
+                            let path = path.clone();
+                            move |this, _, _, cx| {
+                                this.ensure_file_selected(&path, cx);
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener({
+                            move |this, event: &MouseDownEvent, _, cx| {
+                                this.select_changed_file(index, event.modifiers, cx);
+                                cx.notify();
+                            }
+                        }),
+                    )
                     .context_menu({
                         let view = cx.entity();
                         let path = path.clone();
-                        let copy_name = copy_name.clone();
                         move |menu, _, cx| {
                             crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());
                             let path_for_focus = path.clone();
-                            let _ = view.update(cx, |this, cx| {
-                                if let Some(row) = this.current() {
-                                    this.focused_file = row
-                                        .files
-                                        .iter()
-                                        .position(|file| file.path == path_for_focus);
-                                }
-                                this.load_diff(cx);
+                            let paths = view.update(cx, |this, cx| {
+                                this.ensure_file_selected(&path_for_focus, cx);
                                 cx.notify();
+                                this.selected_file_paths()
                             });
-                            let copy_path = path.clone();
-                            let discard_path = path.clone();
+                            let copy_paths = paths.clone();
+                            let name_paths = paths.clone();
+                            let discard_paths = paths;
                             menu.item(crate::app_menu::view_item(
                                 "Copy relative path",
                                 LucideIcon::ClipboardCopy,
                                 view.clone(),
                                 move |_, _, cx| {
-                                    crate::toast::copy_text(cx, copy_path.clone());
+                                    if copy_paths.is_empty() {
+                                        return;
+                                    }
+                                    crate::toast::copy_text(cx, copy_paths.join("\n"));
                                 },
                             ))
                             .item(crate::app_menu::view_item(
                                 "Copy file name",
                                 LucideIcon::File,
                                 view.clone(),
-                                {
-                                    let copy_name = copy_name.clone();
-                                    move |_, _, cx| {
-                                        let name = std::path::Path::new(&copy_name)
-                                            .file_name()
-                                            .and_then(|value| value.to_str())
-                                            .unwrap_or(&copy_name);
-                                        crate::toast::copy_text(cx, name.to_string());
+                                move |_, _, cx| {
+                                    if name_paths.is_empty() {
+                                        return;
                                     }
+                                    let names = name_paths
+                                        .iter()
+                                        .map(|path| {
+                                            std::path::Path::new(path)
+                                                .file_name()
+                                                .and_then(|value| value.to_str())
+                                                .unwrap_or(path)
+                                                .to_string()
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join("\n");
+                                    crate::toast::copy_text(cx, names);
                                 },
                             ))
                             .item(crate::app_menu::view_item(
@@ -1476,7 +1626,7 @@ impl GitCommitView {
                                 LucideIcon::Undo2,
                                 view.clone(),
                                 move |this, _, cx| {
-                                    this.confirm_discard_paths(vec![discard_path.clone()], cx);
+                                    this.confirm_discard_paths(discard_paths.clone(), cx);
                                 },
                             ))
                         }
@@ -1516,11 +1666,6 @@ impl GitCommitView {
                                     Tooltip::new(format!("{caption}: {path}")).build(window, cx)
                                 }
                             })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.focused_file = Some(index);
-                                this.load_diff(cx);
-                                cx.notify();
-                            }))
                             .child(path.clone()),
                     )
                     .child(
@@ -2546,7 +2691,29 @@ impl GitCommitView {
             cx.stop_propagation();
             return;
         }
-        if subject_focused || mods.modified() {
+        if subject_focused {
+            return;
+        }
+        if mods.shift && !mods.control && !mods.alt && matches!(key, "up" | "down") {
+            if self.focused_file.is_some()
+                && self.current().is_some_and(|row| !row.files.is_empty())
+            {
+                let delta = if key == "up" { -1 } else { 1 };
+                let len = self.current().map(|row| row.files.len()).unwrap_or(0);
+                if let Some(next) = crate::keyboard_nav::list_step(self.focused_file, delta, len) {
+                    let modifiers = Modifiers {
+                        shift: true,
+                        ..Modifiers::default()
+                    };
+                    self.select_changed_file(next, modifiers, cx);
+                    crate::keyboard_nav::reveal_row(&self.files_scroll, next, 32.);
+                    cx.notify();
+                }
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if mods.modified() {
             return;
         }
         match key {
@@ -2559,8 +2726,7 @@ impl GitCommitView {
                     if let Some(next) =
                         crate::keyboard_nav::list_step(self.focused_file, delta, len)
                     {
-                        self.focused_file = Some(next);
-                        self.load_diff(cx);
+                        self.select_changed_file(next, Modifiers::default(), cx);
                         crate::keyboard_nav::reveal_row(&self.files_scroll, next, 32.);
                         cx.notify();
                     }
@@ -2581,6 +2747,8 @@ impl GitCommitView {
             }
             "left" => {
                 self.focused_file = None;
+                self.selected_files.clear();
+                self.file_anchor = None;
                 cx.notify();
                 cx.stop_propagation();
             }
@@ -2588,8 +2756,7 @@ impl GitCommitView {
                 if self.focused_file.is_none() {
                     let len = self.current().map(|row| row.files.len()).unwrap_or(0);
                     if len > 0 {
-                        self.focused_file = Some(0);
-                        self.load_diff(cx);
+                        self.select_changed_file(0, Modifiers::default(), cx);
                         cx.notify();
                     }
                 }
@@ -2897,9 +3064,41 @@ fn stroke_line(window: &mut Window, points: &[Point<Pixels>], color: Hsla) {
     }
 }
 
+/// Update the highlighted changed-file set. Checkboxes stay independent, as in the Python list.
+fn select_file_paths(
+    paths: &[String],
+    index: usize,
+    modifiers: Modifiers,
+    selected: &mut HashSet<String>,
+    anchor: &mut Option<usize>,
+) {
+    if index >= paths.len() {
+        return;
+    }
+    if modifiers.shift {
+        let start = anchor.filter(|item| *item < paths.len()).unwrap_or(index);
+        *selected = paths[start.min(index)..=start.max(index)]
+            .iter()
+            .cloned()
+            .collect();
+        return;
+    }
+    *anchor = Some(index);
+    let path = paths[index].clone();
+    if modifiers.control {
+        if !selected.insert(path.clone()) {
+            selected.remove(&path);
+        }
+        return;
+    }
+    *selected = HashSet::from([path]);
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{fmt_int, quantile_ranges};
+    use super::{fmt_int, quantile_ranges, select_file_paths};
+    use gpui_kit::Modifiers;
+    use std::collections::HashSet;
 
     #[test]
     fn quantile_ranges_keep_an_outlier_in_the_upper_bin() {
@@ -2921,6 +3120,34 @@ mod tests {
         assert_eq!(fmt_int(953), "953");
         assert_eq!(fmt_int(5953), "5 953");
         assert_eq!(fmt_int(20943), "20 943");
+    }
+
+    #[test]
+    fn shift_and_control_select_several_changed_files() {
+        let paths = vec!["a.md".into(), "b.md".into(), "c.md".into(), "d.md".into()];
+        let mut selected = HashSet::new();
+        let mut anchor = None;
+        select_file_paths(&paths, 1, Modifiers::default(), &mut selected, &mut anchor);
+        assert_eq!(selected, HashSet::from(["b.md".into()]));
+
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        select_file_paths(&paths, 3, shift, &mut selected, &mut anchor);
+        assert_eq!(
+            selected,
+            HashSet::from(["b.md".into(), "c.md".into(), "d.md".into()])
+        );
+
+        let control = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        select_file_paths(&paths, 0, control, &mut selected, &mut anchor);
+        assert!(selected.contains("a.md"));
+        select_file_paths(&paths, 2, control, &mut selected, &mut anchor);
+        assert!(!selected.contains("c.md"));
     }
 }
 
