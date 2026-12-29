@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.beat_saber import covers, places
 from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import new_clear_tooltip, square_cover_pixmap
-from harrix_swiss_knife.apps.beat_saber.database_manager import append_place_suffix
+from harrix_swiss_knife.apps.beat_saber.database_manager import append_place_suffix, format_place_mark
 from harrix_swiss_knife.apps.common import message_box
 from harrix_swiss_knife.apps.common.chart_hover import create_chart_canvas
 from harrix_swiss_knife.apps.common.chart_theme import (
@@ -1218,14 +1218,17 @@ def _progress_source_widget(
     table: QTableWidget,
     row_index: int,
     item: QTableWidgetItem,
-    screenshot: Path,
+    *,
+    result_text: str,
+    place: int | None,
+    screenshot: Path | None,
 ) -> QWidget:
-    """Build a progress cell with the styled result text and a lightbox button."""
+    """Build a progress cell with rank, muted place, and optional lightbox button."""
     host = _ProgressSourceCell(table, row_index)
     row = QHBoxLayout(host)
     row.setContentsMargins(4, 0, 4, 0)
     row.setSpacing(4)
-    label = QLabel(item.text(), host)
+    label = QLabel(result_text, host)
     label.setFont(item.font())
     color = item.foreground().color().name()
     weight = "600" if item.font().weight() >= QFont.Weight.DemiBold else "400"
@@ -1233,25 +1236,34 @@ def _progress_source_widget(
     if item.toolTip():
         label.setToolTip(item.toolTip())
         host.setToolTip(item.toolTip())
-    row.addWidget(label)
-    button = QToolButton(host)
-    button.setObjectName("placeScreenshotButton")
-    button.setAutoRaise(True)
-    button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    button.setFixedSize(_PLACE_SHOT_BUTTON, _PLACE_SHOT_BUTTON)
-    button.setIcon(create_lucide_icon("image", _PLACE_SHOT_ICON, color=MUTED_TEXT))
-    button.setIconSize(QSize(_PLACE_SHOT_ICON, _PLACE_SHOT_ICON))
-    button.setToolTip("View place screenshot")
-    button.setStyleSheet("QToolButton { border: none; background: transparent; padding: 0px; }")
-    button.clicked.connect(
-        lambda _checked=False, path=screenshot, current=row_index: _open_progress_screenshot(
-            table,
-            current,
-            path,
+    if result_text:
+        row.addWidget(label)
+    place_mark = format_place_mark(place)
+    if place_mark is not None:
+        place_text = place_mark if not result_text or result_text == "—" else f"· {place_mark}"
+        place_label = QLabel(place_text, host)
+        place_label.setObjectName("placeMarkLabel")
+        place_label.setStyleSheet(f"color: {MUTED_TEXT};")
+        row.addWidget(place_label)
+    if screenshot is not None and screenshot.is_file():
+        button = QToolButton(host)
+        button.setObjectName("placeScreenshotButton")
+        button.setAutoRaise(True)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setFixedSize(_PLACE_SHOT_BUTTON, _PLACE_SHOT_BUTTON)
+        button.setIcon(create_lucide_icon("image", _PLACE_SHOT_ICON, color=MUTED_TEXT))
+        button.setIconSize(QSize(_PLACE_SHOT_ICON, _PLACE_SHOT_ICON))
+        button.setToolTip("View place screenshot")
+        button.setStyleSheet("QToolButton { border: none; background: transparent; padding: 0px; }")
+        button.clicked.connect(
+            lambda _checked=False, path=screenshot, current=row_index: _open_progress_screenshot(
+                table,
+                current,
+                path,
+            )
         )
-    )
-    row.addWidget(button, alignment=Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(button, alignment=Qt.AlignmentFlag.AlignVCenter)
     row.addStretch(1)
     return host
 
@@ -1412,10 +1424,20 @@ def _set_progress_source_cell(
         clear_goal=clear_goal,
         require_screenshot=require_screenshot,
     )
+    result_text = _clear_result_text(state, with_score=True)
+    if state is not None and state.is_new:
+        result_text = f"{result_text}  ●"
+    if result_text == "—" and format_place_mark(place) is not None:
+        result_text = ""
     table.setItem(row_index, column, item)
-    if screenshot is None or not screenshot.is_file():
-        return
-    widget = _progress_source_widget(table, row_index, item, screenshot)
+    widget = _progress_source_widget(
+        table,
+        row_index,
+        item,
+        result_text=result_text,
+        place=place,
+        screenshot=screenshot,
+    )
     item.setText("")
     table.setCellWidget(row_index, column, widget)
 

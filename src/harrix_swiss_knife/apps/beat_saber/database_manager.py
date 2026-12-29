@@ -1504,16 +1504,24 @@ class SummaryStats:
 
 def append_place_suffix(text: str, place: int | None) -> str:
     """Append `#place` to a source label when a leaderboard place is marked."""
-    if place is None or place <= 0:
+    mark = format_place_mark(place)
+    if mark is None:
         return text
     if text == "—":
-        return f"#{place}"
-    return f"{text} #{place}"
+        return mark
+    return f"{text} · {mark}"
 
 
 def format_card_source(state: SourceClearState | None, place: int | None) -> str:
     """Return the song-card source label, with `#place` when a place is marked."""
     return append_place_suffix(_format_source_summary(state), place)
+
+
+def format_place_mark(place: int | None) -> str | None:
+    """Return `#place` when a leaderboard place is marked."""
+    if place is None or place <= 0:
+        return None
+    return f"#{place}"
 
 
 def _chart_meets(

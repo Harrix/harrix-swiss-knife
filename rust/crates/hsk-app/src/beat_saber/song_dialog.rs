@@ -13,9 +13,9 @@ use gpui_kit::*;
 use gpui_kit::component::{Icon, Sizable as _};
 
 use super::db::{
-    clear_status_kind, format_detail_source, format_observed_at, group_digits,
-    resolve_place_screenshot, resolve_song_cover, BeatSaberDb, ChartProgress, ClearSnapshot,
-    PlaceSnapshot, SourceClear,
+    clear_status_kind, format_observed_at, format_place_mark, group_digits,
+    resolve_place_screenshot, resolve_song_cover, source_summary, BeatSaberDb, ChartProgress,
+    ClearSnapshot, PlaceSnapshot, SourceClear,
 };
 use super::dialogs::{close_button, frame};
 use super::lightbox::{self, load_raster, Lightbox, Raster};
@@ -444,24 +444,40 @@ impl SongView {
             require_screenshot,
             state.is_some_and(|row| row.has_screenshot),
         );
-        let mut text = format_detail_source(state, place);
+        let mut text = source_summary(state);
         if state.is_some_and(|row| row.is_new) {
             text.push_str("  ●");
         }
+        let place_mark = format_place_mark(place);
         let color = song_card_rank_color(kind, rank, p);
         let mut cell = h_flex()
             .flex_1()
             .min_w(px(200.))
             .px_2()
             .gap_1()
-            .items_center()
-            .child(
+            .items_center();
+        if text != "—" || place_mark.is_none() {
+            cell = cell.child(
                 div()
                     .text_xs()
                     .text_color(color)
                     .when(state.is_some(), |el| el.font_weight(FontWeight::SEMIBOLD))
                     .child(text),
             );
+        }
+        if let Some(mark) = place_mark {
+            let place_text = if state.is_some() {
+                format!("· {mark}")
+            } else {
+                mark
+            };
+            cell = cell.child(
+                div()
+                    .text_xs()
+                    .text_color(p.text_secondary)
+                    .child(place_text),
+            );
+        }
         if let Some(path) = screenshot.filter(|path| path.is_file()) {
             cell = cell.child(
                 div()

@@ -63,6 +63,7 @@ lang: en
 - [🏛️ Class `SummaryStats`](#%EF%B8%8F-class-summarystats)
 - [🔧 Function `append_place_suffix`](#-function-append_place_suffix)
 - [🔧 Function `format_card_source`](#-function-format_card_source)
+- [🔧 Function `format_place_mark`](#-function-format_place_mark)
 
 </details>
 
@@ -3204,11 +3205,12 @@ Append `#place` to a source label when a leaderboard place is marked.
 
 ```python
 def append_place_suffix(text: str, place: int | None) -> str:
-    if place is None or place <= 0:
+    mark = format_place_mark(place)
+    if mark is None:
         return text
     if text == "—":
-        return f"#{place}"
-    return f"{text} #{place}"
+        return mark
+    return f"{text} · {mark}"
 ```
 
 </details>
@@ -3227,6 +3229,26 @@ Return the song-card source label, with `#place` when a place is marked.
 ```python
 def format_card_source(state: SourceClearState | None, place: int | None) -> str:
     return append_place_suffix(_format_source_summary(state), place)
+```
+
+</details>
+
+## 🔧 Function `format_place_mark`
+
+```python
+def format_place_mark(place: int | None) -> str | None
+```
+
+Return `#place` when a leaderboard place is marked.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def format_place_mark(place: int | None) -> str | None:
+    if place is None or place <= 0:
+        return None
+    return f"#{place}"
 ```
 
 </details>

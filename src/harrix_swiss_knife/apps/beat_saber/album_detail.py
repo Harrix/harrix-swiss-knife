@@ -24,7 +24,7 @@ from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import (
     notification_badge_pad,
     square_cover_pixmap,
 )
-from harrix_swiss_knife.apps.beat_saber.database_manager import format_card_source
+from harrix_swiss_knife.apps.beat_saber.database_manager import format_card_source, format_place_mark
 from harrix_swiss_knife.apps.common.ui_chrome import (
     BRAND_INK,
     BUTTON_DANGER_BG,
@@ -66,7 +66,7 @@ _CARD_MIN_HEIGHT = 96
 _CAUTION = "#c47d1a"
 # Shared grid mins so PC / Quest columns line up across song cards.
 _MODE_COLUMN_SAMPLE = "360 Degree Expert+"
-_SOURCE_COLUMN_SAMPLE = "SS Full Combo #0000000"
+_SOURCE_COLUMN_SAMPLE = "SS Full Combo · #0000000"
 _PLACE_SHOT_BUTTON = 16
 _PLACE_SHOT_ICON = 12
 
@@ -461,6 +461,7 @@ def _source_cell(
 
     label = QLabel(host)
     label.setFont(font)
+    place_mark = format_place_mark(place)
     if state is None:
         label.setText(format_card_source(None, place))
         label.setStyleSheet(f"color: {MUTED_TEXT};")
@@ -469,7 +470,7 @@ def _source_cell(
         row.addStretch(1)
         return host
 
-    label.setText(format_card_source(state, place))
+    label.setText(format_card_source(state, None))
     kind = clear_status_kind(
         difficulty=difficulty,
         rank_name=state.rank_name,
@@ -488,6 +489,11 @@ def _source_cell(
         color = MUTED_TEXT
     label.setStyleSheet(f"color: {color}; font-weight: 600;")
     row.addWidget(label)
+    if place_mark is not None:
+        place_label = QLabel(f"· {place_mark}", host)
+        place_label.setFont(font)
+        place_label.setStyleSheet(f"color: {MUTED_TEXT};")
+        row.addWidget(place_label)
     _add_place_screenshot_button(row, host, screenshot)
     if state.is_new:
         row.addWidget(_inline_notification_dot(host), alignment=Qt.AlignmentFlag.AlignVCenter)

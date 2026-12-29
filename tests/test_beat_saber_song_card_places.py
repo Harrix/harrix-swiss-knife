@@ -13,6 +13,7 @@ from harrix_swiss_knife.apps.beat_saber.database_manager import (
     SourceClearState,
     append_place_suffix,
     format_card_source,
+    format_place_mark,
 )
 from harrix_swiss_knife.apps.beat_saber.dialogs import SongDetailDialog
 
@@ -29,11 +30,12 @@ def qapp() -> QApplication:
 
 def test_format_card_source_appends_marked_place() -> None:
     clear = SourceClearState(rank_name="SS", full_combo=True, high_score=500_000, is_new=False)
-    assert format_card_source(clear, 370) == "SS Full Combo #370"
+    assert format_card_source(clear, 370) == "SS Full Combo · #370"
     assert format_card_source(clear, None) == "SS Full Combo"
     assert format_card_source(None, 12) == "#12"
     assert format_card_source(None, None) == "—"
-    assert append_place_suffix("SS Full Combo · 500,000", 370) == "SS Full Combo · 500,000 #370"
+    assert format_place_mark(370) == "#370"
+    assert append_place_suffix("SS Full Combo · 500,000", 370) == "SS Full Combo · 500,000 · #370"
 
 
 def test_list_pack_songs_include_latest_marked_place(tmp_path: Path, qapp: QApplication) -> None:  # noqa: ARG001
@@ -67,7 +69,7 @@ def test_list_pack_songs_include_latest_marked_place(tmp_path: Path, qapp: QAppl
     assert chart.quest_place == 18
     assert chart.pc_place is None
     assert chart.quest_screenshot is None
-    assert "Quest SS Full Combo #18" in songs[0].summary
+    assert "Quest SS Full Combo · #18" in songs[0].summary
 
     shot = tmp_path / "beat_saber_img" / "places" / "new.jpg"
     shot.parent.mkdir(parents=True)
@@ -110,7 +112,8 @@ def test_song_detail_include_latest_marked_place(tmp_path: Path, qapp: QApplicat
     widget = table.cellWidget(row, 2)
     assert widget is not None
     texts = [label.text() for label in widget.findChildren(QLabel)]
-    assert any("#18" in text for text in texts)
+    assert any("500,000" in text for text in texts)
+    assert any(text == "· #18" for text in texts)
     buttons = widget.findChildren(QToolButton)
     assert any(button.objectName() == "placeScreenshotButton" for button in buttons)
     dialog.close()

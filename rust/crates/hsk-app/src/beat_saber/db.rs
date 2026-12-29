@@ -1817,10 +1817,17 @@ pub fn format_detail_source(state: Option<&SourceClear>, place: Option<i32>) -> 
     append_place_suffix(source_summary(state), place)
 }
 
+/// `#place` when a leaderboard place is marked.
+pub fn format_place_mark(place: Option<i32>) -> Option<String> {
+    place
+        .filter(|value| *value > 0)
+        .map(|value| format!("#{value}"))
+}
+
 fn append_place_suffix(text: String, place: Option<i32>) -> String {
-    match place.filter(|value| *value > 0) {
-        Some(place) if text == "—" => format!("#{place}"),
-        Some(place) => format!("{text} #{place}"),
+    match format_place_mark(place) {
+        Some(mark) if text == "—" => mark,
+        Some(mark) => format!("{text} · {mark}"),
         None => text,
     }
 }
@@ -2334,14 +2341,14 @@ mod tests {
         };
         assert_eq!(
             format_card_source(Some(&clear), Some(370)),
-            "SS Full Combo #370"
+            "SS Full Combo · #370"
         );
         assert_eq!(format_card_source(Some(&clear), None), "SS Full Combo");
         assert_eq!(format_card_source(None, Some(12)), "#12");
         assert_eq!(format_card_source(None, None), "—");
         assert_eq!(
             format_detail_source(Some(&clear), Some(370)),
-            "SS Full Combo · 500,000 #370"
+            "SS Full Combo · 500,000 · #370"
         );
         assert_eq!(format_detail_source(None, Some(12)), "#12");
     }

@@ -1111,12 +1111,24 @@ impl BeatSaberView {
             state.is_some_and(|row| row.has_screenshot),
         );
         let color = song_card_rank_color(kind, state.map(|row| row.rank_name.as_str()), &p);
-        let mut cell = h_flex().flex_1().gap_1().items_center().child(
-            div()
-                .text_color(color)
-                .when(state.is_some(), |el| el.font_weight(FontWeight::SEMIBOLD))
-                .child(db::format_card_source(state, place)),
-        );
+        let mut cell = h_flex().flex_1().gap_1().items_center();
+        let place_mark = db::format_place_mark(place);
+        if state.is_some() || place_mark.is_none() {
+            cell = cell.child(
+                div()
+                    .text_color(color)
+                    .when(state.is_some(), |el| el.font_weight(FontWeight::SEMIBOLD))
+                    .child(db::format_card_source(state, None)),
+            );
+        }
+        if let Some(mark) = place_mark {
+            let place_text = if state.is_some() {
+                format!("· {mark}")
+            } else {
+                mark
+            };
+            cell = cell.child(div().text_color(p.text_secondary).child(place_text));
+        }
         if let Some(path) = screenshot.filter(|path| path.is_file()) {
             cell = cell.child(
                 div()
