@@ -191,11 +191,11 @@ private fun ensureSourceAndLayer(
     if (style.getLayer(layerId) == null) {
         style.addLayer(
             CircleLayer(layerId, sourceId).withProperties(
-                // ~geohash-9 cells: slightly smaller dots so dense neighborhoods do not look solid.
-                circleRadius(5.5f),
+                // ~geohash-9 cells: smaller dots so frequent walks in one place do not look solid.
+                circleRadius(4.0f),
                 circleColor(colorFor(source)),
                 circleOpacity(0.7f),
-                circleStrokeWidth(0.8f),
+                circleStrokeWidth(0.6f),
                 circleStrokeColor(Color.WHITE),
             ),
         )
