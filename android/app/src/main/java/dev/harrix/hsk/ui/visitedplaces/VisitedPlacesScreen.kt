@@ -113,7 +113,6 @@ fun VisitedPlacesScreen(
     var showImports by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var showLayers by remember { mutableStateOf(false) }
-    var showTracking by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val trackingState by viewModel.trackingState.collectAsStateWithLifecycle()
@@ -201,17 +200,17 @@ fun VisitedPlacesScreen(
             CompactChromeRow(
                 periodLabel = periodChipLabel(viewModel.visitPeriod, dayFormat),
                 periodSelected = viewModel.visitPeriod !is VisitPeriod.All,
-                trackingLabel =
-                stringResource(
-                    shortTrackingStatus(
-                        viewModel.trackingEnabled,
-                        trackingState,
-                        trackingController.permissions.location,
-                    ),
-                ),
+                trackingEnabled = viewModel.trackingEnabled,
+                trackingController = trackingController,
+                onTrackingChange = viewModel::updateTrackingEnabled,
                 onOpenCalendar = viewModel::openPeriodPicker,
-                onOpenTracking = { showTracking = true },
                 onOpenLayers = { showLayers = true },
+            )
+            TrackingDetails(
+                requested = viewModel.trackingEnabled,
+                state = trackingState,
+                controller = trackingController,
+                onTrackingChange = viewModel::updateTrackingEnabled,
             )
 
             Box(
@@ -364,21 +363,6 @@ fun VisitedPlacesScreen(
                     )
                 }
             }
-        }
-    }
-
-    if (showTracking) {
-        ModalBottomSheet(
-            onDismissRequest = { showTracking = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            TrackingSheetContent(
-                requested = viewModel.trackingEnabled,
-                state = trackingState,
-                controller = trackingController,
-                onTrackingChange = viewModel::updateTrackingEnabled,
-            )
-            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 
@@ -931,9 +915,10 @@ private fun DeleteCellSheetContent(
 private fun CompactChromeRow(
     periodLabel: String,
     periodSelected: Boolean,
-    trackingLabel: String,
+    trackingEnabled: Boolean,
+    trackingController: TrackingController,
+    onTrackingChange: (Boolean) -> Unit,
     onOpenCalendar: () -> Unit,
-    onOpenTracking: () -> Unit,
     onOpenLayers: () -> Unit,
 ) {
     Row(
@@ -957,12 +942,11 @@ private fun CompactChromeRow(
             },
             modifier = Modifier.weight(1f, fill = false),
         )
-        TextButton(
-            onClick = onOpenTracking,
-            modifier = Modifier.heightIn(min = 48.dp),
-        ) {
-            Text(trackingLabel, maxLines = 1)
-        }
+        TrackingSwitch(
+            requested = trackingEnabled,
+            controller = trackingController,
+            onTrackingChange = onTrackingChange,
+        )
         IconButton(onClick = onOpenLayers) {
             Icon(
                 LucideIcons.Layers,

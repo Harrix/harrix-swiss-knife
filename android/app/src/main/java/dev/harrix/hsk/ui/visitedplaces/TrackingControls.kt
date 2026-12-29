@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -121,39 +123,67 @@ internal data class TrackingController(
 )
 
 @Composable
-internal fun TrackingSheetContent(
+internal fun TrackingSwitch(
+    requested: Boolean,
+    controller: TrackingController,
+    onTrackingChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val trackingLabel = stringResource(R.string.visited_places_tracking)
+    Switch(
+        checked = requested,
+        onCheckedChange = { enable ->
+            if (enable && !controller.permissions.location.precise) {
+                controller.requestLocation()
+            } else {
+                controller.clearDeniedLocation()
+                onTrackingChange(enable)
+            }
+        },
+        modifier =
+        modifier.semantics {
+            contentDescription = trackingLabel
+        },
+    )
+}
+
+@Composable
+internal fun TrackingDetails(
     requested: Boolean,
     state: TrackingState,
     controller: TrackingController,
     onTrackingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.visited_places_tracking), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    stringResource(trackingStatus(requested, state, controller.permissions.location)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked = requested,
-                onCheckedChange = { enable ->
-                    if (enable && !controller.permissions.location.precise) {
-                        controller.requestLocation()
-                    } else {
-                        controller.clearDeniedLocation()
-                        onTrackingChange(enable)
-                    }
-                },
+    val showStatus = requested
+    val showLocationHint =
+        !controller.permissions.location.precise && (requested || controller.deniedLocation)
+    val showRetry =
+        requested &&
+            controller.permissions.location.precise &&
+            (state == TrackingState.Unavailable || state == TrackingState.Stopped)
+    val showNotificationsHint = requested && !controller.permissions.notifications
+    val showBackgroundHint = requested && !controller.permissions.location.background
+    val hasDetails =
+        showStatus || showLocationHint || showRetry || showNotificationsHint || showBackgroundHint
+    if (!hasDetails) {
+        return
+    }
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+        if (showStatus) {
+            Text(
+                text =
+                stringResource(
+                    shortTrackingStatus(requested, state, controller.permissions.location),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (!controller.permissions.location.precise && (requested || controller.deniedLocation)) {
+        if (showLocationHint) {
             PermissionHint(R.string.visited_places_tracking_location_access, controller.openAppSettings)
         } else if (requested) {
-            if (state == TrackingState.Unavailable || state == TrackingState.Stopped) {
+            if (showRetry) {
                 TextButton(onClick = {
                     if (controller.permissions.location.locationEnabled) {
                         onTrackingChange(true)
@@ -164,13 +194,13 @@ internal fun TrackingSheetContent(
                     Text(stringResource(R.string.visited_places_tracking_retry))
                 }
             }
-            if (!controller.permissions.notifications) {
+            if (showNotificationsHint) {
                 PermissionHint(
                     R.string.visited_places_tracking_notifications_off,
                     controller.openNotificationSettings,
                 )
             }
-            if (!controller.permissions.location.background) {
+            if (showBackgroundHint) {
                 PermissionHint(
                     R.string.visited_places_tracking_background_hint,
                     controller.requestBackground,
@@ -202,19 +232,6 @@ internal fun shortTrackingStatus(
         TrackingState.Starting -> R.string.visited_places_status_starting
         TrackingState.WaitingForFix -> R.string.visited_places_status_waiting
         TrackingState.Recording -> R.string.visited_places_status_recording
-    }
-}
-
-private fun trackingStatus(requested: Boolean, state: TrackingState, location: TrackingAccess): Int = when {
-    !requested -> R.string.visited_places_tracking_off
-
-    !location.precise || !location.locationEnabled -> R.string.visited_places_tracking_unavailable
-
-    else -> when (state) {
-        TrackingState.Stopped, TrackingState.Unavailable -> R.string.visited_places_tracking_unavailable
-        TrackingState.Starting -> R.string.visited_places_tracking_starting
-        TrackingState.WaitingForFix -> R.string.visited_places_tracking_waiting
-        TrackingState.Recording -> R.string.visited_places_tracking_recording
     }
 }
 
