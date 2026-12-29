@@ -109,6 +109,10 @@ pub struct ChartProgress {
     pub difficulty: i32,
     pub pc: Option<SourceClear>,
     pub quest: Option<SourceClear>,
+    pub pc_place: Option<i32>,
+    pub quest_place: Option<i32>,
+    pub pc_screenshot: Option<PathBuf>,
+    pub quest_screenshot: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -377,6 +381,7 @@ impl BeatSaberDb {
                 .insert((characteristic, difficulty));
         }
         let screenshots = screenshot_chart_keys(&conn, &self.path);
+        let latest_places = latest_leaderboard_places(&conn, &self.path, pack);
         let mut clears_by_level: HashMap<String, HashMap<(String, i32, String), SourceClear>> =
             HashMap::new();
         for (
@@ -433,12 +438,28 @@ impl BeatSaberDb {
                         let quest = level_clears
                             .get(&(characteristic.clone(), difficulty, "quest".into()))
                             .cloned();
+                        let pc_latest = latest_places.get(&(
+                            level_id.clone(),
+                            characteristic.clone(),
+                            difficulty,
+                            "pc".into(),
+                        ));
+                        let quest_latest = latest_places.get(&(
+                            level_id.clone(),
+                            characteristic.clone(),
+                            difficulty,
+                            "quest".into(),
+                        ));
                         ChartProgress {
                             label: chart_label(&characteristic, difficulty),
                             characteristic,
                             difficulty,
                             pc,
                             quest,
+                            pc_place: pc_latest.map(|row| row.place),
+                            quest_place: quest_latest.map(|row| row.place),
+                            pc_screenshot: pc_latest.and_then(|row| row.screenshot.clone()),
+                            quest_screenshot: quest_latest.and_then(|row| row.screenshot.clone()),
                         }
                     })
                     .collect();
@@ -545,6 +566,10 @@ impl BeatSaberDb {
                     difficulty,
                     pc,
                     quest,
+                    pc_place: None,
+                    quest_place: None,
+                    pc_screenshot: None,
+                    quest_screenshot: None,
                 }
             })
             .collect();
@@ -1764,6 +1789,20 @@ pub fn clear_status_kind(
     }
 }
 
+/// Song-card source label, with `#place` when a leaderboard place is marked.
+pub fn format_card_source(state: Option<&SourceClear>, place: Option<i32>) -> String {
+    let text = match state {
+        None => "—".into(),
+        Some(state) if state.full_combo => format!("{} Full Combo", state.rank_name),
+        Some(state) => state.rank_name.clone(),
+    };
+    match place.filter(|value| *value > 0) {
+        Some(place) if text == "—" => format!("#{place}"),
+        Some(place) => format!("{text} #{place}"),
+        None => text,
+    }
+}
+
 pub fn source_summary(state: Option<&SourceClear>) -> String {
     let Some(state) = state else {
         return "—".into();
@@ -1955,6 +1994,69 @@ fn missing_status(
     ranks.sort();
     ranks.dedup();
     format!("goal not met ({})", ranks.join(", "))
+}
+
+#[derive(Clone)]
+struct LatestChartPlace {
+    place: i32,
+    screenshot: Option<PathBuf>,
+}
+
+fn latest_leaderboard_places(
+    conn: &Connection,
+    db_path: &Path,
+    pack: &str,
+) -> HashMap<(String, String, i32, String), LatestChartPlace> {
+    let rows: Vec<(String, String, i32, String, i32, String)> = conn
+        .prepare(
+            "WITH ranked AS (
+                SELECT
+                    lp.level_id,
+                    lp.characteristic,
+                    lp.difficulty,
+                    lp.source,
+                    lp.place,
+                    lp.screenshot_relpath,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY lp.level_id, lp.characteristic, lp.difficulty, lp.source
+                        ORDER BY lp.observed_at DESC, lp._id DESC
+                    ) AS latest_rank
+                FROM leaderboard_places lp
+                WHERE lp.level_id IN (SELECT level_id FROM songs WHERE pack = ?1)
+            )
+            SELECT level_id, characteristic, difficulty, source, place, screenshot_relpath
+            FROM ranked
+            WHERE latest_rank = 1 AND place > 0",
+        )
+        .ok()
+        .and_then(|mut stmt| {
+            stmt.query_map([pack], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            })
+            .ok()
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    rows.into_iter()
+        .map(
+            |(level_id, characteristic, difficulty, source, place, screenshot_relpath)| {
+                (
+                    (level_id, characteristic, difficulty, source),
+                    LatestChartPlace {
+                        place,
+                        screenshot: resolve_place_screenshot(db_path, &screenshot_relpath),
+                    },
+                )
+            },
+        )
+        .collect()
 }
 
 fn screenshot_chart_keys(
@@ -2164,13 +2266,34 @@ fn song_stats(
 
 #[cfg(test)]
 mod tests {
-    use super::{clear_status_kind, group_digits, prepare_database, safe_cover_stem};
+    use super::{
+        clear_status_kind, format_card_source, group_digits, prepare_database, safe_cover_stem,
+        SourceClear,
+    };
 
     #[test]
     fn a_run_of_signs_gives_one_underscore() {
         assert_eq!(safe_cover_stem("Panic! At The Disco"), "Panic_At_The_Disco");
         assert_eq!(safe_cover_stem(" *** "), "unknown");
         assert_eq!(group_digits(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn card_source_appends_marked_place() {
+        let clear = SourceClear {
+            rank_name: "SS".into(),
+            full_combo: true,
+            high_score: 500_000,
+            is_new: false,
+            has_screenshot: true,
+        };
+        assert_eq!(
+            format_card_source(Some(&clear), Some(370)),
+            "SS Full Combo #370"
+        );
+        assert_eq!(format_card_source(Some(&clear), None), "SS Full Combo");
+        assert_eq!(format_card_source(None, Some(12)), "#12");
+        assert_eq!(format_card_source(None, None), "—");
     }
 
     #[test]

@@ -997,7 +997,6 @@ impl BeatSaberView {
             .border_1()
             .border_color(card_stroke)
             .bg(card_bg)
-            .tooltip(crate::tooltip::hover(song_card_tooltip(song)))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.open_song(&level_id, cx);
@@ -1015,7 +1014,7 @@ impl BeatSaberView {
                             .text_color(p.text)
                             .child(song.title.clone()),
                     )
-                    .child(self.render_chart_grid(&song.charts)),
+                    .child(self.render_chart_grid(&song.level_id, &song.charts, cx)),
             )
             .child(
                 div().flex_shrink_0().self_center().child(
@@ -1026,7 +1025,12 @@ impl BeatSaberView {
             )
     }
 
-    fn render_chart_grid(&self, charts: &[ChartProgress]) -> impl IntoElement {
+    fn render_chart_grid(
+        &self,
+        level_id: &str,
+        charts: &[ChartProgress],
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = self.palette();
         let mut grid = v_flex().gap(px(2.));
         grid = grid.child(
@@ -1061,8 +1065,26 @@ impl BeatSaberView {
                             .text_color(p.text_secondary)
                             .child(chart.label.clone()),
                     )
-                    .child(self.render_source_cell(chart.pc.as_ref(), chart.difficulty))
-                    .child(self.render_source_cell(chart.quest.as_ref(), chart.difficulty)),
+                    .child(self.render_source_cell(
+                        level_id,
+                        &chart.characteristic,
+                        chart.pc.as_ref(),
+                        chart.difficulty,
+                        "pc",
+                        chart.pc_place,
+                        chart.pc_screenshot.clone(),
+                        cx,
+                    ))
+                    .child(self.render_source_cell(
+                        level_id,
+                        &chart.characteristic,
+                        chart.quest.as_ref(),
+                        chart.difficulty,
+                        "quest",
+                        chart.quest_place,
+                        chart.quest_screenshot.clone(),
+                        cx,
+                    )),
             );
         }
         grid.into_any_element()
@@ -1070,8 +1092,14 @@ impl BeatSaberView {
 
     fn render_source_cell(
         &self,
+        level_id: &str,
+        characteristic: &str,
         state: Option<&db::SourceClear>,
         difficulty: i32,
+        source: &'static str,
+        place: Option<i32>,
+        screenshot: Option<PathBuf>,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = self.palette();
         let kind = clear_status_kind(
@@ -1087,8 +1115,41 @@ impl BeatSaberView {
             div()
                 .text_color(color)
                 .when(state.is_some(), |el| el.font_weight(FontWeight::SEMIBOLD))
-                .child(source_rank_label(state)),
+                .child(db::format_card_source(state, place)),
         );
+        if let Some(path) = screenshot.filter(|path| path.is_file()) {
+            cell = cell.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "bs-place-shot-{level_id}-{characteristic}-{difficulty}-{source}"
+                    )))
+                    .w(px(16.))
+                    .h(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(3.))
+                    .cursor_pointer()
+                    .hover(|el| el.bg(p.hover))
+                    .tooltip(crate::tooltip::hover("View place screenshot"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        lightbox::open(
+                            this,
+                            |view| &mut view.lightbox,
+                            vec![path.clone()],
+                            0,
+                            window,
+                            cx,
+                        );
+                    }))
+                    .child(
+                        Icon::new(LucideIcon::Image)
+                            .with_size(px(12.))
+                            .text_color(p.text_secondary),
+                    ),
+            );
+        }
         if state.is_some_and(|row| row.is_new) {
             cell = cell.child(
                 div()
@@ -1230,24 +1291,6 @@ pub fn open_beat_saber_window(
     })
 }
 
-fn song_card_tooltip(song: &PackSong) -> String {
-    let mut lines = vec![song.title.clone()];
-    if song.charts.is_empty() {
-        lines.push("No charts yet".into());
-    } else {
-        for chart in &song.charts {
-            let pc = db::source_summary(chart.pc.as_ref());
-            let quest = db::source_summary(chart.quest.as_ref());
-            if pc == "—" && quest == "—" {
-                lines.push(format!("{}: —", chart.label));
-            } else {
-                lines.push(format!("{}: PC {pc} · Quest {quest}", chart.label));
-            }
-        }
-    }
-    lines.join("\n")
-}
-
 /// Placeholder of a missing cover.
 fn cover_stub(edge: f32, p: &Palette) -> AnyElement {
     div()
@@ -1271,17 +1314,6 @@ fn badge_diameter(edge: f32) -> f32 {
 
 fn notification_badge_pad(edge: f32) -> f32 {
     ((badge_diameter(edge) / 2.) + 2. + 1.).max(4.)
-}
-
-fn source_rank_label(state: Option<&db::SourceClear>) -> String {
-    let Some(state) = state else {
-        return "—".into();
-    };
-    if state.full_combo {
-        format!("{} Full Combo", state.rank_name)
-    } else {
-        state.rank_name.clone()
-    }
 }
 
 fn song_card_rank_color(kind: &str, rank_name: Option<&str>, p: &Palette) -> Hsla {
