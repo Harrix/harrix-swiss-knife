@@ -335,6 +335,7 @@
     <addaction name="action_sync_quest"/>
     <addaction name="action_import_pc_places"/>
     <addaction name="action_import_quest_places"/>
+    <addaction name="action_backup_quest_screenshots"/>
     <addaction name="action_import_backups"/>
     <addaction name="action_refresh_catalog"/>
     <addaction name="action_download_covers"/>
@@ -385,6 +386,14 @@
   <action name="action_import_quest_places">
    <property name="text">
     <string>Import Quest places…</string>
+   </property>
+  </action>
+  <action name="action_backup_quest_screenshots">
+   <property name="text">
+    <string>Backup Quest screenshots…</string>
+   </property>
+   <property name="toolTip">
+    <string>Copy all Oculus Quest screenshots via adb into path_backups/Oculus/Screenshots.</string>
    </property>
   </action>
   <action name="action_refresh_catalog">

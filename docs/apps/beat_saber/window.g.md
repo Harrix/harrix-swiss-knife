@@ -41,6 +41,16 @@ class Ui_MainWindow(object):
         self.action_import_quest_places.setText(
             QCoreApplication.translate("MainWindow", "Import Quest places\u2026", None)
         )
+        self.action_backup_quest_screenshots.setText(
+            QCoreApplication.translate("MainWindow", "Backup Quest screenshots\u2026", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.action_backup_quest_screenshots.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Copy all Oculus Quest screenshots via adb into path_backups/Oculus/Screenshots.", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
         self.action_refresh_catalog.setText(QCoreApplication.translate("MainWindow", "Refresh catalog", None))
         self.action_download_covers.setText(
             QCoreApplication.translate("MainWindow", "Download song covers\u2026", None)
@@ -151,6 +161,8 @@ class Ui_MainWindow(object):
         self.action_import_pc_places.setObjectName("action_import_pc_places")
         self.action_import_quest_places = QAction(main_window)
         self.action_import_quest_places.setObjectName("action_import_quest_places")
+        self.action_backup_quest_screenshots = QAction(main_window)
+        self.action_backup_quest_screenshots.setObjectName("action_backup_quest_screenshots")
         self.action_refresh_catalog = QAction(main_window)
         self.action_refresh_catalog.setObjectName("action_refresh_catalog")
         self.action_download_covers = QAction(main_window)
@@ -340,6 +352,7 @@ class Ui_MainWindow(object):
         self.menuSync.addAction(self.action_sync_quest)
         self.menuSync.addAction(self.action_import_pc_places)
         self.menuSync.addAction(self.action_import_quest_places)
+        self.menuSync.addAction(self.action_backup_quest_screenshots)
         self.menuSync.addAction(self.action_import_backups)
         self.menuSync.addAction(self.action_refresh_catalog)
         self.menuSync.addAction(self.action_download_covers)
@@ -382,6 +395,16 @@ def retranslateUi(self, main_window):
         self.action_import_quest_places.setText(
             QCoreApplication.translate("MainWindow", "Import Quest places\u2026", None)
         )
+        self.action_backup_quest_screenshots.setText(
+            QCoreApplication.translate("MainWindow", "Backup Quest screenshots\u2026", None)
+        )
+        # if QT_CONFIG(tooltip)
+        self.action_backup_quest_screenshots.setToolTip(
+            QCoreApplication.translate(
+                "MainWindow", "Copy all Oculus Quest screenshots via adb into path_backups/Oculus/Screenshots.", None
+            )
+        )
+        # endif // QT_CONFIG(tooltip)
         self.action_refresh_catalog.setText(QCoreApplication.translate("MainWindow", "Refresh catalog", None))
         self.action_download_covers.setText(
             QCoreApplication.translate("MainWindow", "Download song covers\u2026", None)
@@ -507,6 +530,8 @@ def setupUi(self, main_window):
         self.action_import_pc_places.setObjectName("action_import_pc_places")
         self.action_import_quest_places = QAction(main_window)
         self.action_import_quest_places.setObjectName("action_import_quest_places")
+        self.action_backup_quest_screenshots = QAction(main_window)
+        self.action_backup_quest_screenshots.setObjectName("action_backup_quest_screenshots")
         self.action_refresh_catalog = QAction(main_window)
         self.action_refresh_catalog.setObjectName("action_refresh_catalog")
         self.action_download_covers = QAction(main_window)
@@ -696,6 +721,7 @@ def setupUi(self, main_window):
         self.menuSync.addAction(self.action_sync_quest)
         self.menuSync.addAction(self.action_import_pc_places)
         self.menuSync.addAction(self.action_import_quest_places)
+        self.menuSync.addAction(self.action_backup_quest_screenshots)
         self.menuSync.addAction(self.action_import_backups)
         self.menuSync.addAction(self.action_refresh_catalog)
         self.menuSync.addAction(self.action_download_covers)

@@ -601,6 +601,11 @@ impl BeatSaberView {
                 Self::import_quest_places,
             ),
             (
+                "Backup Quest screenshots…",
+                LucideIcon::Images,
+                Self::backup_quest_screenshots,
+            ),
+            (
                 "Import backups…",
                 LucideIcon::FolderInput,
                 Self::import_backups,

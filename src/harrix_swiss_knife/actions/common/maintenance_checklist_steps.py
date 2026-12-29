@@ -334,27 +334,11 @@ MAINTENANCE_STEP_SPECS: tuple[MaintenanceStepSpec, ...] = (
         note="ZIP Cursor settings / chats / `.cursor`",
     ),
     MaintenanceStepSpec(
-        "harrix_swiss_knife.actions.android.beat_saber_saves",
-        "OnBeatSaberSaves",
-        "Sync",
-        "gamepad-2",
-        note="Export / import Beat Saber local saves (PC or Quest)",
-        include_in_run_all=False,
-    ),
-    MaintenanceStepSpec(
-        "harrix_swiss_knife.actions.android.quest_screenshots",
-        "OnBackupQuestScreenshots",
-        "Sync",
-        "camera",
-        note="Copy Oculus Quest screenshots into path_backups/Oculus/Screenshots",
-        include_in_run_all=False,
-    ),
-    MaintenanceStepSpec(
         "harrix_swiss_knife.actions.apps.beat_saber",
         "OnBeatSaber",
         "Sync",
         "gamepad-2",
-        note="Open tracker / sync PC·Quest progress",
+        note="Open tracker — saves, Quest screenshots, and PC·Quest progress",
         include_in_run_all=False,
     ),
     MaintenanceStepSpec(

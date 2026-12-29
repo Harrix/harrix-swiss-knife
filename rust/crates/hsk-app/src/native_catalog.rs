@@ -50,8 +50,6 @@ pub(crate) const GROUPS: &[MenuGroup] = &[
             "OnAndroidFormat",
             "OnAndroidCheck",
             "OnAndroidBuild",
-            "OnBeatSaberSaves",
-            "OnBackupQuestScreenshots",
         ],
     },
     MenuGroup {
@@ -842,7 +840,7 @@ mod tests {
             .filter(|item| item.display_group() == "Android")
             .map(|item| item.plain_title())
             .collect();
-        assert_eq!(android.first().copied(), Some("Backup Quest screenshots…"));
+        assert_eq!(android.first().copied(), Some("Build Android APK in …"));
         let mut android_sorted = android.clone();
         android_sorted.sort_by_key(|title| title.to_string());
         assert_eq!(android, android_sorted);

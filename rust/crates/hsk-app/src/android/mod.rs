@@ -6,7 +6,7 @@ mod devices;
 pub(crate) mod dialogs;
 mod gradle;
 pub(crate) mod proc;
-mod quest;
+pub(crate) mod quest;
 pub(crate) mod saves;
 mod setup;
 

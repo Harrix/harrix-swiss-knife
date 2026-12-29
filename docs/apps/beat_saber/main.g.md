@@ -301,6 +301,31 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         copied = self._run_with_toast("Backing up Beat Saber database…", _work)
         message_box.information(self, "Backup DB", f"Copied database to:\n{copied}")
 
+    def _on_backup_quest_screenshots(self) -> None:
+        """Copy every Quest screenshot into the Oculus backups folder."""
+        if not self._ensure_idle():
+            return
+        device = self._pick_quest_device()
+        if device is None:
+            return
+        adb, serial = device
+        dest = oculus_screenshots_backup_root(self._app_config)
+        cancel_event = threading.Event()
+
+        def _work() -> Any:
+            return backup_quest_screenshots(adb, serial, dest, should_cancel=cancel_event.is_set)
+
+        result = self._run_with_toast(
+            "Copying Quest screenshots…",
+            _work,
+            cancellable=True,
+            cancel_event=cancel_event,
+        )
+        text = result.message
+        if result.lines:
+            text += "\n\n" + "\n".join(result.lines)
+        message_box.information_scrollable(self, "Backup Quest screenshots", text)
+
     def _on_cover_status_clicked(self) -> None:
         """Open songs without covers when the cover status bar message is clicked."""
         if self.db_manager is None:
@@ -1680,6 +1705,7 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         self.action_sync_quest.triggered.connect(self._on_sync_quest)
         self.action_import_pc_places.triggered.connect(self._on_import_pc_places)
         self.action_import_quest_places.triggered.connect(self._on_import_quest_places)
+        self.action_backup_quest_screenshots.triggered.connect(self._on_backup_quest_screenshots)
         self.action_import_backups.triggered.connect(self._on_import_backups)
         self.action_refresh_catalog.triggered.connect(self._on_refresh_catalog)
         self.action_download_covers.triggered.connect(self._on_download_covers)

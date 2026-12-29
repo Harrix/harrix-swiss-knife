@@ -804,6 +804,28 @@ impl BeatSaberView {
         });
     }
 
+    pub(super) fn backup_quest_screenshots(&mut self, cx: &mut Context<Self>) {
+        const TITLE: &str = "Backup Quest screenshots";
+        if !self.is_idle(cx) {
+            return;
+        }
+        self.with_quest(cx, |this, adb, serial, cx| {
+            let root = this.project_root.clone();
+            this.run_job(
+                "Copying Quest screenshots…",
+                true,
+                cx,
+                move |_, _| {
+                    let dest = crate::android::backup::oculus_screenshots_backup_root(&root);
+                    crate::android::quest::backup_quest_screenshots(&adb, &serial, &dest)
+                },
+                |this, result, cx| {
+                    this.report(TITLE, &result.lines.join("\n"), cx);
+                },
+            );
+        });
+    }
+
     fn choose_quest_places(
         &mut self,
         title: &'static str,
