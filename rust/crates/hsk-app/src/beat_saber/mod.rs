@@ -467,9 +467,6 @@ impl BeatSaberView {
             .w(px(slot))
             .h(px(slot))
             .flex_shrink_0()
-            .when(show_badge, |el| {
-                el.tooltip(crate::tooltip::hover("New clears from recent device syncs"))
-            })
             .child(
                 div()
                     .absolute()
@@ -480,6 +477,7 @@ impl BeatSaberView {
             .when(show_badge, |el| {
                 el.child(
                     div()
+                        .id(SharedString::from(format!("bs-new-badge-{key}-{edge}")))
                         .absolute()
                         .left(px(edge - badge / 2.))
                         .top(px(pad - badge / 2.))
@@ -490,6 +488,7 @@ impl BeatSaberView {
                         .flex()
                         .items_center()
                         .justify_center()
+                        .tooltip(crate::tooltip::hover("New clears from recent device syncs"))
                         .child(
                             div()
                                 .w(px(badge))
@@ -1328,7 +1327,7 @@ fn cover_stub(edge: f32, p: &Palette) -> AnyElement {
 }
 
 fn badge_diameter(edge: f32) -> f32 {
-    (edge * 0.18).round().max(8.)
+    (edge * 0.11).round().max(8.)
 }
 
 fn notification_badge_pad(edge: f32) -> f32 {
