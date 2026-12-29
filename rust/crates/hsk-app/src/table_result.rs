@@ -295,7 +295,7 @@ pub fn show_tables(
         crate::dialog_chrome::resizable_window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, &window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

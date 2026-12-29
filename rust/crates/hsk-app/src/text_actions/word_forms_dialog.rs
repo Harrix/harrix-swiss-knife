@@ -380,7 +380,7 @@ pub fn open(cx: &mut App, root: PathBuf, dark: bool) {
         crate::dialog_chrome::resizable_window_options(bounds, WINDOW_TITLE),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, WINDOW_TITLE);
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, WINDOW_TITLE);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

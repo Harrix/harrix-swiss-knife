@@ -230,7 +230,7 @@ pub fn open_manage_pinned(
         )),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, WINDOW_TITLE);
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, WINDOW_TITLE);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

@@ -280,7 +280,7 @@ pub fn open_for_app(cx: &mut App, root: PathBuf, dark: bool, app_id: &str, windo
         )),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &shell_title);
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, &shell_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

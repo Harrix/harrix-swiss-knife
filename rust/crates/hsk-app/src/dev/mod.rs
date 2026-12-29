@@ -1925,7 +1925,7 @@ fn open_logs(cx: &mut App, root: &Path, dark: bool) {
         crate::dialog_chrome::resizable_window_options(bounds, window_title),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, window_title);
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

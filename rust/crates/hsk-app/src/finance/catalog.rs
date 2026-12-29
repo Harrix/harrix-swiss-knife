@@ -889,7 +889,7 @@ pub fn prompt_fields(
         crate::dialog_chrome::window_options_for_height(bounds, window_title.clone()),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, &window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

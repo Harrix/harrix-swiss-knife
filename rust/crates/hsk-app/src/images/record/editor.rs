@@ -102,9 +102,15 @@ pub(super) fn open(cx: &mut App, root: PathBuf, dark: bool, path: PathBuf) {
     let options = crate::dialog_chrome::with_title(options, title.clone());
     let icon = caption::app_caption_icon_path(cx);
     let window_title = title.clone();
+    let open_title = window_title.clone();
     let task = gpui_kit::open_window(options, cx, move |window, cx| {
         window.set_window_title(&title);
         crate::dialog_chrome::apply_taskbar_icon();
+        crate::caption_chrome::raise_app_window(window, &open_title);
+        let deferred = open_title.clone();
+        window.defer(cx, move |window, _| {
+            crate::caption_chrome::raise_app_window(window, &deferred);
+        });
         let mode = if dark {
             ThemeMode::Dark
         } else {
@@ -120,8 +126,8 @@ pub(super) fn open(cx: &mut App, root: PathBuf, dark: bool, path: PathBuf) {
         };
         EDITOR.with(|slot| *slot.borrow_mut() = Some(handle.into()));
         let _ = cx.update(|cx| {
-            let _ = hsk_win::activate_gpui_window(&window_title);
             let _ = handle.update(cx, |_, window, cx| {
+                crate::caption_chrome::raise_app_window(window, &window_title);
                 view.update(cx, |view, cx| view.load(window, cx));
             });
         });

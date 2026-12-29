@@ -256,7 +256,7 @@ fn show_text_window(cx: &mut App, dark: bool, title: &str, text: &str, copy: boo
     let window_title = title.clone();
     let options = crate::dialog_chrome::window_options(bounds, window_title.clone());
     let _ = gpui_kit::open_window(options, cx, move |window, cx| {
-        crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
+        crate::dialog_chrome::apply_taskbar_chrome(window, cx, &window_title);
         Theme::change(
             if dark {
                 ThemeMode::Dark

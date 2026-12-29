@@ -35,7 +35,7 @@ fn open<V: Render>(
         (false, false) => crate::dialog_chrome::nonmodal_window_options(bounds, title),
     };
     let open = gpui_kit::open_window(options, cx, move |window, cx| {
-        crate::dialog_chrome::apply_taskbar_chrome(window, title);
+        crate::dialog_chrome::apply_taskbar_chrome(window, cx, title);
         let mode = if dark {
             ThemeMode::Dark
         } else {

@@ -757,7 +757,7 @@ fn open_line(
         crate::dialog_chrome::window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, &window_title);
             apply_prompt_theme(dark, cx);
             let input = cx.new(|cx| InputState::new(window, cx).default_value(initial.clone()));
             let tx_enter = tx.clone();
@@ -882,7 +882,7 @@ fn open_prompt(
         crate::dialog_chrome::resizable_window_options(bounds, title.clone()),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &title);
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, &title);
             apply_prompt_theme(dark, cx);
             let body = cx.new(|cx| {
                 TextareaState::new(window, cx)
@@ -992,7 +992,7 @@ fn show_result_with(
         crate::dialog_chrome::resizable_window_options(bounds, window_title.clone()),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, &window_title);
             Theme::change(
                 if dark {
                     ThemeMode::Dark

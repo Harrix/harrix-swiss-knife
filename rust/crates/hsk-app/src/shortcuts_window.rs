@@ -61,7 +61,13 @@ fn matches(entry: &Entry, needle: &str) -> bool {
 pub fn show(cx: &mut App, dark: bool, title: &str, lines: &str) {
     let open = OPEN.with_borrow(|open| open.get(title).copied());
     if let Some(handle) = open {
-        let raised = handle.update(cx, |_, window, _| window.activate_window());
+        let raised = handle.update(cx, |_, window, cx| {
+            crate::caption_chrome::raise_app_window(window, title);
+            let deferred = title.to_string();
+            window.defer(cx, move |window, _| {
+                crate::caption_chrome::raise_app_window(window, &deferred);
+            });
+        });
         if raised.is_ok() {
             return;
         }
@@ -72,7 +78,7 @@ pub fn show(cx: &mut App, dark: bool, title: &str, lines: &str) {
         crate::dialog_chrome::resizable_nonmodal_window_options(bounds, title.to_string());
     let window_title = title.to_string();
     let _ = gpui_kit::open_window(options, cx, move |window, cx| {
-        crate::dialog_chrome::apply_taskbar_chrome(window, &window_title);
+        crate::dialog_chrome::apply_taskbar_chrome(window, cx, &window_title);
         let mode = if dark {
             ThemeMode::Dark
         } else {

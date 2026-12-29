@@ -207,6 +207,10 @@ impl PreviewView {
             _subscriptions: subscriptions,
         };
         view.push_image(image, window, cx);
+        crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        window.defer(cx, |window, _| {
+            crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
+        });
         view
     }
 
@@ -485,7 +489,7 @@ impl PreviewView {
         if let Some((handle, view)) = self.color_window.clone() {
             let shown = handle.update(cx, |_, window, cx| {
                 view.update(cx, |view, cx| view.show(color, cx));
-                window.activate_window();
+                crate::caption_chrome::raise_app_window(window, "Color");
             });
             if shown.is_ok() {
                 return;

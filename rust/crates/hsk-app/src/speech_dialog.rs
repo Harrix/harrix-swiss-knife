@@ -798,7 +798,7 @@ pub fn prompt_audio(
         crate::dialog_chrome::resizable_window_options(bounds, window_title),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, window_title);
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, window_title);
             apply_theme(dark, cx);
             let devices = speech::list_input_devices();
             let names: Vec<String> = devices.iter().map(|device| device.name.clone()).collect();

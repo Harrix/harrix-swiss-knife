@@ -125,7 +125,7 @@ pub fn pick_tags(
         crate::dialog_chrome::resizable_window_options(bounds, "Choose tags"),
         cx,
         move |window, cx| {
-            crate::dialog_chrome::apply_taskbar_chrome(window, "Choose tags");
+            crate::dialog_chrome::apply_taskbar_chrome(window, cx, "Choose tags");
             Theme::change(
                 if dark {
                     ThemeMode::Dark

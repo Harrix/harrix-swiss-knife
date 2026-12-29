@@ -105,7 +105,7 @@ pub fn with_title(mut options: WindowOptions, title: impl Into<SharedString>) ->
 }
 
 /// Apply the HWND title and the HSK taskbar / Alt-Tab icon to a newly opened window.
-pub fn apply_taskbar_chrome(window: &mut Window, title: &str) {
+pub fn apply_taskbar_chrome(window: &mut Window, cx: &mut App, title: &str) {
     window.set_window_title(title);
     window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
     apply_taskbar_icon();
@@ -116,6 +116,19 @@ pub fn apply_taskbar_chrome(window: &mut Window, title: &str) {
         let _ = hsk_win::lock_dialog_frame(title);
     }
     fit_pending_client_size(window, title);
+    raise_dialog_window(window, cx, title);
+}
+
+/// Bring a newly opened action or dialog window to the foreground.
+///
+/// App windows already do this on first show. Action windows such as Settings
+/// Editor used to stay behind until a taskbar click.
+fn raise_dialog_window(window: &mut Window, cx: &mut App, title: &str) {
+    crate::caption_chrome::raise_app_window(window, title);
+    let deferred = title.to_string();
+    window.defer(cx, move |window, _| {
+        crate::caption_chrome::raise_app_window(window, &deferred);
+    });
 }
 
 /// Restore the client size requested by [`window_options`] after GPUI opens the HWND.

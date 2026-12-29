@@ -263,11 +263,12 @@ fn show_preview(cx: &mut App, image: ShotImage) {
                 preview.push_image(image.clone(), window, cx);
                 preview.window_title()
             });
-            window.activate_window();
+            crate::caption_chrome::raise_app_window(window, &title);
             title
         });
         if let Ok(title) = updated {
             let _ = hsk_win::show_gpui_window(&title);
+            let _ = hsk_win::activate_gpui_window(&title);
             return;
         }
     }
