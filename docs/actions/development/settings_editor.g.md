@@ -32,7 +32,7 @@ class OnSettingsEditor(ActionBase):
 
     icon = "⚙️"
     icon_svg = "object__gear.svg"
-    title = "Settings Editor"
+    title = "Settings"
     description = "Edit config.json in a Windows Settings-style editor."
 
     @ActionBase.handle_exceptions("settings editor")

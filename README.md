@@ -77,7 +77,7 @@ _Figure 1: Screenshot_
   - ⌨️ Install CLI (hsk on PATH) ꟲᴸᴵ
   - ⚙️ Open `config.json`
   - 📁 Set up data-for-hsk ꟲᴸᴵ
-  - ⚙️ Settings Editor
+  - ⚙️ Settings
   - 📊 Show action usage stats ꟲᴸᴵ
   - 📌 Sync Quick Access folders to Total Commander
   - 📦 Transfer private data ꟲᴸᴵ

@@ -903,7 +903,7 @@ impl SettingsView {
 }
 
 pub fn open(cx: &mut App, root: PathBuf, dark: bool) {
-    open_for_app(cx, root, dark, "", "Settings Editor - Harrix Swiss Knife");
+    open_for_app(cx, root, dark, "", "Settings - Harrix Swiss Knife");
 }
 
 /// Open Settings filtered to one tracker app, matching Python `SettingsEditorDialog`.
