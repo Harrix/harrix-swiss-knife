@@ -21,6 +21,8 @@ lang: en
 - [🏛️ Class `AlbumSongCard`](#%EF%B8%8F-class-albumsongcard)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-1)
   - [⚙️ Method `level_id`](#%EF%B8%8F-method-level_id)
+  - [⚙️ Method `mousePressEvent`](#%EF%B8%8F-method-mousepressevent)
+  - [⚙️ Method `mouseReleaseEvent`](#%EF%B8%8F-method-mousereleaseevent)
 
 </details>
 
@@ -397,7 +399,6 @@ class AlbumSongCard(FluentInteractiveCard):
         self.setMinimumHeight(_CARD_MIN_HEIGHT)
         self.setMinimumWidth(320)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        self.setToolTip(f"{song.title}\n{song.summary}")
         # Soft success wash so New-badge songs stand out beside plain cards.
         self.set_success_tint(enabled=song.is_new)
         bind_theme(self, self.update)
@@ -448,6 +449,22 @@ class AlbumSongCard(FluentInteractiveCard):
     def level_id(self) -> str:
         """Return the Beat Saber `level_id` for this card."""
         return self._level_id
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """Ignore presses that land on a place-screenshot button."""
+        if _place_screenshot_button_at(self, event.position().toPoint()) is not None:
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """Open the song unless the release landed on a place-screenshot button."""
+        if _place_screenshot_button_at(self, event.position().toPoint()) is not None:
+            self._pressed = False
+            self.update()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 ```
 
 </details>
@@ -478,7 +495,6 @@ def __init__(
         self.setMinimumHeight(_CARD_MIN_HEIGHT)
         self.setMinimumWidth(320)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        self.setToolTip(f"{song.title}\n{song.summary}")
         # Soft success wash so New-badge songs stand out beside plain cards.
         self.set_success_tint(enabled=song.is_new)
         bind_theme(self, self.update)
@@ -543,6 +559,50 @@ Return the Beat Saber `level_id` for this card.
 ```python
 def level_id(self) -> str:
         return self._level_id
+```
+
+</details>
+
+### ⚙️ Method `mousePressEvent`
+
+```python
+def mousePressEvent(self, event: QMouseEvent) -> None
+```
+
+Ignore presses that land on a place-screenshot button.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if _place_screenshot_button_at(self, event.position().toPoint()) is not None:
+            event.accept()
+            return
+        super().mousePressEvent(event)
+```
+
+</details>
+
+### ⚙️ Method `mouseReleaseEvent`
+
+```python
+def mouseReleaseEvent(self, event: QMouseEvent) -> None
+```
+
+Open the song unless the release landed on a place-screenshot button.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if _place_screenshot_button_at(self, event.position().toPoint()) is not None:
+            self._pressed = False
+            self.update()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 ```
 
 </details>

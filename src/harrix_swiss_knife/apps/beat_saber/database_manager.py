@@ -42,6 +42,10 @@ class ChartProgressRow:
     label: str
     pc: SourceClearState | None
     quest: SourceClearState | None
+    pc_place: int | None = None
+    quest_place: int | None = None
+    pc_screenshot: Path | None = None
+    quest_screenshot: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -612,6 +616,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             modes_by_level.setdefault(str(level_id), set()).add((str(characteristic), int(difficulty)))
 
         screenshot_keys = self._screenshot_chart_keys()
+        latest_places = self._latest_leaderboard_places(pack=pack)
         clears_by_level: dict[str, dict[tuple[str, int, str], tuple[str, bool, int, bool, bool]]] = {}
         for (
             level_id,
@@ -644,7 +649,13 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             for characteristic, difficulty, _source in level_clears:
                 chart_keys.add((characteristic, difficulty))
             charts = tuple(
-                _chart_progress_row(characteristic, difficulty, level_clears)
+                _chart_progress_row(
+                    characteristic,
+                    difficulty,
+                    level_clears,
+                    places=latest_places,
+                    level_id=level_id,
+                )
                 for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
             )
             is_new_pc = any(row.pc is not None and row.pc.is_new for row in charts)
@@ -1020,6 +1031,52 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             sync_runs=int(sync_runs[0] if sync_runs else 0),
         )
 
+    def _latest_leaderboard_places(
+        self,
+        *,
+        pack: str | None = None,
+    ) -> dict[tuple[str, str, int, str], tuple[int, Path | None]]:
+        """Return the latest place and existing screenshot for each chart and source."""
+        pack_filter = ""
+        params: tuple[str, ...] = ()
+        if pack is not None:
+            pack_filter = "WHERE lp.level_id IN (SELECT level_id FROM songs WHERE pack = ?)"
+            params = (pack,)
+        try:
+            with sqlite3.connect(self.db_path) as conn:
+                rows = conn.execute(
+                    f"""
+                    WITH ranked AS (
+                        SELECT
+                            lp.level_id,
+                            lp.characteristic,
+                            lp.difficulty,
+                            lp.source,
+                            lp.place,
+                            lp.screenshot_relpath,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY lp.level_id, lp.characteristic, lp.difficulty, lp.source
+                                ORDER BY lp.observed_at DESC, lp._id DESC
+                            ) AS latest_rank
+                        FROM leaderboard_places lp
+                        {pack_filter}
+                    )
+                    SELECT level_id, characteristic, difficulty, source, place, screenshot_relpath
+                    FROM ranked
+                    WHERE latest_rank = 1 AND place > 0
+                    """,
+                    params,
+                ).fetchall()
+        except sqlite3.Error:
+            return {}
+        found: dict[tuple[str, str, int, str], tuple[int, Path | None]] = {}
+        for level_id, characteristic, difficulty, source, place, screenshot_relpath in rows:
+            found[(str(level_id), str(characteristic), int(difficulty), str(source))] = (
+                int(place),
+                _place_screenshot_path(self.db_path, str(screenshot_relpath or "")),
+            )
+        return found
+
     def _load_official_songs(self) -> list[tuple[str, str, str]]:
         """Return official songs in Albums pack ribbon order, then title."""
         with sqlite3.connect(self.db_path) as conn:
@@ -1338,8 +1395,8 @@ class PackSongSummary:
         """Return a plain-text progress summary for tooltips and legacy lists."""
         lines: list[str] = []
         for chart in self.charts:
-            pc = _format_source_summary(chart.pc)
-            quest = _format_source_summary(chart.quest)
+            pc = format_card_source(chart.pc, chart.pc_place)
+            quest = format_card_source(chart.quest, chart.quest_place)
             if pc == "—" and quest == "—":
                 lines.append(f"{chart.label}: —")
             else:
@@ -1432,6 +1489,16 @@ class SummaryStats:
     sync_runs: int
 
 
+def format_card_source(state: SourceClearState | None, place: int | None) -> str:
+    """Return the song-card source label, with `#place` when a place is marked."""
+    text = _format_source_summary(state)
+    if place is None or place <= 0:
+        return text
+    if text == "—":
+        return f"#{place}"
+    return f"{text} #{place}"
+
+
 def _chart_meets(
     clear_lookup: dict[tuple[str, str, int, str], tuple[str, bool]],
     *,
@@ -1462,8 +1529,14 @@ def _chart_progress_row(
     characteristic: str,
     difficulty: int,
     clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool, bool]],
+    *,
+    places: dict[tuple[str, str, int, str], tuple[int, Path | None]] | None = None,
+    level_id: str = "",
 ) -> ChartProgressRow:
     """Build one PC/Quest progress row for a catalog chart."""
+    place_map = places or {}
+    pc_place = place_map.get((level_id, characteristic, difficulty, "pc"))
+    quest_place = place_map.get((level_id, characteristic, difficulty, "quest"))
     return ChartProgressRow(
         characteristic=characteristic,
         difficulty=difficulty,
@@ -1471,6 +1544,10 @@ def _chart_progress_row(
         label=chart_label(characteristic, difficulty),
         pc=_source_clear_state(clears_map.get((characteristic, difficulty, "pc"))),
         quest=_source_clear_state(clears_map.get((characteristic, difficulty, "quest"))),
+        pc_place=None if pc_place is None else pc_place[0],
+        quest_place=None if quest_place is None else quest_place[0],
+        pc_screenshot=None if pc_place is None else pc_place[1],
+        quest_screenshot=None if quest_place is None else quest_place[1],
     )
 
 
@@ -1649,10 +1726,16 @@ def _observed_day(observed_at: str) -> date | None:
 
 def _place_screenshot_file_exists(db_path: Path, screenshot_relpath: str) -> bool:
     """Return whether the stored place screenshot exists under the database parent."""
+    return _place_screenshot_path(db_path, screenshot_relpath) is not None
+
+
+def _place_screenshot_path(db_path: Path, screenshot_relpath: str) -> Path | None:
+    """Return the stored place screenshot path when the file exists."""
     rel = str(screenshot_relpath or "").strip()
     if not rel:
-        return False
-    return (db_path.parent / rel).resolve().is_file()
+        return None
+    path = (db_path.parent / rel).resolve()
+    return path if path.is_file() else None
 
 
 def _repair_clears_current_sync_run_ids(conn: sqlite3.Connection) -> None:

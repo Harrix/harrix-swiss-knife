@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -23,12 +24,14 @@ from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import (
     notification_badge_pad,
     square_cover_pixmap,
 )
+from harrix_swiss_knife.apps.beat_saber.database_manager import format_card_source
 from harrix_swiss_knife.apps.common.ui_chrome import (
     BRAND_INK,
     BUTTON_DANGER_BG,
     BUTTON_SUCCESS_BG,
     MUTED_TEXT,
 )
+from harrix_swiss_knife.apps.common.widgets.selectable_image_gallery import RasterPathLightboxDialog
 from harrix_swiss_knife.beat_saber_saves.clear_goal import CLEAR_GOAL_DEFAULT, clear_status_kind
 from harrix_swiss_knife.fluent.theme import bind_theme, fluent_font
 from harrix_swiss_knife.fluent.tokens import (
@@ -63,7 +66,9 @@ _CARD_MIN_HEIGHT = 96
 _CAUTION = "#c47d1a"
 # Shared grid mins so PC / Quest columns line up across song cards.
 _MODE_COLUMN_SAMPLE = "360 Degree Expert+"
-_SOURCE_COLUMN_SAMPLE = "SS Full Combo"
+_SOURCE_COLUMN_SAMPLE = "SS Full Combo #0000000"
+_PLACE_SHOT_BUTTON = 16
+_PLACE_SHOT_ICON = 12
 
 
 class AlbumDetailPanel(QWidget):
@@ -214,7 +219,6 @@ class AlbumSongCard(FluentInteractiveCard):
         self.setMinimumHeight(_CARD_MIN_HEIGHT)
         self.setMinimumWidth(320)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        self.setToolTip(f"{song.title}\n{song.summary}")
         # Soft success wash so New-badge songs stand out beside plain cards.
         self.set_success_tint(enabled=song.is_new)
         bind_theme(self, self.update)
@@ -266,6 +270,22 @@ class AlbumSongCard(FluentInteractiveCard):
         """Return the Beat Saber `level_id` for this card."""
         return self._level_id
 
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """Ignore presses that land on a place-screenshot button."""
+        if _place_screenshot_button_at(self, event.position().toPoint()) is not None:
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """Open the song unless the release landed on a place-screenshot button."""
+        if _place_screenshot_button_at(self, event.position().toPoint()) is not None:
+            self._pressed = False
+            self.update()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
 
 class _ChartProgressGrid(QWidget):
     """Two-column PC / Quest chart progress table.
@@ -298,7 +318,7 @@ class _ChartProgressGrid(QWidget):
         metrics = QFontMetrics(caption_font)
         grid.setColumnMinimumWidth(0, metrics.horizontalAdvance(_MODE_COLUMN_SAMPLE) + 4)
         source_min = max(
-            metrics.horizontalAdvance(_SOURCE_COLUMN_SAMPLE),
+            metrics.horizontalAdvance(_SOURCE_COLUMN_SAMPLE) + _PLACE_SHOT_BUTTON + SPACE_XS,
             QFontMetrics(header_font).horizontalAdvance("Quest"),
         )
         grid.setColumnMinimumWidth(1, source_min + 4)
@@ -329,6 +349,8 @@ class _ChartProgressGrid(QWidget):
                     difficulty=chart.difficulty,
                     clear_goal=clear_goal,
                     require_screenshot=require_screenshot,
+                    place=chart.pc_place,
+                    screenshot=chart.pc_screenshot,
                 ),
                 row_index,
                 1,
@@ -341,10 +363,30 @@ class _ChartProgressGrid(QWidget):
                     difficulty=chart.difficulty,
                     clear_goal=clear_goal,
                     require_screenshot=require_screenshot,
+                    place=chart.quest_place,
+                    screenshot=chart.quest_screenshot,
                 ),
                 row_index,
                 2,
             )
+
+
+def _add_place_screenshot_button(row: QHBoxLayout, host: QWidget, screenshot: Path | None) -> None:
+    """Add a small image button when the place screenshot file exists."""
+    if screenshot is None or not screenshot.is_file():
+        return
+    button = QToolButton(host)
+    button.setObjectName("placeScreenshotButton")
+    button.setAutoRaise(True)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    button.setFixedSize(_PLACE_SHOT_BUTTON, _PLACE_SHOT_BUTTON)
+    button.setIcon(create_lucide_icon("image", _PLACE_SHOT_ICON, color=MUTED_TEXT))
+    button.setIconSize(QSize(_PLACE_SHOT_ICON, _PLACE_SHOT_ICON))
+    button.setToolTip("View place screenshot")
+    button.setStyleSheet("QToolButton { border: none; background: transparent; padding: 0px; }")
+    button.clicked.connect(lambda _checked=False, path=screenshot: _open_place_screenshot(host, path))
+    row.addWidget(button, alignment=Qt.AlignmentFlag.AlignVCenter)
 
 
 def _cover_pixmap(path: Path | None, edge: int) -> QPixmap:
@@ -369,6 +411,23 @@ def _inline_notification_dot(parent: QWidget) -> QLabel:
     return label
 
 
+def _open_place_screenshot(host: QWidget, path: Path) -> None:
+    """Open one place screenshot in the shared lightbox."""
+    if not path.is_file():
+        return
+    RasterPathLightboxDialog([path], parent=host.window()).exec()
+
+
+def _place_screenshot_button_at(card: QWidget, pos: QPoint) -> QWidget | None:
+    """Return the place-screenshot button under `pos`, if any."""
+    child = card.childAt(pos)
+    while child is not None and child is not card:
+        if child.objectName() == "placeScreenshotButton":
+            return child
+        child = child.parentWidget()
+    return None
+
+
 def _rounded_cover(path: Path | None, edge: int) -> QPixmap:
     source = _cover_pixmap(path, edge)
     result = QPixmap(edge, edge)
@@ -391,6 +450,8 @@ def _source_cell(
     difficulty: int,
     clear_goal: str,
     require_screenshot: bool = False,
+    place: int | None = None,
+    screenshot: Path | None = None,
 ) -> QWidget:
     host = QWidget(parent)
     host.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -401,14 +462,14 @@ def _source_cell(
     label = QLabel(host)
     label.setFont(font)
     if state is None:
-        label.setText("—")
+        label.setText(format_card_source(None, place))
         label.setStyleSheet(f"color: {MUTED_TEXT};")
         row.addWidget(label)
+        _add_place_screenshot_button(row, host, screenshot)
         row.addStretch(1)
         return host
 
-    rank = state.rank_name
-    label.setText(f"{rank} Full Combo" if state.full_combo else rank)
+    label.setText(format_card_source(state, place))
     kind = clear_status_kind(
         difficulty=difficulty,
         rank_name=state.rank_name,
@@ -427,6 +488,7 @@ def _source_cell(
         color = MUTED_TEXT
     label.setStyleSheet(f"color: {color}; font-weight: 600;")
     row.addWidget(label)
+    _add_place_screenshot_button(row, host, screenshot)
     if state.is_new:
         row.addWidget(_inline_notification_dot(host), alignment=Qt.AlignmentFlag.AlignVCenter)
         host.setToolTip(new_clear_tooltip())

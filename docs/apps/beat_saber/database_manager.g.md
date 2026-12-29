@@ -61,6 +61,7 @@ lang: en
 - [🏛️ Class `SourceStat`](#%EF%B8%8F-class-sourcestat)
   - [⚙️ Method `percent (property)`](#%EF%B8%8F-method-percent-property)
 - [🏛️ Class `SummaryStats`](#%EF%B8%8F-class-summarystats)
+- [🔧 Function `format_card_source`](#-function-format_card_source)
 
 </details>
 
@@ -84,6 +85,10 @@ class ChartProgressRow:
     label: str
     pc: SourceClearState | None
     quest: SourceClearState | None
+    pc_place: int | None = None
+    quest_place: int | None = None
+    pc_screenshot: Path | None = None
+    quest_screenshot: Path | None = None
 ```
 
 </details>
@@ -721,6 +726,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             modes_by_level.setdefault(str(level_id), set()).add((str(characteristic), int(difficulty)))
 
         screenshot_keys = self._screenshot_chart_keys()
+        latest_places = self._latest_leaderboard_places(pack=pack)
         clears_by_level: dict[str, dict[tuple[str, int, str], tuple[str, bool, int, bool, bool]]] = {}
         for (
             level_id,
@@ -753,7 +759,13 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             for characteristic, difficulty, _source in level_clears:
                 chart_keys.add((characteristic, difficulty))
             charts = tuple(
-                _chart_progress_row(characteristic, difficulty, level_clears)
+                _chart_progress_row(
+                    characteristic,
+                    difficulty,
+                    level_clears,
+                    places=latest_places,
+                    level_id=level_id,
+                )
                 for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
             )
             is_new_pc = any(row.pc is not None and row.pc.is_new for row in charts)
@@ -1128,6 +1140,52 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             missing_standard=missing,
             sync_runs=int(sync_runs[0] if sync_runs else 0),
         )
+
+    def _latest_leaderboard_places(
+        self,
+        *,
+        pack: str | None = None,
+    ) -> dict[tuple[str, str, int, str], tuple[int, Path | None]]:
+        """Return the latest place and existing screenshot for each chart and source."""
+        pack_filter = ""
+        params: tuple[str, ...] = ()
+        if pack is not None:
+            pack_filter = "WHERE lp.level_id IN (SELECT level_id FROM songs WHERE pack = ?)"
+            params = (pack,)
+        try:
+            with sqlite3.connect(self.db_path) as conn:
+                rows = conn.execute(
+                    f"""
+                    WITH ranked AS (
+                        SELECT
+                            lp.level_id,
+                            lp.characteristic,
+                            lp.difficulty,
+                            lp.source,
+                            lp.place,
+                            lp.screenshot_relpath,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY lp.level_id, lp.characteristic, lp.difficulty, lp.source
+                                ORDER BY lp.observed_at DESC, lp._id DESC
+                            ) AS latest_rank
+                        FROM leaderboard_places lp
+                        {pack_filter}
+                    )
+                    SELECT level_id, characteristic, difficulty, source, place, screenshot_relpath
+                    FROM ranked
+                    WHERE latest_rank = 1 AND place > 0
+                    """,
+                    params,
+                ).fetchall()
+        except sqlite3.Error:
+            return {}
+        found: dict[tuple[str, str, int, str], tuple[int, Path | None]] = {}
+        for level_id, characteristic, difficulty, source, place, screenshot_relpath in rows:
+            found[(str(level_id), str(characteristic), int(difficulty), str(source))] = (
+                int(place),
+                _place_screenshot_path(self.db_path, str(screenshot_relpath or "")),
+            )
+        return found
 
     def _load_official_songs(self) -> list[tuple[str, str, str]]:
         """Return official songs in Albums pack ribbon order, then title."""
@@ -2100,6 +2158,7 @@ def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
             modes_by_level.setdefault(str(level_id), set()).add((str(characteristic), int(difficulty)))
 
         screenshot_keys = self._screenshot_chart_keys()
+        latest_places = self._latest_leaderboard_places(pack=pack)
         clears_by_level: dict[str, dict[tuple[str, int, str], tuple[str, bool, int, bool, bool]]] = {}
         for (
             level_id,
@@ -2132,7 +2191,13 @@ def list_pack_songs(self, pack: str) -> list[PackSongSummary]:
             for characteristic, difficulty, _source in level_clears:
                 chart_keys.add((characteristic, difficulty))
             charts = tuple(
-                _chart_progress_row(characteristic, difficulty, level_clears)
+                _chart_progress_row(
+                    characteristic,
+                    difficulty,
+                    level_clears,
+                    places=latest_places,
+                    level_id=level_id,
+                )
                 for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
             )
             is_new_pc = any(row.pc is not None and row.pc.is_new for row in charts)
@@ -2855,8 +2920,8 @@ class PackSongSummary:
         """Return a plain-text progress summary for tooltips and legacy lists."""
         lines: list[str] = []
         for chart in self.charts:
-            pc = _format_source_summary(chart.pc)
-            quest = _format_source_summary(chart.quest)
+            pc = format_card_source(chart.pc, chart.pc_place)
+            quest = format_card_source(chart.quest, chart.quest_place)
             if pc == "—" and quest == "—":
                 lines.append(f"{chart.label}: —")
             else:
@@ -2881,8 +2946,8 @@ Return a plain-text progress summary for tooltips and legacy lists.
 def summary(self) -> str:
         lines: list[str] = []
         for chart in self.charts:
-            pc = _format_source_summary(chart.pc)
-            quest = _format_source_summary(chart.quest)
+            pc = format_card_source(chart.pc, chart.pc_place)
+            quest = format_card_source(chart.quest, chart.quest_place)
             if pc == "—" and quest == "—":
                 lines.append(f"{chart.label}: —")
             else:
@@ -3101,6 +3166,29 @@ class SummaryStats:
     fc_quest: int
     missing_standard: int
     sync_runs: int
+```
+
+</details>
+
+## 🔧 Function `format_card_source`
+
+```python
+def format_card_source(state: SourceClearState | None, place: int | None) -> str
+```
+
+Return the song-card source label, with `#place` when a place is marked.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def format_card_source(state: SourceClearState | None, place: int | None) -> str:
+    text = _format_source_summary(state)
+    if place is None or place <= 0:
+        return text
+    if text == "—":
+        return f"#{place}"
+    return f"{text} #{place}"
 ```
 
 </details>
