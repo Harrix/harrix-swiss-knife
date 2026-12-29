@@ -168,6 +168,10 @@ pub fn open(cx: &mut App, root: &Path, dark: bool, select_class: Option<&str>) {
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, cx, WINDOW_TITLE);
+            crate::window_placement::place_opened_app_window(WINDOW_TITLE);
+            window.defer(cx, |_, _| {
+                crate::window_placement::place_opened_app_window(WINDOW_TITLE);
+            });
             Theme::change(
                 if dark {
                     ThemeMode::Dark

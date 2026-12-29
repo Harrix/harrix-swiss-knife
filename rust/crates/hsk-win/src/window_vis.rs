@@ -18,9 +18,9 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
 };
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, MonitorFromPoint, RedrawWindow,
-    SetWindowRgn, HMONITOR, MONITOR_DEFAULTTONEAREST, RDW_ALLCHILDREN, RDW_INVALIDATE,
-    RDW_UPDATENOW, RGN_OR,
+    ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, MonitorFromPoint,
+    RedrawWindow, SetWindowRgn, HMONITOR, MONITOR_DEFAULTTONEAREST, RDW_ALLCHILDREN,
+    RDW_INVALIDATE, RDW_UPDATENOW, RGN_OR,
 };
 use windows::Win32::System::Threading::{
     AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId,
@@ -33,7 +33,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, DestroyWindow, EnumWindows, GetClassNameW,
     GetClientRect, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowRect,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, ShowWindow,
     GWLP_HWNDPARENT, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HWND_NOTOPMOST, HWND_TOPMOST,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER,
@@ -565,9 +565,60 @@ pub fn set_gpui_window_hit_rects(title: &str, rects: &[(i32, i32, i32, i32)]) ->
 
 /// Move and size a normal GPUI app window (not stay-on-top).
 ///
+/// `x`, `y`, `width`, and `height` are the outer HWND rectangle.
 /// Use [`place_gpui_topmost_window`] for FABs, tray popups, and capture overlays.
 pub fn place_gpui_window(title: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
     place_gpui_window_z(title, x, y, width, height, false)
+}
+
+/// Place a GPUI window so its client area matches `x`, `y`, `width`, `height`.
+///
+/// GPUI treats open bounds as the client rect, then shifts the HWND by half of
+/// the measured non-client size. Custom caption windows keep the top chrome in
+/// the client area, so that shift leaves the window a few pixels too high and
+/// a gap above the taskbar. Maximized windows are left unchanged.
+pub fn place_gpui_client_window(title: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe {
+        if IsZoomed(hwnd).as_bool() {
+            return true;
+        }
+        let mut window_rect = RECT::default();
+        let mut client_rect = RECT::default();
+        if GetWindowRect(hwnd, &mut window_rect).is_err()
+            || GetClientRect(hwnd, &mut client_rect).is_err()
+        {
+            return false;
+        }
+        let mut client_origin = POINT { x: 0, y: 0 };
+        if !ClientToScreen(hwnd, &mut client_origin).as_bool() {
+            return false;
+        }
+        let chrome_left = client_origin.x - window_rect.left;
+        let chrome_top = client_origin.y - window_rect.top;
+        let chrome_right = window_rect.right - (client_origin.x + client_rect.right);
+        let chrome_bottom = window_rect.bottom - (client_origin.y + client_rect.bottom);
+        SetWindowPos(
+            hwnd,
+            None,
+            x - chrome_left,
+            y - chrome_top,
+            (width + chrome_left + chrome_right).max(1),
+            (height + chrome_top + chrome_bottom).max(1),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .is_ok()
+    }
+}
+
+/// Whether the GPUI window with `title` is maximized.
+pub fn gpui_window_maximized(title: &str) -> bool {
+    let Some(hwnd) = gpui_hwnd_for_title(title) else {
+        return false;
+    };
+    unsafe { IsZoomed(hwnd) }.as_bool()
 }
 
 /// Move and size a stay-on-top GPUI window (FAB / tray / screenshot overlay).

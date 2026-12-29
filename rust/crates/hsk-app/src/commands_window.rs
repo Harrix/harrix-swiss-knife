@@ -243,6 +243,7 @@ impl CommandsView {
         window.set_background_appearance(WindowBackgroundAppearance::MicaBackdrop);
         // Catalog rasterization below runs after the HWND is already visible.
         // Take the foreground now so a tray click can type immediately.
+        crate::window_placement::place_opened_app_window(WINDOW_TITLE);
         raise_commands_window(window);
         window.on_window_should_close(cx, |_window, _cx| {
             // Win11 caption Close → hide this HWND only, keep tray + view state.
@@ -265,6 +266,7 @@ impl CommandsView {
         search.update(cx, |s, cx| s.focus(window, cx));
         window.defer(cx, |window, _| {
             hsk_win::install_caption_system_menu(WINDOW_TITLE);
+            crate::window_placement::place_opened_app_window(WINDOW_TITLE);
             raise_commands_window(window);
         });
         let dark = prefs.dark();

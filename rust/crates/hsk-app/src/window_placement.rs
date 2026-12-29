@@ -48,3 +48,42 @@ fn bounds_from_work_area(area: WorkArea) -> Bounds<Pixels> {
         size(px(area.width.max(1.0)), px(area.height.max(1.0))),
     )
 }
+
+/// Snap an opened app window so its client area fills the Python work-area rect.
+///
+/// Call after the HWND exists. Maximized windows already fill the work area.
+pub fn place_opened_app_window(title: &str) {
+    place_opened_app_window_with_width(title, STANDARD_WIDTH);
+}
+
+/// Same as [`place_opened_app_window`], with an explicit preferred floating width.
+fn place_opened_app_window_with_width(title: &str, standard_width: f32) {
+    if hsk_win::gpui_window_maximized(title) {
+        return;
+    }
+    let Some((x, y, width, height)) = hsk_win::gpui_window_rect(title) else {
+        return;
+    };
+    let center_x = x + width / 2;
+    let center_y = y + height / 2;
+    let (area_x, area_y, area_w, area_h) = hsk_win::work_area_at(center_x, center_y);
+    let scale = hsk_win::scale_factor_at(center_x, center_y).max(0.1);
+    let available = WorkArea {
+        x: area_x as f32 / scale,
+        y: area_y as f32 / scale,
+        width: area_w as f32 / scale,
+        height: area_h as f32 / scale,
+    };
+    let AppWindowPlacement::Windowed(rect) =
+        compute_app_window_placement(available, standard_width)
+    else {
+        return;
+    };
+    let _ = hsk_win::place_gpui_client_window(
+        title,
+        (rect.x * scale).round() as i32,
+        (rect.y * scale).round() as i32,
+        (rect.width * scale).round() as i32,
+        (rect.height * scale).round() as i32,
+    );
+}

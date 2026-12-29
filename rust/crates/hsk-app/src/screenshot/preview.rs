@@ -207,8 +207,10 @@ impl PreviewView {
             _subscriptions: subscriptions,
         };
         view.push_image(image, window, cx);
+        crate::window_placement::place_opened_app_window(WINDOW_TITLE);
         crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
         window.defer(cx, |window, _| {
+            crate::window_placement::place_opened_app_window(WINDOW_TITLE);
             crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
         });
         view
@@ -1340,27 +1342,7 @@ fn palette(dark: bool) -> Palette {
 
 /// Place the new window like the other app windows.
 fn place_preview_window() {
-    let (x, y, width, height) = hsk_win::work_area_at(0, 0);
-    let area = hsk_win::WorkArea {
-        x: x as f32,
-        y: y as f32,
-        width: width as f32,
-        height: height as f32,
-    };
-    match hsk_win::compute_app_window_placement(area, hsk_win::STANDARD_WIDTH) {
-        hsk_win::AppWindowPlacement::Maximize { .. } => {
-            let _ = hsk_win::place_gpui_window(WINDOW_TITLE, x, y, width, height);
-        }
-        hsk_win::AppWindowPlacement::Windowed(rect) => {
-            let _ = hsk_win::place_gpui_window(
-                WINDOW_TITLE,
-                rect.x.round() as i32,
-                rect.y.round() as i32,
-                rect.width.round() as i32,
-                rect.height.round() as i32,
-            );
-        }
-    }
+    crate::window_placement::place_opened_app_window(WINDOW_TITLE);
 }
 
 pub fn open_preview_window(

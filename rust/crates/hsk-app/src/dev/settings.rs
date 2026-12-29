@@ -932,6 +932,11 @@ pub fn open_for_app(cx: &mut App, root: PathBuf, dark: bool, app_id: &str, windo
         cx,
         move |window, cx| {
             crate::dialog_chrome::apply_taskbar_chrome(window, cx, &shell_title);
+            crate::window_placement::place_opened_app_window(&shell_title);
+            let placed_title = shell_title.clone();
+            window.defer(cx, move |_, _| {
+                crate::window_placement::place_opened_app_window(&placed_title);
+            });
             Theme::change(
                 if dark {
                     ThemeMode::Dark

@@ -356,8 +356,10 @@ impl FoodView {
             crate::ai_screenshot_fab::hide_app(cx, crate::ai_screenshot_fab::FabApp::Food);
             false
         });
+        crate::window_placement::place_opened_app_window(WINDOW_TITLE);
         crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
         window.defer(cx, |window, _| {
+            crate::window_placement::place_opened_app_window(WINDOW_TITLE);
             crate::caption_chrome::raise_app_window(window, WINDOW_TITLE);
         });
         crate::fonts::apply_ui_font(cx);
