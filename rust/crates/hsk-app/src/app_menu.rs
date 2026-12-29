@@ -76,16 +76,24 @@ pub fn set_menu_dark(dark: bool) {
     MENU_DARK.set(dark);
 }
 
+/// Python app menus draw Lucide icons at 16px. GPUI popup menus shrink an
+/// unsized icon to 12px, which looks small and soft next to the Python rows.
+const MENU_ICON_PX: f32 = 16.;
+
 /// Colored Lucide icon matching Python `lucide_color_for`.
 pub fn menu_icon(icon: LucideIcon) -> Icon {
-    Icon::new(icon).text_color(lucide_menu_color(icon))
+    Icon::new(icon)
+        .with_size(px(MENU_ICON_PX))
+        .text_color(lucide_menu_color(icon))
 }
 
 /// Neutral Lucide icon matching Python `neutral_lucide_color`.
 pub fn menu_icon_neutral(icon: LucideIcon) -> Icon {
     let dark = MENU_DARK.get();
     let hex = if dark { 0xE8_EA_ED } else { 0x12_2A_3A };
-    Icon::new(icon).text_color(rgb(hex))
+    Icon::new(icon)
+        .with_size(px(MENU_ICON_PX))
+        .text_color(rgb(hex))
 }
 
 /// Menu row that runs `run` on the host view.
