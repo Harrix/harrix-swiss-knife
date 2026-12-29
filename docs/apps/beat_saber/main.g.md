@@ -950,6 +950,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
         bothub_state: BothubRequestState | None = None,
         progress_toast: ToastProgressNotification | None = None,
         cancel_event: threading.Event | None = None,
+        screenshot_index: int = 1,
+        screenshot_total: int = 1,
     ) -> places.PlaceImportResultRow:
         """Process one staged screenshot and return a result-table row."""
         file_name = remote_name or staged_path.name
@@ -1017,6 +1019,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                 screenshot_path=staged_path,
                 parsed=parsed,
                 duplicate_warning=duplicate_warning,
+                screenshot_index=screenshot_index,
+                screenshot_total=screenshot_total,
             )
             result_code = review.exec()
             if progress_toast is not None:
@@ -1159,6 +1163,8 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
                     bothub_state=bothub_state,
                     progress_toast=progress_toast,
                     cancel_event=cancel_event if use_progress else None,
+                    screenshot_index=index + 1,
+                    screenshot_total=total,
                 )
                 if progress_toast is not None:
                     progress_toast.set_progress(index + 1, total)

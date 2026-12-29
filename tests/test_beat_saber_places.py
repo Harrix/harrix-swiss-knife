@@ -9,6 +9,7 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from harrix_swiss_knife.apps.beat_saber.database_manager import DatabaseManager
+from harrix_swiss_knife.apps.beat_saber.dialogs import place_screenshot_review_title
 from harrix_swiss_knife.apps.beat_saber.places import (
     ParsedLeaderboardPlace,
     archive_place_screenshot,
@@ -179,6 +180,12 @@ def test_place_import_result_row_from_parsed() -> None:
     assert row.score == "520,000"
     assert row.source == "PC"
     assert row.file_name == "shot.jpg"
+
+
+def test_place_screenshot_review_title_shows_batch_position() -> None:
+    assert place_screenshot_review_title(3, 12) == "Review leaderboard screenshot 3/12"
+    assert place_screenshot_review_title(1, 1) == "Review leaderboard screenshot 1/1"
+    assert place_screenshot_review_title(0, 4) == "Review leaderboard screenshot"
 
 
 def test_quest_screenshot_gallery_caption_keeps_date_visible() -> None:

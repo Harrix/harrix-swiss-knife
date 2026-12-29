@@ -875,7 +875,8 @@ impl BeatSaberView {
                         );
                     });
                 }
-                let row = Self::import_place(&this, item, batch.clone(), cx).await;
+                let row =
+                    Self::import_place(&this, item, batch.clone(), index + 1, total, cx).await;
                 let stop = row.status == "Cancelled";
                 if let Some((_, toast)) = batch {
                     cx.update(|cx| {
@@ -912,6 +913,8 @@ impl BeatSaberView {
         this: &WeakEntity<Self>,
         item: &Staged,
         batch: Option<(Token, crate::toast::ToastId)>,
+        screenshot_index: usize,
+        screenshot_total: usize,
         cx: &mut AsyncApp,
     ) -> ResultRow {
         let cancelled = |parsed: Option<&ParsedPlace>| result_row("Cancelled", parsed, item);
@@ -970,8 +973,18 @@ impl BeatSaberView {
             if !own_toast {
                 cx.update(|cx| crate::toast::hide(cx, toast));
             }
-            let rx = cx
-                .update(|cx| dialogs::review(cx, dark, db.clone(), item, parsed.clone(), problem));
+            let rx = cx.update(|cx| {
+                dialogs::review(
+                    cx,
+                    dark,
+                    db.clone(),
+                    item,
+                    parsed.clone(),
+                    problem,
+                    screenshot_index,
+                    screenshot_total,
+                )
+            });
             let decision = answer(cx, rx).await;
             if !own_toast && decision.is_some() {
                 cx.update(|cx| crate::toast::reveal(cx, toast));

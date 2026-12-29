@@ -389,6 +389,8 @@ class PlaceScreenshotReviewDialog(QDialog):
         screenshot_path: Path,
         parsed: ParsedLeaderboardPlace | None = None,
         duplicate_warning: str = "",
+        screenshot_index: int = 1,
+        screenshot_total: int = 1,
     ) -> None:
         """Build the manual-review dialog for one screenshot."""
         super().__init__(parent)
@@ -399,7 +401,7 @@ class PlaceScreenshotReviewDialog(QDialog):
         self._skipped = False
         self._rejected = False
 
-        self.setWindowTitle("Review leaderboard screenshot")
+        self.setWindowTitle(place_screenshot_review_title(screenshot_index, screenshot_total))
         self.resize(1080, 720)
 
         root = QHBoxLayout(self)
@@ -941,6 +943,13 @@ class _ReviewPreviewLabel(QLabel):
             event.accept()
             return
         super().mouseDoubleClickEvent(event)
+
+
+def place_screenshot_review_title(screenshot_index: int, screenshot_total: int) -> str:
+    """Return the review dialog title with the current screenshot position."""
+    if screenshot_index < 1 or screenshot_total < 1:
+        return "Review leaderboard screenshot"
+    return f"Review leaderboard screenshot {screenshot_index}/{screenshot_total}"
 
 
 def _clear_result_text(state: SourceClearState | None, *, with_score: bool = False) -> str:

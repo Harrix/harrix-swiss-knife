@@ -30,6 +30,7 @@ lang: en
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-5)
 - [🏛️ Class `SongDetailDialog`](#%EF%B8%8F-class-songdetaildialog)
   - [⚙️ Method `__init__`](#%EF%B8%8F-method-__init__-6)
+- [🔧 Function `place_screenshot_review_title`](#-function-place_screenshot_review_title)
 
 </details>
 
@@ -655,6 +656,8 @@ class PlaceScreenshotReviewDialog(QDialog):
         screenshot_path: Path,
         parsed: ParsedLeaderboardPlace | None = None,
         duplicate_warning: str = "",
+        screenshot_index: int = 1,
+        screenshot_total: int = 1,
     ) -> None:
         """Build the manual-review dialog for one screenshot."""
         super().__init__(parent)
@@ -665,7 +668,7 @@ class PlaceScreenshotReviewDialog(QDialog):
         self._skipped = False
         self._rejected = False
 
-        self.setWindowTitle("Review leaderboard screenshot")
+        self.setWindowTitle(place_screenshot_review_title(screenshot_index, screenshot_total))
         self.resize(1080, 720)
 
         root = QHBoxLayout(self)
@@ -897,7 +900,7 @@ class PlaceScreenshotReviewDialog(QDialog):
 ### ⚙️ Method `__init__`
 
 ```python
-def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, screenshot_path: Path, parsed: ParsedLeaderboardPlace | None = None, duplicate_warning: str = '') -> None
+def __init__(self, parent: QWidget | None, *, db_manager: DatabaseManager, screenshot_path: Path, parsed: ParsedLeaderboardPlace | None = None, duplicate_warning: str = '', screenshot_index: int = 1, screenshot_total: int = 1) -> None
 ```
 
 Build the manual-review dialog for one screenshot.
@@ -914,6 +917,8 @@ def __init__(
         screenshot_path: Path,
         parsed: ParsedLeaderboardPlace | None = None,
         duplicate_warning: str = "",
+        screenshot_index: int = 1,
+        screenshot_total: int = 1,
     ) -> None:
         super().__init__(parent)
         qt_modality.set_owner_window_modal(self)
@@ -923,7 +928,7 @@ def __init__(
         self._skipped = False
         self._rejected = False
 
-        self.setWindowTitle("Review leaderboard screenshot")
+        self.setWindowTitle(place_screenshot_review_title(screenshot_index, screenshot_total))
         self.resize(1080, 720)
 
         root = QHBoxLayout(self)
@@ -1694,6 +1699,26 @@ def __init__(
             self._progress.selectRow(0)
         else:
             self._show_selected_chart(None)
+```
+
+</details>
+
+## 🔧 Function `place_screenshot_review_title`
+
+```python
+def place_screenshot_review_title(screenshot_index: int, screenshot_total: int) -> str
+```
+
+Return the review dialog title with the current screenshot position.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def place_screenshot_review_title(screenshot_index: int, screenshot_total: int) -> str:
+    if screenshot_index < 1 or screenshot_total < 1:
+        return "Review leaderboard screenshot"
+    return f"Review leaderboard screenshot {screenshot_index}/{screenshot_total}"
 ```
 
 </details>

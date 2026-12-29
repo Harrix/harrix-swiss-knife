@@ -515,6 +515,7 @@ pub enum Decision {
 type Choice = Entity<SelectState<SearchableVec<String>>>;
 
 struct ReviewView {
+    title: String,
     db: BeatSaberDb,
     catalog: Catalog,
     path: PathBuf,
@@ -544,9 +545,13 @@ pub fn review(
     staged: &Staged,
     parsed: Option<ParsedPlace>,
     problem: String,
+    screenshot_index: usize,
+    screenshot_total: usize,
 ) -> Receiver<Decision> {
     let (tx, rx) = channel();
     let path = staged.path.clone();
+    let title = review_title(screenshot_index, screenshot_total);
+    let window_title = title.clone();
     let observed_at = parsed
         .as_ref()
         .map(|parsed| parsed.observed_at.clone())
@@ -556,7 +561,7 @@ pub fn review(
     open_dialog_with(
         cx,
         dark,
-        "Review leaderboard screenshot",
+        &window_title,
         1080.,
         720.,
         move |focus, window, cx| {
@@ -645,6 +650,7 @@ pub fn review(
             })
             .detach();
             let mut view = ReviewView {
+                title: title.clone(),
                 db,
                 catalog,
                 path: review_path,
@@ -669,6 +675,15 @@ pub fn review(
         },
     );
     rx
+}
+
+/// Review window title with the current screenshot position in the batch.
+pub fn review_title(screenshot_index: usize, screenshot_total: usize) -> String {
+    if screenshot_index == 0 || screenshot_total == 0 {
+        "Review leaderboard screenshot".into()
+    } else {
+        format!("Review leaderboard screenshot {screenshot_index}/{screenshot_total}")
+    }
 }
 
 /// Warning about a place that is already saved.
@@ -941,14 +956,8 @@ impl Render for ReviewView {
                     .child(picture),
             )
             .child(form);
-        let content = frame(
-            "Review leaderboard screenshot",
-            &self.focus,
-            content,
-            window,
-            cx,
-        )
-        .children(self.lightbox.clone());
+        let content =
+            frame(&self.title, &self.focus, content, window, cx).children(self.lightbox.clone());
         crate::identity_menu::attach(window, cx, content)
     }
 }
@@ -1032,7 +1041,14 @@ impl Render for ResultView {
 
 #[cfg(test)]
 mod tests {
-    use super::{observed_iso, observed_text};
+    use super::{observed_iso, observed_text, review_title};
+
+    #[test]
+    fn review_title_shows_batch_position() {
+        assert_eq!(review_title(3, 12), "Review leaderboard screenshot 3/12");
+        assert_eq!(review_title(1, 1), "Review leaderboard screenshot 1/1");
+        assert_eq!(review_title(0, 4), "Review leaderboard screenshot");
+    }
 
     #[test]
     fn date_field_reads_its_own_text() {
