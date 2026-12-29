@@ -27,8 +27,16 @@ const BUTTON_GAP: f32 = 4.0;
 const COMPACT_BUTTON_MARGIN: f32 = 4.0;
 const BUTTON_MARGIN: f32 = 8.0;
 const MESSAGE_SIZE: f32 = 18.0;
+const COMPACT_MESSAGE_SIZE: f32 = 12.0;
 /// Height of a message line: the default line height of gpui is 1.618 of the font size.
 const MESSAGE_LINE: f32 = 29.2;
+const COMPACT_MESSAGE_LINE: f32 = 19.5;
+const HINT_LINE: f32 = 18.0;
+const DETAIL_LINE: f32 = 18.0;
+const DETAIL_SIZE: f32 = 11.0;
+const STACK_LINE_GAP: f32 = 4.0;
+const PROGRESS_H: f32 = 18.0;
+const COMPACT_PROGRESS_H: f32 = 14.0;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -153,9 +161,10 @@ pub fn set_progress(cx: &mut App, id: ToastId, done: u32, total: u32, detail: &s
         view.detail = detail.to_string();
         cx.notify();
     });
+    fit_toast(cx, id);
 }
 
-/// Replace the text of an open toast. Keep the number of lines, the window does not grow.
+/// Replace the text of an open toast. The window grows when the text needs more lines.
 pub fn set_message(cx: &mut App, id: ToastId, message: &str) {
     let Some(view) = view_for(cx, id) else {
         return;
@@ -164,6 +173,7 @@ pub fn set_message(cx: &mut App, id: ToastId, message: &str) {
         view.message = message.to_string();
         cx.notify();
     });
+    fit_toast(cx, id);
 }
 
 /// Confirm that the app put something on the clipboard.
@@ -252,7 +262,14 @@ fn open_toast(
     let id = ToastId(NEXT_ID.fetch_add(1, Ordering::SeqCst));
     let title = toast_title(id);
     let width = if pinned { COMPACT_W } else { EXPANDED_W };
-    let height = toast_height(kind, pinned, false, message_lines(cx, message));
+    let height = toast_height(
+        kind,
+        pinned,
+        cancellable,
+        total,
+        measured_lines(cx, message, kind, pinned, cancellable, true),
+        0,
+    );
     let view = cx.new(|cx| ToastView {
         id,
         title: title.clone(),
@@ -326,8 +343,9 @@ fn open_toast(
                     entry.handle = Some(handle);
                 }
                 let _ = hsk_win::prepare_gpui_popup(&title);
-                restack(cx);
-                place_toast(cx, &title, x, y, width, height);
+                // `set_progress` / pin can change the size before the HWND exists.
+                // Place the measured size, not the bounds captured at open.
+                place_open_toast(cx, id, &title, x, y, width, height);
                 let _ = hsk_win::show_gpui_window(&title);
                 if kind == ToastKind::Http {
                     let owner = hsk_win::window_vis::block_dialog_owner();
@@ -338,7 +356,12 @@ fn open_toast(
                 }
                 // After the owner: looking for it can activate the owner, and Esc must
                 // arrive here.
-                if cancellable && !pinned {
+                let pinned_now = hub(cx)
+                    .toasts
+                    .iter()
+                    .find(|toast| toast.id == id)
+                    .is_some_and(|toast| toast.pinned);
+                if cancellable && !pinned_now {
                     let _ = hsk_win::activate_gpui_window(&title);
                 }
                 schedule_toast_clip(cx, handle, title.clone());
@@ -362,6 +385,7 @@ fn open_toast(
                     view.elapsed = view.started.elapsed().as_secs();
                     cx.notify();
                 });
+                fit_toast(cx, id);
                 true
             });
             if !alive {
@@ -446,10 +470,19 @@ impl Render for ToastView {
         let button_count = if show_close { 2.0 } else { 1.0 };
         let buttons_reserve =
             button_margin + button_count * button_side + (button_count - 1.0) * BUTTON_GAP + 12.0;
+        let toast_w = if pinned { COMPACT_W } else { EXPANDED_W };
+        let pad_x = if pinned { 12.0 } else { 20.0 };
+        let bar_w = toast_w - pad_x * 2.0;
+        let bar_h = if pinned {
+            COMPACT_PROGRESS_H
+        } else {
+            PROGRESS_H
+        };
         v_flex()
             .id(("toast", id.0))
             .relative()
-            .size_full()
+            .w(px(toast_w))
+            .h_full()
             .overflow_hidden()
             .rounded(px(TOAST_RADIUS))
             .bg(gpui_kit::rgba(0x282828E6))
@@ -495,12 +528,17 @@ impl Render for ToastView {
             .child(
                 div()
                     .w_full()
+                    .flex_shrink_0()
                     .pr(px(buttons_reserve))
                     .when(pinned, |el| el.whitespace_nowrap())
                     .overflow_hidden()
                     .text_color(gpui_kit::white())
                     .font_weight(FontWeight::BOLD)
-                    .text_size(px(if pinned { 12. } else { MESSAGE_SIZE }))
+                    .text_size(px(if pinned {
+                        COMPACT_MESSAGE_SIZE
+                    } else {
+                        MESSAGE_SIZE
+                    }))
                     .child(body),
             )
             .child(
@@ -539,6 +577,8 @@ impl Render for ToastView {
             .when(!hint.is_empty(), |el| {
                 el.child(
                     div()
+                        .w_full()
+                        .flex_shrink_0()
                         .text_color(gpui_kit::rgba(0xFFFFFFCC))
                         .text_size(px(11.))
                         .child(hint),
@@ -547,14 +587,15 @@ impl Render for ToastView {
             .when(kind == ToastKind::Progress, |el| {
                 el.child(
                     div()
-                        .w_full()
-                        .h(px(if pinned { 14. } else { 18. }))
+                        .w(px(bar_w))
+                        .h(px(bar_h))
+                        .flex_shrink_0()
                         .rounded(px(6.))
                         .bg(gpui_kit::rgba(0x464646FF))
                         .child(
                             div()
                                 .h_full()
-                                .w(relative(ratio))
+                                .w(px((bar_w * ratio).max(if ratio > 0.0 { 6.0 } else { 0.0 })))
                                 .rounded(px(6.))
                                 .bg(rgb(0x3A78BC)),
                         ),
@@ -565,8 +606,10 @@ impl Render for ToastView {
                 |el| {
                     el.child(
                         div()
+                            .w_full()
+                            .flex_shrink_0()
                             .text_color(gpui_kit::rgba(0xDCDCDCFF))
-                            .text_size(px(11.))
+                            .text_size(px(DETAIL_SIZE))
                             .child(self.detail.clone()),
                     )
                 },
@@ -665,10 +708,6 @@ fn toggle_pin(cx: &mut App, id: ToastId) {
         return;
     };
     let pinned = !view.read(cx).pinned;
-    let kind = view.read(cx).kind;
-    let has_detail = !view.read(cx).detail.is_empty();
-    let message = view.read(cx).message.clone();
-    let lines = message_lines(cx, &message);
     let _ = view.update(cx, |view, cx| {
         view.pinned = pinned;
         cx.notify();
@@ -676,15 +715,8 @@ fn toggle_pin(cx: &mut App, id: ToastId) {
     if let Some(entry) = hub_mut(cx).toasts.iter_mut().find(|toast| toast.id == id) {
         entry.pinned = pinned;
         entry.user_moved = false;
-        entry.width = if pinned { COMPACT_W } else { EXPANDED_W };
-        entry.height = toast_height(kind, pinned, has_detail, lines);
     }
-    restack(cx);
-    if let Some(entry) = hub(cx).toasts.iter().find(|toast| toast.id == id) {
-        if let Some(handle) = entry.handle {
-            schedule_toast_clip(cx, handle, entry.title.clone());
-        }
-    }
+    fit_toast(cx, id);
 }
 
 fn mark_user_moved(cx: &mut App, id: ToastId) {
@@ -766,45 +798,251 @@ fn schedule_toast_clip(cx: &mut App, handle: AnyWindowHandle, title: String) {
     clip_toast_window(&title);
 }
 
-/// Number of lines of the message in an expanded toast.
-fn message_lines(cx: &App, message: &str) -> usize {
-    let buttons = BUTTON_MARGIN + 2.0 * BUTTON_SIDE + BUTTON_GAP + 12.0;
-    let width = px(EXPANDED_W - 40.0 - buttons);
+fn button_count(kind: ToastKind, cancellable: bool) -> f32 {
+    if cancellable || kind == ToastKind::Simple {
+        2.0
+    } else {
+        1.0
+    }
+}
+
+fn text_width(pinned: bool, buttons: f32) -> f32 {
+    let toast_w = if pinned { COMPACT_W } else { EXPANDED_W };
+    let pad = if pinned { 12.0 } else { 20.0 };
+    let margin = if pinned {
+        COMPACT_BUTTON_MARGIN
+    } else {
+        BUTTON_MARGIN
+    };
+    let side = if pinned {
+        COMPACT_BUTTON_SIDE
+    } else {
+        BUTTON_SIDE
+    };
+    let reserve = margin + buttons * side + (buttons - 1.0) * BUTTON_GAP + 12.0;
+    (toast_w - pad * 2.0 - reserve).max(40.0)
+}
+
+/// Wrapped line count. Compact toasts keep each source line on one row.
+fn measured_lines(
+    cx: &App,
+    text: &str,
+    kind: ToastKind,
+    pinned: bool,
+    cancellable: bool,
+    message: bool,
+) -> usize {
+    if text.is_empty() {
+        return 0;
+    }
+    if pinned && message {
+        return text.lines().count().max(1);
+    }
+    let width = if message {
+        text_width(pinned, button_count(kind, cancellable))
+    } else {
+        let toast_w = if pinned { COMPACT_W } else { EXPANDED_W };
+        let pad = if pinned { 12.0 } else { 20.0 };
+        toast_w - pad * 2.0
+    };
+    let size = if message {
+        if pinned {
+            COMPACT_MESSAGE_SIZE
+        } else {
+            MESSAGE_SIZE
+        }
+    } else {
+        DETAIL_SIZE
+    };
+    wrapped_lines(cx, text, width, size, message)
+}
+
+fn wrapped_lines(cx: &App, text: &str, width: f32, size: f32, bold: bool) -> usize {
     let mut font = gpui_kit::font(crate::fonts::UI_FONT_FAMILY);
-    font.weight = FontWeight::BOLD;
-    let mut wrapper = cx.text_system().line_wrapper(font, px(MESSAGE_SIZE));
-    message
-        .split('\n')
+    if bold {
+        font.weight = FontWeight::BOLD;
+    }
+    let mut wrapper = cx.text_system().line_wrapper(font, px(size));
+    text.split('\n')
         .map(|line| {
             wrapper
                 .wrap_line(
                     &[LineFragment::text(line)],
-                    width,
+                    px(width),
                     IndentAdjustment::NoIndent,
                 )
                 .count()
                 + 1
         })
-        .sum()
+        .sum::<usize>()
+        .max(1)
 }
 
-fn toast_height(kind: ToastKind, pinned: bool, has_detail: bool, lines: usize) -> f32 {
-    let base = match (kind, pinned) {
-        (ToastKind::Simple, true) => 44.0,
-        (ToastKind::Simple, false) => 84.0,
-        (ToastKind::Countdown | ToastKind::Http, true) => 58.0,
-        (ToastKind::Countdown | ToastKind::Http, false) => 118.0,
-        (ToastKind::Progress, true) => 86.0,
-        (ToastKind::Progress, false) => 150.0,
+fn body_lines(kind: ToastKind, pinned: bool, total: u32, message_lines: usize) -> usize {
+    let extra = match kind {
+        ToastKind::Simple => 0,
+        ToastKind::Countdown | ToastKind::Http => 1,
+        ToastKind::Progress if !pinned && total > 0 => 2,
+        ToastKind::Progress => 1,
     };
-    // The base has room for two lines in a simple toast and for one line in the others.
-    let room = if kind == ToastKind::Simple { 2 } else { 1 };
-    let extra = if pinned {
-        0.0
+    message_lines.max(1) + extra
+}
+
+fn toast_height(
+    kind: ToastKind,
+    pinned: bool,
+    cancellable: bool,
+    total: u32,
+    message_lines: usize,
+    detail_lines: usize,
+) -> f32 {
+    let pad = if pinned { 20.0 } else { 32.0 };
+    let line = if pinned {
+        COMPACT_MESSAGE_LINE
     } else {
-        lines.saturating_sub(room) as f32 * MESSAGE_LINE
+        MESSAGE_LINE
     };
-    base + extra + if has_detail { 18.0 } else { 0.0 }
+    let lines = body_lines(kind, pinned, total, message_lines);
+    let mut height = pad + lines as f32 * line;
+    let mut blocks = 1;
+    if cancellable && !pinned {
+        height += HINT_LINE;
+        blocks += 1;
+    }
+    if kind == ToastKind::Progress {
+        height += if pinned {
+            COMPACT_PROGRESS_H
+        } else {
+            PROGRESS_H
+        };
+        blocks += 1;
+    }
+    if detail_lines > 0 {
+        height += detail_lines as f32 * DETAIL_LINE;
+        blocks += 1;
+    }
+    height + (blocks - 1) as f32 * STACK_LINE_GAP + 4.0
+}
+
+fn fit_toast(cx: &mut App, id: ToastId) {
+    let Some(view) = view_for(cx, id) else {
+        return;
+    };
+    let (kind, pinned, cancellable, total, message, detail) = {
+        let view = view.read(cx);
+        (
+            view.kind,
+            view.pinned,
+            view.cancellable,
+            view.total,
+            view.message.clone(),
+            view.detail.clone(),
+        )
+    };
+    let message_lines = measured_lines(cx, &message, kind, pinned, cancellable, true);
+    let detail_lines = if detail.is_empty() {
+        0
+    } else {
+        measured_lines(cx, &detail, kind, pinned, cancellable, false)
+    };
+    let width = if pinned { COMPACT_W } else { EXPANDED_W };
+    let height = toast_height(
+        kind,
+        pinned,
+        cancellable,
+        total,
+        message_lines,
+        detail_lines,
+    );
+    let Some(entry) = hub_mut(cx).toasts.iter_mut().find(|toast| toast.id == id) else {
+        return;
+    };
+    let changed = (entry.width - width).abs() > 0.5 || (entry.height - height).abs() > 0.5;
+    let title = entry.title.clone();
+    let handle = entry.handle;
+    let user_moved = entry.user_moved;
+    if !changed && !window_size_differs(&title, width, height) {
+        return;
+    }
+    entry.width = width;
+    entry.height = height;
+    if user_moved {
+        if let Some(handle) = handle {
+            let place_title = title.clone();
+            let _ = handle.update(cx, |_, window, cx| {
+                let bounds = window.bounds();
+                place_toast(
+                    cx,
+                    &place_title,
+                    f32::from(bounds.origin.x),
+                    f32::from(bounds.origin.y),
+                    width,
+                    height,
+                );
+            });
+        }
+    } else {
+        restack(cx);
+    }
+    if let Some(handle) = handle {
+        schedule_toast_clip(cx, handle, title);
+    }
+}
+
+/// Put a newly opened toast at the size measured so far.
+///
+/// The open callback used to reuse the height from `open_toast`. A progress
+/// update that arrived first grew `entry`, then this placement shrank the
+/// window again and later `fit_toast` calls saw no entry change.
+fn place_open_toast(
+    cx: &mut App,
+    id: ToastId,
+    title: &str,
+    fallback_x: f32,
+    fallback_y: f32,
+    fallback_w: f32,
+    fallback_h: f32,
+) {
+    let Some((width, height, pinned, user_moved)) = hub(cx)
+        .toasts
+        .iter()
+        .find(|toast| toast.id == id)
+        .map(|toast| (toast.width, toast.height, toast.pinned, toast.user_moved))
+    else {
+        place_toast(cx, title, fallback_x, fallback_y, fallback_w, fallback_h);
+        return;
+    };
+    if user_moved {
+        if let Some((left, top, _, _)) = hsk_win::gpui_window_rect(title) {
+            let scale = hsk_win::gpui_popup_scale(title).unwrap_or(1.0).max(0.5);
+            place_toast(
+                cx,
+                title,
+                left as f32 / scale,
+                top as f32 / scale,
+                width,
+                height,
+            );
+        } else {
+            place_toast(cx, title, fallback_x, fallback_y, width, height);
+        }
+        return;
+    }
+    restack(cx);
+    if window_size_differs(title, width, height) {
+        let (x, y) = home_point(cx, width, height, pinned);
+        place_toast(cx, title, x, y, width, height);
+    }
+}
+
+fn window_size_differs(title: &str, width: f32, height: f32) -> bool {
+    let Some((_, _, phys_w, phys_h)) = hsk_win::gpui_window_rect(title) else {
+        return false;
+    };
+    let scale = hsk_win::gpui_popup_scale(title).unwrap_or(1.0).max(0.5);
+    let expect_w = (width * scale).round() as i32;
+    let expect_h = (height * scale).round() as i32;
+    (phys_w - expect_w).abs() > 1 || (phys_h - expect_h).abs() > 1
 }
 
 fn format_elapsed(seconds: u64) -> String {
@@ -882,20 +1120,34 @@ fn view_for(cx: &App, id: ToastId) -> Option<Entity<ToastView>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{toast_height, ToastKind, MESSAGE_LINE};
+    use super::{toast_height, ToastKind, DETAIL_LINE, MESSAGE_LINE};
 
     #[test]
     fn toast_grows_with_the_message() {
-        let height = |kind, pinned, lines| toast_height(kind, pinned, false, lines);
+        let height = |kind, pinned, lines| toast_height(kind, pinned, true, 1, lines, 0);
+        let close = |left: f32, right: f32| (left - right).abs() < 0.01;
         let one = height(ToastKind::Countdown, false, 1);
-        assert_eq!(height(ToastKind::Countdown, false, 2), one + MESSAGE_LINE);
-        assert_eq!(
+        assert!(close(
+            height(ToastKind::Countdown, false, 2),
+            one + MESSAGE_LINE
+        ));
+        assert!(close(
             height(ToastKind::Simple, false, 2),
-            height(ToastKind::Simple, false, 1)
-        );
-        assert_eq!(
+            height(ToastKind::Simple, false, 1) + MESSAGE_LINE
+        ));
+        assert!(close(
             height(ToastKind::Progress, true, 3),
-            height(ToastKind::Progress, true, 1)
+            height(ToastKind::Progress, true, 1) + 2.0 * super::COMPACT_MESSAGE_LINE
+        ));
+        let progress = height(ToastKind::Progress, false, 1);
+        assert!(progress > height(ToastKind::Countdown, false, 1));
+        assert!(close(
+            toast_height(ToastKind::Progress, false, true, 45, 1, 1),
+            progress + DETAIL_LINE + super::STACK_LINE_GAP
+        ));
+        assert!(
+            toast_height(ToastKind::Progress, true, true, 45, 1, 1)
+                > toast_height(ToastKind::Progress, true, true, 45, 1, 0)
         );
     }
 }
