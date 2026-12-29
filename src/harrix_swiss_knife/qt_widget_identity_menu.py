@@ -5,7 +5,9 @@ own context menu (editors, tables, habit rows, etc.). When the target exposes
 visible text (label, edit, button, combo, …), the menu also offers Copy text.
 
 Middle-click a `QMenu` / `QMenuBar` item to inspect that `QAction` the same way
-(object name, `QAction`, visible text). Empty menu chrome is ignored.
+(object name, `QAction`, visible text). The identity menu opens on button
+release, after the source menu closes, so the still-open popup cannot swallow
+it. Empty menu chrome is ignored.
 
 Command cards and the tray menu handle middle-click themselves for the richer
 action copy menu; this filter skips those targets so both do not fire.
@@ -55,14 +57,21 @@ _TEXT_GETTERS = ("toPlainText", "currentText", "text")
 class WidgetIdentityEventFilter(QObject):
     """Application filter: auto object names + middle-click identity menu."""
 
+    def __init__(self, parent: QObject | None = None) -> None:
+        """Create the filter and clear any pending menu-item identity click."""
+        super().__init__(parent)
+        self._pending_menu_action: tuple[QAction, QPoint, QWidget] | None = None
+
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
         """Assign missing object names; open the identity menu on middle-click."""
         if event.type() in {QEvent.Type.Polish, QEvent.Type.Show} and isinstance(obj, QWidget):
             ensure_widget_object_name(obj)
             return False
-        if event.type() != QEvent.Type.MouseButtonPress or not isinstance(event, QMouseEvent):
+        if not isinstance(event, QMouseEvent) or event.button() != Qt.MouseButton.MiddleButton:
             return False
-        if event.button() != Qt.MouseButton.MiddleButton:
+        if event.type() == QEvent.Type.MouseButtonRelease:
+            return self._finish_menu_identity_click()
+        if event.type() != QEvent.Type.MouseButtonPress:
             return False
         widget = resolve_identity_widget(obj)
         if widget is None or _owns_middle_click_menu(widget):
@@ -71,10 +80,24 @@ class WidgetIdentityEventFilter(QObject):
         if _is_menu_chrome(widget):
             action = resolve_menu_action(widget, event.position().toPoint())
             if action is None:
+                self._pending_menu_action = None
                 return False
-            show_qaction_identity_context_menu(action, global_pos, parent=widget)
+            # Open on release: a menu-bar popup still holds the mouse grab on
+            # press, and the matching release would dismiss a menu shown now.
+            self._pending_menu_action = (action, global_pos, widget)
             return True
         show_widget_identity_context_menu(widget, global_pos)
+        return True
+
+    def _finish_menu_identity_click(self) -> bool:
+        """Show the identity menu for the menu item pressed with the middle button."""
+        pending = self._pending_menu_action
+        self._pending_menu_action = None
+        if pending is None:
+            return False
+        action, global_pos, parent = pending
+        _close_menu_chrome(parent)
+        show_qaction_identity_context_menu(action, global_pos, parent=parent)
         return True
 
 
@@ -318,6 +341,18 @@ def _allocate_object_name(base: str) -> str:
     count = _AUTO_NAME_COUNTS.get(base, 0) + 1
     _AUTO_NAME_COUNTS[base] = count
     return base if count == 1 else f"{base}_{count}"
+
+
+def _close_menu_chrome(widget: QWidget | None) -> None:
+    """Hide the open menu popup so the identity menu can take the mouse grab."""
+    current = widget
+    menus: list[QMenu] = []
+    while current is not None:
+        if isinstance(current, QMenu) and current not in menus:
+            menus.append(current)
+        current = current.parentWidget()
+    for menu in menus:
+        menu.hide()
 
 
 def _compose_action_object_name_base(action: QAction) -> str:

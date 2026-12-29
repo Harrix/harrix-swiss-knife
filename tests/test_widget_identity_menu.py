@@ -5,9 +5,19 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QAction, QFont, QMouseEvent
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QListWidget, QPushButton, QWidget
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QMainWindow,
+    QMenu,
+    QPushButton,
+    QWidget,
+)
 
 import harrix_swiss_knife.qt_widget_identity_menu as identity_menu
 from harrix_swiss_knife.cli_menu import CLI_MENU_SUFFIX
@@ -149,10 +159,21 @@ def test_filter_handles_middle_click_on_menu_action(qapp: QApplication) -> None:
         Qt.MouseButton.MiddleButton,
         Qt.KeyboardModifier.NoModifier,
     )
+    release = QMouseEvent(
+        QEvent.Type.MouseButtonRelease,
+        local,
+        menu.mapToGlobal(local.toPoint()),
+        Qt.MouseButton.MiddleButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
     with patch(
         "harrix_swiss_knife.qt_widget_identity_menu.show_qaction_identity_context_menu",
     ) as show_menu:
-        handled = event_filter.eventFilter(menu, press)
+        pressed = event_filter.eventFilter(menu, press)
+        show_menu.assert_not_called()
+        handled = event_filter.eventFilter(menu, release)
+    assert pressed is True
     assert handled is True
     show_menu.assert_called_once()
     assert show_menu.call_args.args[0] is action
@@ -249,6 +270,49 @@ def test_install_widget_identity_context_menus_is_idempotent(qapp: QApplication)
     second = qapp.property("_hskWidgetIdentityFilter")
     assert isinstance(first, WidgetIdentityEventFilter)
     assert first is second
+
+
+def test_middle_click_on_menu_bar_item_keeps_identity_menu(qapp: QApplication) -> None:
+    """A menu-bar popup must not dismiss the identity menu on middle-button release."""
+    install_widget_identity_context_menus(qapp)
+    window = QMainWindow()
+    menu = window.menuBar().addMenu("Sync")
+    action = QAction("Import PC places…", menu)
+    action.setObjectName("action_import_pc_places")
+    menu.addAction(action)
+    window.show()
+    qapp.processEvents()
+    bar = window.menuBar()
+    QTest.mouseClick(
+        bar,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        bar.actionGeometry(menu.menuAction()).center(),
+    )
+    qapp.processEvents()
+    seen = {"open": False}
+
+    def _inspect_and_close() -> None:
+        seen["open"] = any(
+            isinstance(widget, QMenu)
+            and widget.isVisible()
+            and any("Copy object name" in item.text() for item in widget.actions())
+            for widget in qapp.topLevelWidgets()
+        )
+        for widget in qapp.topLevelWidgets():
+            if isinstance(widget, QMenu):
+                widget.close()
+
+    QTimer.singleShot(0, _inspect_and_close)
+    QTest.mouseClick(
+        menu,
+        Qt.MouseButton.MiddleButton,
+        Qt.KeyboardModifier.NoModifier,
+        menu.actionGeometry(action).center(),
+    )
+    qapp.processEvents()
+    window.close()
+    assert seen["open"] is True
 
 
 def test_resolve_identity_widget_prefers_named_view(qapp: QApplication) -> None:  # noqa: ARG001
