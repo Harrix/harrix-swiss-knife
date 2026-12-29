@@ -27,8 +27,6 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
-import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
-import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
@@ -192,11 +190,10 @@ private fun ensureSourceAndLayer(
         style.addLayer(
             CircleLayer(layerId, sourceId).withProperties(
                 // ~geohash-9 cells: smaller dots so frequent walks in one place do not look solid.
+                // No stroke: overlapping white outlines turn dense trails into a pale blot.
                 circleRadius(4.0f),
                 circleColor(colorFor(source)),
-                circleOpacity(0.7f),
-                circleStrokeWidth(0.6f),
-                circleStrokeColor(Color.WHITE),
+                circleOpacity(0.85f),
             ),
         )
     }
