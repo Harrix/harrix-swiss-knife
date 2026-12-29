@@ -68,6 +68,17 @@ pub struct ParsedPlace {
     pub parse_mode: &'static str,
 }
 
+/// A sure read with a place, a score and no warning can be saved without the review window.
+pub fn needs_review(place: Option<&ParsedPlace>, duplicate: bool) -> bool {
+    place.is_none_or(|place| {
+        !place.confident
+            || place.level_id.is_empty()
+            || place.place <= 0
+            || place.score <= 0
+            || duplicate
+    })
+}
+
 /// Screenshot that waits in the inbox.
 #[derive(Clone, Debug)]
 pub struct Staged {
@@ -601,6 +612,35 @@ mod tests {
             (4, 1234, 987_654)
         );
         assert!(parsed.confident);
+    }
+
+    #[test]
+    fn a_sure_place_with_a_score_skips_review() {
+        let place = ParsedPlace {
+            level_id: "PopStars".into(),
+            song_title: "POP/STARS".into(),
+            pack: "Extras".into(),
+            characteristic: "Standard".into(),
+            difficulty: 4,
+            source: "pc".into(),
+            place: 12,
+            score: 987_654,
+            observed_at: "2026-12-27T20:16:20+03:00".into(),
+            confident: true,
+            parse_mode: "ai",
+        };
+        assert!(!needs_review(Some(&place), false));
+        assert!(needs_review(Some(&place), true));
+        let mut zero_score = place.clone();
+        zero_score.score = 0;
+        assert!(needs_review(Some(&zero_score), false));
+        let mut zero_place = place.clone();
+        zero_place.place = 0;
+        assert!(needs_review(Some(&zero_place), false));
+        let mut unsure = place;
+        unsure.confident = false;
+        assert!(needs_review(Some(&unsure), false));
+        assert!(needs_review(None, false));
     }
 
     #[test]

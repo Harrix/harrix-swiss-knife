@@ -977,11 +977,12 @@ impl BeatSaberView {
         if cancel.is_cancelled() {
             return cancelled(parsed.as_ref());
         }
-        let doubtful = parsed.as_ref().is_none_or(|place| {
-            !place.confident
-                || place.level_id.is_empty()
-                || place.place <= 0
-                || db
+        let duplicate = parsed.as_ref().is_some_and(|place| {
+            place.confident
+                && !place.level_id.is_empty()
+                && place.place > 0
+                && place.score > 0
+                && db
                     .find_duplicate_place(
                         &place.level_id,
                         &place.characteristic,
@@ -991,6 +992,7 @@ impl BeatSaberView {
                     )
                     .is_some()
         });
+        let doubtful = places::needs_review(parsed.as_ref(), duplicate);
         let place = if doubtful {
             if !own_toast {
                 cx.update(|cx| crate::toast::hide(cx, toast));
