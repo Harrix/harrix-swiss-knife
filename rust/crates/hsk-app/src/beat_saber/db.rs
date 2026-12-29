@@ -1812,11 +1812,6 @@ pub fn format_card_source(state: Option<&SourceClear>, place: Option<i32>) -> St
     append_place_suffix(text, place)
 }
 
-/// Song-detail source label with score and `#place` when a place is marked.
-pub fn format_detail_source(state: Option<&SourceClear>, place: Option<i32>) -> String {
-    append_place_suffix(source_summary(state), place)
-}
-
 /// `#place` when a leaderboard place is marked.
 pub fn format_place_mark(place: Option<i32>) -> Option<String> {
     place
@@ -2319,8 +2314,8 @@ fn song_stats(
 #[cfg(test)]
 mod tests {
     use super::{
-        clear_status_kind, format_card_source, format_detail_source, group_digits,
-        prepare_database, safe_cover_stem, SourceClear,
+        clear_status_kind, format_card_source, format_place_mark, group_digits, prepare_database,
+        safe_cover_stem, SourceClear,
     };
 
     #[test]
@@ -2346,11 +2341,9 @@ mod tests {
         assert_eq!(format_card_source(Some(&clear), None), "SS Full Combo");
         assert_eq!(format_card_source(None, Some(12)), "#12");
         assert_eq!(format_card_source(None, None), "—");
-        assert_eq!(
-            format_detail_source(Some(&clear), Some(370)),
-            "SS Full Combo · 500,000 · #370"
-        );
-        assert_eq!(format_detail_source(None, Some(12)), "#12");
+        assert_eq!(format_place_mark(Some(12)).as_deref(), Some("#12"));
+        assert_eq!(format_place_mark(Some(0)), None);
+        assert_eq!(format_place_mark(None), None);
     }
 
     #[test]
