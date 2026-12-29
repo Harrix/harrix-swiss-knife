@@ -494,7 +494,10 @@ impl FitnessView {
                                     )),
                             ),
                     )
-                    .child(crate::scroll_pane::bar_both(&self.stats.scroll)),
+                    .child(crate::scroll_pane::bar_both(
+                        "fit-stats-bar",
+                        &self.stats.scroll,
+                    )),
             )
             .context_menu(move |menu, _, cx| {
                 crate::app_menu::set_menu_dark(Theme::global(cx).is_dark());

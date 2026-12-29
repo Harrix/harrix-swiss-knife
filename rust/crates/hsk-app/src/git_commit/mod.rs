@@ -1262,7 +1262,7 @@ impl GitCommitView {
                             .track_scroll(&self.repos_scroll)
                             .child(list),
                     )
-                    .child(crate::scroll_pane::bar(&self.repos_scroll)),
+                    .child(crate::scroll_pane::bar("git-repos-bar", &self.repos_scroll)),
             )
             .child(self.render_summary(p))
     }
@@ -1610,7 +1610,7 @@ impl GitCommitView {
                             })
                             .when(!files_empty, |el| el.child(file_list)),
                     )
-                    .child(crate::scroll_pane::bar(&self.files_scroll)),
+                    .child(crate::scroll_pane::bar("git-files-bar", &self.files_scroll)),
             )
             .child(
                 div()
@@ -1660,7 +1660,10 @@ impl GitCommitView {
                             })
                             .when(!self.suggestions.is_empty(), |el| el.child(suggestions)),
                     )
-                    .child(crate::scroll_pane::bar(&self.suggestions_scroll)),
+                    .child(crate::scroll_pane::bar(
+                        "git-suggestions-bar",
+                        &self.suggestions_scroll,
+                    )),
             )
             .child(
                 h_flex()
@@ -2026,7 +2029,10 @@ impl GitCommitView {
                                     ),
                             )
                             .when(matches!(self.chart_period, Period::All), |pane| {
-                                pane.child(crate::scroll_pane::bar(&self.charts_scroll))
+                                pane.child(crate::scroll_pane::bar(
+                                    "git-charts-bar",
+                                    &self.charts_scroll,
+                                ))
                             }),
                     )
                     .when(matches!(self.chart_period, Period::All), |col| {
@@ -2242,14 +2248,17 @@ impl GitCommitView {
                     .overflow_hidden()
                     .child(
                         div()
-                            .id(heat_id)
+                            .id(heat_id.clone())
                             .w_full()
                             .overflow_x_scroll()
                             .track_scroll(scroll)
                             .p_2()
                             .child(h_flex().gap_2().child(days).child(blocks)),
                     )
-                    .child(crate::scroll_pane::bar_both(scroll)),
+                    .child(crate::scroll_pane::bar_both(
+                        format!("{heat_id}-bar"),
+                        scroll,
+                    )),
             )
             .when(show_legend, |card| {
                 card.child(div().px_2().pb_2().child(legend))

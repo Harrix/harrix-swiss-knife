@@ -2869,7 +2869,10 @@ impl IconsView {
                     .track_scroll(&self.details_scroll)
                     .child(self.render_family_meta(&family, cx)),
             )
-            .child(crate::scroll_pane::bar(&self.details_scroll));
+            .child(crate::scroll_pane::bar(
+                "icons-details-bar",
+                &self.details_scroll,
+            ));
 
         let thumb = (self.snap.icon_size as f32 * 0.75)
             .max(ICON_SIZE_MIN as f32)

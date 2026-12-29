@@ -1715,7 +1715,10 @@ impl HabitsView {
                             .child(format!("{} — {}", item.date, preview(&item.text)))
                     })),
                     )
-                    .child(crate::scroll_pane::bar(&self.comments_scroll))
+                    .child(crate::scroll_pane::bar(
+                        "hab-comments-bar",
+                        &self.comments_scroll,
+                    ))
                     .into_any_element()
             })
             .into_any_element()
@@ -2542,7 +2545,10 @@ impl HabitsView {
                                         self.habit_chart_body(is_bool, start, end, p),
                                     )),
                             )
-                            .child(crate::scroll_pane::bar_both(&self.heat_x_scroll)),
+                            .child(crate::scroll_pane::bar_both(
+                                "hab-heat-x-bar",
+                                &self.heat_x_scroll,
+                            )),
                     ),
             )
     }
@@ -2735,7 +2741,10 @@ impl HabitsView {
                                         self.ticktick_chart_body(&counts, start, end, p, cx),
                                     )),
                             )
-                            .child(crate::scroll_pane::bar_both(&self.heat_x_scroll)),
+                            .child(crate::scroll_pane::bar_both(
+                                "hab-tt-heat-x-bar",
+                                &self.heat_x_scroll,
+                            )),
                     ),
             )
             .child(

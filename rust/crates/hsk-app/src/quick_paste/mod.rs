@@ -1813,7 +1813,7 @@ fn phrase_scroll(scroll: &ScrollHandle, body: impl IntoElement) -> impl IntoElem
                 .track_scroll(scroll)
                 .child(body),
         )
-        .child(crate::scroll_pane::bar_both(scroll))
+        .child(crate::scroll_pane::bar_both("qp-phrases-bar", scroll))
 }
 
 /// Emoji scroll height snapped down to a whole tile row.

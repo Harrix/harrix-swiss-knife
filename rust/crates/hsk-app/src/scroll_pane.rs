@@ -34,7 +34,7 @@ pub fn vertical(
                 .track_scroll(scroll)
                 .child(body),
         )
-        .child(bar(scroll))
+        .child(bar(format!("{id}-bar"), scroll))
 }
 
 /// Same viewport lock as [`vertical`], with horizontal scrolling as well.
@@ -59,20 +59,27 @@ pub fn both(id: &'static str, scroll: &ScrollHandle, body: impl IntoElement) -> 
                 .track_scroll(scroll)
                 .child(body),
         )
-        .child(bar_both(scroll))
+        .child(bar_both(format!("{id}-bar"), scroll))
 }
 
 /// Always-visible vertical scrollbar overlay. Parent must be `relative`.
-pub fn bar(scroll: &ScrollHandle) -> impl IntoElement {
+///
+/// `id` must be unique among scrollbars on screen. GPUI keys scrollbar drag
+/// state by element id, and every bar built here shares one source location.
+pub fn bar(id: impl Into<ElementId>, scroll: &ScrollHandle) -> impl IntoElement {
     div()
+        .id(id)
         .absolute()
         .inset_0()
         .child(styled(Scrollbar::vertical(scroll)))
 }
 
 /// Always-visible scrollbar overlay for both axes. Parent must be `relative`.
-pub fn bar_both(scroll: &ScrollHandle) -> impl IntoElement {
+///
+/// `id` must be unique among scrollbars on screen. See [`bar`].
+pub fn bar_both(id: impl Into<ElementId>, scroll: &ScrollHandle) -> impl IntoElement {
     div()
+        .id(id)
         .absolute()
         .inset_0()
         .child(styled(Scrollbar::new(scroll)))
