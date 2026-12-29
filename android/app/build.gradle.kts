@@ -403,6 +403,34 @@ fun resolveDropboxAppKey(
 
 val dropboxAppKey = resolveDropboxAppKey(localProps, desktopConfig)
 
+fun resolveTickTickApiToken(
+    localProps: Properties,
+    desktopConfig: Map<String, Any?>?,
+): String {
+    val fromEnv = System.getenv("TICKTICK_API_KEY")?.trim().orEmpty()
+    if (fromEnv.isNotEmpty()) {
+        return fromEnv
+    }
+    val fromProps = localProps.getProperty("ticktick.api_key")?.trim().orEmpty()
+    if (fromProps.isNotEmpty()) {
+        return fromProps
+    }
+    val fromConfig = mapString(desktopConfig, "ticktick_api_key")
+    if (fromConfig.isNotEmpty()) {
+        val resolved = resolveSnippetOrLiteral(fromConfig)
+        if (resolved.isNotEmpty()) {
+            return resolved
+        }
+    }
+    val primary = readFirstNonEmptyLine(monorepoRoot().resolve("api-keys/ticktick-api-key.txt"))
+    if (primary.isNotEmpty()) {
+        return primary
+    }
+    return readFirstNonEmptyLine(monorepoRoot().resolve("api-keys/ticktick-apy-key.txt"))
+}
+
+val tickTickApiToken = resolveTickTickApiToken(localProps, desktopConfig)
+
 // Backward-compatible BotHub BuildConfig fields (active chat provider values).
 val bothubApiKey = aiApiKey
 val bothubBaseUrl = aiBaseUrl
@@ -506,6 +534,7 @@ android {
             escapeBuildConfigString(bothubSpeechModel),
         )
         buildConfigField("String", "DROPBOX_APP_KEY", escapeBuildConfigString(dropboxAppKey))
+        buildConfigField("String", "TICKTICK_API_TOKEN", escapeBuildConfigString(tickTickApiToken))
     }
 
     buildTypes {

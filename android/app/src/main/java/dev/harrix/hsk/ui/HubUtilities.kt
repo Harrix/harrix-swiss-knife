@@ -26,6 +26,7 @@ object HubUtilityIcons {
     val VideoCleaner: ImageVector = LucideIcons.VideoLibrary
     val PhotoEditor: ImageVector = LucideIcons.Crop
     val SpeechToText: ImageVector = LucideIcons.Mic
+    val DictateTaskList: ImageVector = LucideIcons.List
     val MedicineSearch: ImageVector = LucideIcons.Medication
     val Movies: ImageVector = LucideIcons.Movie
     val HealthConnect: ImageVector = LucideIcons.FitnessCenter
@@ -64,6 +65,11 @@ val HubUtilities: List<HubUtilityItem> =
             titleRes = R.string.nav_drawer_speech_to_text,
             descriptionRes = R.string.speech_to_text_card_description,
             icon = HubUtilityIcons.SpeechToText,
+        ),
+        HubUtilityItem(
+            titleRes = R.string.nav_drawer_dictate_task_list,
+            descriptionRes = R.string.dictate_task_list_card_description,
+            icon = HubUtilityIcons.DictateTaskList,
         ),
         HubUtilityItem(
             titleRes = R.string.nav_drawer_medicine_search,

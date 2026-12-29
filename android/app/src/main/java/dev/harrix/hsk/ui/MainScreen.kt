@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import dev.harrix.hsk.R
 import dev.harrix.hsk.ui.HskDropdownMenuItem
 import dev.harrix.hsk.ui.about.AboutScreen
+import dev.harrix.hsk.ui.dictatetasklist.DictateTaskListScreen
 import dev.harrix.hsk.ui.dropboxsync.DropboxSyncScreen
 import dev.harrix.hsk.ui.gallery.GalleryCleanerScreen
 import dev.harrix.hsk.ui.gallery.VideoCleanerScreen
@@ -100,6 +101,7 @@ private enum class AppDestination {
     VideoCleaner,
     PhotoEditor,
     SpeechToText,
+    DictateTaskList,
     MedicineSearch,
     Movies,
     HealthConnect,
@@ -121,6 +123,7 @@ private val HubDestinations =
         AppDestination.VideoCleaner,
         AppDestination.PhotoEditor,
         AppDestination.SpeechToText,
+        AppDestination.DictateTaskList,
         AppDestination.MedicineSearch,
         AppDestination.Movies,
         AppDestination.HealthConnect,
@@ -298,6 +301,13 @@ fun MainScreen(
                     onAutoStartRecordingConsume = { autoStartSpeechRecording = false },
                     askMode = speechAskMode,
                     onAskModeConsume = { speechAskMode = false },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            AppDestination.DictateTaskList -> {
+                DictateTaskListScreen(
+                    onClose = { destination = AppDestination.Home },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
