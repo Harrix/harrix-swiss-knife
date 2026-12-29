@@ -19,22 +19,29 @@ class LiveVisitIngest(
         accuracyMeters: Float?,
         timeMs: Long,
         manual: Boolean = false,
+        here: Boolean = false,
     ): Boolean {
         val last = preferences.lastAcceptedFix()
+        val (useLat, useLng) =
+            if (manual) {
+                latitude to longitude
+            } else {
+                preferences.corrected(latitude, longitude)
+            }
         val filter =
             if (manual) {
                 LocationFilterResult.Accept
             } else {
                 LocationSampleFilter.evaluateLive(
-                    latitude = latitude,
-                    longitude = longitude,
+                    latitude = useLat,
+                    longitude = useLng,
                     accuracyMeters = accuracyMeters,
                     timeMs = timeMs,
                     lastAccepted = last,
                 )
             }
         if (filter is LocationFilterResult.Reject) {
-            recordReject(latitude, longitude, accuracyMeters, timeMs, filter.reason)
+            recordReject(useLat, useLng, accuracyMeters, timeMs, filter.reason)
             return false
         }
         val dwellMs =
@@ -43,7 +50,7 @@ class LiveVisitIngest(
             } else {
                 (timeMs - last.timeMs).coerceAtLeast(0L)
             }
-        val cellId = database.recordLiveHit(latitude, longitude, timeMs, dwellMs, manual)
+        val cellId = database.recordLiveHit(useLat, useLng, timeMs, dwellMs, manual, here)
         preferences.saveAcceptedFix(
             LocationSampleFilter.AcceptedFix(
                 latitude = latitude,

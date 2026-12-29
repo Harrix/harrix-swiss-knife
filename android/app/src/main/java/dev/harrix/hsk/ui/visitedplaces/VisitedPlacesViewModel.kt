@@ -24,6 +24,7 @@ import dev.harrix.hsk.visitedplaces.AddressSearchResult
 import dev.harrix.hsk.visitedplaces.GoogleTimelineImporter
 import dev.harrix.hsk.visitedplaces.ImportRun
 import dev.harrix.hsk.visitedplaces.LiveDaySummary
+import dev.harrix.hsk.visitedplaces.LiveHeading
 import dev.harrix.hsk.visitedplaces.LiveHit
 import dev.harrix.hsk.visitedplaces.LiveSampleStats
 import dev.harrix.hsk.visitedplaces.LiveVisitIngest
@@ -32,18 +33,22 @@ import dev.harrix.hsk.visitedplaces.PhotoDaySummary
 import dev.harrix.hsk.visitedplaces.PhotoHit
 import dev.harrix.hsk.visitedplaces.PhotoVisitImporter
 import dev.harrix.hsk.visitedplaces.PhotosPeriodMode
+import dev.harrix.hsk.visitedplaces.RawLiveFix
 import dev.harrix.hsk.visitedplaces.VisitDay
 import dev.harrix.hsk.visitedplaces.VisitPeriod
 import dev.harrix.hsk.visitedplaces.VisitSource
 import dev.harrix.hsk.visitedplaces.VisitedCell
 import dev.harrix.hsk.visitedplaces.VisitedPlacesDatabase
+import dev.harrix.hsk.visitedplaces.VisitedPlacesLiveFixBus
 import dev.harrix.hsk.visitedplaces.VisitedPlacesLiveRejects
 import dev.harrix.hsk.visitedplaces.VisitedPlacesLocationService
+import dev.harrix.hsk.visitedplaces.VisitedPlacesLocationWatch
 import dev.harrix.hsk.visitedplaces.VisitedPlacesMapQuery
 import dev.harrix.hsk.visitedplaces.VisitedPlacesPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -63,6 +68,7 @@ class VisitedPlacesViewModel(
     private val photoImporter = PhotoVisitImporter(application, database, preferences)
     private val googleImporter = GoogleTimelineImporter(database)
     private val fused = LocationServices.getFusedLocationProviderClient(application)
+    private val locationWatch = VisitedPlacesLocationWatch(application)
 
     var trackingEnabled by mutableStateOf(preferences.trackingEnabled)
         private set
@@ -92,6 +98,10 @@ class VisitedPlacesViewModel(
     var currentLng by mutableStateOf<Double?>(null)
         private set
     var currentAccuracy by mutableStateOf<Float?>(null)
+        private set
+    var currentHeading by mutableStateOf<Float?>(null)
+        private set
+    var correctionActive by mutableStateOf(preferences.gpsCorrectionActive)
         private set
     var showConfirmSheet by mutableStateOf(false)
         private set
@@ -168,14 +178,26 @@ class VisitedPlacesViewModel(
 
     init {
         requestCurrentLocation(promptIfMismatch = true)
+        viewModelScope.launch {
+            VisitedPlacesLiveFixBus.latest.collect { fix ->
+                if (fix != null) {
+                    showRawFix(fix)
+                }
+            }
+        }
     }
 
     fun onScreenResumed() {
         refreshFromUi()
+        locationWatch.start()
+        correctionActive = preferences.gpsCorrectionActive
         if (trackingEnabled) startLiveRefreshLoop()
     }
 
-    fun onScreenPaused() = stopLiveRefreshLoop()
+    fun onScreenPaused() {
+        locationWatch.stop()
+        stopLiveRefreshLoop()
+    }
 
     fun takeNotificationPrompt(): Boolean {
         if (preferences.trackingNotificationsRequested) return false
@@ -298,6 +320,7 @@ class VisitedPlacesViewModel(
     }
 
     override fun onCleared() {
+        locationWatch.stop()
         stopLiveRefreshLoop()
         super.onCleared()
     }
@@ -318,11 +341,12 @@ class VisitedPlacesViewModel(
     fun requestCurrentLocation(promptIfMismatch: Boolean) {
         viewModelScope.launch {
             val location = fetchCurrentLocation() ?: return@launch
-            currentLat = location.latitude
-            currentLng = location.longitude
-            currentAccuracy = if (location.hasAccuracy()) location.accuracy else null
+            val raw = rawFixFrom(location)
+            preferences.saveLastRawFix(raw)
+            VisitedPlacesLiveFixBus.publish(raw)
+            showRawFix(raw)
             if (cameraLat == null || cameraLng == null) {
-                recenterCamera(location.latitude, location.longitude)
+                recenterCamera(currentLat ?: raw.latitude, currentLng ?: raw.longitude)
             }
             if (promptIfMismatch) {
                 maybeShowConfirm(location)
@@ -361,6 +385,7 @@ class VisitedPlacesViewModel(
         val accuracyBad =
             location.hasAccuracy() &&
                 location.accuracy > LocationSampleFilter.MaxAccuracyMeters
+        val displayed = preferences.displayedLocation(location.latitude, location.longitude)
         val mismatch =
             if (last == null) {
                 false
@@ -370,8 +395,8 @@ class VisitedPlacesViewModel(
                 Location.distanceBetween(
                     last.latitude,
                     last.longitude,
-                    location.latitude,
-                    location.longitude,
+                    displayed.first,
+                    displayed.second,
                     distance,
                 )
                 distance[0] > 400f
@@ -386,20 +411,9 @@ class VisitedPlacesViewModel(
     fun confirmCurrentLocation() {
         val lat = currentLat ?: return
         val lng = currentLng ?: return
-        ensureLiveLayerVisible()
-        ingest.onLocation(
-            latitude = lat,
-            longitude = lng,
-            accuracyMeters = currentAccuracy,
-            timeMs = System.currentTimeMillis(),
-            manual = true,
-        )
         recenterCamera(lat, lng)
         showConfirmSheet = false
         pickMode = false
-        statusMessageKey = StatusMessage.LivePointAdded
-        refreshCells()
-        refreshStats()
     }
 
     fun enablePickMode() {
@@ -433,21 +447,10 @@ class VisitedPlacesViewModel(
         if (!pickMode) {
             return
         }
-        ensureLiveLayerVisible()
-        ingest.onLocation(
-            latitude = lat,
-            longitude = lng,
-            accuracyMeters = 5f,
-            timeMs = System.currentTimeMillis(),
-            manual = true,
-        )
-        currentLat = lat
-        currentLng = lng
-        recenterCamera(lat, lng)
         pickMode = false
-        statusMessageKey = StatusMessage.LivePointAdded
-        refreshCells()
-        refreshStats()
+        viewModelScope.launch {
+            markHereAt(lat, lng)
+        }
     }
 
     fun onCellClick(
@@ -641,25 +644,95 @@ class VisitedPlacesViewModel(
         viewModelScope.launch {
             val location = fetchCurrentLocation()
             if (location == null) {
+                val lat = currentLat
+                val lng = currentLng
+                if (lat != null && lng != null) {
+                    recenterCamera(lat, lng)
+                    statusMessageKey = null
+                    return@launch
+                }
                 statusMessageKey = StatusMessage.LocationFailed
                 return@launch
             }
-            currentLat = location.latitude
-            currentLng = location.longitude
-            currentAccuracy = if (location.hasAccuracy()) location.accuracy else null
-            ensureLiveLayerVisible()
-            ingest.onLocation(
-                latitude = location.latitude,
-                longitude = location.longitude,
-                accuracyMeters = currentAccuracy,
-                timeMs = System.currentTimeMillis(),
-                manual = true,
-            )
-            recenterCamera(location.latitude, location.longitude)
-            statusMessageKey = StatusMessage.LivePointAdded
-            refreshCells()
-            refreshStats()
+            val raw = rawFixFrom(location)
+            preferences.saveLastRawFix(raw)
+            VisitedPlacesLiveFixBus.publish(raw)
+            showRawFix(raw)
+            recenterCamera(currentLat ?: raw.latitude, currentLng ?: raw.longitude)
+            statusMessageKey = null
         }
+    }
+
+    fun releaseCorrection() {
+        preferences.clearGpsCorrection()
+        correctionActive = false
+        preferences.lastRawFix()?.let { showRawFix(it) }
+    }
+
+    private suspend fun markHereAt(
+        latitude: Double,
+        longitude: Double,
+    ) {
+        val gps =
+            preferences.lastRawFix()
+                ?: fetchCurrentLocation()?.let { location ->
+                    rawFixFrom(location).also { raw ->
+                        preferences.saveLastRawFix(raw)
+                        VisitedPlacesLiveFixBus.publish(raw)
+                    }
+                }
+        ensureLiveLayerVisible()
+        ingest.onLocation(
+            latitude = latitude,
+            longitude = longitude,
+            accuracyMeters = 5f,
+            timeMs = System.currentTimeMillis(),
+            manual = true,
+            here = true,
+        )
+        preferences.startGpsCorrection(
+            trueLatitude = latitude,
+            trueLongitude = longitude,
+            gpsLatitude = gps?.latitude,
+            gpsLongitude = gps?.longitude,
+        )
+        correctionActive = true
+        currentLat = latitude
+        currentLng = longitude
+        recenterCamera(latitude, longitude)
+        statusMessageKey = StatusMessage.LivePointAdded
+        refreshCells()
+        refreshStats()
+    }
+
+    private fun showRawFix(fix: RawLiveFix) {
+        val displayed = preferences.displayedLocation(fix.latitude, fix.longitude)
+        currentLat = displayed.first
+        currentLng = displayed.second
+        currentAccuracy = fix.accuracyMeters
+        currentHeading = fix.bearingDegrees
+        correctionActive = preferences.gpsCorrectionActive
+    }
+
+    private fun rawFixFrom(location: Location): RawLiveFix {
+        val previous = preferences.lastRawFix()
+        val heading =
+            LiveHeading.fromLocation(location)
+                ?: previous?.let { last ->
+                    LiveHeading.fromMovement(
+                        last.latitude,
+                        last.longitude,
+                        location.latitude,
+                        location.longitude,
+                    )
+                }
+        return RawLiveFix(
+            latitude = location.latitude,
+            longitude = location.longitude,
+            accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
+            bearingDegrees = heading,
+            timeMs = System.currentTimeMillis(),
+        )
     }
 
     private fun ensureLiveLayerVisible() {

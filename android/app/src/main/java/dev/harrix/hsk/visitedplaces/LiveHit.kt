@@ -6,6 +6,7 @@ data class LiveHit(
     val cellId: String,
     val timeMs: Long,
     val manual: Boolean,
+    val here: Boolean = false,
 )
 
 /** One calendar day that has at least one Live hit. */

@@ -80,6 +80,25 @@ class LiveVisitHistoryTest {
     }
 
     @Test
+    fun gpsCorrectionShiftsAutomaticFixesFromTheMarkedPoint() {
+        val prefs = VisitedPlacesPreferences(app)
+        val ingest = LiveVisitIngest(database, prefs)
+        val markedLat = a.first + 0.001
+        val markedLng = a.second + 0.001
+        ingest.onLocation(markedLat, markedLng, 5f, day.startMs, manual = true, here = true)
+        prefs.startGpsCorrection(markedLat, markedLng, a.first, a.second)
+        val nextLat = a.first + 0.0003
+        val nextLng = a.second + 0.0003
+        assertTrue(ingest.onLocation(nextLat, nextLng, 10f, day.startMs + 20_000L))
+        val hits = database.listLiveHits(Geohash.encode(markedLat, markedLng))
+        assertEquals(true, hits.single().here)
+        val shifted = prefs.corrected(nextLat, nextLng)
+        val recorded = cells(day).last()
+        assertEquals(shifted.first, recorded.lat, 1e-5)
+        assertEquals(shifted.second, recorded.lng, 1e-5)
+    }
+
+    @Test
     fun standingJitterIsNotAcceptedOrPersistedAsReject() {
         val prefs = VisitedPlacesPreferences(app)
         val ingest = LiveVisitIngest(database, prefs)

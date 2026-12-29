@@ -164,6 +164,146 @@ class VisitedPlacesPreferences(
             .apply()
     }
 
+    fun lastRawFix(): RawLiveFix? {
+        val lat = getDouble(KEY_RAW_LAT) ?: return null
+        val lng = getDouble(KEY_RAW_LNG) ?: return null
+        val bearing =
+            if (prefs.contains(KEY_RAW_BEARING)) {
+                prefs.getFloat(KEY_RAW_BEARING, 0f)
+            } else {
+                null
+            }
+        val accuracy =
+            if (prefs.contains(KEY_RAW_ACCURACY)) {
+                prefs.getFloat(KEY_RAW_ACCURACY, 0f)
+            } else {
+                null
+            }
+        return RawLiveFix(
+            latitude = lat,
+            longitude = lng,
+            accuracyMeters = accuracy,
+            bearingDegrees = bearing,
+            timeMs = prefs.getLong(KEY_RAW_TIME, 0L),
+        )
+    }
+
+    fun saveLastRawFix(fix: RawLiveFix) {
+        val editor = prefs.edit()
+        putDouble(editor, KEY_RAW_LAT, fix.latitude)
+        putDouble(editor, KEY_RAW_LNG, fix.longitude)
+        editor.putLong(KEY_RAW_TIME, fix.timeMs)
+        if (fix.accuracyMeters == null) {
+            editor.remove(KEY_RAW_ACCURACY)
+        } else {
+            editor.putFloat(KEY_RAW_ACCURACY, fix.accuracyMeters)
+        }
+        if (fix.bearingDegrees == null) {
+            editor.remove(KEY_RAW_BEARING)
+        } else {
+            editor.putFloat(KEY_RAW_BEARING, fix.bearingDegrees)
+        }
+        editor.apply()
+        completePendingCorrection(fix.latitude, fix.longitude)
+    }
+
+    val gpsCorrectionActive: Boolean
+        get() = prefs.contains(KEY_CORR_TRUE_LAT) && prefs.contains(KEY_CORR_TRUE_LNG)
+
+    fun gpsCorrection(): GpsCorrection.Anchor? {
+        if (!gpsCorrectionActive) {
+            return null
+        }
+        val gpsLat = getDouble(KEY_CORR_GPS_LAT) ?: return null
+        val gpsLng = getDouble(KEY_CORR_GPS_LNG) ?: return null
+        val trueLat = getDouble(KEY_CORR_TRUE_LAT) ?: return null
+        val trueLng = getDouble(KEY_CORR_TRUE_LNG) ?: return null
+        return GpsCorrection.Anchor(
+            gpsLatitude = gpsLat,
+            gpsLongitude = gpsLng,
+            trueLatitude = trueLat,
+            trueLongitude = trueLng,
+        )
+    }
+
+    fun startGpsCorrection(
+        trueLatitude: Double,
+        trueLongitude: Double,
+        gpsLatitude: Double?,
+        gpsLongitude: Double?,
+    ) {
+        val editor = prefs.edit()
+        putDouble(editor, KEY_CORR_TRUE_LAT, trueLatitude)
+        putDouble(editor, KEY_CORR_TRUE_LNG, trueLongitude)
+        if (gpsLatitude != null && gpsLongitude != null) {
+            putDouble(editor, KEY_CORR_GPS_LAT, gpsLatitude)
+            putDouble(editor, KEY_CORR_GPS_LNG, gpsLongitude)
+        } else {
+            editor.remove(KEY_CORR_GPS_LAT)
+            editor.remove(KEY_CORR_GPS_LNG)
+        }
+        editor.apply()
+    }
+
+    fun clearGpsCorrection() {
+        prefs
+            .edit()
+            .remove(KEY_CORR_TRUE_LAT)
+            .remove(KEY_CORR_TRUE_LNG)
+            .remove(KEY_CORR_GPS_LAT)
+            .remove(KEY_CORR_GPS_LNG)
+            .apply()
+    }
+
+    fun pendingCorrectionTarget(): Pair<Double, Double>? {
+        if (!gpsCorrectionActive || gpsCorrection() != null) {
+            return null
+        }
+        val trueLat = getDouble(KEY_CORR_TRUE_LAT) ?: return null
+        val trueLng = getDouble(KEY_CORR_TRUE_LNG) ?: return null
+        return trueLat to trueLng
+    }
+
+    fun corrected(
+        latitude: Double,
+        longitude: Double,
+    ): Pair<Double, Double> = GpsCorrection.apply(gpsCorrection(), latitude, longitude)
+
+    fun displayedLocation(
+        latitude: Double,
+        longitude: Double,
+    ): Pair<Double, Double> {
+        pendingCorrectionTarget()?.let { return it }
+        return corrected(latitude, longitude)
+    }
+
+    private fun completePendingCorrection(
+        gpsLatitude: Double,
+        gpsLongitude: Double,
+    ) {
+        if (!gpsCorrectionActive || gpsCorrection() != null) {
+            return
+        }
+        val editor = prefs.edit()
+        putDouble(editor, KEY_CORR_GPS_LAT, gpsLatitude)
+        putDouble(editor, KEY_CORR_GPS_LNG, gpsLongitude)
+        editor.apply()
+    }
+
+    private fun getDouble(key: String): Double? = if (prefs.contains(key)) {
+        Double.fromBits(prefs.getLong(key, 0L))
+    } else {
+        null
+    }
+
+    private fun putDouble(
+        editor: android.content.SharedPreferences.Editor,
+        key: String,
+        value: Double,
+    ) {
+        editor.putLong(key, value.toBits())
+    }
+
     companion object {
         private const val PREFS_NAME = "visited_places"
         private const val KEY_TRACKING_ENABLED = "tracking_enabled"
@@ -177,5 +317,14 @@ class VisitedPlacesPreferences(
         private const val KEY_LAST_PHOTO_SCAN = "last_photo_scan"
         private const val KEY_LAST_REJECT_REASON = "last_reject_reason"
         private const val KEY_LAST_REJECT_TIME = "last_reject_time"
+        private const val KEY_RAW_LAT = "raw_lat"
+        private const val KEY_RAW_LNG = "raw_lng"
+        private const val KEY_RAW_TIME = "raw_time"
+        private const val KEY_RAW_ACCURACY = "raw_accuracy"
+        private const val KEY_RAW_BEARING = "raw_bearing"
+        private const val KEY_CORR_GPS_LAT = "corr_gps_lat"
+        private const val KEY_CORR_GPS_LNG = "corr_gps_lng"
+        private const val KEY_CORR_TRUE_LAT = "corr_true_lat"
+        private const val KEY_CORR_TRUE_LNG = "corr_true_lng"
     }
 }

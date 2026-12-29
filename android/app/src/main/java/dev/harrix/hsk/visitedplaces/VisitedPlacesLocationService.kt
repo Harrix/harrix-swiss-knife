@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.database.sqlite.SQLiteException
+import android.location.Location
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -73,7 +74,9 @@ class VisitedPlacesLocationService : Service() {
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
     private val databaseDelegate = lazy { VisitedPlacesDatabase(this) }
     private val database by databaseDelegate
-    private val ingest by lazy { LiveVisitIngest(database, VisitedPlacesPreferences(this)) }
+    private val preferences by lazy { VisitedPlacesPreferences(this) }
+    private val ingest by lazy { LiveVisitIngest(database, preferences) }
+    private var previousRawFix: RawLiveFix? = null
     private var callback: LocationCallback? = null
     private lateinit var monitor: TrackingFixMonitor
     private var notificationDay: Long? = null
@@ -112,6 +115,7 @@ class VisitedPlacesLocationService : Service() {
                     val accuracy = if (location.hasAccuracy()) location.accuracy else null
                     val sampleTime = if (fixTime in 1L..now) wallTime - (now - fixTime) else wallTime
                     if (monitor.noteFix(fixTime, now)) {
+                        publishRawFix(location, accuracy, sampleTime)
                         ingest.onLocation(location.latitude, location.longitude, accuracy, sampleTime)
                     } else {
                         // Keep the diagnostic, without turning a cached fix into a current visit.
@@ -225,6 +229,34 @@ class VisitedPlacesLocationService : Service() {
             }
         }
         handler.post(heartbeat)
+    }
+
+    private fun publishRawFix(
+        location: Location,
+        accuracy: Float?,
+        timeMs: Long,
+    ) {
+        val heading =
+            LiveHeading.fromLocation(location)
+                ?: previousRawFix?.let { previous ->
+                    LiveHeading.fromMovement(
+                        previous.latitude,
+                        previous.longitude,
+                        location.latitude,
+                        location.longitude,
+                    )
+                }
+        val fix =
+            RawLiveFix(
+                latitude = location.latitude,
+                longitude = location.longitude,
+                accuracyMeters = accuracy,
+                bearingDegrees = heading,
+                timeMs = timeMs,
+            )
+        previousRawFix = fix
+        preferences.saveLastRawFix(fix)
+        VisitedPlacesLiveFixBus.publish(fix)
     }
 
     private fun removeListener(listener: LocationCallback) {

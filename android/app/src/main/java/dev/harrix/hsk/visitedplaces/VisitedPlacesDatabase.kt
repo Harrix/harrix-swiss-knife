@@ -103,6 +103,10 @@ class VisitedPlacesDatabase(
             db.execSQL("ALTER TABLE live_hit ADD COLUMN lat REAL")
             db.execSQL("ALTER TABLE live_hit ADD COLUMN lng REAL")
         }
+        // v13: mark Pick-on-map anchors labeled as "I'm here".
+        if (oldVersion < 13) {
+            VisitedPlacesLiveHits.ensureHereColumn(db)
+        }
     }
 
     fun <T> withTransaction(block: () -> T): T {
@@ -370,9 +374,10 @@ class VisitedPlacesDatabase(
         timeMs: Long,
         dwellMs: Long = 0L,
         manual: Boolean = false,
+        here: Boolean = false,
     ): String = withTransaction {
         val cellId = upsertVisit(VisitSource.Live, latitude, longitude, timeMs, dwellMs, manual = manual)
-        VisitedPlacesLiveHits.insert(writableDatabase, cellId, timeMs, manual, latitude, longitude)
+        VisitedPlacesLiveHits.insert(writableDatabase, cellId, timeMs, manual, latitude, longitude, here)
         cellId
     }
 
@@ -595,7 +600,7 @@ class VisitedPlacesDatabase(
 
     companion object {
         private const val DB_NAME = "visited_places.db"
-        private const val DB_VERSION = 12
+        private const val DB_VERSION = 13
     }
 }
 

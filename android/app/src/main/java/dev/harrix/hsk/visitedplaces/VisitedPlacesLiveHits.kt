@@ -14,7 +14,8 @@ internal object VisitedPlacesLiveHits {
               time_ms INTEGER NOT NULL,
               manual INTEGER NOT NULL DEFAULT 0,
               lat REAL,
-              lng REAL
+              lng REAL,
+              here INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
@@ -24,6 +25,19 @@ internal object VisitedPlacesLiveHits {
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_live_hit_time ON live_hit(time_ms DESC)",
         )
+        ensureHereColumn(db)
+    }
+
+    fun ensureHereColumn(db: SQLiteDatabase) {
+        db.rawQuery("PRAGMA table_info(live_hit)", null).use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIndex) == "here") {
+                    return
+                }
+            }
+        }
+        db.execSQL("ALTER TABLE live_hit ADD COLUMN here INTEGER NOT NULL DEFAULT 0")
     }
 
     fun backfillFromCells(db: SQLiteDatabase) {
@@ -52,6 +66,7 @@ internal object VisitedPlacesLiveHits {
         manual: Boolean,
         latitude: Double,
         longitude: Double,
+        here: Boolean = false,
     ) {
         val values =
             ContentValues().apply {
@@ -60,6 +75,7 @@ internal object VisitedPlacesLiveHits {
                 put("manual", if (manual) 1 else 0)
                 put("lat", latitude)
                 put("lng", longitude)
+                put("here", if (here) 1 else 0)
             }
         db.insertOrThrow("live_hit", null, values)
     }
@@ -71,7 +87,7 @@ internal object VisitedPlacesLiveHits {
         db
             .query(
                 "live_hit",
-                arrayOf("id", "cell_id", "time_ms", "manual"),
+                arrayOf("id", "cell_id", "time_ms", "manual", "here"),
                 "cell_id = ?",
                 arrayOf(cellId),
                 null,
@@ -86,6 +102,7 @@ internal object VisitedPlacesLiveHits {
                             cellId = cursor.getString(cursor.getColumnIndexOrThrow("cell_id")),
                             timeMs = cursor.getLong(cursor.getColumnIndexOrThrow("time_ms")),
                             manual = cursor.getInt(cursor.getColumnIndexOrThrow("manual")) != 0,
+                            here = cursor.getInt(cursor.getColumnIndexOrThrow("here")) != 0,
                         )
                 }
                 return out
@@ -221,7 +238,7 @@ internal object VisitedPlacesLiveHits {
         db
             .query(
                 "live_hit",
-                arrayOf("id", "cell_id", "time_ms", "manual"),
+                arrayOf("id", "cell_id", "time_ms", "manual", "here"),
                 "cell_id = ? AND time_ms >= ? AND time_ms < ?",
                 arrayOf(cellId, startMs.toString(), endExclusiveMs.toString()),
                 null,
@@ -236,6 +253,7 @@ internal object VisitedPlacesLiveHits {
                             cellId = cursor.getString(cursor.getColumnIndexOrThrow("cell_id")),
                             timeMs = cursor.getLong(cursor.getColumnIndexOrThrow("time_ms")),
                             manual = cursor.getInt(cursor.getColumnIndexOrThrow("manual")) != 0,
+                            here = cursor.getInt(cursor.getColumnIndexOrThrow("here")) != 0,
                         )
                 }
                 return out

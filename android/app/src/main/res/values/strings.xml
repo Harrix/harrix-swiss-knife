@@ -175,12 +175,14 @@
     <string name="visited_places_im_here">I\'m here</string>
     <string name="visited_places_pick_on_map">Pick on map</string>
     <string name="visited_places_pick_on_map_active">Tap map…</string>
-    <string name="visited_places_pick_hint">Tap the map to add a Live point. Tap the button again to cancel.</string>
+    <string name="visited_places_pick_hint">Tap the map where you are. Tracking will follow from this point until you release correction.</string>
     <string name="visited_places_status_getting_location">Getting current location…</string>
     <string name="visited_places_status_location_failed">Could not get location. Check GPS permission.</string>
     <string name="visited_places_status_live_added">Live point added</string>
+    <string name="visited_places_correction_active">Coordinate correction is on</string>
+    <string name="visited_places_correction_release">Release</string>
     <string name="visited_places_confirm_title">You seem to be here</string>
-    <string name="visited_places_confirm_message">Confirm this location for your visit map, or pick the correct place on the map.</string>
+    <string name="visited_places_confirm_message">If this is wrong, pick your real place on the map. Tracking will follow from that point until you release correction.</string>
     <string name="visited_places_confirm_ok">Looks right</string>
     <string name="visited_places_confirm_dismiss">Not now</string>
     <string name="visited_places_imports">Imports</string>
@@ -230,6 +232,7 @@
     <string name="visited_places_live_hits_title">Visits here (%1$d)</string>
     <string name="visited_places_live_hits_hint">Newest first. These are recorded Live samples at this map point.</string>
     <string name="visited_places_live_hit_manual">Added manually</string>
+    <string name="visited_places_live_hit_here">I\'m here</string>
     <string name="visited_places_delete_point">Delete point</string>
     <string name="visited_places_delete_title">Delete this point?</string>
     <string name="visited_places_delete_photo_message">Remove this Photos point from the map. A later photo scan will not add it again.</string>

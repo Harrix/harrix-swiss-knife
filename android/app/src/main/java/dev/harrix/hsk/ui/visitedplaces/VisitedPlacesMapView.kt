@@ -1,6 +1,10 @@
 ﻿package dev.harrix.hsk.ui.visitedplaces
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -24,12 +28,23 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconOpacity
+import org.maplibre.android.style.layers.PropertyFactory.iconRotate
+import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
+import org.maplibre.android.style.layers.PropertyFactory.iconSize
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -44,6 +59,9 @@ fun VisitedPlacesMapView(
     cameraMoveToken: Int,
     pickMode: Boolean,
     showLiveTrail: Boolean,
+    currentLat: Double?,
+    currentLng: Double?,
+    currentHeading: Float?,
     onMapClick: (lat: Double, lng: Double) -> Unit,
     onCellClick: (cellId: String, source: VisitSource) -> Unit,
     modifier: Modifier = Modifier,
@@ -73,8 +91,10 @@ fun VisitedPlacesMapView(
                     ensureSourceAndLayer(style, source)
                 }
                 ensureLivePathLayer(style)
+                ensureCurrentLocationLayers(style)
                 styleReady = true
                 applyAllCells(style, cells, showLiveTrail)
+                applyCurrentLocation(style, currentLat, currentLng, currentHeading)
             }
             map.addOnMapClickListener { latLng ->
                 if (pickModeState.value) {
@@ -127,6 +147,15 @@ fun VisitedPlacesMapView(
         }
         mapView.getMapAsync { map ->
             map.style?.let { applyAllCells(it, cells, showLiveTrail) }
+        }
+    }
+
+    LaunchedEffect(currentLat, currentLng, currentHeading, styleReady) {
+        if (!styleReady) {
+            return@LaunchedEffect
+        }
+        mapView.getMapAsync { map ->
+            map.style?.let { applyCurrentLocation(it, currentLat, currentLng, currentHeading) }
         }
     }
 
@@ -220,6 +249,88 @@ private fun ensureLivePathLayer(style: Style) {
     }
 }
 
+private fun ensureCurrentLocationLayers(style: Style) {
+    if (style.getImage(HERE_HEADING_IMAGE_ID) == null) {
+        style.addImage(HERE_HEADING_IMAGE_ID, headingArrowBitmap())
+    }
+    if (style.getSource(HERE_SOURCE_ID) == null) {
+        style.addSource(GeoJsonSource(HERE_SOURCE_ID, FeatureCollection.fromFeatures(emptyArray())))
+    }
+    if (style.getLayer(HERE_CIRCLE_LAYER_ID) == null) {
+        style.addLayer(
+            CircleLayer(HERE_CIRCLE_LAYER_ID, HERE_SOURCE_ID).withProperties(
+                circleRadius(7.0f),
+                circleColor(Color.parseColor("#3A78BC")),
+                circleOpacity(1.0f),
+                circleStrokeWidth(2.0f),
+                circleStrokeColor(Color.WHITE),
+            ),
+        )
+    }
+    if (style.getLayer(HERE_HEADING_LAYER_ID) == null) {
+        style.addLayer(
+            SymbolLayer(HERE_HEADING_LAYER_ID, HERE_SOURCE_ID).withProperties(
+                iconImage(HERE_HEADING_IMAGE_ID),
+                iconSize(0.7f),
+                iconAllowOverlap(true),
+                iconIgnorePlacement(true),
+                iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                iconRotate(0f),
+                iconOpacity(0f),
+            ),
+        )
+    }
+}
+
+private fun applyCurrentLocation(
+    style: Style,
+    latitude: Double?,
+    longitude: Double?,
+    heading: Float?,
+) {
+    val source = style.getSourceAs<GeoJsonSource>(HERE_SOURCE_ID) ?: return
+    if (latitude == null || longitude == null) {
+        source.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+        return
+    }
+    source.setGeoJson(Feature.fromGeometry(Point.fromLngLat(longitude, latitude)))
+    val headingLayer = style.getLayer(HERE_HEADING_LAYER_ID) as? SymbolLayer ?: return
+    if (heading == null) {
+        headingLayer.setProperties(iconOpacity(0f), iconRotate(0f))
+    } else {
+        headingLayer.setProperties(iconOpacity(1f), iconRotate(heading))
+    }
+}
+
+private fun headingArrowBitmap(): Bitmap {
+    val size = 64
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val fill =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#3A78BC")
+            style = Paint.Style.FILL
+        }
+    val stroke =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            strokeJoin = Paint.Join.ROUND
+        }
+    val path =
+        Path().apply {
+            moveTo(32f, 6f)
+            lineTo(54f, 52f)
+            lineTo(32f, 40f)
+            lineTo(10f, 52f)
+            close()
+        }
+    canvas.drawPath(path, fill)
+    canvas.drawPath(path, stroke)
+    return bitmap
+}
+
 private fun applyAllCells(
     style: Style,
     cells: List<VisitedCell>,
@@ -291,6 +402,10 @@ private fun layerId(source: VisitSource): String = "visited-${source.storageKey}
 private const val LIVE_PATH_SOURCE_ID = "visited-live-path"
 private const val LIVE_PATH_LAYER_ID = "visited-live-path-line"
 private const val LIVE_PATH_GAP_MS = 10 * 60_000L
+private const val HERE_SOURCE_ID = "visited-here"
+private const val HERE_CIRCLE_LAYER_ID = "visited-here-circle"
+private const val HERE_HEADING_LAYER_ID = "visited-here-heading"
+private const val HERE_HEADING_IMAGE_ID = "visited-here-arrow"
 
 private fun colorFor(source: VisitSource): Int = when (source) {
     VisitSource.Live -> Color.parseColor("#3A78BC")

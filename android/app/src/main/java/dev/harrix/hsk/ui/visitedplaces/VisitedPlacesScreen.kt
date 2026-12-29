@@ -212,6 +212,9 @@ fun VisitedPlacesScreen(
                 controller = trackingController,
                 onTrackingChange = viewModel::updateTrackingEnabled,
             )
+            if (viewModel.correctionActive) {
+                CorrectionBanner(onRelease = viewModel::releaseCorrection)
+            }
 
             Box(
                 modifier =
@@ -226,6 +229,9 @@ fun VisitedPlacesScreen(
                     cameraMoveToken = viewModel.cameraMoveToken,
                     pickMode = viewModel.pickMode,
                     showLiveTrail = viewModel.showLiveTrail,
+                    currentLat = viewModel.currentLat,
+                    currentLng = viewModel.currentLng,
+                    currentHeading = viewModel.currentHeading,
                     onMapClick = viewModel::onMapClick,
                     onCellClick = viewModel::onCellClick,
                     modifier = Modifier.fillMaxSize(),
@@ -912,6 +918,26 @@ private fun DeleteCellSheetContent(
 }
 
 @Composable
+private fun CorrectionBanner(onRelease: () -> Unit) {
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.visited_places_correction_active),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRelease) {
+            Text(stringResource(R.string.visited_places_correction_release))
+        }
+    }
+}
+
+@Composable
 private fun CompactChromeRow(
     periodLabel: String,
     periodSelected: Boolean,
@@ -1157,9 +1183,16 @@ private fun LiveHitsSheetContent(
                             text = dateTimeFormat.format(Date(hit.timeMs)),
                             style = MaterialTheme.typography.bodyLarge,
                         )
-                        if (hit.manual) {
+                        if (hit.here || hit.manual) {
                             Text(
-                                text = stringResource(R.string.visited_places_live_hit_manual),
+                                text =
+                                stringResource(
+                                    if (hit.here) {
+                                        R.string.visited_places_live_hit_here
+                                    } else {
+                                        R.string.visited_places_live_hit_manual
+                                    },
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
