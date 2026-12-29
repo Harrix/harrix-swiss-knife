@@ -45,9 +45,13 @@ BEAT_SABER_PACK_ORDER: tuple[str, ...] = (
     "Coldplay",
     "The Prodigy",
     "Hip Hop Mixtape 2",
+    "Rock Mixtape 2",
 )
 
-# Legacy catch-all packs are never shown as albums once songs are remapped.
+# Fallback album for official songs that still have no pack.
+UNASSIGNED_SONGS_PACK = "Unassigned songs"
+
+# Legacy catch-all packs stay hidden after leftover songs move to Unassigned songs.
 _HIDDEN_PACKS = frozenset({"Official (from saves)", "Unassigned", ""})
 
 _PACK_INDEX = {name: index for index, name in enumerate(BEAT_SABER_PACK_ORDER)}
@@ -60,7 +64,10 @@ def is_hidden_pack(pack: str) -> bool:
 
 def pack_sort_key(pack: str) -> tuple[int, str]:
     """Return a sort key matching Beat Saber's music-pack ribbon order."""
-    index = _PACK_INDEX.get(pack)
+    name = pack.strip()
+    if name == UNASSIGNED_SONGS_PACK:
+        return (len(BEAT_SABER_PACK_ORDER) + 1, "")
+    index = _PACK_INDEX.get(name)
     if index is None:
-        return (len(BEAT_SABER_PACK_ORDER), pack.casefold())
+        return (len(BEAT_SABER_PACK_ORDER), name.casefold())
     return (index, "")

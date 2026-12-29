@@ -51,6 +51,7 @@ packages = ["src/harrix_swiss_knife"]
 "src/harrix_swiss_knife/**/*.ui" = "harrix_swiss_knife"
 "src/harrix_swiss_knife/**/*.sql" = "harrix_swiss_knife"
 "src/harrix_swiss_knife/**/*.json" = "harrix_swiss_knife"
+"src/harrix_swiss_knife/**/*.jpg" = "harrix_swiss_knife"
 "src/harrix_swiss_knife/**/*.qrc" = "harrix_swiss_knife"
 "src/harrix_swiss_knife/assets/*" = "harrix_swiss_knife/assets"
 "src/harrix_swiss_knife/assets/dictionaries/*" = "harrix_swiss_knife/assets/dictionaries"

@@ -47,9 +47,12 @@ Return a sort key matching Beat Saber's music-pack ribbon order.
 
 ```python
 def pack_sort_key(pack: str) -> tuple[int, str]:
-    index = _PACK_INDEX.get(pack)
+    name = pack.strip()
+    if name == UNASSIGNED_SONGS_PACK:
+        return (len(BEAT_SABER_PACK_ORDER) + 1, "")
+    index = _PACK_INDEX.get(name)
     if index is None:
-        return (len(BEAT_SABER_PACK_ORDER), pack.casefold())
+        return (len(BEAT_SABER_PACK_ORDER), name.casefold())
     return (index, "")
 ```
 

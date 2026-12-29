@@ -257,12 +257,13 @@ Upsert official songs and Standard Easy — Expert+ modes.
 
 ```python
 def seed_official_catalog(db_path: Path | str) -> IngestResult:
-    _official_catalog_map.cache_clear()
+    _official_catalog_songs.cache_clear()
     songs = load_official_songs()
     if not songs:
         return IngestResult(ok=False, message="Official catalog is empty.")
     path = Path(db_path)
     with sqlite3.connect(path) as conn:
+        merged = _reconcile_official_songs(conn, songs)
         songs_upserted = _upsert_songs(conn, songs)
         modes = 0
         for song in songs:
@@ -271,7 +272,7 @@ def seed_official_catalog(db_path: Path | str) -> IngestResult:
     return IngestResult(
         ok=True,
         songs_upserted=songs_upserted,
-        message=f"Catalog: {songs_upserted} songs, {modes} Standard modes ensured.",
+        message=f"Catalog: {songs_upserted} songs, {modes} Standard modes ensured, {merged} duplicates merged.",
         lines=[f"Upserted {songs_upserted} official songs."],
     )
 ```

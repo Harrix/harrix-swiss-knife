@@ -41,7 +41,7 @@
   },
   {
     "level_id": "ThereforeIAm",
-    "title": "Therefore I Am",
+    "title": "Therefore I am",
     "pack": "Billie Eilish"
   },
   {
@@ -50,7 +50,7 @@
     "pack": "Billie Eilish"
   },
   {
-    "level_id": "OneMoreTime",
+    "level_id": "BabyOneMoreTime",
     "title": "...Baby One More Time",
     "pack": "Britney Spears"
   },
@@ -91,7 +91,7 @@
   },
   {
     "level_id": "TillTheWorldEnds",
-    "title": "Till The World Ends",
+    "title": "Till the World Ends",
     "pack": "Britney Spears"
   },
   {
@@ -112,11 +112,6 @@
   {
     "level_id": "BoyWithLuv",
     "title": "Boy With Luv",
-    "pack": "BTS"
-  },
-  {
-    "level_id": "Fire",
-    "title": "Burning Up (Fire)",
     "pack": "BTS"
   },
   {
@@ -142,6 +137,11 @@
   {
     "level_id": "FakeLove",
     "title": "Fake Love",
+    "pack": "BTS"
+  },
+  {
+    "level_id": "BurningUp",
+    "title": "Fire",
     "pack": "BTS"
   },
   {
@@ -176,7 +176,7 @@
   },
   {
     "level_id": "ExitThisEarthsAtomosphere",
-    "title": "Exit This Earths Atomosphere",
+    "title": "Exit the Earths Atmosphere",
     "pack": "Camellia"
   },
   {
@@ -186,7 +186,7 @@
   },
   {
     "level_id": "LightItUp",
-    "title": "Light It Up",
+    "title": "Light it Up",
     "pack": "Camellia"
   },
   {
@@ -201,7 +201,7 @@
   },
   {
     "level_id": "AdventureOfALifetime",
-    "title": "Adventure Of A Lifetime",
+    "title": "Adventure of a Lifetime",
     "pack": "Coldplay"
   },
   {
@@ -256,17 +256,17 @@
   },
   {
     "level_id": "AroundTheWorld",
-    "title": "Around The World",
+    "title": "Around the World",
     "pack": "Daft Punk"
   },
   {
-    "level_id": "AroundTheWorldHBFSLive",
+    "level_id": "AroundTheWorldHarderBetterFasterStronger",
     "title": "Around the World/H.B.F.S (Live)",
     "pack": "Daft Punk"
   },
   {
     "level_id": "DaFunkDaftendirekt",
-    "title": "Da Funk Daftendirekt",
+    "title": "Da Funk/Daftendirekt (Live)",
     "pack": "Daft Punk"
   },
   {
@@ -275,7 +275,7 @@
     "pack": "Daft Punk"
   },
   {
-    "level_id": "Stronger",
+    "level_id": "HarderBetterFasterStronger",
     "title": "Harder Better Faster Stronger",
     "pack": "Daft Punk"
   },
@@ -285,7 +285,12 @@
     "pack": "Daft Punk"
   },
   {
-    "level_id": "PrimeTimeLive",
+    "level_id": "OneMoreTime",
+    "title": "One More Time",
+    "pack": "Daft Punk"
+  },
+  {
+    "level_id": "PrimeTimeOfYourLifeBrainwasherRollinAliveLive2007",
     "title": "Prime Time (Live)",
     "pack": "Daft Punk"
   },
@@ -300,6 +305,11 @@
     "pack": "Daft Punk"
   },
   {
+    "level_id": "Alone",
+    "title": "Alone",
+    "pack": "Electronic Mixtape"
+  },
+  {
     "level_id": "Animals",
     "title": "Animals",
     "pack": "Electronic Mixtape"
@@ -310,7 +320,7 @@
     "pack": "Electronic Mixtape"
   },
   {
-    "level_id": "GhostNStuff",
+    "level_id": "GhostsNStuff",
     "title": "Ghost 'n' Stuff",
     "pack": "Electronic Mixtape"
   },
@@ -346,7 +356,7 @@
   },
   {
     "level_id": "100BillsRemix",
-    "title": "100 Bills Remix",
+    "title": "$100 Bills (Camellia's \"215$-Step\" Remix)",
     "pack": "Extras"
   },
   {
@@ -376,22 +386,22 @@
   },
   {
     "level_id": "FitBeat",
-    "title": "Fit Beat",
+    "title": "FitBeat",
     "pack": "Extras"
   },
   {
-    "level_id": "GoneForGoodRelease30July2026",
+    "level_id": "GoneForGood",
     "title": "Gone For Good",
     "pack": "Extras"
   },
   {
     "level_id": "KILLSHOT",
-    "title": "Killshot",
+    "title": "KILLSHOT",
     "pack": "Extras"
   },
   {
     "level_id": "OneHope",
-    "title": "One Hope",
+    "title": "One Hope ft. David Binney",
     "pack": "Extras"
   },
   {
@@ -401,7 +411,7 @@
   },
   {
     "level_id": "PopStars",
-    "title": "Pop Stars",
+    "title": "POP/STARS - K/DA",
     "pack": "Extras"
   },
   {
@@ -431,11 +441,11 @@
   },
   {
     "level_id": "Irresistible",
-    "title": "Irresistible",
+    "title": "Irresistable",
     "pack": "Fall Out Boy"
   },
   {
-    "level_id": "LightEmUp",
+    "level_id": "MySongsKnow",
     "title": "Light Em Up",
     "pack": "Fall Out Boy"
   },
@@ -446,7 +456,7 @@
   },
   {
     "level_id": "ThnksFrThMmrs",
-    "title": "Thnks Fr Th Mmrs",
+    "title": "Thnks fr th Mmrs",
     "pack": "Fall Out Boy"
   },
   {
@@ -481,7 +491,7 @@
   },
   {
     "level_id": "AllEyezOnMe",
-    "title": "All Eyez On Me",
+    "title": "All eyez on me",
     "pack": "Hip Hop Mixtape"
   },
   {
@@ -490,13 +500,13 @@
     "pack": "Hip Hop Mixtape"
   },
   {
-    "level_id": "GinNJuice",
+    "level_id": "GinAndJuice",
     "title": "Gin n Juice",
     "pack": "Hip Hop Mixtape"
   },
   {
     "level_id": "Godzilla",
-    "title": "Godzilla (feat. Juice Wrld)",
+    "title": "Godzilla",
     "pack": "Hip Hop Mixtape"
   },
   {
@@ -531,7 +541,7 @@
   },
   {
     "level_id": "ILikeIt",
-    "title": "I Like It",
+    "title": "I LIKE IT",
     "pack": "Hip Hop Mixtape 2"
   },
   {
@@ -541,7 +551,7 @@
   },
   {
     "level_id": "KissMeMore",
-    "title": "Kiss Me More",
+    "title": "KISS ME MORE",
     "pack": "Hip Hop Mixtape 2"
   },
   {
@@ -551,17 +561,17 @@
   },
   {
     "level_id": "NissanAltima",
-    "title": "Nissan Altima",
+    "title": "NISSAN ALTIMA",
     "pack": "Hip Hop Mixtape 2"
   },
   {
     "level_id": "SurroundSound",
-    "title": "Surround Sound",
+    "title": "SURROUND SOUND",
     "pack": "Hip Hop Mixtape 2"
   },
   {
     "level_id": "TvOff",
-    "title": "tv off",
+    "title": "TV OFF",
     "pack": "Hip Hop Mixtape 2"
   },
   {
@@ -591,7 +601,12 @@
   },
   {
     "level_id": "ItsTime",
-    "title": "Its Time",
+    "title": "It's Time",
+    "pack": "Imagine Dragons"
+  },
+  {
+    "level_id": "Machine",
+    "title": "Machine",
     "pack": "Imagine Dragons"
   },
   {
@@ -622,6 +637,11 @@
   {
     "level_id": "CountingStars",
     "title": "Counting Stars",
+    "pack": "Interscope Mixtape"
+  },
+  {
+    "level_id": "InterscopeMixtapeDNA",
+    "title": "DNA",
     "pack": "Interscope Mixtape"
   },
   {
@@ -665,7 +685,7 @@
     "pack": "Lady Gaga"
   },
   {
-    "level_id": "EdgeOfGlory",
+    "level_id": "TheEdgeOfGlory",
     "title": "Edge Of Glory",
     "pack": "Lady Gaga"
   },
@@ -695,7 +715,7 @@
     "pack": "Lady Gaga"
   },
   {
-    "level_id": "One",
+    "level_id": "Telephone",
     "title": "Telephone",
     "pack": "Lady Gaga"
   },
@@ -791,7 +811,7 @@
   },
   {
     "level_id": "RememberTheName",
-    "title": "Remember The Name",
+    "title": "Remember the Name",
     "pack": "Linkin Park x Mike Shinoda"
   },
   {
@@ -826,7 +846,7 @@
   },
   {
     "level_id": "Tempo",
-    "title": "Tempo (feat. Missy Elliott)",
+    "title": "Tempo",
     "pack": "Lizzo"
   },
   {
@@ -866,7 +886,7 @@
   },
   {
     "level_id": "FadeToBlack",
-    "title": "Fade To Black",
+    "title": "Fade to Black",
     "pack": "Metallica"
   },
   {
@@ -905,13 +925,18 @@
     "pack": "Metallica"
   },
   {
+    "level_id": "One",
+    "title": "One",
+    "pack": "Metallica"
+  },
+  {
     "level_id": "SadButTrue",
     "title": "Sad But True",
     "pack": "Metallica"
   },
   {
     "level_id": "SeekAndDestroy",
-    "title": "Seek And Destroy",
+    "title": "Seek & Destroy",
     "pack": "Metallica"
   },
   {
@@ -936,7 +961,12 @@
   },
   {
     "level_id": "Endgame",
-    "title": "Endgame",
+    "title": "End Game",
+    "pack": "Monstercat Mixtape 2"
+  },
+  {
+    "level_id": "MonstercatMixtape2FinalBoss",
+    "title": "Final Boss",
     "pack": "Monstercat Mixtape 2"
   },
   {
@@ -956,12 +986,12 @@
   },
   {
     "level_id": "Rad",
-    "title": "Rad",
+    "title": "RAD",
     "pack": "Monstercat Mixtape 2"
   },
   {
     "level_id": "RIOT",
-    "title": "Riot",
+    "title": "RIOT",
     "pack": "Monstercat Mixtape 2"
   },
   {
@@ -986,7 +1016,7 @@
   },
   {
     "level_id": "Epic",
-    "title": "Epic",
+    "title": "EPIC",
     "pack": "Monstercat vol. 1"
   },
   {
@@ -1005,6 +1035,11 @@
     "pack": "Monstercat vol. 1"
   },
   {
+    "level_id": "Stronger",
+    "title": "Stronger",
+    "pack": "Monstercat vol. 1"
+  },
+  {
     "level_id": "ThisTime",
     "title": "This Time",
     "pack": "Monstercat vol. 1"
@@ -1015,7 +1050,7 @@
     "pack": "Monstercat vol. 1"
   },
   {
-    "level_id": "Alone",
+    "level_id": "WeWontBeAlone",
     "title": "We Won't Be Alone",
     "pack": "Monstercat vol. 1"
   },
@@ -1051,12 +1086,12 @@
   },
   {
     "level_id": "Escape",
-    "title": "Escape (ft. Summer Haze)",
+    "title": "Escape",
     "pack": "Original Soundtrack 1"
   },
   {
     "level_id": "Legend",
-    "title": "Legend (ft. Backchat)",
+    "title": "Legend",
     "pack": "Original Soundtrack 1"
   },
   {
@@ -1066,7 +1101,7 @@
   },
   {
     "level_id": "TurnMeOn",
-    "title": "Turn Me On",
+    "title": "Turn me on",
     "pack": "Original Soundtrack 1"
   },
   {
@@ -1135,7 +1170,7 @@
     "pack": "Original Soundtrack 4"
   },
   {
-    "level_id": "Ludicrous",
+    "level_id": "LudicrousPlus",
     "title": "Ludicrous+",
     "pack": "Original Soundtrack 4"
   },
@@ -1145,18 +1180,18 @@
     "pack": "Original Soundtrack 4"
   },
   {
-    "level_id": "178",
+    "level_id": "DollarSeventyEight",
     "title": "$1.78",
     "pack": "Original Soundtrack 5"
   },
   {
-    "level_id": "Curtains",
-    "title": "Curtains (All Night Long)",
+    "level_id": "CurtainsAllNightLong",
+    "title": "Curtains",
     "pack": "Original Soundtrack 5"
   },
   {
-    "level_id": "FinalBoss",
-    "title": "Final Boss",
+    "level_id": "FinalBossChan",
+    "title": "Final Boss Chan",
     "pack": "Original Soundtrack 5"
   },
   {
@@ -1165,7 +1200,7 @@
     "pack": "Original Soundtrack 5"
   },
   {
-    "level_id": "Machine",
+    "level_id": "IWannaBeAMachine",
     "title": "I Wanna be a Machine",
     "pack": "Original Soundtrack 5"
   },
@@ -1226,7 +1261,7 @@
   },
   {
     "level_id": "Badly",
-    "title": "Badly (ft. Vivi Zena)",
+    "title": "Badly",
     "pack": "Original Soundtrack 8"
   },
   {
@@ -1251,7 +1286,7 @@
   },
   {
     "level_id": "TheMaster2",
-    "title": "The Master2",
+    "title": "The Master II - Blades Of Chaos",
     "pack": "Original Soundtrack 8"
   },
   {
@@ -1265,13 +1300,18 @@
     "pack": "Original Soundtrack 9"
   },
   {
+    "level_id": "MemoryMarker",
+    "title": "Memory Marker",
+    "pack": "Original Soundtrack 9"
+  },
+  {
     "level_id": "NostalgiaIsACurse",
     "title": "Nostalgia is a Curse",
     "pack": "Original Soundtrack 9"
   },
   {
     "level_id": "OneOfUs",
-    "title": "One Of Us",
+    "title": "One of Us",
     "pack": "Original Soundtrack 9"
   },
   {
@@ -1286,12 +1326,12 @@
   },
   {
     "level_id": "CrazyGenius",
-    "title": "Crazy Genius",
+    "title": "Crazy = Genius",
     "pack": "Panic! At The Disco"
   },
   {
     "level_id": "DancingsNotACrime",
-    "title": "Dancings Not A Crime",
+    "title": "Dancing's Not a Crime",
     "pack": "Panic! At The Disco"
   },
   {
@@ -1301,7 +1341,7 @@
   },
   {
     "level_id": "HeyLookMaIMadeIt",
-    "title": "Hey Look Ma I Made It",
+    "title": "Hey Look Ma, I Made It",
     "pack": "Panic! At The Disco"
   },
   {
@@ -1311,7 +1351,7 @@
   },
   {
     "level_id": "SayAmen",
-    "title": "Say Amen",
+    "title": "Say Amen (Saturday Night)",
     "pack": "Panic! At The Disco"
   },
   {
@@ -1331,7 +1371,7 @@
   },
   {
     "level_id": "VivaLasVengeance",
-    "title": "Viva Las Vengeance",
+    "title": "Viva Las Vengence",
     "pack": "Panic! At The Disco"
   },
   {
@@ -1406,7 +1446,7 @@
   },
   {
     "level_id": "IWasMadeLovingYou",
-    "title": "I Was Made Loving You",
+    "title": "I Was Made For Lovin' You",
     "pack": "Rock Mixtape"
   },
   {
@@ -1428,6 +1468,56 @@
     "level_id": "ThePretender",
     "title": "The Pretender",
     "pack": "Rock Mixtape"
+  },
+  {
+    "level_id": "AnimalIHaveBecome",
+    "title": "Animal I Have Become",
+    "pack": "Rock Mixtape 2"
+  },
+  {
+    "level_id": "BatCountry",
+    "title": "Bat Country",
+    "pack": "Rock Mixtape 2"
+  },
+  {
+    "level_id": "BringMeToLifeRemastered2023",
+    "title": "Bring Me to Life - Remastered 2023",
+    "pack": "Rock Mixtape 2"
+  },
+  {
+    "level_id": "ChopSuey",
+    "title": "Chop Suey!",
+    "pack": "Rock Mixtape 2"
+  },
+  {
+    "level_id": "Duality",
+    "title": "Duality",
+    "pack": "Rock Mixtape 2"
+  },
+  {
+    "level_id": "FreakOnALeash",
+    "title": "Freak On a Leash",
+    "pack": "Rock Mixtape 2"
+  },
+  {
+    "level_id": "KingForADayFeatKellinQuinn",
+    "title": "King for a Day (feat. Kellin Quinn)",
+    "pack": "Rock Mixtape 2"
+  },
+  {
+    "level_id": "KingslayerFeatBABYMETAL",
+    "title": "Kingslayer feat. BABYMETAL",
+    "pack": "Rock Mixtape 2"
+  },
+  {
+    "level_id": "LikeAVillain",
+    "title": "Like A Villain",
+    "pack": "Rock Mixtape 2"
+  },
+  {
+    "level_id": "TearsDonTFall",
+    "title": "Tears Don't Fall",
+    "pack": "Rock Mixtape 2"
   },
   {
     "level_id": "Glide",
@@ -1471,7 +1561,7 @@
   },
   {
     "level_id": "BirdsOfAFeather",
-    "title": "Birds Of A Feather",
+    "title": "BIRDS OF A FEATHER",
     "pack": "Shock Drops"
   },
   {
@@ -1521,7 +1611,7 @@
   },
   {
     "level_id": "Bangarang",
-    "title": "Bangarang (feat. Sirah)",
+    "title": "Bangarang",
     "pack": "Skrillex"
   },
   {
@@ -1536,7 +1626,7 @@
   },
   {
     "level_id": "FirstOfTheYear",
-    "title": "First Of The Year",
+    "title": "First of the Year (Equinox)",
     "pack": "Skrillex"
   },
   {
@@ -1550,7 +1640,7 @@
     "pack": "Skrillex"
   },
   {
-    "level_id": "ScaryMonstersNiceSprites",
+    "level_id": "ScaryMonstersAndNiceSprites",
     "title": "Scary Monsters & Nice Sprites",
     "pack": "Skrillex"
   },
@@ -1562,6 +1652,11 @@
   {
     "level_id": "Breathe",
     "title": "Breathe",
+    "pack": "The Prodigy"
+  },
+  {
+    "level_id": "FirestarterTheProdigy",
+    "title": "Firestarter",
     "pack": "The Prodigy"
   },
   {
@@ -1611,7 +1706,7 @@
   },
   {
     "level_id": "LiveByTheSword",
-    "title": "Live By the Sword (feat. Elton John)",
+    "title": "Live by the Sword",
     "pack": "The Rolling Stones"
   },
   {
@@ -1631,7 +1726,7 @@
   },
   {
     "level_id": "SympathyForTheDevil",
-    "title": "Sympathy For The Devil",
+    "title": "Sympathy for the Devil",
     "pack": "The Rolling Stones"
   },
   {
@@ -1686,7 +1781,7 @@
   },
   {
     "level_id": "Starboy",
-    "title": "Starboy (feat. Daft Punk)",
+    "title": "Starboy",
     "pack": "The Weeknd"
   },
   {
@@ -1706,7 +1801,7 @@
   },
   {
     "level_id": "Famous",
-    "title": "Famous (ft. Jake Davis)",
+    "title": "Famous",
     "pack": "Timbaland"
   },
   {

@@ -49,7 +49,9 @@ const PACK_ORDER: &[&str] = &[
     "Coldplay",
     "The Prodigy",
     "Hip Hop Mixtape 2",
+    "Rock Mixtape 2",
 ];
+const UNASSIGNED_SONGS_PACK: &str = "Unassigned songs";
 const CHARACTERISTIC_ORDER: &[&str] = &[
     "Standard",
     "OneSaber",
@@ -1691,14 +1693,21 @@ pub fn pack_cover_path(db_path: &Path, pack: &str) -> PathBuf {
         .join(format!("{}.jpg", safe_cover_stem(pack)))
 }
 
-pub fn resolve_pack_cover(
+pub fn resolve_pack_cover_with_root(
     db_path: &Path,
     pack: &str,
     song_level_ids: &[String],
+    project_root: Option<&Path>,
 ) -> Option<PathBuf> {
     let pack_path = pack_cover_path(db_path, pack);
     if pack_path.is_file() {
         return Some(pack_path);
+    }
+    if pack.trim() == UNASSIGNED_SONGS_PACK {
+        let logo = project_root
+            .map(|root| super::ingest::data_file(root, "beat_saber_logo.jpg"))
+            .filter(|path| path.is_file())?;
+        return Some(logo);
     }
     song_level_ids.iter().find_map(|level_id| {
         let path = song_cover_path(db_path, level_id);
@@ -1807,11 +1816,15 @@ fn is_hidden_pack(pack: &str) -> bool {
 }
 
 fn pack_sort_key(pack: &str) -> (usize, String) {
+    let name = pack.trim();
+    if name == UNASSIGNED_SONGS_PACK {
+        return (PACK_ORDER.len() + 1, String::new());
+    }
     PACK_ORDER
         .iter()
-        .position(|name| *name == pack)
+        .position(|known| *known == name)
         .map(|index| (index, String::new()))
-        .unwrap_or((PACK_ORDER.len(), pack.to_lowercase()))
+        .unwrap_or((PACK_ORDER.len(), name.to_lowercase()))
 }
 
 fn is_new_for_source(

@@ -315,7 +315,9 @@ pub fn fetch_pack_covers(
         if cancel.is_cancelled() {
             break;
         }
-        let detail = if let Some(playlist) = playlists.get(pack) {
+        let detail = if pack == "Unassigned songs" {
+            format!("Keep Beat Saber logo: {pack}")
+        } else if let Some(playlist) = playlists.get(pack) {
             report(done, format!("Looking up {pack}…"));
             match playlist_cover_url(playlist) {
                 None => {

@@ -20,6 +20,9 @@ from importlib import resources
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from harrix_swiss_knife.beat_saber_saves.catalog_sync import bundled_logo_path
+from harrix_swiss_knife.beat_saber_saves.pack_order import UNASSIGNED_SONGS_PACK
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -548,6 +551,11 @@ def fetch_missing_pack_covers(
             done += 1
             _report(f"Keep existing: {pack}")
             continue
+        if pack == UNASSIGNED_SONGS_PACK:
+            skipped += 1
+            done += 1
+            _report(f"Keep Beat Saber logo: {pack}")
+            continue
         playlist_id = playlist_ids.get(pack)
         if not playlist_id:
             unmatched += 1
@@ -1002,6 +1010,9 @@ def resolve_cached_pack_cover(db_path: Path, pack: str, song_level_ids: list[str
     pack_path = pack_cover_path(db_path, pack)
     if pack_path.is_file():
         return pack_path
+    if pack.strip() == UNASSIGNED_SONGS_PACK:
+        logo = bundled_logo_path()
+        return logo if logo.is_file() else None
     for level_id in song_level_ids:
         song_path = resolve_cached_song_cover(db_path, level_id)
         if song_path is not None:

@@ -356,11 +356,11 @@ impl BeatSaberView {
             cx,
             |root, db_path| {
                 let mut lines = Vec::new();
-                match super::catalog_sync::sync_catalog(root) {
+                match super::catalog_sync::sync_catalog(root, db_path) {
                     Ok(report) => {
                         lines.push(format!(
-                            "Wikipedia sync: {}/{} songs, {} packs",
-                            report.matched, report.songs, report.packs
+                            "Catalog sync ({}): {}/{} songs, {} packs",
+                            report.source, report.matched, report.songs, report.packs
                         ));
                         if !report.unmatched.is_empty() {
                             let names: Vec<_> = report.unmatched.into_iter().take(12).collect();

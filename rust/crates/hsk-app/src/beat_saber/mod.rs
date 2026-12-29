@@ -27,8 +27,8 @@ use covers::{clear_pack_cover, has_dedicated_pack_cover};
 use db::{
     clear_goal_from_config, clear_goal_require_screenshot_from_config, clear_status_kind,
     ensure_clear_goal_require_screenshot_setting, new_clear_window, prepare_database,
-    resolve_db_path, resolve_pack_cover, resolve_song_cover, song_cover_stats, BeatSaberDb,
-    ChartProgress, ClearGoalReport, PackSong, PackSummary, SummaryStats,
+    resolve_db_path, resolve_pack_cover_with_root, resolve_song_cover, song_cover_stats,
+    BeatSaberDb, ChartProgress, ClearGoalReport, PackSong, PackSummary, SummaryStats,
 };
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -748,7 +748,12 @@ impl BeatSaberView {
         let mut grid = h_flex().flex_wrap().gap(px(ALBUM_GRID_GAP)).p_2();
         for pack in packs {
             let selected = self.selected_pack.as_deref() == Some(pack.pack.as_str());
-            let cover = resolve_pack_cover(&self.db.path, &pack.pack, &pack.song_level_ids);
+            let cover = resolve_pack_cover_with_root(
+                &self.db.path,
+                &pack.pack,
+                &pack.song_level_ids,
+                Some(&self.project_root),
+            );
             if let Some(path) = cover.clone() {
                 self.request_cover(path, cx);
             }
@@ -923,7 +928,14 @@ impl BeatSaberView {
             .packs
             .iter()
             .find(|row| row.pack == pack)
-            .and_then(|row| resolve_pack_cover(&self.db.path, &pack, &row.song_level_ids));
+            .and_then(|row| {
+                resolve_pack_cover_with_root(
+                    &self.db.path,
+                    &pack,
+                    &row.song_level_ids,
+                    Some(&self.project_root),
+                )
+            });
         let songs: Vec<AnyElement> = self
             .pack_songs
             .iter()

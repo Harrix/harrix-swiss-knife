@@ -863,11 +863,9 @@ class MainWindow(AppWindowMixin, QMainWindow, Ui_MainWindow):
             return
         lines: list[str] = []
         with contextlib.suppress(Exception):
-            sync_report = sync_and_write_official_songs()
-            lines.append(
-                f"Wikipedia sync: {sync_report['matched']}/{sync_report['catalog_songs']} songs, "
-                f"{len(sync_report['packs'])} packs"
-            )
+            sync_report = sync_and_write_official_songs(db_path=self.db_manager.db_path)
+            synced = f"{sync_report['matched']}/{sync_report['catalog_songs']}"
+            lines.append(f"Catalog sync ({sync_report['source']}): {synced} songs, {len(sync_report['packs'])} packs")
             if sync_report["unmatched"]:
                 lines.append(f"Unmatched: {', '.join(sync_report['unmatched'][:12])}")
         result = seed_official_catalog(self.db_manager.db_path)

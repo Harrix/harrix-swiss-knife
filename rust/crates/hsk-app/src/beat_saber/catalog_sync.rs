@@ -1,22 +1,22 @@
-//! Song packs from the Wikipedia song list — Python `beat_saber_saves/catalog_sync.py`.
+//! Official Beat Saber song catalog — Python `beat_saber_saves/catalog_sync.py`.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::process::Command;
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::{Captures, Regex};
+use rusqlite::Connection;
 
 use super::ingest::{data_file, load_official_songs, CatalogSong};
 
+const OFFICIAL_URL: &str = "https://beatsaber.com/documentation/level-mappers/index.html";
 const WIKI_URL: &str = "https://en.wikipedia.org/wiki/List_of_songs_in_Beat_Saber";
 const USER_AGENT: &str = "HarrixSwissKnife/1.0 (Beat Saber catalog sync)";
 const MIN_PREFIX_MATCH_LEN: usize = 6;
 
-/// Wikipedia album label in lower case, then the pack name in the tracker.
-///
-/// Other labels are the pack names themselves.
-const PACK_ALIASES: [(&str, &str); 10] = [
+const PACK_ALIASES: &[(&str, &str)] = &[
     ("original soundtrack vol. 1", "Original Soundtrack 1"),
     ("original soundtrack vol. 2", "Original Soundtrack 2"),
     ("original soundtrack vol. 3", "Original Soundtrack 3"),
@@ -26,10 +26,22 @@ const PACK_ALIASES: [(&str, &str); 10] = [
     ("original soundtrack vol. 7", "Original Soundtrack 7"),
     ("original soundtrack vol. 8", "Original Soundtrack 8"),
     ("original soundtrack vol. 9", "Original Soundtrack 9"),
+    ("original soundtrack 1", "Original Soundtrack 1"),
+    ("original soundtrack 2", "Original Soundtrack 2"),
+    ("original soundtrack 3", "Original Soundtrack 3"),
+    ("original soundtrack 4", "Original Soundtrack 4"),
+    ("original soundtrack 5", "Original Soundtrack 5"),
+    ("original soundtrack 6", "Original Soundtrack 6"),
+    ("original soundtrack 7", "Original Soundtrack 7"),
+    ("original soundtrack 8", "Original Soundtrack 8"),
+    ("original soundtrack 9", "Original Soundtrack 9"),
     ("monstercat x rocket league", "Rocket League x Monstercat"),
+    ("rocket league x monstercat", "Rocket League x Monstercat"),
+    ("rock mixtape 2", "Rock Mixtape 2"),
+    ("rock mixtape 2: heavy hitters", "Rock Mixtape 2"),
 ];
 
-const PACKS: [&str; 30] = [
+const PACKS: &[&str] = &[
     "Extras",
     "Camellia",
     "Monstercat vol. 1",
@@ -48,6 +60,7 @@ const PACKS: [&str; 30] = [
     "Lizzo",
     "The Weeknd",
     "Rock Mixtape",
+    "Rock Mixtape 2",
     "Queen",
     "Linkin Park x Mike Shinoda",
     "The Rolling Stones",
@@ -62,13 +75,13 @@ const PACKS: [&str; 30] = [
     "Hip Hop Mixtape 2",
 ];
 
-/// Normalized catalog title, then the normalized Wikipedia title.
 const TITLE_ALIASES: &[(&str, &str)] = &[
     ("100billsremix", "100billscamellias215stepremix"),
     ("popstarskdarelease21december2018", "popstars"),
     ("dollarseventyeight", "178"),
-    ("curtains", "curtainsallnightlong"),
+    ("curtainsallnightlong", "curtains"),
     ("finalboss", "finalbosschan"),
+    ("irresistable", "irresistible"),
     ("ludicrousplus", "ludicrous"),
     ("exitthisearthsatmosphere", "exitthisearthsatomosphere"),
     ("exittheearthsatmosphere", "exitthisearthsatomosphere"),
@@ -84,9 +97,10 @@ const TITLE_ALIASES: &[(&str, &str)] = &[
     ("dnalamar", "dna"),
     (
         "primetimeofyourlifebrainwasherrollinalivelive2007",
-        "theprimetimeofyourlifelive2007",
+        "primetimelive",
     ),
-    ("primetimelive", "theprimetimeofyourlifelive2007"),
+    ("primetimelive", "primetimelive"),
+    ("primetime", "primetimelive"),
     (
         "aroundtheworldhbfslive",
         "aroundtheworldharderbetterfasterstrongerlive2007",
@@ -110,8 +124,8 @@ const TITLE_ALIASES: &[(&str, &str)] = &[
     ("6foot7foot", "6foot7footfeatcorygunz"),
     ("alleyezonme", "alleyezonmefeatbigsyke"),
     ("boywithluv", "boywithluvfeathalsey"),
-    ("burningup", "burningupfire"),
-    ("fire", "burningupfire"),
+    ("burningup", "fire"),
+    ("burningupfire", "fire"),
     ("micdrop", "micdropsteveaokiremix"),
     ("dieforyou", "dieforyouremixfeatarianagrande"),
     ("starboy", "starboyfeatdaftpunk"),
@@ -136,8 +150,8 @@ const TITLE_ALIASES: &[(&str, &str)] = &[
     ("staythenight", "staythenightfeathayleywiliams"),
     ("waitingallnight", "waitingallnightfeatellaeyre"),
     ("wewontbealone", "wewontbealonefeatlaurabrehm"),
-    ("lightemup", "mysongsknowwhatyoudidinthedarklightemup"),
-    ("mysongsknow", "mysongsknowwhatyoudidinthedarklightemup"),
+    ("lightemup", "mysongsknow"),
+    ("mysongsknowwhatyoudidinthedarklightemup", "mysongsknow"),
     ("thisaintascene", "thisaintasceneitsanarmsrace"),
     ("sayamen", "sayamensaturdaynight"),
     ("thewoo", "thewoofeat50centroddyricch"),
@@ -151,16 +165,25 @@ const TITLE_ALIASES: &[(&str, &str)] = &[
     ("tempo", "tempofeatmissyelliott"),
     ("vivalasvengence", "vivalasvengeance"),
     ("meagainstthemusic", "meagainstthemusicfeatmadonna"),
+    ("scarymonstersandnicesprites", "scarymonstersnicesprites"),
 ];
 
 static REF_MARK: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\[[a-z0-9]+\]"));
 static RELEASE_SUFFIX: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)(?:\s*Release:\s*.+$|Release\d*.*$)"));
 static BY_RELEASE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)By.+Release.+$"));
+static BY_ARTIST: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\s+by\s+.+$"));
 static FT_SUFFIX: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)\s*\((?:ft\.?|feat\.?|with)[^)]*\)\s*"));
-static LIVE_SUFFIX: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)Live\d*$"));
+static LIVE_SUFFIX: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:Live\d*|\s+live\d*)$"));
+static LIVE_WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"\s+[Ll]ive$"));
 static CAMEL_BORDER: LazyLock<Regex> = LazyLock::new(|| pattern(r"([a-z0-9])([A-Z])"));
+static TAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?is)<[^>]+>"));
+static PACK_SPLIT: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?i)<div class="music-pack">"#));
+static PACK_NAME: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?is)<strong>(.*?)</strong>"));
+static SONG_BUTTON: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r#"(?is)<div class="song">\s*<button class="toggle-btn">(.*?)</button>"#)
+});
 
 fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("catalog pattern")
@@ -168,32 +191,24 @@ fn pattern(text: &str) -> Regex {
 
 /// Counts for the report of the catalog refresh.
 pub struct SyncReport {
+    pub source: String,
     pub songs: usize,
     pub matched: usize,
     pub packs: usize,
     pub unmatched: Vec<String>,
 }
 
-/// Song titles of the wiki page with their packs, in page order.
-struct WikiIndex {
-    order: Vec<String>,
-    songs: HashMap<String, (String, String)>,
-}
-
-/// Read Wikipedia, assign packs again and write `official_songs.json`.
-pub fn sync_catalog(project_root: &Path) -> Result<SyncReport, String> {
-    let mut response = ureq::get(WIKI_URL)
-        .header("User-Agent", USER_AGENT)
-        .config()
-        .timeout_global(Some(Duration::from_secs(45)))
-        .build()
-        .call()
-        .map_err(|err| err.to_string())?;
-    let html = response
-        .body_mut()
-        .read_to_string()
-        .map_err(|err| err.to_string())?;
-    let (songs, report) = assign_packs(load_official_songs(project_root), &parse_rows(&html));
+/// Read the official song list, rebuild the catalog and write `official_songs.json`.
+pub fn sync_catalog(project_root: &Path, db_path: &Path) -> Result<SyncReport, String> {
+    let (rows, source) = load_song_rows()?;
+    let (extra, cleared) = database_hints(db_path);
+    let (songs, report) = rebuild_catalog(
+        load_official_songs(project_root),
+        &rows,
+        &extra,
+        &cleared,
+        source,
+    );
     let payload: Vec<serde_json::Value> = songs
         .iter()
         .map(|song| {
@@ -211,172 +226,570 @@ pub fn sync_catalog(project_root: &Path) -> Result<SyncReport, String> {
     Ok(report)
 }
 
-fn assign_packs(
-    mut songs: Vec<CatalogSong>,
-    rows: &[(String, String)],
-) -> (Vec<CatalogSong>, SyncReport) {
-    let index = build_index(rows);
-    let mut matched = 0;
-    let mut unmatched = Vec::new();
-    for song in &mut songs {
-        song.title = clean_display_title(&song.title);
-        let Some((pack, wiki_title)) = lookup(&index, &[&song.title, &song.level_id]) else {
-            unmatched.push(song.level_id.clone());
-            continue;
-        };
-        matched += 1;
-        song.pack.clone_from(pack);
-        // The wiki title is better than an ID or a title with a release date.
-        if song.title == song.level_id
-            || song.title.to_lowercase().contains("release")
-            || song.level_id.contains("By")
-        {
-            song.title.clone_from(wiki_title);
+/// Catalog song for a save id, matching case, title and aliases.
+pub fn match_catalog_song<'a>(
+    songs: &'a [CatalogSong],
+    level_id: &str,
+    title: &str,
+    pack: &str,
+) -> Option<&'a CatalogSong> {
+    let folded = level_id.to_lowercase();
+    let id_hit = songs
+        .iter()
+        .find(|song| song.level_id == level_id)
+        .or_else(|| {
+            let case_hits: Vec<&CatalogSong> = songs
+                .iter()
+                .filter(|song| song.level_id.to_lowercase() == folded)
+                .collect();
+            (case_hits.len() == 1).then(|| case_hits[0])
+        });
+    let title_hit = match_song_by_title(songs, level_id, title, pack);
+    if let Some(id_hit) = id_hit {
+        let pack_hint = if weak_pack(pack) { "" } else { pack };
+        if let Some(title_hit) = title_hit {
+            if title_hit.level_id != id_hit.level_id
+                && !pack_hint.is_empty()
+                && id_hit.pack != pack_hint
+                && title_hit.pack == pack_hint
+            {
+                return Some(title_hit);
+            }
+            if title_hit.level_id == id_hit.level_id || title_fits_song(id_hit, title, level_id) {
+                return Some(id_hit);
+            }
+            return Some(title_hit);
+        }
+        return Some(id_hit);
+    }
+    title_hit
+}
+
+fn match_song_by_title<'a>(
+    songs: &'a [CatalogSong],
+    level_id: &str,
+    title: &str,
+    pack: &str,
+) -> Option<&'a CatalogSong> {
+    let index = build_song_index(songs);
+    let pack_hint = if weak_pack(pack) { "" } else { pack };
+    let folded = level_id.to_lowercase();
+    let mut fallback = Vec::new();
+    for expand_aliases in [false, true] {
+        let hits = lookup_hits(songs, &index, &[level_id, title], expand_aliases);
+        if !hits.is_empty() {
+            fallback = hits.clone();
+        }
+        if let Some(picked) = pick_song_hit(&hits, pack_hint, &folded, !pack_hint.is_empty()) {
+            return Some(picked);
         }
     }
-    let mut songs = dedupe(songs, &index);
+    pick_song_hit(&fallback, "", &folded, false)
+}
+
+fn pick_song_hit<'a>(
+    hits: &[&'a CatalogSong],
+    pack_hint: &str,
+    folded: &str,
+    require_pack: bool,
+) -> Option<&'a CatalogSong> {
+    if hits.is_empty() {
+        return None;
+    }
+    let mut chosen = hits.to_vec();
+    if !pack_hint.is_empty() {
+        let packed: Vec<&CatalogSong> = hits
+            .iter()
+            .copied()
+            .filter(|song| song.pack == pack_hint)
+            .collect();
+        if packed.len() == 1 {
+            return Some(packed[0]);
+        }
+        if !packed.is_empty() {
+            chosen = packed;
+        } else if require_pack {
+            return None;
+        }
+    }
+    if chosen.len() == 1 {
+        return Some(chosen[0]);
+    }
+    if chosen.len() > 1 && !folded.is_empty() {
+        let prefixed: Vec<&CatalogSong> = chosen
+            .iter()
+            .copied()
+            .filter(|song| {
+                let id = song.level_id.to_lowercase();
+                folded.starts_with(&id) || id.starts_with(&folded)
+            })
+            .collect();
+        if prefixed.len() == 1 {
+            return Some(prefixed[0]);
+        }
+    }
+    None
+}
+
+fn title_fits_song(song: &CatalogSong, title: &str, level_id: &str) -> bool {
+    if title.is_empty() && level_id.is_empty() {
+        return true;
+    }
+    let mut song_keys_set: HashSet<String> =
+        song_keys(&song.title, &song.level_id).into_iter().collect();
+    for (alias, target) in TITLE_ALIASES {
+        let alias_key = normalize_song_key(alias);
+        let target_key = normalize_song_key(target);
+        if song_keys_set.contains(&alias_key) || song_keys_set.contains(&target_key) {
+            song_keys_set.insert(alias_key);
+            song_keys_set.insert(target_key);
+        }
+    }
+    song_keys(title, level_id)
+        .into_iter()
+        .any(|key| song_keys_set.contains(&key))
+}
+
+fn load_song_rows() -> Result<(Vec<(String, String)>, String), String> {
+    if let Ok(html) = download(OFFICIAL_URL) {
+        let rows = parse_official_rows(&html);
+        if !rows.is_empty() {
+            return Ok((rows, "official".into()));
+        }
+    }
+    let html = download(WIKI_URL)?;
+    Ok((parse_rows(&html), "wikipedia".into()))
+}
+
+fn download(url: &str) -> Result<String, String> {
+    match download_ureq(url) {
+        Ok(text) if !text.trim().is_empty() => Ok(text),
+        Ok(_) => download_curl(url),
+        Err(ureq_err) => download_curl(url).map_err(|curl_err| format!("{ureq_err}; {curl_err}")),
+    }
+}
+
+fn download_ureq(url: &str) -> Result<String, String> {
+    let mut response = ureq::get(url)
+        .header("User-Agent", USER_AGENT)
+        .config()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .build()
+        .call()
+        .map_err(|err| err.to_string())?;
+    response
+        .body_mut()
+        .read_to_string()
+        .map_err(|err| err.to_string())
+}
+
+fn download_curl(url: &str) -> Result<String, String> {
+    let curl = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let output = Command::new(curl)
+        .args(["-fsSL", "--max-time", "45", "-A", USER_AGENT, url])
+        .output()
+        .map_err(|err| err.to_string())?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        return Err(if detail.trim().is_empty() {
+            format!("curl exit {}", output.status)
+        } else {
+            detail.trim().to_string()
+        });
+    }
+    String::from_utf8(output.stdout).map_err(|err| err.to_string())
+}
+
+fn rebuild_catalog(
+    previous: Vec<CatalogSong>,
+    rows: &[(String, String)],
+    extra: &[CatalogSong],
+    cleared: &HashSet<String>,
+    source: String,
+) -> (Vec<CatalogSong>, SyncReport) {
+    let official = official_rows(rows);
+    let catalog_ids: HashSet<String> = previous.iter().map(|song| song.level_id.clone()).collect();
+    let mut pool = previous.clone();
+    pool.extend(extra.iter().cloned());
+    let title_index: Vec<CatalogSong> = official
+        .iter()
+        .enumerate()
+        .map(|(index, (pack, title))| CatalogSong {
+            level_id: format!("official:{index}"),
+            title: title.clone(),
+            pack: pack.clone(),
+        })
+        .collect();
+    let mut matches: HashMap<(String, String), Vec<CatalogSong>> = HashMap::new();
+    for candidate in &pool {
+        let hit = match_catalog_song(
+            &title_index,
+            &candidate.level_id,
+            &candidate.title,
+            &candidate.pack,
+        )
+        .or_else(|| match_ambiguous_save_id(&title_index, &previous, candidate));
+        if let Some(hit) = hit {
+            matches
+                .entry((hit.pack.clone(), hit.title.clone()))
+                .or_default()
+                .push(candidate.clone());
+        }
+    }
+    let mut used = HashSet::new();
+    let mut used_folded: HashSet<String> = pool
+        .iter()
+        .map(|song| song.level_id.to_lowercase())
+        .filter(|level_id| !level_id.is_empty())
+        .collect();
+    let mut owners: HashMap<String, (String, String)> = HashMap::new();
+    for candidate in &pool {
+        if let Some(hit) = match_catalog_song(
+            &title_index,
+            &candidate.level_id,
+            &candidate.title,
+            &candidate.pack,
+        )
+        .or_else(|| match_ambiguous_save_id(&title_index, &previous, candidate))
+        {
+            owners
+                .entry(candidate.level_id.clone())
+                .or_insert((hit.pack.clone(), hit.title.clone()));
+        }
+    }
+    let mut chosen: HashMap<(String, String), String> = HashMap::new();
+    for (pack, title) in &official {
+        let song_key = (pack.clone(), title.clone());
+        let mut candidates = matches.get(&song_key).cloned().unwrap_or_default();
+        candidates.retain(|song| {
+            !used.contains(&song.level_id)
+                && owners
+                    .get(&song.level_id)
+                    .is_none_or(|owner| owner == &song_key)
+        });
+        if candidates.is_empty() {
+            continue;
+        }
+        candidates.sort_by_key(|song| candidate_score(song, &catalog_ids, cleared));
+        let best = candidates.pop().expect("candidate");
+        used.insert(best.level_id.clone());
+        used_folded.insert(best.level_id.to_lowercase());
+        chosen.insert(song_key, best.level_id);
+    }
+    let mut songs = Vec::new();
+    let mut generated = Vec::new();
+    for (pack, title) in official {
+        let level_id = if let Some(level_id) = chosen.get(&(pack.clone(), title.clone())) {
+            level_id.clone()
+        } else {
+            let level_id = guess_level_id(&title, &pack, &used_folded);
+            generated.push(level_id.clone());
+            used_folded.insert(level_id.to_lowercase());
+            level_id
+        };
+        songs.push(CatalogSong {
+            level_id,
+            title,
+            pack,
+        });
+    }
     songs.sort_by_cached_key(|song| (song.pack.to_lowercase(), song.title.to_lowercase()));
     let packs: BTreeSet<&str> = songs
         .iter()
         .map(|song| song.pack.as_str())
         .filter(|pack| !pack.is_empty())
         .collect();
+    let matched = songs.len().saturating_sub(generated.len());
     let report = SyncReport {
+        source,
         songs: songs.len(),
         matched,
         packs: packs.len(),
-        unmatched,
+        unmatched: generated,
     };
     (songs, report)
 }
 
-/// Keep one catalog row per wiki song. A short ID without release text wins.
-fn dedupe(songs: Vec<CatalogSong>, index: &WikiIndex) -> Vec<CatalogSong> {
-    let score = |song: &CatalogSong| {
-        let clean = !(song.level_id.contains("Release")
-            || song.level_id.contains("By")
-            || song.title.to_lowercase().contains("release:"));
-        (
-            clean,
-            std::cmp::Reverse(song.level_id.chars().count()),
-            std::cmp::Reverse(song.title.chars().count()),
-        )
-    };
-    let mut best: Vec<(String, CatalogSong)> = Vec::new();
-    let mut leftovers = Vec::new();
-    for song in songs {
-        let Some((pack, wiki_title)) = lookup(index, &[&song.title, &song.level_id]) else {
-            leftovers.push(song);
-            continue;
-        };
-        let key = format!("{pack}::{}", normalize_song_key(wiki_title));
-        match best.iter_mut().find(|(known, _)| *known == key) {
-            None => best.push((key, song)),
-            Some((_, previous)) if score(&song) > score(previous) => *previous = song,
-            Some(_) => {}
-        }
-    }
-    best.into_iter()
-        .map(|(_, song)| song)
-        .chain(leftovers)
-        .collect()
+fn candidate_score(
+    song: &CatalogSong,
+    catalog_ids: &HashSet<String>,
+    cleared: &HashSet<String>,
+) -> (u8, u8, u8, u8, isize) {
+    let junk = u8::from(!(song.level_id.contains("Release") || song.level_id.contains("By")));
+    let has_clears = u8::from(cleared.contains(&song.level_id));
+    let from_catalog = u8::from(catalog_ids.contains(&song.level_id));
+    let catalog_clears = u8::from(from_catalog == 1 && has_clears == 1);
+    (
+        junk,
+        catalog_clears,
+        has_clears,
+        from_catalog,
+        -(song.level_id.chars().count() as isize),
+    )
 }
 
-fn build_index(rows: &[(String, String)]) -> WikiIndex {
-    let mut index = WikiIndex {
-        order: Vec::new(),
-        songs: HashMap::new(),
-    };
-    let mut add = |key: String, value: (String, String)| {
-        if let std::collections::hash_map::Entry::Vacant(slot) = index.songs.entry(key.clone()) {
-            slot.insert(value);
-            index.order.push(key);
-        }
-    };
+fn match_ambiguous_save_id<'a>(
+    official: &'a [CatalogSong],
+    previous: &[CatalogSong],
+    candidate: &CatalogSong,
+) -> Option<&'a CatalogSong> {
+    let folded = candidate.level_id.to_lowercase();
+    let hits: Vec<&CatalogSong> = previous
+        .iter()
+        .filter(|song| {
+            let id = song.level_id.to_lowercase();
+            folded.starts_with(&id) || id.starts_with(&folded)
+        })
+        .collect();
+    if hits.len() != 1 {
+        return None;
+    }
+    match_catalog_song(official, &hits[0].level_id, &hits[0].title, &hits[0].pack)
+}
+
+fn official_rows(rows: &[(String, String)]) -> Vec<(String, String)> {
+    let mut official = Vec::new();
+    let mut seen = HashSet::new();
     for (album, song) in rows {
         let Some(pack) = pack_of_album(album) else {
             continue;
         };
-        let display = clean_display_title(REF_MARK.replace_all(song, "").trim());
-        let key = normalize_song_key(&display);
-        if key.is_empty() {
+        let mut title = clean_display_title(song);
+        if pack == "Shock Drops" {
+            let stripped = BY_ARTIST.replace(&title, "").trim().to_string();
+            if !stripped.is_empty() {
+                title = stripped;
+            }
+        }
+        let key = format!("{pack}::{}", normalize_song_key(&title));
+        if title.is_empty() || !seen.insert(key) {
             continue;
         }
-        let value = (pack.to_string(), display);
-        if let Some(short) = key.strip_prefix("the").filter(|short| !short.is_empty()) {
-            let short = short.to_string();
-            add(key, value.clone());
-            add(short, value);
-        } else {
-            add(key, value);
+        official.push((pack.to_string(), title));
+    }
+    official
+}
+
+fn parse_official_rows(html: &str) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    for chunk in PACK_SPLIT.split(html).skip(1) {
+        let Some(pack_caps) = PACK_NAME.captures(chunk) else {
+            continue;
+        };
+        let Some(pack) = pack_of_album(&plain_html(&pack_caps[1])) else {
+            continue;
+        };
+        for song_caps in SONG_BUTTON.captures_iter(chunk) {
+            let title = clean_display_title(&plain_html(&song_caps[1]));
+            if !title.is_empty() {
+                rows.push((pack.to_string(), title));
+            }
+        }
+    }
+    rows
+}
+
+fn build_song_index(songs: &[CatalogSong]) -> HashMap<String, Vec<usize>> {
+    let mut index: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, song) in songs.iter().enumerate() {
+        for key in song_keys(&song.title, &song.level_id) {
+            let bucket = index.entry(key).or_default();
+            if !bucket.contains(&i) {
+                bucket.push(i);
+            }
         }
     }
     for (alias, target) in TITLE_ALIASES {
-        if let Some(value) = index.songs.get(*target).cloned() {
-            if index.songs.insert((*alias).to_string(), value).is_none() {
-                index.order.push((*alias).to_string());
-            }
+        let alias_key = normalize_song_key(alias);
+        let target_key = normalize_song_key(target);
+        let left = index.get(&alias_key).cloned().unwrap_or_default();
+        let right = index.get(&target_key).cloned().unwrap_or_default();
+        if !left.is_empty() && right.is_empty() {
+            index.insert(target_key, left);
+        } else if !right.is_empty() && left.is_empty() {
+            index.insert(alias_key, right);
         }
     }
     index
 }
 
-/// Pack and wiki title of the first candidate that the wiki knows.
-fn lookup<'a>(index: &'a WikiIndex, candidates: &[&str]) -> Option<&'a (String, String)> {
-    for raw in candidates.iter().filter(|raw| !raw.is_empty()) {
-        let cleaned = clean_display_title(raw);
-        let spaced =
-            CAMEL_BORDER.replace_all(raw, |caps: &Captures| format!("{} {}", &caps[1], &caps[2]));
-        let keys = [
-            normalize_song_key(&cleaned),
-            normalize_song_key(&FT_SUFFIX.replace_all(&cleaned, "")),
-            normalize_song_key(&spaced),
-            normalize_song_key(&LIVE_SUFFIX.replace(&cleaned, "")),
-            normalize_song_key(&RELEASE_SUFFIX.replace(raw, "")),
-        ];
-        for key in keys.iter().filter(|key| !key.is_empty()) {
-            let alias = TITLE_ALIASES
-                .iter()
-                .find(|(alias, _)| alias == key)
-                .and_then(|(_, target)| index.songs.get(*target));
-            if let Some(hit) = index.songs.get(key).or(alias) {
-                return Some(hit);
+fn lookup_hits<'a>(
+    songs: &'a [CatalogSong],
+    index: &HashMap<String, Vec<usize>>,
+    candidates: &[&str],
+    expand_aliases: bool,
+) -> Vec<&'a CatalogSong> {
+    let mut found = Vec::new();
+    for raw in candidates.iter().copied().filter(|raw| !raw.is_empty()) {
+        for key in song_keys(raw, raw) {
+            push_index_hits(songs, index, &key, &mut found);
+            if !expand_aliases {
+                continue;
             }
-            // Long wiki titles carry "feat." and remix tails.
-            if key.len() >= MIN_PREFIX_MATCH_LEN {
-                let near = index
-                    .order
+            if let Some((_, target)) = TITLE_ALIASES.iter().find(|(alias, _)| *alias == key) {
+                push_index_hits(songs, index, &normalize_song_key(target), &mut found);
+            }
+            for (alias, target) in TITLE_ALIASES {
+                if normalize_song_key(target) == key {
+                    push_index_hits(songs, index, &normalize_song_key(alias), &mut found);
+                }
+            }
+        }
+        if !found.is_empty() {
+            return found;
+        }
+        let prefix = unique_prefix_hits(songs, index, raw);
+        if !prefix.is_empty() {
+            return prefix;
+        }
+    }
+    found
+}
+
+fn push_index_hits<'a>(
+    songs: &'a [CatalogSong],
+    index: &HashMap<String, Vec<usize>>,
+    key: &str,
+    found: &mut Vec<&'a CatalogSong>,
+) {
+    if let Some(ids) = index.get(key) {
+        for i in ids {
+            if let Some(song) = songs.get(*i) {
+                if !found
                     .iter()
-                    .find(|wiki| wiki.starts_with(key.as_str()) || key.starts_with(wiki.as_str()));
-                if let Some(wiki) = near {
-                    return index.songs.get(wiki);
+                    .any(|known| known.level_id == song.level_id && known.pack == song.pack)
+                {
+                    found.push(song);
                 }
             }
         }
     }
-    None
+}
+
+fn unique_prefix_hits<'a>(
+    songs: &'a [CatalogSong],
+    index: &HashMap<String, Vec<usize>>,
+    raw: &str,
+) -> Vec<&'a CatalogSong> {
+    let key = normalize_song_key(&clean_display_title(raw));
+    if key.len() < MIN_PREFIX_MATCH_LEN {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    for (wiki_key, ids) in index {
+        if wiki_key.starts_with(&key) || key.starts_with(wiki_key) {
+            for i in ids {
+                if let Some(song) = songs.get(*i) {
+                    if !hits
+                        .iter()
+                        .any(|known: &&CatalogSong| known.level_id == song.level_id)
+                    {
+                        hits.push(song);
+                    }
+                }
+            }
+        }
+    }
+    if hits.len() == 1 {
+        hits
+    } else {
+        Vec::new()
+    }
+}
+
+fn song_keys(title: &str, level_id: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    for raw in [title, level_id] {
+        if raw.is_empty() {
+            continue;
+        }
+        let cleaned = clean_display_title(raw);
+        let spaced =
+            CAMEL_BORDER.replace_all(raw, |caps: &Captures| format!("{} {}", &caps[1], &caps[2]));
+        let variants = [
+            cleaned.clone(),
+            FT_SUFFIX.replace_all(&cleaned, "").into_owned(),
+            BY_ARTIST.replace(&cleaned, "").into_owned(),
+            spaced.into_owned(),
+            LIVE_SUFFIX.replace(&cleaned, "").into_owned(),
+            RELEASE_SUFFIX.replace(raw, "").into_owned(),
+        ];
+        for variant in variants {
+            let key = normalize_song_key(&variant);
+            if !key.is_empty() && !keys.contains(&key) {
+                keys.push(key.clone());
+            }
+            if let Some(short) = key.strip_prefix("the").filter(|short| !short.is_empty()) {
+                let short = short.to_string();
+                if !keys.contains(&short) {
+                    keys.push(short);
+                }
+            }
+        }
+    }
+    keys
 }
 
 fn pack_of_album(album: &str) -> Option<&'static str> {
-    let key = album.trim().to_lowercase();
+    let key = RELEASE_SUFFIX.replace(album, "").trim().to_lowercase();
     PACK_ALIASES
         .iter()
         .find(|(alias, _)| *alias == key)
         .map(|(_, pack)| *pack)
-        .or_else(|| PACKS.into_iter().find(|pack| pack.to_lowercase() == key))
+        .or_else(|| {
+            PACKS
+                .iter()
+                .copied()
+                .find(|pack| pack.to_lowercase() == key)
+        })
 }
 
-/// Title without a release date and a "Live" tail.
+fn weak_pack(pack: &str) -> bool {
+    matches!(
+        pack.trim(),
+        "" | "Official (from saves)" | "Unassigned" | "Unassigned songs"
+    )
+}
+
+fn guess_level_id(title: &str, pack: &str, used_folded: &HashSet<String>) -> String {
+    let base = camel_id(title);
+    let base = if base.is_empty() { "Song".into() } else { base };
+    if !used_folded.contains(&base.to_lowercase()) {
+        return base;
+    }
+    let prefixed = format!("{}{base}", camel_id(pack));
+    if !used_folded.contains(&prefixed.to_lowercase()) {
+        return prefixed;
+    }
+    let mut suffix = 2;
+    while used_folded.contains(&format!("{prefixed}{suffix}").to_lowercase()) {
+        suffix += 1;
+    }
+    format!("{prefixed}{suffix}")
+}
+
+fn camel_id(text: &str) -> String {
+    text.split(|ch: char| !ch.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect()
+}
+
 fn clean_display_title(title: &str) -> String {
-    let cleaned = BY_RELEASE.replace(title, "");
+    let cleaned = plain_html(title).replace('•', " ");
+    let cleaned = BY_RELEASE.replace(cleaned.trim(), "");
     let cleaned = RELEASE_SUFFIX.replace(&cleaned, "");
-    let mut cleaned = cleaned.trim();
-    cleaned = cleaned.strip_suffix("Live").unwrap_or(cleaned);
-    cleaned = cleaned.strip_suffix("live").unwrap_or(cleaned).trim();
+    let cleaned = LIVE_WORD.replace(cleaned.trim(), "").trim().to_string();
     if cleaned.is_empty() {
         title.trim().to_string()
     } else {
-        cleaned.to_string()
+        cleaned
     }
 }
 
@@ -394,9 +807,45 @@ fn normalize_song_key(title: &str) -> String {
         .collect()
 }
 
+fn plain_html(fragment: &str) -> String {
+    unescape(&TAG.replace_all(fragment, ""))
+        .replace('\u{a0}', " ")
+        .trim()
+        .to_string()
+}
+
+fn database_hints(db_path: &Path) -> (Vec<CatalogSong>, HashSet<String>) {
+    let Ok(conn) = Connection::open(db_path) else {
+        return (Vec::new(), HashSet::new());
+    };
+    let songs = conn
+        .prepare("SELECT level_id, title, pack FROM songs WHERE is_official = 1")
+        .ok()
+        .and_then(|mut stmt| {
+            stmt.query_map([], |row| {
+                Ok(CatalogSong {
+                    level_id: row.get(0)?,
+                    title: row.get(1)?,
+                    pack: row.get(2)?,
+                })
+            })
+            .ok()
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    let cleared = conn
+        .prepare("SELECT DISTINCT level_id FROM clears_current")
+        .ok()
+        .and_then(|mut stmt| {
+            stmt.query_map([], |row| row.get::<_, String>(0))
+                .ok()
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    (songs, cleared)
+}
+
 /// `(album, song)` rows of the first-level cells in every `wikitable`.
-///
-/// An album cell spans several rows, so the next rows start with the song.
 fn parse_rows(html: &str) -> Vec<(String, String)> {
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         pattern(
@@ -476,10 +925,9 @@ fn cell_text(text: &str) -> String {
         .join(" ")
 }
 
-/// Replace the HTML entities that Wikipedia writes.
 fn unescape(text: &str) -> String {
     static ENTITY: LazyLock<Regex> =
-        LazyLock::new(|| pattern(r"&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos|nbsp);"));
+        LazyLock::new(|| pattern(r"&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos|nbsp|bull);"));
     ENTITY
         .replace_all(text, |caps: &Captures| {
             let name = &caps[1];
@@ -495,6 +943,7 @@ fn unescape(text: &str) -> String {
                 "quot" => "\"".into(),
                 "apos" => "'".into(),
                 "nbsp" => " ".into(),
+                "bull" => "•".into(),
                 _ => code
                     .and_then(char::from_u32)
                     .map_or_else(|| caps[0].to_string(), String::from),
@@ -514,13 +963,11 @@ mod tests {
         <tr><td>Queen</td><td>We Will Rock You &amp; More</td></tr>
         </tbody></table><table><tr><td>Queen</td><td>Other table</td></tr></table>"#;
 
-    fn song(level_id: &str, title: &str, pack: &str) -> CatalogSong {
-        CatalogSong {
-            level_id: level_id.into(),
-            title: title.into(),
-            pack: pack.into(),
-        }
-    }
+    const OFFICIAL: &str = r#"
+        <div class="music-pack">
+          <button class="toggle-btn"><strong>Original Soundtrack 9</strong></button>
+          <div class="song"><button class="toggle-btn">&bull;&nbsp;&nbsp;Memory Marker</button></div>
+        </div>"#;
 
     #[test]
     fn an_album_cell_covers_the_next_rows() {
@@ -537,33 +984,25 @@ mod tests {
     }
 
     #[test]
-    fn songs_get_packs_and_clean_titles() {
-        let (songs, report) = assign_packs(
-            vec![
-                song("Escape", "Escape", "Unassigned"),
-                song("Unknown", "Unknown", "Extras"),
-                song(
-                    "BeatSaberByJaroslavBeckRelease1May2018",
-                    "BeatSaberByJaroslavBeckRelease1May2018",
-                    "",
-                ),
-                song("BeatSaber", "Beat Saber", "Old"),
-            ],
-            &parse_rows(PAGE),
-        );
-        assert_eq!(report.matched, 3);
-        assert_eq!(report.unmatched, ["Unknown"]);
+    fn official_page_adds_memory_marker() {
+        let rows = parse_official_rows(OFFICIAL);
         assert_eq!(
-            songs,
-            [
-                song("Unknown", "Unknown", "Extras"),
-                song("BeatSaber", "Beat Saber", "Original Soundtrack 1"),
-                song(
-                    "Escape",
-                    "Escape (ft. Summer Haze)",
-                    "Original Soundtrack 1"
-                ),
-            ]
+            rows,
+            [("Original Soundtrack 9".into(), "Memory Marker".into())]
         );
+        let (songs, report) = rebuild_catalog(
+            Vec::new(),
+            &rows,
+            &[CatalogSong {
+                level_id: "MemoryMarker".into(),
+                title: "Memory Marker".into(),
+                pack: "Unassigned".into(),
+            }],
+            &HashSet::from(["MemoryMarker".into()]),
+            "official".into(),
+        );
+        assert_eq!(report.songs, 1);
+        assert_eq!(songs[0].level_id, "MemoryMarker");
+        assert_eq!(songs[0].pack, "Original Soundtrack 9");
     }
 }

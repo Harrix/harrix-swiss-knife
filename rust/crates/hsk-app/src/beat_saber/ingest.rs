@@ -1,6 +1,5 @@
 //! Beat Saber save ingest and catalog seed — Python `beat_saber_saves/ingest.py`.
 
-use std::collections::HashMap;
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -17,6 +16,7 @@ use crate::vscode_actions::editors::{iso_from_time, iso_now};
 const STANDARD_DIFFICULTIES: [i32; 5] = [0, 1, 2, 3, 4];
 const CUSTOM_LEVEL_PREFIX: &str = "custom_level_";
 const PLAYER_DATA: &str = "PlayerData.dat";
+const UNASSIGNED_SONGS_PACK: &str = "Unassigned songs";
 
 /// Outcome of one ingest or seed operation.
 #[derive(Clone, Debug, Default)]
@@ -109,17 +109,18 @@ pub fn seed_official_catalog(project_root: &Path, db_path: &Path) -> IngestResul
         return IngestResult::fail("Official catalog is empty.");
     }
     match seed_songs(db_path, &songs) {
-        Ok(modes) => IngestResult::done(format!(
-            "Catalog: {} songs, {modes} Standard modes ensured.",
+        Ok((modes, merged)) => IngestResult::done(format!(
+            "Catalog: {} songs, {modes} Standard modes ensured, {merged} duplicates merged.",
             songs.len()
         )),
         Err(err) => IngestResult::fail(format!("Could not update song catalog: {err}")),
     }
 }
 
-fn seed_songs(db_path: &Path, songs: &[CatalogSong]) -> rusqlite::Result<usize> {
+fn seed_songs(db_path: &Path, songs: &[CatalogSong]) -> rusqlite::Result<(usize, usize)> {
     let mut conn = Connection::open(db_path)?;
     let tx = conn.transaction()?;
+    let merged = reconcile_official_songs(&tx, songs)?;
     let mut modes = 0;
     for song in songs {
         tx.execute(
@@ -131,7 +132,7 @@ fn seed_songs(db_path: &Path, songs: &[CatalogSong]) -> rusqlite::Result<usize> 
         modes += ensure_standard_modes(&tx, &song.level_id)?;
     }
     tx.commit()?;
-    Ok(modes)
+    Ok((modes, merged))
 }
 
 /// Parse `PlayerData.dat` and store its clears for one source (`pc`, `quest` or `zip`).
@@ -168,10 +169,7 @@ fn store_clears(
     info: &SyncInfo,
 ) -> rusqlite::Result<(usize, usize)> {
     let observed = info.observed_at.clone().unwrap_or_else(iso_now);
-    let catalog: HashMap<String, CatalogSong> = load_official_songs(project_root)
-        .into_iter()
-        .map(|song| (song.level_id.clone(), song))
-        .collect();
+    let catalog = load_official_songs(project_root);
     let mut conn = Connection::open(db_path)?;
     let tx = conn.transaction()?;
     tx.execute(
@@ -182,24 +180,32 @@ fn store_clears(
     let mut inserted = 0;
     let mut updated = 0;
     for clear in clears {
+        let mut canonical_id = clear.level_id.clone();
         if clear.level_id.starts_with(CUSTOM_LEVEL_PREFIX) {
             upsert_song(&tx, &clear.level_id, &clear.display_name, "Custom", 0)?;
         } else {
-            let known = catalog.get(&clear.level_id);
+            let known = super::catalog_sync::match_catalog_song(
+                &catalog,
+                &clear.level_id,
+                &clear.display_name,
+                "",
+            );
+            let level_id = known.map_or(clear.level_id.as_str(), |song| song.level_id.as_str());
             let title = known.map_or(clear.display_name.as_str(), |song| song.title.as_str());
             let pack = known
                 .map(|song| song.pack.as_str())
                 .filter(|pack| !pack.is_empty())
-                .unwrap_or("Unassigned");
-            upsert_song(&tx, &clear.level_id, title, pack, 1)?;
-            ensure_standard_modes(&tx, &clear.level_id)?;
+                .unwrap_or(UNASSIGNED_SONGS_PACK);
+            upsert_song(&tx, level_id, title, pack, 1)?;
+            ensure_standard_modes(&tx, level_id)?;
+            canonical_id = level_id.to_string();
         }
         let previous: Option<(i32, bool, i32, i32)> = tx
             .query_row(
                 "SELECT max_rank, full_combo, high_score, play_count FROM clears_current
                  WHERE level_id = ?1 AND characteristic = ?2 AND difficulty = ?3 AND source = ?4",
                 params![
-                    clear.level_id,
+                    canonical_id,
                     clear.characteristic,
                     clear.difficulty,
                     info.source
@@ -240,7 +246,7 @@ fn store_clears(
                      ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11){tail}"
                 ),
                 params![
-                    clear.level_id,
+                    canonical_id,
                     clear.characteristic,
                     clear.difficulty,
                     info.source,
@@ -458,7 +464,7 @@ fn upsert_song(
     // A song from the seeded catalog keeps its title and pack.
     let weak = matches!(
         old_pack.as_str(),
-        "" | "Official (from saves)" | "Unassigned"
+        "" | "Official (from saves)" | "Unassigned" | "Unassigned songs"
     );
     let keep = old_official != 0 && !weak;
     let (new_title, new_pack) = if keep {
@@ -476,6 +482,201 @@ fn upsert_song(
         params![new_title, new_pack, new_official, level_id],
     )?;
     Ok(())
+}
+
+fn reconcile_official_songs(conn: &Connection, songs: &[CatalogSong]) -> rusqlite::Result<usize> {
+    let mut stmt = conn.prepare("SELECT level_id, title, pack FROM songs WHERE is_official = 1")?;
+    let rows: Vec<(String, String, String)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .flatten()
+        .collect();
+    drop(stmt);
+    let mut merged = 0;
+    for (level_id, title, pack) in rows {
+        let by_id = songs.iter().find(|song| {
+            song.level_id == level_id || song.level_id.eq_ignore_ascii_case(&level_id)
+        });
+        let by_meta = super::catalog_sync::match_catalog_song(songs, &level_id, &title, &pack);
+        let matched = match (by_id, by_meta) {
+            (Some(id_song), Some(meta_song)) if id_song.level_id != meta_song.level_id => {
+                Some(meta_song)
+            }
+            (Some(id_song), _) => Some(id_song),
+            (None, meta_song) => meta_song,
+        };
+        match matched {
+            Some(song) if song.level_id != level_id => {
+                merge_song_into(conn, &level_id, &song.level_id)?;
+                merged += 1;
+            }
+            Some(_) => {}
+            None if pack != UNASSIGNED_SONGS_PACK => {
+                conn.execute(
+                    "UPDATE songs SET pack = ?1 WHERE level_id = ?2",
+                    params![UNASSIGNED_SONGS_PACK, level_id],
+                )?;
+            }
+            None => {}
+        }
+    }
+    Ok(merged)
+}
+
+fn merge_song_into(conn: &Connection, source_id: &str, target_id: &str) -> rusqlite::Result<()> {
+    if source_id == target_id {
+        return Ok(());
+    }
+    let target_exists: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM songs WHERE level_id = ?1",
+            [target_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if target_exists.is_none() {
+        conn.execute(
+            "UPDATE songs SET level_id = ?1 WHERE level_id = ?2",
+            params![target_id, source_id],
+        )?;
+        for table in [
+            "song_modes",
+            "clears_current",
+            "clears_history",
+            "leaderboard_places",
+        ] {
+            conn.execute(
+                &format!("UPDATE {table} SET level_id = ?1 WHERE level_id = ?2"),
+                params![target_id, source_id],
+            )?;
+        }
+        return Ok(());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT characteristic, difficulty, source, max_rank, rank_name, full_combo, high_score, play_count, observed_at, sync_run_id
+         FROM clears_current WHERE level_id = ?1",
+    )?;
+    let clears: Vec<(
+        String,
+        i32,
+        String,
+        i32,
+        String,
+        bool,
+        i32,
+        i32,
+        String,
+        Option<i64>,
+    )> = stmt
+        .query_map([source_id], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+                row.get(7)?,
+                row.get(8)?,
+                row.get(9)?,
+            ))
+        })?
+        .flatten()
+        .collect();
+    drop(stmt);
+    for (
+        characteristic,
+        difficulty,
+        source,
+        max_rank,
+        rank_name,
+        full_combo,
+        high_score,
+        play_count,
+        observed_at,
+        sync_run_id,
+    ) in clears
+    {
+        let existing: Option<(i32, bool, i32, i32)> = conn
+            .query_row(
+                "SELECT max_rank, full_combo, high_score, play_count FROM clears_current
+                 WHERE level_id = ?1 AND characteristic = ?2 AND difficulty = ?3 AND source = ?4",
+                params![target_id, characteristic, difficulty, source],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?;
+        if existing.is_none() {
+            conn.execute(
+                "UPDATE clears_current SET level_id = ?1
+                 WHERE level_id = ?2 AND characteristic = ?3 AND difficulty = ?4 AND source = ?5",
+                params![target_id, source_id, characteristic, difficulty, source],
+            )?;
+            continue;
+        }
+        if let Some(current) = existing {
+            if clear_is_better((max_rank, full_combo, high_score, play_count), current) {
+                conn.execute(
+                    "UPDATE clears_current
+                     SET max_rank = ?1, rank_name = ?2, full_combo = ?3, high_score = ?4, play_count = ?5, observed_at = ?6, sync_run_id = ?7
+                     WHERE level_id = ?8 AND characteristic = ?9 AND difficulty = ?10 AND source = ?11",
+                    params![
+                        max_rank,
+                        rank_name,
+                        full_combo,
+                        high_score,
+                        play_count,
+                        observed_at,
+                        sync_run_id,
+                        target_id,
+                        characteristic,
+                        difficulty,
+                        source
+                    ],
+                )?;
+            }
+        }
+        conn.execute(
+            "DELETE FROM clears_current WHERE level_id = ?1 AND characteristic = ?2 AND difficulty = ?3 AND source = ?4",
+            params![source_id, characteristic, difficulty, source],
+        )?;
+    }
+    conn.execute(
+        "UPDATE clears_history SET level_id = ?1 WHERE level_id = ?2",
+        params![target_id, source_id],
+    )?;
+    conn.execute(
+        "UPDATE leaderboard_places SET level_id = ?1 WHERE level_id = ?2",
+        params![target_id, source_id],
+    )?;
+    let mut mode_stmt =
+        conn.prepare("SELECT characteristic, difficulty FROM song_modes WHERE level_id = ?1")?;
+    let modes: Vec<(String, i32)> = mode_stmt
+        .query_map([source_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .flatten()
+        .collect();
+    drop(mode_stmt);
+    for (characteristic, difficulty) in modes {
+        conn.execute(
+            "INSERT OR IGNORE INTO song_modes (level_id, characteristic, difficulty) VALUES (?1, ?2, ?3)",
+            params![target_id, characteristic, difficulty],
+        )?;
+    }
+    conn.execute("DELETE FROM song_modes WHERE level_id = ?1", [source_id])?;
+    conn.execute("DELETE FROM songs WHERE level_id = ?1", [source_id])?;
+    Ok(())
+}
+
+fn clear_is_better(candidate: (i32, bool, i32, i32), current: (i32, bool, i32, i32)) -> bool {
+    if candidate.0 != current.0 {
+        return candidate.0 > current.0;
+    }
+    if candidate.1 != current.1 {
+        return candidate.1;
+    }
+    if candidate.2 != current.2 {
+        return candidate.2 > current.2;
+    }
+    candidate.3 > current.3
 }
 
 fn ensure_standard_modes(conn: &Connection, level_id: &str) -> rusqlite::Result<usize> {
@@ -619,7 +820,7 @@ mod tests {
         let _ = ingest_player_data(&sandbox.root, &sandbox.db, &player, &info("pc"), true);
         assert_eq!(
             sandbox.text("SELECT title || '|' || pack FROM songs WHERE level_id = 'NewSongName'"),
-            "New Song Name|Unassigned"
+            "New Song Name|Unassigned songs"
         );
         assert_eq!(
             sandbox.text("SELECT title || '|' || pack FROM songs WHERE is_official = 0"),
@@ -640,7 +841,7 @@ mod tests {
         let result = seed_official_catalog(&sandbox.root, &sandbox.db);
         assert_eq!(
             result.message,
-            "Catalog: 1 songs, 5 Standard modes ensured."
+            "Catalog: 1 songs, 5 Standard modes ensured, 0 duplicates merged."
         );
         assert_eq!(
             sandbox.text("SELECT title || '|' || pack FROM songs"),
