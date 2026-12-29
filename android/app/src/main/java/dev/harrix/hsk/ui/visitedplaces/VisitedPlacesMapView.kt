@@ -69,7 +69,7 @@ fun VisitedPlacesMapView(
         mapView.getMapAsync { map ->
             map.uiSettings.isAttributionEnabled = true
             map.setStyle(Style.Builder().fromUri("asset://visited_places_osm_style.json")) { style ->
-                VisitSource.entries.forEach { source ->
+                CELL_LAYER_ORDER.forEach { source ->
                     ensureSourceAndLayer(style, source)
                 }
                 ensureLivePathLayer(style)
@@ -89,7 +89,7 @@ fun VisitedPlacesMapView(
                         screen.x + CELL_HIT_PAD_PX,
                         screen.y + CELL_HIT_PAD_PX,
                     )
-                // Prefer Photos, then Live, then Google when markers overlap.
+                // Prefer the topmost marker: Live, then Photos, then Google.
                 val hit =
                     CELL_HIT_PRIORITY
                         .asSequence()
@@ -301,9 +301,17 @@ private fun colorFor(source: VisitSource): Int = when (source) {
 private const val CELL_HIT_PAD_PX = 28f
 private const val FIT_BOUNDS_PADDING_PX = 96
 
-private val CELL_HIT_PRIORITY =
+/** Bottom to top: Google, Photos, Live. */
+private val CELL_LAYER_ORDER =
     listOf(
+        VisitSource.Google,
         VisitSource.Photos,
         VisitSource.Live,
+    )
+
+private val CELL_HIT_PRIORITY =
+    listOf(
+        VisitSource.Live,
+        VisitSource.Photos,
         VisitSource.Google,
     )
