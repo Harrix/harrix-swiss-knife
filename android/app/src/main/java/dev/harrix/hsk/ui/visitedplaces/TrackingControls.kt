@@ -155,7 +155,6 @@ internal fun TrackingDetails(
     onTrackingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val showStatus = requested
     val showLocationHint =
         !controller.permissions.location.precise && (requested || controller.deniedLocation)
     val showRetry =
@@ -164,22 +163,11 @@ internal fun TrackingDetails(
             (state == TrackingState.Unavailable || state == TrackingState.Stopped)
     val showNotificationsHint = requested && !controller.permissions.notifications
     val showBackgroundHint = requested && !controller.permissions.location.background
-    val hasDetails =
-        showStatus || showLocationHint || showRetry || showNotificationsHint || showBackgroundHint
+    val hasDetails = showLocationHint || showRetry || showNotificationsHint || showBackgroundHint
     if (!hasDetails) {
         return
     }
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
-        if (showStatus) {
-            Text(
-                text =
-                stringResource(
-                    shortTrackingStatus(requested, state, controller.permissions.location),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         if (showLocationHint) {
             PermissionHint(R.string.visited_places_tracking_location_access, controller.openAppSettings)
         } else if (requested) {
@@ -215,23 +203,6 @@ private fun PermissionHint(label: Int, onAllow: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = onAllow) { Text(stringResource(R.string.visited_places_tracking_allow)) }
-    }
-}
-
-internal fun shortTrackingStatus(
-    requested: Boolean,
-    state: TrackingState,
-    location: TrackingAccess,
-): Int = when {
-    !requested -> R.string.visited_places_status_off
-
-    !location.precise || !location.locationEnabled -> R.string.visited_places_status_paused
-
-    else -> when (state) {
-        TrackingState.Stopped, TrackingState.Unavailable -> R.string.visited_places_status_paused
-        TrackingState.Starting -> R.string.visited_places_status_starting
-        TrackingState.WaitingForFix -> R.string.visited_places_status_waiting
-        TrackingState.Recording -> R.string.visited_places_status_recording
     }
 }
 
