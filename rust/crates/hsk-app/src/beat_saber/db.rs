@@ -526,6 +526,7 @@ impl BeatSaberDb {
             }
         }
         let screenshots = screenshot_chart_keys(&conn, &self.path);
+        let latest_places = latest_chart_places_for_level(&conn, &self.path, level_id);
         let mut level_clears: HashMap<(String, i32, String), SourceClear> = HashMap::new();
         for (characteristic, difficulty, source, rank_name, full_combo, high_score, sync_run_id) in
             clears
@@ -560,16 +561,28 @@ impl BeatSaberDb {
                 let quest = level_clears
                     .get(&(characteristic.clone(), difficulty, "quest".into()))
                     .cloned();
+                let pc_latest = latest_places.get(&(
+                    level_id.to_string(),
+                    characteristic.clone(),
+                    difficulty,
+                    "pc".into(),
+                ));
+                let quest_latest = latest_places.get(&(
+                    level_id.to_string(),
+                    characteristic.clone(),
+                    difficulty,
+                    "quest".into(),
+                ));
                 ChartProgress {
                     label: chart_label(&characteristic, difficulty),
                     characteristic,
                     difficulty,
                     pc,
                     quest,
-                    pc_place: None,
-                    quest_place: None,
-                    pc_screenshot: None,
-                    quest_screenshot: None,
+                    pc_place: pc_latest.map(|row| row.place),
+                    quest_place: quest_latest.map(|row| row.place),
+                    pc_screenshot: pc_latest.and_then(|row| row.screenshot.clone()),
+                    quest_screenshot: quest_latest.and_then(|row| row.screenshot.clone()),
                 }
             })
             .collect();
@@ -1796,6 +1809,15 @@ pub fn format_card_source(state: Option<&SourceClear>, place: Option<i32>) -> St
         Some(state) if state.full_combo => format!("{} Full Combo", state.rank_name),
         Some(state) => state.rank_name.clone(),
     };
+    append_place_suffix(text, place)
+}
+
+/// Song-detail source label with score and `#place` when a place is marked.
+pub fn format_detail_source(state: Option<&SourceClear>, place: Option<i32>) -> String {
+    append_place_suffix(source_summary(state), place)
+}
+
+fn append_place_suffix(text: String, place: Option<i32>) -> String {
     match place.filter(|value| *value > 0) {
         Some(place) if text == "—" => format!("#{place}"),
         Some(place) => format!("{text} #{place}"),
@@ -2007,9 +2029,30 @@ fn latest_leaderboard_places(
     db_path: &Path,
     pack: &str,
 ) -> HashMap<(String, String, i32, String), LatestChartPlace> {
-    let rows: Vec<(String, String, i32, String, i32, String)> = conn
-        .prepare(
-            "WITH ranked AS (
+    latest_chart_places(
+        conn,
+        db_path,
+        "lp.level_id IN (SELECT level_id FROM songs WHERE pack = ?1)",
+        pack,
+    )
+}
+
+fn latest_chart_places_for_level(
+    conn: &Connection,
+    db_path: &Path,
+    level_id: &str,
+) -> HashMap<(String, String, i32, String), LatestChartPlace> {
+    latest_chart_places(conn, db_path, "lp.level_id = ?1", level_id)
+}
+
+fn latest_chart_places(
+    conn: &Connection,
+    db_path: &Path,
+    filter: &str,
+    value: &str,
+) -> HashMap<(String, String, i32, String), LatestChartPlace> {
+    let sql = format!(
+        "WITH ranked AS (
                 SELECT
                     lp.level_id,
                     lp.characteristic,
@@ -2022,15 +2065,17 @@ fn latest_leaderboard_places(
                         ORDER BY lp.observed_at DESC, lp._id DESC
                     ) AS latest_rank
                 FROM leaderboard_places lp
-                WHERE lp.level_id IN (SELECT level_id FROM songs WHERE pack = ?1)
+                WHERE {filter}
             )
             SELECT level_id, characteristic, difficulty, source, place, screenshot_relpath
             FROM ranked
-            WHERE latest_rank = 1 AND place > 0",
-        )
+            WHERE latest_rank = 1 AND place > 0"
+    );
+    let rows: Vec<(String, String, i32, String, i32, String)> = conn
+        .prepare(&sql)
         .ok()
         .and_then(|mut stmt| {
-            stmt.query_map([pack], |row| {
+            stmt.query_map([value], |row| {
                 Ok((
                     row.get(0)?,
                     row.get(1)?,
@@ -2267,8 +2312,8 @@ fn song_stats(
 #[cfg(test)]
 mod tests {
     use super::{
-        clear_status_kind, format_card_source, group_digits, prepare_database, safe_cover_stem,
-        SourceClear,
+        clear_status_kind, format_card_source, format_detail_source, group_digits,
+        prepare_database, safe_cover_stem, SourceClear,
     };
 
     #[test]
@@ -2294,6 +2339,11 @@ mod tests {
         assert_eq!(format_card_source(Some(&clear), None), "SS Full Combo");
         assert_eq!(format_card_source(None, Some(12)), "#12");
         assert_eq!(format_card_source(None, None), "—");
+        assert_eq!(
+            format_detail_source(Some(&clear), Some(370)),
+            "SS Full Combo · 500,000 #370"
+        );
+        assert_eq!(format_detail_source(None, Some(12)), "#12");
     }
 
     #[test]

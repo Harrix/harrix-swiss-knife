@@ -61,6 +61,7 @@ lang: en
 - [🏛️ Class `SourceStat`](#%EF%B8%8F-class-sourcestat)
   - [⚙️ Method `percent (property)`](#%EF%B8%8F-method-percent-property)
 - [🏛️ Class `SummaryStats`](#%EF%B8%8F-class-summarystats)
+- [🔧 Function `append_place_suffix`](#-function-append_place_suffix)
 - [🔧 Function `format_card_source`](#-function-format_card_source)
 
 </details>
@@ -1074,6 +1075,7 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         for row in current:
             chart_keys.add((row.characteristic, row.difficulty))
         screenshot_keys = self._screenshot_chart_keys()
+        latest_places = self._latest_leaderboard_places(level_id=str(level_id))
         clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool, bool]] = {
             (row.characteristic, row.difficulty, row.source): (
                 row.rank_name,
@@ -1085,7 +1087,13 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
             for row in current
         }
         charts = tuple(
-            _chart_progress_row(characteristic, difficulty, clears_map)
+            _chart_progress_row(
+                characteristic,
+                difficulty,
+                clears_map,
+                places=latest_places,
+                level_id=str(level_id),
+            )
             for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
         )
         return SongDetail(
@@ -1145,13 +1153,19 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         self,
         *,
         pack: str | None = None,
+        level_id: str | None = None,
     ) -> dict[tuple[str, str, int, str], tuple[int, Path | None]]:
         """Return the latest place and existing screenshot for each chart and source."""
-        pack_filter = ""
-        params: tuple[str, ...] = ()
+        clauses: list[str] = []
+        params_list: list[str] = []
         if pack is not None:
-            pack_filter = "WHERE lp.level_id IN (SELECT level_id FROM songs WHERE pack = ?)"
-            params = (pack,)
+            clauses.append("lp.level_id IN (SELECT level_id FROM songs WHERE pack = ?)")
+            params_list.append(pack)
+        if level_id is not None:
+            clauses.append("lp.level_id = ?")
+            params_list.append(level_id)
+        pack_filter = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params = tuple(params_list)
         try:
             with sqlite3.connect(self.db_path) as conn:
                 rows = conn.execute(
@@ -1180,8 +1194,8 @@ class DatabaseManager(QtSqliteDatabaseManagerBase):
         except sqlite3.Error:
             return {}
         found: dict[tuple[str, str, int, str], tuple[int, Path | None]] = {}
-        for level_id, characteristic, difficulty, source, place, screenshot_relpath in rows:
-            found[(str(level_id), str(characteristic), int(difficulty), str(source))] = (
+        for row_level_id, characteristic, difficulty, source, place, screenshot_relpath in rows:
+            found[(str(row_level_id), str(characteristic), int(difficulty), str(source))] = (
                 int(place),
                 _place_screenshot_path(self.db_path, str(screenshot_relpath or "")),
             )
@@ -2674,6 +2688,7 @@ def song_detail(self, level_id: str) -> SongDetail | None:
         for row in current:
             chart_keys.add((row.characteristic, row.difficulty))
         screenshot_keys = self._screenshot_chart_keys()
+        latest_places = self._latest_leaderboard_places(level_id=str(level_id))
         clears_map: dict[tuple[str, int, str], tuple[str, bool, int, bool, bool]] = {
             (row.characteristic, row.difficulty, row.source): (
                 row.rank_name,
@@ -2685,7 +2700,13 @@ def song_detail(self, level_id: str) -> SongDetail | None:
             for row in current
         }
         charts = tuple(
-            _chart_progress_row(characteristic, difficulty, clears_map)
+            _chart_progress_row(
+                characteristic,
+                difficulty,
+                clears_map,
+                places=latest_places,
+                level_id=str(level_id),
+            )
             for characteristic, difficulty in sorted(chart_keys, key=lambda item: chart_sort_key(*item))
         )
         return SongDetail(
@@ -3170,6 +3191,28 @@ class SummaryStats:
 
 </details>
 
+## 🔧 Function `append_place_suffix`
+
+```python
+def append_place_suffix(text: str, place: int | None) -> str
+```
+
+Append `#place` to a source label when a leaderboard place is marked.
+
+<details>
+<summary>Code:</summary>
+
+```python
+def append_place_suffix(text: str, place: int | None) -> str:
+    if place is None or place <= 0:
+        return text
+    if text == "—":
+        return f"#{place}"
+    return f"{text} #{place}"
+```
+
+</details>
+
 ## 🔧 Function `format_card_source`
 
 ```python
@@ -3183,12 +3226,7 @@ Return the song-card source label, with `#place` when a place is marked.
 
 ```python
 def format_card_source(state: SourceClearState | None, place: int | None) -> str:
-    text = _format_source_summary(state)
-    if place is None or place <= 0:
-        return text
-    if text == "—":
-        return f"#{place}"
-    return f"{text} #{place}"
+    return append_place_suffix(_format_source_summary(state), place)
 ```
 
 </details>

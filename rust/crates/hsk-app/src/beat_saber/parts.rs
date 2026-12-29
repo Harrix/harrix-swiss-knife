@@ -57,6 +57,7 @@ impl Cell {
         }
     }
 
+    #[allow(dead_code)]
     pub fn bold(mut self) -> Self {
         self.bold = true;
         self

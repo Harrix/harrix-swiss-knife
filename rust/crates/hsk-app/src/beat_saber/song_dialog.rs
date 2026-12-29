@@ -10,15 +10,20 @@ use gpui_kit::component::theme::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use gpui_kit::component::{Icon, Sizable as _};
+
 use super::db::{
-    clear_status_kind, format_observed_at, group_digits, resolve_place_screenshot,
-    resolve_song_cover, source_summary, BeatSaberDb, ChartProgress, ClearSnapshot, PlaceSnapshot,
-    SourceClear,
+    clear_status_kind, format_detail_source, format_observed_at, group_digits,
+    resolve_place_screenshot, resolve_song_cover, BeatSaberDb, ChartProgress, ClearSnapshot,
+    PlaceSnapshot, SourceClear,
 };
 use super::dialogs::{close_button, frame};
 use super::lightbox::{self, load_raster, Lightbox, Raster};
-use super::parts::{fixed, grow, history_chart, iso_days, table, Cell, Column, OnRow, Series};
+use super::parts::{
+    fixed, grow, history_chart, iso_days, table, Cell, Column, OnRow, Series, ROW_HEIGHT,
+};
 use super::{song_card_rank_color, Palette, RANK_DANGER};
+use gpui_kit::assets::IconName as LucideIcon;
 
 const WIDTH: f32 = 1480.;
 const HEIGHT: f32 = 820.;
@@ -293,60 +298,205 @@ impl SongView {
     }
 
     fn render_charts(&self, p: &Palette, window: &Window, cx: &Context<Self>) -> impl IntoElement {
-        const COLUMNS: [Column; 3] = [fixed("Chart", 200.), grow("PC", 200.), grow("Quest", 200.)];
-        let result = |state: Option<&SourceClear>, difficulty: i32| {
-            let rank = state.map(|row| row.rank_name.as_str());
-            let kind = clear_status_kind(
-                rank,
-                state.is_some_and(|row| row.full_combo),
-                difficulty,
-                &self.goal,
-                self.require_screenshot,
-                state.is_some_and(|row| row.has_screenshot),
+        let header = h_flex()
+            .w_full()
+            .h(px(ROW_HEIGHT))
+            .flex_shrink_0()
+            .pr(px(12.))
+            .border_b_1()
+            .border_color(p.border)
+            .child(
+                div()
+                    .w(px(200.))
+                    .flex_shrink_0()
+                    .px_2()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_secondary)
+                    .child("Chart"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(200.))
+                    .px_2()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_secondary)
+                    .child("PC"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(200.))
+                    .px_2()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_secondary)
+                    .child("Quest"),
             );
-            let mut text = source_summary(state);
-            if state.is_some_and(|row| row.is_new) {
-                text.push_str("  ●");
-            }
-            let cell = Cell::new(text, song_card_rank_color(kind, rank, p));
-            if state.is_some() {
-                cell.bold()
-            } else {
-                cell
-            }
-        };
-        let rows: Vec<Vec<Cell>> = self
-            .charts
-            .iter()
-            .map(|chart| {
-                vec![
-                    Cell::new(chart.label.clone(), p.text),
-                    result(chart.pc.as_ref(), chart.difficulty),
-                    result(chart.quest.as_ref(), chart.difficulty),
-                ]
-            })
-            .collect();
-        let view = cx.weak_entity();
-        let on_row: OnRow = Rc::new(move |index, _, _, cx| {
-            let _ = view.update(cx, |this, cx| {
-                this.chart = index;
-                cx.notify();
-            });
-        });
+        let selected = self.chart;
+        let charts = self.charts.clone();
+        let goal = self.goal.clone();
+        let require_screenshot = self.require_screenshot;
+        let level_id = self.level_id.clone();
+        let body = crate::scroll_pane::rows(
+            &self.charts_scroll,
+            window,
+            ROW_HEIGHT,
+            charts.len(),
+            |index| {
+                let chart = &charts[index];
+                let is_selected = selected == index;
+                h_flex()
+                    .id(("bs-song-charts", index))
+                    .w_full()
+                    .h_full()
+                    .items_center()
+                    .cursor_pointer()
+                    .when(is_selected, |el| el.bg(p.selection))
+                    .when(!is_selected && index % 2 == 1, |el| {
+                        el.bg(p.hover.opacity(0.7))
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.chart = index;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .w(px(200.))
+                            .flex_shrink_0()
+                            .px_2()
+                            .text_xs()
+                            .text_color(p.text)
+                            .truncate()
+                            .child(chart.label.clone()),
+                    )
+                    .child(self.render_source_cell(
+                        &level_id,
+                        chart,
+                        chart.pc.as_ref(),
+                        "pc",
+                        chart.pc_place,
+                        chart.pc_screenshot.clone(),
+                        &goal,
+                        require_screenshot,
+                        p,
+                        cx,
+                    ))
+                    .child(self.render_source_cell(
+                        &level_id,
+                        chart,
+                        chart.quest.as_ref(),
+                        "quest",
+                        chart.quest_place,
+                        chart.quest_screenshot.clone(),
+                        &goal,
+                        require_screenshot,
+                        p,
+                        cx,
+                    ))
+            },
+        );
         v_flex()
             .w(px(self.left_width))
             .h_full()
             .flex_shrink_0()
-            .child(table(
-                "bs-song-charts",
-                &COLUMNS,
-                &rows,
-                Some(self.chart),
-                Some(on_row),
-                &self.charts_scroll,
-                p,
-                window,
-            ))
+            .child(
+                v_flex()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.tile_bg)
+                    .child(header)
+                    .child(crate::scroll_pane::vertical(
+                        "bs-song-charts",
+                        &self.charts_scroll,
+                        body,
+                    )),
+            )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_source_cell(
+        &self,
+        level_id: &str,
+        chart: &ChartProgress,
+        state: Option<&SourceClear>,
+        source: &'static str,
+        place: Option<i32>,
+        screenshot: Option<PathBuf>,
+        goal: &str,
+        require_screenshot: bool,
+        p: &Palette,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let rank = state.map(|row| row.rank_name.as_str());
+        let kind = clear_status_kind(
+            rank,
+            state.is_some_and(|row| row.full_combo),
+            chart.difficulty,
+            goal,
+            require_screenshot,
+            state.is_some_and(|row| row.has_screenshot),
+        );
+        let mut text = format_detail_source(state, place);
+        if state.is_some_and(|row| row.is_new) {
+            text.push_str("  ●");
+        }
+        let color = song_card_rank_color(kind, rank, p);
+        let mut cell = h_flex()
+            .flex_1()
+            .min_w(px(200.))
+            .px_2()
+            .gap_1()
+            .items_center()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(color)
+                    .when(state.is_some(), |el| el.font_weight(FontWeight::SEMIBOLD))
+                    .child(text),
+            );
+        if let Some(path) = screenshot.filter(|path| path.is_file()) {
+            cell = cell.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "bs-song-place-shot-{level_id}-{}-{}-{source}",
+                        chart.characteristic, chart.difficulty
+                    )))
+                    .w(px(16.))
+                    .h(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(3.))
+                    .cursor_pointer()
+                    .hover(|el| el.bg(p.hover))
+                    .tooltip(crate::tooltip::hover("View place screenshot"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        lightbox::open(
+                            this,
+                            |view| &mut view.lightbox,
+                            vec![path.clone()],
+                            0,
+                            window,
+                            cx,
+                        );
+                    }))
+                    .child(
+                        Icon::new(LucideIcon::Image)
+                            .with_size(px(12.))
+                            .text_color(p.text_secondary),
+                    ),
+            );
+        }
+        cell
     }
 
     fn render_scores(&self, p: &Palette, window: &Window) -> (AnyElement, AnyElement) {

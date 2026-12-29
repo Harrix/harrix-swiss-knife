@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -37,6 +38,7 @@ from PySide6.QtWidgets import (
 from harrix_swiss_knife import qt_modality
 from harrix_swiss_knife.apps.beat_saber import covers, places
 from harrix_swiss_knife.apps.beat_saber.cover_pixmaps import new_clear_tooltip, square_cover_pixmap
+from harrix_swiss_knife.apps.beat_saber.database_manager import append_place_suffix
 from harrix_swiss_knife.apps.common import message_box
 from harrix_swiss_knife.apps.common.chart_hover import create_chart_canvas
 from harrix_swiss_knife.apps.common.chart_theme import (
@@ -67,6 +69,7 @@ from harrix_swiss_knife.beat_saber_saves.report import DIFFICULTY_NAMES
 from harrix_swiss_knife.qt_lucide_icon import (
     apply_lucide_button_icon,
     apply_lucide_dialog_buttons,
+    create_lucide_icon,
     style_delete_button,
 )
 
@@ -94,6 +97,8 @@ _PROGRESS_PC_COLUMN = 1
 _PROGRESS_QUEST_COLUMN = 2
 _PROGRESS_CHART_MIN_WIDTH = 200
 _PROGRESS_SCORE_MIN_WIDTH = 200
+_PLACE_SHOT_BUTTON = 16
+_PLACE_SHOT_ICON = 12
 _PROGRESS_TABLE_MIN_WIDTH = 680
 _HISTORY_PANEL_MIN_WIDTH = 420
 _HISTORY_CHART_MIN_HEIGHT = 180
@@ -931,6 +936,21 @@ class SongDetailDialog(QDialog):
             self._tabs.setCurrentWidget(self._score_tab)
 
 
+class _ProgressSourceCell(QWidget):
+    """Progress-table cell that selects its row when the label is clicked."""
+
+    def __init__(self, table: QTableWidget, row_index: int) -> None:
+        """Keep the host table and row so a click can select the chart."""
+        super().__init__(table)
+        self._table = table
+        self._row_index = row_index
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        """Select the chart row, then handle the press as a normal widget click."""
+        self._table.selectRow(self._row_index)
+        super().mousePressEvent(event)
+
+
 class _ReviewPreviewLabel(QLabel):
     """Fitted review screenshot that opens a lightbox on double-click."""
 
@@ -1067,6 +1087,14 @@ def _open_place_history_screenshot(parent: QWidget, paths: list[Path], index: in
     ).exec()
 
 
+def _open_progress_screenshot(table: QTableWidget, row_index: int, path: Path) -> None:
+    """Select the chart row and open its place screenshot in the shared lightbox."""
+    table.selectRow(row_index)
+    if not path.is_file():
+        return
+    RasterPathLightboxDialog([path], parent=table.window()).exec()
+
+
 def _parse_observed_at(value: str) -> datetime | None:
     text = value.strip()
     if not text:
@@ -1176,6 +1204,58 @@ def _place_history_table(
     return table
 
 
+def _progress_source_text(
+    state: SourceClearState | None,
+    place: int | None,
+    *,
+    with_score: bool = False,
+) -> str:
+    """Return the song-detail source label, with score and `#place` when present."""
+    return append_place_suffix(_clear_result_text(state, with_score=with_score), place)
+
+
+def _progress_source_widget(
+    table: QTableWidget,
+    row_index: int,
+    item: QTableWidgetItem,
+    screenshot: Path,
+) -> QWidget:
+    """Build a progress cell with the styled result text and a lightbox button."""
+    host = _ProgressSourceCell(table, row_index)
+    row = QHBoxLayout(host)
+    row.setContentsMargins(4, 0, 4, 0)
+    row.setSpacing(4)
+    label = QLabel(item.text(), host)
+    label.setFont(item.font())
+    color = item.foreground().color().name()
+    weight = "600" if item.font().weight() >= QFont.Weight.DemiBold else "400"
+    label.setStyleSheet(f"color: {color}; font-weight: {weight};")
+    if item.toolTip():
+        label.setToolTip(item.toolTip())
+        host.setToolTip(item.toolTip())
+    row.addWidget(label)
+    button = QToolButton(host)
+    button.setObjectName("placeScreenshotButton")
+    button.setAutoRaise(True)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    button.setFixedSize(_PLACE_SHOT_BUTTON, _PLACE_SHOT_BUTTON)
+    button.setIcon(create_lucide_icon("image", _PLACE_SHOT_ICON, color=MUTED_TEXT))
+    button.setIconSize(QSize(_PLACE_SHOT_ICON, _PLACE_SHOT_ICON))
+    button.setToolTip("View place screenshot")
+    button.setStyleSheet("QToolButton { border: none; background: transparent; padding: 0px; }")
+    button.clicked.connect(
+        lambda _checked=False, path=screenshot, current=row_index: _open_progress_screenshot(
+            table,
+            current,
+            path,
+        )
+    )
+    row.addWidget(button, alignment=Qt.AlignmentFlag.AlignVCenter)
+    row.addStretch(1)
+    return host
+
+
 def _progress_table(
     parent: QWidget,
     charts: tuple[ChartProgressRow, ...],
@@ -1200,33 +1280,32 @@ def _progress_table(
         return table
 
     for row_index, chart in enumerate(charts):
-        values = (
-            chart.label,
-            _clear_result_text(chart.pc, with_score=True),
-            _clear_result_text(chart.quest, with_score=True),
+        chart_item = QTableWidgetItem(chart.label)
+        chart_item.setData(_ROLE_CHART_KEY, (chart.characteristic, chart.difficulty))
+        chart_item.setToolTip(chart.label)
+        table.setItem(row_index, 0, chart_item)
+        _set_progress_source_cell(
+            table,
+            row_index,
+            _PROGRESS_PC_COLUMN,
+            chart.pc,
+            difficulty=chart.difficulty,
+            clear_goal=clear_goal,
+            require_screenshot=require_screenshot,
+            place=chart.pc_place,
+            screenshot=chart.pc_screenshot,
         )
-        for column, value in enumerate(values):
-            item = QTableWidgetItem(value)
-            if column == 0:
-                item.setData(_ROLE_CHART_KEY, (chart.characteristic, chart.difficulty))
-            item.setToolTip(value)
-            if column == _PROGRESS_PC_COLUMN:
-                _style_result_item(
-                    item,
-                    chart.pc,
-                    difficulty=chart.difficulty,
-                    clear_goal=clear_goal,
-                    require_screenshot=require_screenshot,
-                )
-            elif column == _PROGRESS_QUEST_COLUMN:
-                _style_result_item(
-                    item,
-                    chart.quest,
-                    difficulty=chart.difficulty,
-                    clear_goal=clear_goal,
-                    require_screenshot=require_screenshot,
-                )
-            table.setItem(row_index, column, item)
+        _set_progress_source_cell(
+            table,
+            row_index,
+            _PROGRESS_QUEST_COLUMN,
+            chart.quest,
+            difficulty=chart.difficulty,
+            clear_goal=clear_goal,
+            require_screenshot=require_screenshot,
+            place=chart.quest_place,
+            screenshot=chart.quest_screenshot,
+        )
     _size_progress_columns(table)
     return table
 
@@ -1308,6 +1387,37 @@ def _score_history_table(parent: QWidget, rows: list[ClearHistorySnapshot]) -> Q
                 item.setForeground(QColor(SELECTION_TEXT))
             table.setItem(row_index, column, item)
     return table
+
+
+def _set_progress_source_cell(
+    table: QTableWidget,
+    row_index: int,
+    column: int,
+    state: SourceClearState | None,
+    *,
+    difficulty: int,
+    clear_goal: str,
+    require_screenshot: bool,
+    place: int | None,
+    screenshot: Path | None,
+) -> None:
+    """Fill one PC/Quest progress cell with rank, place, and optional screenshot button."""
+    value = _progress_source_text(state, place, with_score=True)
+    item = QTableWidgetItem(value)
+    item.setToolTip(value)
+    _style_result_item(
+        item,
+        state,
+        difficulty=difficulty,
+        clear_goal=clear_goal,
+        require_screenshot=require_screenshot,
+    )
+    table.setItem(row_index, column, item)
+    if screenshot is None or not screenshot.is_file():
+        return
+    widget = _progress_source_widget(table, row_index, item, screenshot)
+    item.setText("")
+    table.setCellWidget(row_index, column, widget)
 
 
 def _size_progress_columns(table: QTableWidget) -> None:
