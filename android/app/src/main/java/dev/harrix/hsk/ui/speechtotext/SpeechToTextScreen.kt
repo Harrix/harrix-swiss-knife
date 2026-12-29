@@ -108,6 +108,10 @@ import dev.harrix.hsk.ui.theme.hskScaffoldContentWindowInsets
 import dev.harrix.hsk.ui.theme.hskTopAppBarColors
 import dev.harrix.hsk.ui.theme.hskTopAppBarWindowInsets
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -732,6 +736,7 @@ private fun SpeechMessageRow(
 
             SpeechMessageStatus.Recorded -> stringResource(R.string.speech_to_text_status_recorded)
         }
+    val recordedAtLabel = formatRecordedAt(item.createdAtMs)
     Surface(
         modifier =
         modifier
@@ -740,50 +745,60 @@ private fun SpeechMessageRow(
         shape = RoundedCornerShape(12.dp),
         color = containerColor,
     ) {
-        Row(
+        Column(
             modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = AudioRecorder.formatDuration(item.audioDurationSeconds),
-                style = MaterialTheme.typography.labelLarge,
-            )
-            if (item.status == SpeechMessageStatus.Processing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = if (isSlow) SlowWarningAmber else MaterialTheme.colorScheme.primary,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = AudioRecorder.formatDuration(item.audioDurationSeconds),
+                    style = MaterialTheme.typography.labelLarge,
                 )
-            }
-            Text(
-                text = preview,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-                color =
-                when {
-                    item.status == SpeechMessageStatus.Error -> MaterialTheme.colorScheme.error
-                    isSlow -> SlowWarningAmber
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-            )
-            if (item.sentToTickTick) {
+                if (item.status == SpeechMessageStatus.Processing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = if (isSlow) SlowWarningAmber else MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    text = preview,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                    color =
+                    when {
+                        item.status == SpeechMessageStatus.Error -> MaterialTheme.colorScheme.error
+                        isSlow -> SlowWarningAmber
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                if (item.sentToTickTick) {
+                    Icon(
+                        imageVector = LucideIcons.TaskAlt,
+                        contentDescription = stringResource(R.string.speech_to_text_sent_to_ticktick),
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 Icon(
-                    imageVector = LucideIcons.TaskAlt,
-                    contentDescription = stringResource(R.string.speech_to_text_sent_to_ticktick),
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary,
+                    imageVector = LucideIcons.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(
-                imageVector = LucideIcons.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(
+                text = recordedAtLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -832,6 +847,11 @@ private fun SpeechMessageDetail(
                 )
             }
         }
+        Text(
+            text = formatRecordedAt(item.createdAtMs),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         when (item.status) {
             SpeechMessageStatus.Processing -> {
@@ -1363,6 +1383,14 @@ private fun formatElapsed(elapsedMs: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return "%d:%02d".format(minutes, seconds)
+}
+
+private fun formatRecordedAt(createdAtMs: Long): String {
+    val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+    return Instant
+        .ofEpochMilli(createdAtMs)
+        .atZone(ZoneId.systemDefault())
+        .format(formatter)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
