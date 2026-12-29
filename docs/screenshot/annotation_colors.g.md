@@ -19,6 +19,8 @@ Return `(hex, hint)` colors from Quick paste DB, else the seed list.
 
 ```python
 def load_annotation_colors() -> list[tuple[str, str]]:
+    if QApplication.instance() is None:
+        return list(SEED_COLORS)
     try:
         config = h.dev.config_load(get_config_path_str())
     except (OSError, TypeError, ValueError):
@@ -38,7 +40,12 @@ def load_annotation_colors() -> list[tuple[str, str]]:
         manager.close()
     except (OSError, RuntimeError, ValueError):
         return list(SEED_COLORS)
-    colors = [(item.value.strip(), (item.hint or "").strip()) for item in items if item.value.strip()]
+    colors: list[tuple[str, str]] = []
+    for item in items:
+        hex_value = _normalized_annotation_hex(item.value)
+        if hex_value is None:
+            continue
+        colors.append((hex_value, (item.hint or "").strip()))
     return colors or list(SEED_COLORS)
 ```
 

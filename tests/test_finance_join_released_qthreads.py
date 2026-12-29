@@ -11,6 +11,16 @@ from harrix_swiss_knife.fluent.app_chrome import install_fluent_app_window, refr
 from harrix_swiss_knife.fluent.theme import FluentTheme, enable_fluent_theme
 
 
+class _LongWorker(QThread):
+    def run(self) -> None:
+        self.msleep(2000)
+
+
+class _ShortWorker(QThread):
+    def run(self) -> None:
+        self.msleep(50)
+
+
 @pytest.fixture
 def qapp() -> QApplication:
     app = QApplication.instance()
@@ -20,11 +30,6 @@ def qapp() -> QApplication:
         msg = "QApplication.instance() returned a non-QApplication object."
         raise TypeError(msg)
     return app
-
-
-class _ShortWorker(QThread):
-    def run(self) -> None:
-        self.msleep(50)
 
 
 def test_join_released_qthreads_waits_for_detached_worker(qapp: QApplication) -> None:  # noqa: ARG001
@@ -46,10 +51,16 @@ def test_unparented_qthread_survives_fluent_theme_refresh(qapp: QApplication) ->
     win.show()
     qapp.processEvents()
 
-    worker = _ShortWorker()
+    worker = _LongWorker()
     worker.start()
-    FluentTheme.instance().toggle(persist=False)
-    refresh_fluent_app_window(win)
-    qapp.processEvents()
-    assert worker.isRunning()
-    worker.wait(2000)
+    theme = FluentTheme.instance()
+    previous = theme.mode()
+    try:
+        theme.toggle(persist=False)
+        refresh_fluent_app_window(win)
+        qapp.processEvents()
+        assert worker.isRunning()
+        worker.wait(3000)
+    finally:
+        theme.set_mode(previous, persist=False)
+        win.close()

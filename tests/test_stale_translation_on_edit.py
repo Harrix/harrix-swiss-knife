@@ -9,22 +9,16 @@ from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QApplication
 
 from harrix_swiss_knife.apps.finance.mixins import AutoSaveOperations as FinanceAutoSave
-from harrix_swiss_knife.apps.food.food_log_calories import FOOD_LOG_COL_NAME_EN
+from harrix_swiss_knife.apps.food.food_log_calories import (
+    FOOD_LOG_COL_CALORIES,
+    FOOD_LOG_COL_DATE,
+    FOOD_LOG_COL_NAME_EN,
+    FOOD_LOG_COL_WEIGHT,
+    FOOD_LOG_DISPLAY_COLUMN_COUNT,
+)
 from harrix_swiss_knife.apps.food.mixins import AutoSaveOperations as FoodAutoSave
 
 _TX_COL_DESCRIPTION_EN = 1
-
-
-@pytest.fixture
-def qapp() -> QApplication:
-    """Ensure a QApplication exists for Qt item models."""
-    app = QApplication.instance()
-    if app is None:
-        return QApplication([])
-    if not isinstance(app, QApplication):
-        msg = "QApplication.instance() returned a non-QApplication object."
-        raise TypeError(msg)
-    return app
 
 
 class _FinanceDb:
@@ -34,14 +28,14 @@ class _FinanceDb:
         self.description = description
         self.saved: dict[str, Any] | None = None
 
-    def get_transaction_by_id(self, transaction_id: int) -> list[Any]:
-        return [transaction_id, 1000, self.description, 1, 1, "2026-09-24", ""]
+    def get_currency_by_code(self, code: str) -> tuple[int, str, str]:
+        return (1, code, "$")
 
     def get_id(self, _table: str, _column: str, _name: str) -> int:
         return 1
 
-    def get_currency_by_code(self, code: str) -> tuple[int, str, str]:
-        return (1, code, "$")
+    def get_transaction_by_id(self, transaction_id: int) -> list[Any]:
+        return [transaction_id, 1000, self.description, 1, 1, "2026-09-24", ""]
 
     def update_transaction(
         self,
@@ -114,20 +108,34 @@ class _FoodHost(FoodAutoSave):
         return True
 
 
-def _transaction_model(description: str, description_en: str, amount: str = "10.00") -> QStandardItemModel:
-    model = QStandardItemModel(1, 7)
-    values = [description, description_en, amount, "Food", "USD", "2026-09-24", ""]
-    for column, value in enumerate(values):
-        model.setItem(0, column, QStandardItem(value))
-    return model
+@pytest.fixture
+def qapp() -> QApplication:
+    """Ensure a QApplication exists for Qt item models."""
+    app = QApplication.instance()
+    if app is None:
+        return QApplication([])
+    if not isinstance(app, QApplication):
+        msg = "QApplication.instance() returned a non-QApplication object."
+        raise TypeError(msg)
+    return app
 
 
-def _food_model(name: str, name_en: str) -> QStandardItemModel:
-    model = QStandardItemModel(1, 7)
-    values = [name, "", "100", "50", "2026-09-24", name_en, ""]
-    for column, value in enumerate(values):
-        model.setItem(0, column, QStandardItem(value))
-    return model
+def test_changed_food_name_clears_english(qapp: QApplication) -> None:
+    del qapp
+    db = _FoodDb("Молоко")
+    host = _FoodHost(db)
+    model = _food_model("Кефир", "Milk")
+    signals: list[int] = []
+    model.dataChanged.connect(lambda *_args: signals.append(1))
+
+    host._save_food_log_data(model, 0, "4")
+
+    assert db.saved is not None
+    assert db.saved["name"] == "Кефир"
+    assert db.saved["name_en"] is None
+    assert model.data(model.index(0, FOOD_LOG_COL_NAME_EN)) == ""
+    assert host.armed == 1
+    assert signals == []
 
 
 def test_changed_transaction_description_clears_english(qapp: QApplication) -> None:
@@ -149,6 +157,20 @@ def test_changed_transaction_description_clears_english(qapp: QApplication) -> N
     assert signals == []
 
 
+def test_same_food_name_keeps_english(qapp: QApplication) -> None:
+    del qapp
+    db = _FoodDb("Молоко")
+    host = _FoodHost(db)
+    model = _food_model("молоко", "Milk")
+
+    host._save_food_log_data(model, 0, "4")
+
+    assert db.saved is not None
+    assert db.saved["name"] == "Молоко"
+    assert db.saved["name_en"] == "Milk"
+    assert host.armed == 0
+
+
 def test_unchanged_transaction_description_keeps_english(qapp: QApplication) -> None:
     del qapp
     db = _FinanceDb("Молоко")
@@ -163,33 +185,22 @@ def test_unchanged_transaction_description_keeps_english(qapp: QApplication) -> 
     assert host.armed == 0
 
 
-def test_changed_food_name_clears_english(qapp: QApplication) -> None:
-    del qapp
-    db = _FoodDb("Молоко")
-    host = _FoodHost(db)
-    model = _food_model("Кефир", "Milk")
-    signals: list[int] = []
-    model.dataChanged.connect(lambda *_args: signals.append(1))
-
-    host._save_food_log_data(model, 0, "4")
-
-    assert db.saved is not None
-    assert db.saved["name"] == "Кефир"
-    assert db.saved["name_en"] is None
-    assert model.data(model.index(0, FOOD_LOG_COL_NAME_EN)) == ""
-    assert host.armed == 1
-    assert signals == []
+def _food_model(name: str, name_en: str) -> QStandardItemModel:
+    model = QStandardItemModel(1, FOOD_LOG_DISPLAY_COLUMN_COUNT)
+    values = [""] * FOOD_LOG_DISPLAY_COLUMN_COUNT
+    values[0] = name
+    values[FOOD_LOG_COL_WEIGHT] = "100"
+    values[FOOD_LOG_COL_CALORIES] = "50"
+    values[FOOD_LOG_COL_DATE] = "2026-09-24"
+    values[FOOD_LOG_COL_NAME_EN] = name_en
+    for column, value in enumerate(values):
+        model.setItem(0, column, QStandardItem(value))
+    return model
 
 
-def test_same_food_name_keeps_english(qapp: QApplication) -> None:
-    del qapp
-    db = _FoodDb("Молоко")
-    host = _FoodHost(db)
-    model = _food_model("молоко", "Milk")
-
-    host._save_food_log_data(model, 0, "4")
-
-    assert db.saved is not None
-    assert db.saved["name"] == "Молоко"
-    assert db.saved["name_en"] == "Milk"
-    assert host.armed == 0
+def _transaction_model(description: str, description_en: str, amount: str = "10.00") -> QStandardItemModel:
+    model = QStandardItemModel(1, 7)
+    values = [description, description_en, amount, "Food", "USD", "2026-09-24", ""]
+    for column, value in enumerate(values):
+        model.setItem(0, column, QStandardItem(value))
+    return model

@@ -1805,13 +1805,13 @@ class MainWindow(
             grouped: defaultdict[str, list[tuple]] = defaultdict(list)
             grouped_year: defaultdict[str, list[tuple]] = defaultdict(list)
 
-            for ex_name, tp_name, val, date in rows:
+            for ex_name, tp_name, val, record_date in rows:
                 _key = f"{ex_name} {tp_name}".strip()
-                grouped[_key].append((ex_name, tp_name, val, date))
+                grouped[_key].append((ex_name, tp_name, val, record_date))
 
-            for ex_name, tp_name, val, date in year_rows:
+            for ex_name, tp_name, val, record_date in year_rows:
                 _key = f"{ex_name} {tp_name}".strip()
-                grouped_year[_key].append((ex_name, tp_name, val, date))
+                grouped_year[_key].append((ex_name, tp_name, val, record_date))
 
             # Prepare table data
             table_data = []
@@ -1876,10 +1876,10 @@ class MainWindow(
                 for i in range(max_rows):
                     # Get all-time data if available
                     if i < len(entries):
-                        ex_name, tp_name, val, date = entries[i]
+                        ex_name, tp_name, val, record_date = entries[i]
                         unit = exercise_units.get(ex_name, "times")
                         val_str = f"{val:g}"
-                        date_display = _decorate_record_date(date)
+                        date_display = _decorate_record_date(record_date)
                     else:
                         ex_name, tp_name = entries[0][:2] if entries else ("", "")
                         unit = ""
@@ -11554,13 +11554,13 @@ def on_refresh_statistics(self) -> None:
             grouped: defaultdict[str, list[tuple]] = defaultdict(list)
             grouped_year: defaultdict[str, list[tuple]] = defaultdict(list)
 
-            for ex_name, tp_name, val, date in rows:
+            for ex_name, tp_name, val, record_date in rows:
                 _key = f"{ex_name} {tp_name}".strip()
-                grouped[_key].append((ex_name, tp_name, val, date))
+                grouped[_key].append((ex_name, tp_name, val, record_date))
 
-            for ex_name, tp_name, val, date in year_rows:
+            for ex_name, tp_name, val, record_date in year_rows:
                 _key = f"{ex_name} {tp_name}".strip()
-                grouped_year[_key].append((ex_name, tp_name, val, date))
+                grouped_year[_key].append((ex_name, tp_name, val, record_date))
 
             # Prepare table data
             table_data = []
@@ -11625,10 +11625,10 @@ def on_refresh_statistics(self) -> None:
                 for i in range(max_rows):
                     # Get all-time data if available
                     if i < len(entries):
-                        ex_name, tp_name, val, date = entries[i]
+                        ex_name, tp_name, val, record_date = entries[i]
                         unit = exercise_units.get(ex_name, "times")
                         val_str = f"{val:g}"
-                        date_display = _decorate_record_date(date)
+                        date_display = _decorate_record_date(record_date)
                     else:
                         ex_name, tp_name = entries[0][:2] if entries else ("", "")
                         unit = ""

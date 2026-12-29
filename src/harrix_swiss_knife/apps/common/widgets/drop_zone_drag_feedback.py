@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QEvent, QObject, QTimer
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import QApplication, QWidget
+from shiboken6 import isValid
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -84,10 +85,13 @@ class _FileDragMonitor(QObject):
         alive: list[tuple[weakref.ref[QObject], Callable[[bool], None]]] = []
         for owner_ref, callback in self._listeners:
             owner = owner_ref()
-            if owner is None:
+            if owner is None or not isValid(owner):
                 continue
             alive.append((owner_ref, callback))
-            callback(active)
+            try:
+                callback(active)
+            except RuntimeError:
+                continue
         self._listeners = alive
 
 

@@ -201,9 +201,13 @@ def is_fluent_themed(widget: QWidget | None) -> bool:
     """Return whether `widget` lives under a window that opted into the theme."""
     current = widget
     while current is not None:
-        if bool(current.property(FLUENT_THEMED_PROPERTY)):
-            return True
-        current = current.parentWidget()
+        try:
+            if bool(current.property(FLUENT_THEMED_PROPERTY)):
+                return True
+            current = current.parentWidget()
+        except RuntimeError:
+            # Deleted Qt wrappers can still reach theme lookups from app-wide filters.
+            return False
     return False
 
 

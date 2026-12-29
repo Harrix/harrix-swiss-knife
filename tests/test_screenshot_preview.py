@@ -857,7 +857,9 @@ def test_preview_footer_overflow_menu_and_inline_status(qapp: QApplication) -> N
     assert not window._status_label.isVisible()
     available = [button for button in window._action_buttons if button not in window._footer_unavailable]
     # Drive host width directly: window chrome may maximize/clamp resize in tests.
-    window._buttons_host.setFixedWidth(1200)
+    needed = sum(max(button.sizeHint().width(), CONTROL_HEIGHT) for button in available)
+    needed += max(0, len(available) - 1) * SPACE_XS
+    window._buttons_host.setFixedWidth(max(1200, needed + 40))
     window._relayout_footer_actions()
     qapp.processEvents()
     assert all(button.isVisible() for button in available)
@@ -1008,7 +1010,7 @@ def test_preview_window_print_button_sends_image(
 
 
 def test_preview_window_save_all_to_desktop(
-    qapp: QApplication,  # noqa: ARG001
+    qapp: QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1025,6 +1027,9 @@ def test_preview_window_save_all_to_desktop(
     second.fill(Qt.GlobalColor.blue)
     window = show_screenshot_preview(first)
     show_screenshot_preview(second)
+    window.resize(max(window.width(), 1400), window.height())
+    qapp.processEvents()
+    window._relayout_footer_actions()
     save_all = next(
         button for button in window.findChildren(FluentSplitButton) if button.text() == "Save all to desktop"
     )

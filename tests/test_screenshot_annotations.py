@@ -399,7 +399,7 @@ def test_hit_test_topmost_uses_front_annotation() -> None:
     assert hit == (1, "move")
 
 
-def test_load_annotation_colors_fallback() -> None:
+def test_load_annotation_colors_fallback(qapp: QApplication) -> None:  # noqa: ARG001
     colors = load_annotation_colors()
     assert colors
     assert all(isinstance(hex_value, str) and hex_value.startswith("#") for hex_value, _hint in colors)
