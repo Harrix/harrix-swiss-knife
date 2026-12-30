@@ -275,7 +275,7 @@ private fun ensureTodayLayers(style: Style) {
     if (style.getLayer(TODAY_PATH_LAYER_ID) == null) {
         style.addLayer(
             LineLayer(TODAY_PATH_LAYER_ID, TODAY_PATH_SOURCE_ID).withProperties(
-                lineColor(colorFor(VisitSource.Live)),
+                lineColor(TODAY_COLOR),
                 lineWidth(3.0f),
                 lineOpacity(0.7f),
             ),
@@ -285,7 +285,7 @@ private fun ensureTodayLayers(style: Style) {
         style.addLayer(
             CircleLayer(TODAY_LAYER_ID, TODAY_SOURCE_ID).withProperties(
                 circleRadius(5.0f),
-                circleColor(colorFor(VisitSource.Live)),
+                circleColor(TODAY_COLOR),
                 circleOpacity(0.95f),
             ),
         )
@@ -479,6 +479,8 @@ private fun colorFor(source: VisitSource): Int = when (source) {
     VisitSource.Photos -> Color.parseColor("#4CAF50")
     VisitSource.Google -> Color.parseColor("#CC584C")
 }
+
+private val TODAY_COLOR: Int = Color.parseColor("#F59E0B")
 
 private const val CELL_HIT_PAD_PX = 28f
 private const val FIT_BOUNDS_PADDING_PX = 96
