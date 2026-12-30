@@ -168,6 +168,7 @@ impl Job {
                     translation,
                     None,
                     None,
+                    self.paths,
                 );
                 done.into()
             }
@@ -201,6 +202,7 @@ impl Job {
             None,
             folder,
             Some(name),
+            self.paths,
         );
     }
 

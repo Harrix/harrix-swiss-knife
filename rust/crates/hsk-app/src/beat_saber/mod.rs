@@ -7,7 +7,7 @@ mod covers;
 mod db;
 mod dialogs;
 mod ingest;
-mod lightbox;
+pub(crate) mod lightbox;
 mod matching;
 mod parts;
 mod places;

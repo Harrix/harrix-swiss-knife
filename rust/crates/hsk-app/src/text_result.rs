@@ -1,5 +1,7 @@
 //! Small GPUI window that shows AI / OCR text and copies it to the clipboard.
 
+use std::path::PathBuf;
+
 use gpui_kit::assets::IconName as LucideIcon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -11,6 +13,10 @@ use gpui_kit::*;
 
 /// Scroll offset below the end of any log.
 const LOG_END: f64 = -1e9;
+const RESULT_PAD: f32 = 12.;
+const PICTURE_MIN: f32 = 220.;
+const TEXT_MIN: f32 = 320.;
+const PICTURE_SHARE: f32 = 0.42;
 
 struct ResultView {
     title: String,
@@ -25,6 +31,13 @@ struct ResultView {
     dark: bool,
     root: Option<std::path::PathBuf>,
     offer_translate: bool,
+    pictures: Vec<PathBuf>,
+    picture_index: usize,
+    picture: Option<crate::beat_saber::lightbox::Raster>,
+    picture_loading: bool,
+    lightbox: Option<Entity<crate::beat_saber::lightbox::Lightbox>>,
+    picture_share: f32,
+    split_drag: Option<crate::splitter::Drag>,
 }
 
 impl Render for ResultView {
@@ -35,6 +48,51 @@ impl Render for ResultView {
 }
 
 impl ResultView {
+    fn load_picture(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.pictures.get(self.picture_index).cloned() else {
+            self.picture = None;
+            self.picture_loading = false;
+            return;
+        };
+        self.picture_loading = true;
+        cx.spawn(async move |this, cx| {
+            let raster = cx
+                .background_executor()
+                .spawn(async move { crate::beat_saber::lightbox::load_raster(&path, 2560) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.picture = raster;
+                this.picture_loading = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag else {
+            return;
+        };
+        let Some(x) = crate::splitter::move_x(event) else {
+            self.end_split(cx);
+            return;
+        };
+        let available = result_split_width(window);
+        let next = crate::splitter::clamp_size(
+            drag.start_size + (x - drag.start),
+            PICTURE_MIN,
+            available - TEXT_MIN,
+        );
+        self.picture_share = (next / available.max(1.)).clamp(0.2, 0.75);
+        cx.notify();
+    }
+
+    fn end_split(&mut self, cx: &mut Context<Self>) {
+        if self.split_drag.take().is_some() {
+            cx.notify();
+        }
+    }
+
     fn render_identity_content(
         &mut self,
         window: &mut Window,
@@ -86,7 +144,13 @@ impl ResultView {
                 .child(fill_textarea(&self.body, cx))
                 .into_any_element()
         };
+        let body = if self.pictures.is_empty() {
+            panes
+        } else {
+            self.render_picture_split(panes, window, cx)
+        };
         v_flex()
+            .relative()
             .size_full()
             .bg(crate::dialog_chrome::fill(cx))
             .on_key_down(close_on_escape)
@@ -101,7 +165,7 @@ impl ResultView {
                     .min_h_0()
                     .p_3()
                     .gap_2()
-                    .child(panes)
+                    .child(body)
                     .when(!self.extra.is_empty(), |el| {
                         el.child(div().flex_shrink_0().text_sm().child(self.extra.clone()))
                     })
@@ -149,8 +213,9 @@ impl ResultView {
                                             };
                                             let original = this.body.read(cx).value().to_string();
                                             let dark = this.dark;
+                                            let pictures = this.pictures.clone();
                                             window.remove_window();
-                                            translate_result(cx, root, dark, original);
+                                            translate_result(cx, root, dark, original, pictures);
                                         })),
                                 )
                             })
@@ -217,8 +282,148 @@ impl ResultView {
                             ),
                     ),
             )
+            .children(self.lightbox.clone())
             .into_any_element()
     }
+
+    fn render_picture_split(
+        &mut self,
+        panes: AnyElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let available = result_split_width(window);
+        let picture_w = crate::splitter::clamp_size(
+            self.picture_share * available,
+            PICTURE_MIN,
+            available - TEXT_MIN,
+        );
+        let picture_h = (f32::from(window.viewport_size().height)
+            - crate::caption_chrome::CAPTION_ROW_PX
+            - RESULT_PAD * 2.
+            - 72.)
+            .max(120.);
+        let picture = match &self.picture {
+            Some(picture) => {
+                let (width, height) = fit_preview(picture, picture_w, picture_h);
+                img(picture.image.clone())
+                    .w(px(width))
+                    .h(px(height))
+                    .into_any_element()
+            }
+            None => div()
+                .text_sm()
+                .child(if self.picture_loading {
+                    "Loading…"
+                } else {
+                    "Could not load image."
+                })
+                .into_any_element(),
+        };
+        let pictures = self.pictures.clone();
+        let picture_index = self.picture_index;
+        let can_preview = self.picture.is_some();
+        let picture_start = picture_w;
+        let many = self.pictures.len() > 1;
+        h_flex()
+            .id("result-panes")
+            .flex_1()
+            .min_h_0()
+            .items_stretch()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.end_split(cx);
+                }),
+            )
+            .child(
+                v_flex()
+                    .w(px(picture_w))
+                    .flex_shrink_0()
+                    .h_full()
+                    .gap_1()
+                    .when(many, |el| {
+                        el.child(div().flex_shrink_0().text_sm().child(format!(
+                            "{} / {}",
+                            picture_index + 1,
+                            pictures.len()
+                        )))
+                    })
+                    .child(
+                        div()
+                            .id("result-picture")
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_hidden()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(can_preview, |el| {
+                                el.cursor_pointer()
+                                    .tooltip(crate::tooltip::hover("Double-click to preview"))
+                                    .on_click(cx.listener(
+                                        move |this, event: &ClickEvent, window, cx| {
+                                            if event.click_count() == 2 {
+                                                crate::beat_saber::lightbox::open(
+                                                    this,
+                                                    |view| &mut view.lightbox,
+                                                    pictures.clone(),
+                                                    picture_index,
+                                                    window,
+                                                    cx,
+                                                );
+                                            }
+                                        },
+                                    ))
+                            })
+                            .child(picture),
+                    ),
+            )
+            .child(crate::splitter::handle(
+                "result-split",
+                rgb(0x3A_78_BC).into(),
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        0,
+                        0,
+                        picture_start,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(px(TEXT_MIN))
+                    .h_full()
+                    .min_h_0()
+                    .child(panes),
+            )
+            .into_any_element()
+    }
+}
+
+fn result_split_width(window: &Window) -> f32 {
+    (f32::from(window.viewport_size().width) - RESULT_PAD * 2. - crate::splitter::HANDLE_PX).max(1.)
+}
+
+/// Fit the source picture into the pane. A larger pane grows the picture with it.
+fn fit_preview(
+    picture: &crate::beat_saber::lightbox::Raster,
+    max_width: f32,
+    max_height: f32,
+) -> (f32, f32) {
+    if picture.width <= 0. || picture.height <= 0. || max_width <= 0. || max_height <= 0. {
+        return (0., 0.);
+    }
+    let scale = (max_width / picture.width).min(max_height / picture.height);
+    (picture.width * scale, picture.height * scale)
 }
 
 /// Stretch a result textarea to the remaining pane height.
@@ -246,7 +451,13 @@ fn collapse_to_single_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn translate_result(cx: &mut App, root: std::path::PathBuf, dark: bool, original: String) {
+fn translate_result(
+    cx: &mut App,
+    root: std::path::PathBuf,
+    dark: bool,
+    original: String,
+    pictures: Vec<PathBuf>,
+) {
     let source = original.trim().to_string();
     if source.is_empty() {
         return;
@@ -293,6 +504,7 @@ fn translate_result(cx: &mut App, root: std::path::PathBuf, dark: bool, original
                         Some(translated),
                         None,
                         None,
+                        pictures,
                     );
                 }
                 Ok(_) => show_text(cx, dark, "Translate", "AI returned an empty translation"),
@@ -923,6 +1135,7 @@ pub fn show_result(
         folder,
         false,
         "result.md".into(),
+        Vec::new(),
     );
 }
 
@@ -936,6 +1149,7 @@ pub fn show_ai_result(
     translation: Option<String>,
     folder: Option<std::path::PathBuf>,
     save_name: Option<String>,
+    pictures: Vec<PathBuf>,
 ) {
     let offer_translate = translation.is_none()
         && crate::text_actions::text_needs_translation(
@@ -952,6 +1166,7 @@ pub fn show_ai_result(
         folder,
         offer_translate,
         save_name.unwrap_or_else(|| "result.md".into()),
+        pictures,
     );
 }
 
@@ -965,6 +1180,7 @@ fn show_result_with(
     folder: Option<std::path::PathBuf>,
     offer_translate: bool,
     save_name: String,
+    pictures: Vec<PathBuf>,
 ) {
     crate::console::print_result(text);
     crate::action_log::finish_with(text);
@@ -977,14 +1193,21 @@ fn show_result_with(
     let is_log = root.is_none();
     let markdown = !is_log && translation_text.is_none() && looks_like_markdown(text);
     let mono = is_log && (has_aligned_table(text) || has_tree(text));
-    let width = if translation_text.is_some() {
+    let width = if translation_text.is_some() || !pictures.is_empty() {
         1100.
     } else {
         720.
     };
     let bounds = Bounds::centered(
         None,
-        size(px(width), px(if markdown { 640. } else { 520. })),
+        size(
+            px(width),
+            px(if markdown || !pictures.is_empty() {
+                640.
+            } else {
+                520.
+            }),
+        ),
         cx,
     );
     let window_title = title.clone();
@@ -1012,7 +1235,7 @@ fn show_result_with(
             let translation = translation_text.as_ref().map(|item| {
                 cx.new(|cx| TextareaState::new(window, cx).default_value(item.clone()))
             });
-            cx.new(|_| ResultView {
+            let view = cx.new(|_| ResultView {
                 title,
                 body,
                 translation,
@@ -1024,7 +1247,16 @@ fn show_result_with(
                 dark,
                 root,
                 offer_translate,
-            })
+                picture_loading: !pictures.is_empty(),
+                pictures,
+                picture_index: 0,
+                picture: None,
+                lightbox: None,
+                picture_share: PICTURE_SHARE,
+                split_drag: None,
+            });
+            view.update(cx, |this, cx| this.load_picture(cx));
+            view
         },
     );
 }
