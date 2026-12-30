@@ -1802,6 +1802,15 @@ pub fn clear_status_kind(
     }
 }
 
+/// A played chart with no visible screenshot, when the clear goal requires one.
+pub fn needs_screenshot_mark(
+    require_screenshot: bool,
+    has_clear: bool,
+    screenshot_visible: bool,
+) -> bool {
+    require_screenshot && has_clear && !screenshot_visible
+}
+
 /// Song-card source label, with `#place` when a leaderboard place is marked.
 pub fn format_card_source(state: Option<&SourceClear>, place: Option<i32>) -> String {
     let text = match state {
@@ -2314,8 +2323,8 @@ fn song_stats(
 #[cfg(test)]
 mod tests {
     use super::{
-        clear_status_kind, format_card_source, format_place_mark, group_digits, prepare_database,
-        safe_cover_stem, SourceClear,
+        clear_status_kind, format_card_source, format_place_mark, group_digits,
+        needs_screenshot_mark, prepare_database, safe_cover_stem, SourceClear,
     };
 
     #[test]
@@ -2388,5 +2397,13 @@ mod tests {
             clear_status_kind(Some("SS"), true, 4, "any_clear", true, true),
             "perfect"
         );
+    }
+
+    #[test]
+    fn screenshot_mark_follows_a_clear_without_an_image() {
+        assert!(needs_screenshot_mark(true, true, false));
+        assert!(!needs_screenshot_mark(true, true, true));
+        assert!(!needs_screenshot_mark(true, false, false));
+        assert!(!needs_screenshot_mark(false, true, false));
     }
 }

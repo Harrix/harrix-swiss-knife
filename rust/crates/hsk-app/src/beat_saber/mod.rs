@@ -1135,7 +1135,9 @@ impl BeatSaberView {
             };
             cell = cell.child(div().text_color(p.text_secondary).child(place_text));
         }
-        if let Some(path) = screenshot.filter(|path| path.is_file()) {
+        let shot = screenshot.filter(|path| path.is_file());
+        let screenshot_visible = shot.is_some();
+        if let Some(path) = shot {
             cell = cell.child(
                 div()
                     .id(SharedString::from(format!(
@@ -1167,6 +1169,14 @@ impl BeatSaberView {
                             .text_color(p.text_secondary),
                     ),
             );
+        } else if db::needs_screenshot_mark(
+            self.require_screenshot,
+            state.is_some(),
+            screenshot_visible,
+        ) {
+            cell = cell.child(missing_screenshot_mark(format!(
+                "bs-need-shot-{level_id}-{characteristic}-{difficulty}-{source}"
+            )));
         }
         if state.is_some_and(|row| row.is_new) {
             cell = cell.child(
@@ -1332,6 +1342,23 @@ fn badge_diameter(edge: f32) -> f32 {
 
 fn notification_badge_pad(edge: f32) -> f32 {
     ((badge_diameter(edge) / 2.) + 2. + 1.).max(4.)
+}
+
+/// Camera mark for a clear that still needs a leaderboard screenshot.
+pub(super) fn missing_screenshot_mark(id: String) -> impl IntoElement {
+    div()
+        .id(SharedString::from(id))
+        .w(px(16.))
+        .h(px(16.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .tooltip(crate::tooltip::hover("Take a leaderboard screenshot"))
+        .child(
+            Icon::new(LucideIcon::Camera)
+                .with_size(px(12.))
+                .text_color(rgb(RANK_CAUTION)),
+        )
 }
 
 fn song_card_rank_color(kind: &str, rank_name: Option<&str>, p: &Palette) -> Hsla {

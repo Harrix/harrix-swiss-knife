@@ -478,7 +478,9 @@ impl SongView {
                     .child(place_text),
             );
         }
-        if let Some(path) = screenshot.filter(|path| path.is_file()) {
+        let shot = screenshot.filter(|path| path.is_file());
+        let screenshot_visible = shot.is_some();
+        if let Some(path) = shot {
             cell = cell.child(
                 div()
                     .id(SharedString::from(format!(
@@ -511,6 +513,15 @@ impl SongView {
                             .text_color(p.text_secondary),
                     ),
             );
+        } else if super::db::needs_screenshot_mark(
+            require_screenshot,
+            state.is_some(),
+            screenshot_visible,
+        ) {
+            cell = cell.child(super::missing_screenshot_mark(format!(
+                "bs-song-need-shot-{level_id}-{}-{}-{source}",
+                chart.characteristic, chart.difficulty
+            )));
         }
         cell
     }
