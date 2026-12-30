@@ -374,7 +374,8 @@
   ],
   "paths_rust_projects": [
     "<YOUR_GITHUB_FOLDER>/harrix-swiss-knife/rust",
-    "<YOUR_GITHUB_FOLDER>/harrix-rslib"
+    "<YOUR_GITHUB_FOLDER>/harrix-rslib",
+    "<YOUR_GITHUB_FOLDER>/harrix-rssg"
   ],
   "paths_quotes": [
     "<YOUR_PATH>"

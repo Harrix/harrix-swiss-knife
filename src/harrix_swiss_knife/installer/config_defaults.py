@@ -131,6 +131,9 @@ def _apply_stack_paths(
     rslib = (install_root / "harrix-rslib").resolve()
     if (rslib / "Cargo.toml").is_file():
         rust_paths.append(rslib.as_posix())
+    rssg = (install_root / "harrix-rssg").resolve()
+    if (rssg / "Cargo.toml").is_file():
+        rust_paths.append(rssg.as_posix())
     data["paths_rust_projects"] = rust_paths
     if rust_paths:
         log.add("installed", f"Set paths_rust_projects={rust_paths}")

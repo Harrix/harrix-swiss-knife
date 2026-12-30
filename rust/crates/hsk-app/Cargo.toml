@@ -18,6 +18,7 @@ base64 = "0.22"
 crossbeam-channel.workspace = true
 gpui-kit = { workspace = true, features = ["tree-sitter-python"] }
 harrix-rslib.workspace = true
+harrix-rssg.workspace = true
 hsk-win.workspace = true
 image = { workspace = true, features = ["png", "jpeg", "webp", "avif"] }
 png = "0.18"
