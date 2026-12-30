@@ -93,9 +93,6 @@ opt-level = 3
 [profile.dev.package.rustpython-ast]
 opt-level = 3
 
-[profile.dev.package.markdown-it]
-opt-level = 3
-
 [profile.dev.package.fancy-regex]
 opt-level = 3
 
