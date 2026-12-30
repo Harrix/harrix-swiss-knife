@@ -55,7 +55,6 @@ pub struct TickTickHabit {
 pub struct TickTickPayload {
     pub database: String,
     pub source: String,
-    pub habit_count: usize,
     pub habits: Vec<TickTickHabit>,
 }
 
@@ -97,7 +96,6 @@ pub struct MatchedHabit {
     pub name: String,
     pub hsk_id: Option<i64>,
     pub ticktick_id: String,
-    pub last_done: Option<String>,
     pub to_ticktick_done_dates: Vec<String>,
     pub to_hsk_done_dates: Vec<String>,
     pub gap_not_done_to_hsk_dates: Vec<String>,
@@ -489,7 +487,6 @@ pub fn merge_payloads(payloads: &[TickTickPayload]) -> TickTickPayload {
     TickTickPayload {
         database: databases.join(" + "),
         source: sources.join("+"),
-        habit_count: habits.len(),
         habits,
     }
 }
@@ -609,7 +606,6 @@ fn preview_matched_habit(hsk: &HskHabit, tt: &TickTickHabit, as_of: &str) -> Mat
         name: hsk.name.trim().to_string(),
         hsk_id: Some(hsk.id),
         ticktick_id: tt.id.clone(),
-        last_done,
         to_ticktick_done_dates: to_ticktick,
         to_hsk_done_dates: to_hsk_done,
         gap_not_done_to_hsk_dates: gap_not_done,
@@ -867,7 +863,6 @@ mod tests {
             today("2026-08-05"),
         );
         let matched = &report.matched[0];
-        assert_eq!(matched.last_done.as_deref(), Some("2026-08-03"));
         assert_eq!(matched.gap_not_done_to_hsk_dates, vec!["2026-08-02"]);
         assert_eq!(
             matched.hsk_not_done_after_last_done_dates,

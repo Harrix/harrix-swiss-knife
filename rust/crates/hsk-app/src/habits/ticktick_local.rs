@@ -84,7 +84,6 @@ fn load_snapshot(snapshot: &Path, source: &Path) -> Result<TickTickPayload, Stri
     Ok(TickTickPayload {
         database: source.to_string_lossy().into_owned(),
         source: String::new(),
-        habit_count: payload_habits.len(),
         habits: payload_habits,
     })
 }
@@ -264,7 +263,7 @@ mod tests {
         let db_path = temp_path("TickTick.db");
         create_ticktick_db(&db_path);
         let payload = export_ticktick_habits(Some(&db_path)).unwrap();
-        assert_eq!(payload.habit_count, 2);
+        assert_eq!(payload.habits.len(), 2);
         let english = &payload.habits[0];
         let birthdays = &payload.habits[1];
         assert_eq!(english.name, "English");

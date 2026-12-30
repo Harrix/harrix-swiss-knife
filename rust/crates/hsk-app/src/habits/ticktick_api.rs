@@ -217,7 +217,6 @@ impl HabitsClient for TickTickHabitsClient {
         Ok(TickTickPayload {
             database: "ticktick-open-api".into(),
             source: String::new(),
-            habit_count: payload_habits.len(),
             habits: payload_habits,
         })
     }
