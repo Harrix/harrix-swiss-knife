@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Mutex;
 
 use crate::dialog_parts::{finish, open_dialog_with, primary_ok_with};
 use crate::identity_menu::{div, h_flex, v_flex, IdentityDiv};
@@ -26,6 +27,11 @@ use super::{Palette, NEW_CLEAR_BADGE, RANK_CAUTION, RANK_DANGER};
 const MODES: [&str; 5] = ["Standard", "OneSaber", "NoArrows", "90Degree", "360Degree"];
 const TILE_WIDTH: f32 = 176.;
 const THUMB_SIDE: f32 = 140.;
+/// Share of the review row given to the screenshot. Kept for the next screenshot.
+static REVIEW_PICTURE_SHARE: Mutex<f32> = Mutex::new(0.48);
+const REVIEW_PICTURE_MIN: f32 = 280.;
+const REVIEW_FORM_MIN: f32 = 500.;
+const REVIEW_PAD: f32 = 12.;
 
 /// Wait for a dialog. `None` means that it was closed without an answer.
 pub async fn answer<T: Send + 'static>(cx: &AsyncApp, rx: Receiver<T>) -> Option<T> {
@@ -535,6 +541,8 @@ struct ReviewView {
     score: Entity<InputState>,
     focus: FocusHandle,
     tx: Sender<Decision>,
+    picture_share: f32,
+    split_drag: Option<crate::splitter::Drag>,
 }
 
 /// Check or fill in by hand the data of one screenshot.
@@ -640,7 +648,7 @@ pub fn review(
             cx.spawn(async move |this, cx| {
                 let picture = cx
                     .background_executor()
-                    .spawn(async move { load_raster(&path, 1400) })
+                    .spawn(async move { load_raster(&path, 2560) })
                     .await;
                 let _ = this.update(cx, |this: &mut ReviewView, cx| {
                     this.picture = picture;
@@ -669,12 +677,42 @@ pub fn review(
                 score,
                 focus,
                 tx,
+                picture_share: review_picture_share(),
+                split_drag: None,
             };
             view.check_duplicate(cx);
             view
         },
     );
     rx
+}
+
+fn review_picture_share() -> f32 {
+    REVIEW_PICTURE_SHARE
+        .lock()
+        .map(|share| *share)
+        .unwrap_or(0.48)
+        .clamp(0.2, 0.8)
+}
+
+fn remember_review_picture_share(share: f32) {
+    if let Ok(mut saved) = REVIEW_PICTURE_SHARE.lock() {
+        *saved = share.clamp(0.2, 0.8);
+    }
+}
+
+/// Width shared by the screenshot pane and the form, without padding or the handle.
+fn review_split_width(window: &Window) -> f32 {
+    (f32::from(window.viewport_size().width) - REVIEW_PAD * 2. - crate::splitter::HANDLE_PX).max(1.)
+}
+
+/// Fit the screenshot into the pane. A larger pane grows the picture with it.
+fn fit_preview(picture: &Raster, max_width: f32, max_height: f32) -> (f32, f32) {
+    if picture.width <= 0. || picture.height <= 0. || max_width <= 0. || max_height <= 0. {
+        return (0., 0.);
+    }
+    let scale = (max_width / picture.width).min(max_height / picture.height);
+    (picture.width * scale, picture.height * scale)
 }
 
 /// Review window title with the current screenshot position in the batch.
@@ -766,6 +804,31 @@ impl ReviewView {
         cx.notify();
     }
 
+    fn drag_split(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.split_drag else {
+            return;
+        };
+        let Some(x) = crate::splitter::move_x(event) else {
+            self.end_split(cx);
+            return;
+        };
+        let available = review_split_width(window);
+        let next = crate::splitter::clamp_size(
+            drag.start_size + (x - drag.start),
+            REVIEW_PICTURE_MIN,
+            available - REVIEW_FORM_MIN,
+        );
+        self.picture_share = (next / available.max(1.)).clamp(0.2, 0.8);
+        remember_review_picture_share(self.picture_share);
+        cx.notify();
+    }
+
+    fn end_split(&mut self, cx: &mut Context<Self>) {
+        if self.split_drag.take().is_some() {
+            cx.notify();
+        }
+    }
+
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let place = Self::number(&self.place, cx);
         let observed = observed_iso(self.observed.read(cx).value().as_ref());
@@ -821,12 +884,21 @@ fn form_row(label: &'static str, field: impl IntoElement, p: &Palette) -> impl I
 
 impl Render for ReviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const PREVIEW: (f32, f32) = (510., 640.);
         let p = Palette::from_dark(Theme::global(cx).is_dark());
         let fill = crate::field_chrome::field_fill(cx);
+        let available = review_split_width(window);
+        let picture_w = crate::splitter::clamp_size(
+            self.picture_share * available,
+            REVIEW_PICTURE_MIN,
+            available - REVIEW_FORM_MIN,
+        );
+        let picture_h = (f32::from(window.viewport_size().height)
+            - crate::caption_chrome::CAPTION_ROW_PX
+            - REVIEW_PAD * 2.)
+            .max(120.);
         let picture = match &self.picture {
             Some(picture) => {
-                let (width, height) = picture.fit(PREVIEW.0, PREVIEW.1);
+                let (width, height) = fit_preview(picture, picture_w, picture_h);
                 img(picture.image.clone())
                     .w(px(width))
                     .h(px(height))
@@ -854,7 +926,7 @@ impl Render for ReviewView {
         let select = |state: &Choice| Select::new(state).bg(fill).w_full();
         let form = v_flex()
             .flex_1()
-            .min_w_0()
+            .min_w(px(REVIEW_FORM_MIN))
             .h_full()
             .gap_3()
             .child(note(
@@ -922,16 +994,27 @@ impl Render for ReviewView {
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     ),
             );
+        let accent = p.accent;
+        let picture_start = picture_w;
         let content = h_flex()
+            .id("bs-review-panes")
             .flex_1()
             .min_h_0()
             .items_stretch()
             .p_3()
-            .gap_4()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                this.drag_split(event, window, cx);
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.end_split(cx);
+                }),
+            )
             .child(
                 div()
                     .id("bs-review-picture")
-                    .w(px(PREVIEW.0))
+                    .w(px(picture_w))
                     .flex_shrink_0()
                     .h_full()
                     .flex()
@@ -955,6 +1038,20 @@ impl Render for ReviewView {
                     })
                     .child(picture),
             )
+            .child(crate::splitter::handle(
+                "bs-review-split",
+                accent,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    crate::splitter::begin(
+                        &mut this.split_drag,
+                        0,
+                        0,
+                        picture_start,
+                        crate::splitter::down_x(event),
+                    );
+                    cx.notify();
+                }),
+            ))
             .child(form);
         let content =
             frame(&self.title, &self.focus, content, window, cx).children(self.lightbox.clone());
